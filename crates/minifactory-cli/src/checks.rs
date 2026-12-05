@@ -198,8 +198,8 @@ fn deadline(seconds: Option<NonZeroU64>) -> Option<Option<Instant>> {
 
 /// Runs `checks` in order, each started in `root` with its output in
 /// `root/.minifactory/checks/<name>.log`, until one does not pass: the outcomes are those
-/// of the checks that ran, the last one being the one that did not pass, if any. The
-/// orchestrator runs the checks of a merged result through this function. `stop` is asked
+/// of the checks that ran, the last one being the one that did not pass, if any.
+/// `stop` is asked
 /// before each check starts: an interrupt's exit code ends the run with that check
 /// `Interrupted` and not started, its log made and empty (DEC-0026).
 pub fn run_all(

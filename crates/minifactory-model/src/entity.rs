@@ -492,6 +492,11 @@ pub struct Mission {
     /// written then, so a mission stored before rules reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntityId>,
+    /// Whether a human approves the change before it merges (DEC-0064): a valid review
+    /// then moves the mission to `human` instead of merging it. Written once at creation;
+    /// a mission created before it has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human_gate: bool,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -512,6 +517,7 @@ impl Mission {
             initiative: None,
             rule: None,
             links: Vec::new(),
+            human_gate: false,
             milestones: Vec::new(),
             body: String::new(),
         }

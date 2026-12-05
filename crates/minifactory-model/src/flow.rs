@@ -253,6 +253,9 @@ pub enum MissionEvent {
     HumanRequested { mission: MissionId },
     /// A human approved the change, which merges it.
     HumanApproved { mission: MissionId },
+    /// The server merged the change by squash: the mission is done and nothing is left to
+    /// merge. Without it, a done mission with a change still waits for its merge.
+    Merged { mission: MissionId },
     /// The reviewer's verdict. A `not valid` one that opens a round lists the fix items
     /// of that round in the order of the findings (DEC-0031); the one after the last
     /// round keeps the findings (DEC-0032). Both lists are empty otherwise, and a verdict
@@ -311,6 +314,7 @@ pub enum MissionStep {
     ChecksFailed,
     HumanRequested,
     HumanApproved,
+    Merged,
     Verdict,
     Resolved,
     Held,
@@ -332,6 +336,7 @@ impl MissionStep {
             MissionStep::ChecksFailed => "checks failure",
             MissionStep::HumanRequested => "human request",
             MissionStep::HumanApproved => "human approval",
+            MissionStep::Merged => "merge",
             MissionStep::Verdict => "verdict",
             MissionStep::Resolved => "resolution",
             MissionStep::Held => "hold",
@@ -361,6 +366,7 @@ impl MissionEvent {
             | MissionEvent::ChecksFailed { mission, .. }
             | MissionEvent::HumanRequested { mission }
             | MissionEvent::HumanApproved { mission }
+            | MissionEvent::Merged { mission }
             | MissionEvent::Verdict { mission, .. }
             | MissionEvent::Resolved { mission, .. }
             | MissionEvent::Held { mission, .. }
@@ -382,6 +388,7 @@ impl MissionEvent {
             MissionEvent::ChecksFailed { .. } => MissionStep::ChecksFailed,
             MissionEvent::HumanRequested { .. } => MissionStep::HumanRequested,
             MissionEvent::HumanApproved { .. } => MissionStep::HumanApproved,
+            MissionEvent::Merged { .. } => MissionStep::Merged,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
             MissionEvent::Resolved { .. } => MissionStep::Resolved,
             MissionEvent::Held { .. } => MissionStep::Held,
@@ -517,6 +524,9 @@ impl Snapshot for MissionSnapshot {
             (MissionState::Human, MissionEvent::HumanApproved { .. }) => {
                 (MissionState::Done, self.round, None)
             }
+            (MissionState::Done, MissionEvent::Merged { .. }) => {
+                (MissionState::Done, self.round, None)
+            }
             // The only way back from done: a merge that conflicted. The verdict that
             // follows the round is the reviewer's, so no path leads from here to done
             // without one.
@@ -556,7 +566,11 @@ impl Snapshot for MissionSnapshot {
                     max: MAX_FIX_ROUNDS,
                 });
             }
+            // A mission that asks for a human waits for one after a valid review (DEC-0064).
             (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
+                Verdict::Valid if self.mission.human_gate => {
+                    (MissionState::Human, self.round, None)
+                }
                 Verdict::Valid => (MissionState::Done, self.round, None),
                 Verdict::NotValid if self.round < MAX_FIX_ROUNDS => {
                     round_fixes.clone_from(fixes);
@@ -564,6 +578,24 @@ impl Snapshot for MissionSnapshot {
                 }
                 Verdict::NotValid => (MissionState::Problem, self.round, None),
             },
+            // The human's request for changes is a verdict that is not valid: it sends the
+            // mission back to the coder like the reviewer's does (DEC-0064). Approval is
+            // `HumanApproved`, so a valid verdict at this gate says nothing new.
+            (
+                MissionState::Human,
+                MissionEvent::Verdict {
+                    verdict: Verdict::NotValid,
+                    fixes,
+                    ..
+                },
+            ) => {
+                if self.round < MAX_FIX_ROUNDS {
+                    round_fixes.clone_from(fixes);
+                    (MissionState::Running, self.round.saturating_add(1), None)
+                } else {
+                    (MissionState::Problem, self.round, None)
+                }
+            }
             (MissionState::Problem, MissionEvent::Resolved { resolution, .. }) => {
                 match resolution {
                     Resolution::Done => (MissionState::Done, self.round, None),
@@ -676,6 +708,18 @@ impl Snapshot for MissionSnapshot {
                 MissionEvent::Held { .. },
             )
             | (MissionState::Done | MissionState::Abandoned, MissionEvent::Abandoned { .. })
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::Merged { .. },
+            )
             | (
                 MissionState::Draft
                 | MissionState::Ready
@@ -1553,6 +1597,7 @@ impl Board {
             | MissionEvent::ChecksFailed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }
+            | MissionEvent::Merged { .. }
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }

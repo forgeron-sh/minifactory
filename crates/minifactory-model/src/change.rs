@@ -309,6 +309,7 @@ pub fn round_causes(events: &[MissionEvent], fixes: &[FixItem]) -> Vec<String> {
             | MissionEvent::ChecksFailed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }
+            | MissionEvent::Merged { .. }
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }

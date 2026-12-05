@@ -1109,6 +1109,7 @@ impl State<'_> {
                     | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
                     | MissionEvent::ChecksFailed { .. }
+                    | MissionEvent::Merged { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change
                 {

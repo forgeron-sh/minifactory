@@ -15,6 +15,7 @@ pub mod github;
 pub mod http;
 pub mod judge;
 pub mod mcp;
+pub mod merge_flow;
 pub mod project;
 pub mod server;
 pub mod sync;

@@ -122,7 +122,7 @@ pub enum Seen {
     Passed,
 }
 
-fn change_of(history: &[Logged]) -> Option<ChangeId> {
+pub(crate) fn change_of(history: &[Logged]) -> Option<ChangeId> {
     // The latest one: a change opened after another is the one the checks belong to.
     history.iter().rev().find_map(|logged| {
         if let Recorded::Event(Event::Mission(MissionEvent::ChangeOpened { change, .. })) =
@@ -167,6 +167,7 @@ fn judged_heads(history: &[Logged]) -> Vec<Head> {
                 | MissionEvent::ChangeOpened { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Merged { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Resolved { .. }
                 | MissionEvent::Held { .. }
@@ -180,7 +181,7 @@ fn judged_heads(history: &[Logged]) -> Vec<Head> {
     judged
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, CodeError> + Send + 'static,
 ) -> Result<T, FlowError> {
     tokio::task::spawn_blocking(call)
@@ -350,7 +351,7 @@ async fn failed_jobs(
 }
 
 /// The mission's board as the writer reads it: its milestones and every fix item of it.
-async fn board_of(
+pub(crate) async fn board_of(
     project: &Project,
     snapshot: &minifactory_model::MissionSnapshot,
 ) -> Result<Board, FlowError> {
@@ -376,7 +377,7 @@ async fn board_of(
         .map_err(|err| FlowError::Refused(Refusal::model(err.to_string())))
 }
 
-async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> {
+pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> {
     let done = project
         .write(
             Caller::new(FLOW_TOKEN, TokenKind::Runner),

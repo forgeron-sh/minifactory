@@ -28,6 +28,8 @@ struct PlanFile {
     touches: Vec<String>,
     #[serde(default)]
     initiative: Option<InitiativeId>,
+    #[serde(default)]
+    human_gate: bool,
     difficulty: String,
     model: String,
     milestones: Vec<PlannedFile>,
@@ -74,6 +76,8 @@ pub struct Plan {
     pub touches: Vec<String>,
     /// The initiative the mission belongs to (DEC-0048), if it names one.
     pub initiative: Option<InitiativeId>,
+    /// A human approves the change before it merges.
+    pub human_gate: bool,
     pub difficulty: Difficulty,
     pub model: ModelName,
     pub milestones: Vec<Planned>,
@@ -113,6 +117,7 @@ impl Plan {
             decided: mission.decided,
             touches: mission.touches,
             initiative: mission.initiative,
+            human_gate: mission.human_gate,
             difficulty,
             model,
             milestones: vec![Planned {
@@ -131,6 +136,7 @@ impl Plan {
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
         mission.initiative = self.initiative;
+        mission.human_gate = self.human_gate;
         mission.difficulty = Some(self.difficulty);
         mission.model = Some(self.model.clone());
         mission.rule.clone_from(&self.rule);
@@ -236,6 +242,7 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         decided: file.decided,
         touches: file.touches,
         initiative: file.initiative,
+        human_gate: file.human_gate,
         difficulty,
         model,
         milestones,
