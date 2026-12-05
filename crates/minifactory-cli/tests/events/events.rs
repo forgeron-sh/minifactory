@@ -177,21 +177,21 @@ fn reviewed_mission(store: &Store) {
 }
 
 #[test]
-fn ingest_without_sources_names_the_file_to_write() {
+fn events_sent_to_the_server_are_answered_by_it() {
     let setup = Setup::new();
-    std::fs::remove_file(setup.config.join("minifactory").join("sources.toml")).unwrap();
-    let output = setup.command(&["events", "ingest"]).output().unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("sources.toml"), "{stderr}");
-    assert!(stderr.contains("kind = \"cli\""), "{stderr}");
-}
-
-#[test]
-fn events_sent_by_ingest_are_answered_by_the_server() {
-    let setup = Setup::new();
-    let ingest = setup.on_server(&["events", "ingest"]).output().unwrap();
-    assert!(ingest.status.success(), "{ingest:?}");
+    let client = setup._served.client("demo", &setup.token);
+    let mut event: minifactory_events::Event = minifactory_events::Envelope::new(
+        minifactory_events::Ulid::from_parts(1_796_464_800_000, 1),
+        "test://a",
+        "test.event.v1",
+        "2026-12-05T10:00:00Z",
+    );
+    event.data = Some(serde_json::json!({"n": 1}));
+    client
+        .events(&minifactory_protocol::EventsBatch {
+            events: vec![event],
+        })
+        .unwrap();
     let output = setup
         .on_server(&["events", "query", "select count(*) as n from events"])
         .output()

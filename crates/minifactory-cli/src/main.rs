@@ -312,7 +312,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
-            EventsCommand::Ingest => events::ingest(),
         },
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {

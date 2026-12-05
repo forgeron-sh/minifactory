@@ -106,12 +106,10 @@ fn server_target() -> Result<Target, Failure> {
         })
 }
 
-/// `events ingest`: every declared source, scrubbed, spooled and sent to the project's
-/// server, which deduplicates, compacts and answers queries.
-pub fn ingest() -> Result<Output> {
-    let places = Places::from_env()?;
+/// The declared sources, or the way to declare them.
+fn declared_sources(places: &Places) -> Result<Sources, Failure> {
     let sources_path = places.config.join("sources.toml");
-    let sources = Sources::read(&sources_path)
+    Sources::read(&sources_path)
         .map_err(|err| fail("cannot read the sources", &err))?
         .ok_or_else(|| {
             Failure::new(
@@ -119,7 +117,16 @@ pub fn ingest() -> Result<Output> {
                 format!("{} does not exist", sources_path.display()),
                 Some(format!("write it: {SOURCES_FORMAT}")),
             )
-        })?;
+        })
+}
+
+/// Every declared source, scrubbed, spooled and sent to the project's server, which
+/// deduplicates, compacts and answers queries. DEC-0110 gives it no command: the runner
+/// calls it (MIS-0167).
+#[expect(dead_code, reason = "called by the runner, which does not exist yet")]
+pub fn ingest() -> Result<Output> {
+    let places = Places::from_env()?;
+    let sources = declared_sources(&places)?;
     let warehouse = places.warehouse();
     let host = host();
     let now = now_ms();

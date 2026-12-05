@@ -8,7 +8,7 @@ The server compacts the warehouse of every project it opens, at start and then h
 
 When the server records a run of the host's checks on a mission, it also writes one event for the run and one for each of its jobs, source `checks://server`, with the run number, head sha and mission. Only runs that changed are recorded on the mission, and only those are warehoused, so a repeated webhook adds nothing.
 
-On the CLI, `events ingest` and `events query` need a server (`MINIFACTORY_SERVER`, `MINIFACTORY_PROJECT`, `MINIFACTORY_TOKEN`, until MIS-0147's `project add` keeps them). The local engine path is gone from `events.rs`: no `duckdb` call, no local compaction, no known-ids read, no local writer.
+On the CLI, `events query` needs a server (`MINIFACTORY_SERVER`, `MINIFACTORY_PROJECT`, `MINIFACTORY_TOKEN`, until MIS-0147's `project add` keeps them). The local engine path is gone from `events.rs`: no `duckdb` call, no local compaction, no known-ids read, no local writer.
 
 ## Differences from the mission text
 
@@ -22,7 +22,7 @@ On the CLI, `events ingest` and `events query` need a server (`MINIFACTORY_SERVE
 
 ## After the review
 
-Fixed: smuggled statements and dot commands (single-SELECT check, tests for a `COPY` into the warehouse's own directory and for `.shell`), the identities read under the writer's lock now have a time limit, and a raw file compacted between listing and reading no longer fails a batch. Left, as follow-ups: events of a replayed checks write are not recovered if the first attempt crashed between the state write and the warehouse append; `compact_every` has no stop; a client result is not size-capped; `events ingest` stays as the way sources reach the spool, though DEC-0110 lists it as removed, because without it no source can be sent (the coordinator's note says the local path goes, which it did).
+Fixed: smuggled statements and dot commands (single-SELECT check, tests for a `COPY` into the warehouse's own directory and for `.shell`), the identities read under the writer's lock now have a time limit, and a raw file compacted between listing and reading no longer fails a batch. Left, as follow-ups: events of a replayed checks write are not recovered if the first attempt crashed between the state write and the warehouse append; `compact_every` has no stop; a client result is not size-capped; `events ingest` is no longer a command (DEC-0110): `events::ingest` stays as an internal function for the runner (MIS-0167) and is unused until then.
 
 ## Checklist
 

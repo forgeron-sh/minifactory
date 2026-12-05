@@ -29,3 +29,16 @@ fn every_builtin_view_answers_on_an_empty_warehouse() {
             .unwrap_or_else(|err| panic!("{name}: {err}"));
     }
 }
+
+#[test]
+fn ingest_without_sources_names_the_file_to_write() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let places = Places {
+        config: dir.path().join("config"),
+        data: dir.path().join("data"),
+    };
+    let failure = declared_sources(&places).expect_err("no sources.toml");
+    let text = failure.plain();
+    assert!(text.contains("sources.toml"), "{text}");
+    assert!(text.contains("kind = \"cli\""), "{text}");
+}

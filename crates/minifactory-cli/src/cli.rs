@@ -271,7 +271,7 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
-    /// The project's events (DEC-0090, DEC-0106): sources are sent to its server, which answers queries.
+    /// The project's events (DEC-0090, DEC-0106), answered by its server.
     #[command(subcommand)]
     Events(EventsCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
@@ -310,8 +310,6 @@ pub enum EventsCommand {
         #[arg(value_name = "VIEW | SQL")]
         target: String,
     },
-    /// Run the sources of sources.toml and send what they read to the project's server.
-    Ingest,
 }
 
 #[derive(Debug, Subcommand)]
@@ -442,7 +440,7 @@ impl Command {
             },
             // The warehouse is outside the store and the repository.
             Command::Events(command) => match command {
-                EventsCommand::Query { .. } | EventsCommand::Ingest => false,
+                EventsCommand::Query { .. } => false,
             },
             Command::Report(_) => false,
             Command::Check(command) => match command {
@@ -543,7 +541,7 @@ impl Command {
                 RulesCommand::Check => true,
             },
             Command::Events(command) => match command {
-                EventsCommand::Query { .. } | EventsCommand::Ingest => true,
+                EventsCommand::Query { .. } => true,
             },
             // Friction is the steward's to report too.
             Command::Report(_) => true,
