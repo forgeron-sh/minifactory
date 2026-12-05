@@ -78,10 +78,6 @@ fn when(flag: &str, text: &str) -> Result<Timestamp, Failure> {
     Ok(at)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one argument for each field of the record"
-)]
 pub fn new(
     title: &str,
     why: &str,
