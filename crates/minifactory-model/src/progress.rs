@@ -16,11 +16,12 @@ use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
     DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
-    QuestionId, SessionId, WorkItemId,
+    QuestionId, ResearchId, SessionId, WorkItemId,
 };
 use crate::initiative::InitiativeStatus;
 use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
+use crate::research::ResearchError;
 use crate::role::Role;
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
@@ -422,6 +423,11 @@ pub enum Refusal {
         note: EntityId,
         at: Timestamp,
         written: Timestamp,
+    },
+    #[error("{research}: {error}")]
+    ResearchRefused {
+        research: ResearchId,
+        error: ResearchError,
     },
     #[error("{note} is already at the project scope")]
     NoteAlreadyProject { note: EntityId },
