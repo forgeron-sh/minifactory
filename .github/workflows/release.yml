@@ -1,0 +1,124 @@
+name: Release
+
+# A published release gets the binaries and the image. A pull request that touches the
+# release files, or a manual run, does the same build as a dry run: nothing is attached
+# and nothing is pushed.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "deploy/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: amd64
+          - target: aarch64-unknown-linux-musl
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Install the cross toolchain
+        # ring and SQLite are C: zig is the C compiler for both musl targets, so no
+        # per-architecture gcc is needed.
+        run: |
+          rustup target add ${{ matrix.target }}
+          python3 -m pip install --quiet ziglang cargo-zigbuild
+      - name: Build
+        run: cargo zigbuild --release --locked -p minifactory-server --target ${{ matrix.target }}
+      - name: Check that the binary is static
+        run: |
+          bin=target/${{ matrix.target }}/release/minifactory-server
+          file "$bin" | tee /dev/stderr | grep -E 'statically linked|static-pie linked'
+      - name: Name the artifacts
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/minifactory-server dist/minifactory-server-${{ matrix.arch }}
+          tar -C target/${{ matrix.target }}/release -czf dist/minifactory-server-${{ matrix.target }}.tar.gz minifactory-server
+          (cd dist && sha256sum minifactory-server-${{ matrix.target }}.tar.gz > minifactory-server-${{ matrix.target }}.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  image:
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: dist
+          merge-multiple: true
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to the registry
+        if: github.event_name == 'release'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/minifactory-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' }}
+            type=sha
+      - name: Build (and push on a release)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'release' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  attach:
+    if: github.event_name == 'release'
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: dist
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.tar.gz dist/*.sha256 --repo "${{ github.repository }}" --clobber

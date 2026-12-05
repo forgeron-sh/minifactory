@@ -15,16 +15,18 @@ minifactory --version        # minifactory 0.1.0
 
 Minifactory keeps its state on a server (DEC-0109): a Minifactory server holds every project's records, drives and logs, and the CLI reads and writes them with the token of the person or session that runs it. Git keeps only the code.
 
+This is the setup for one person on one machine. For a server your team shares, with TLS, backups and a release binary or image, follow [self-hosting.md](self-hosting.md).
+
 Start a server on loopback, create a project and a human token, then connect the repository:
 
 ```sh
 minifactory-server init ./factory          # prints the owner token, once
 minifactory-server --data ./factory serve &   # listens on 127.0.0.1 as server.toml says
 minifactory-server --data ./factory project create demo
-minifactory-server --data ./factory token mint --kind human --name me --projects demo   # prints a token, once
+minifactory-server --data ./factory token mint --kind human --name me --project demo   # prints a token, once
 cd demo                                    # a git repository with at least one commit
-minifactory project add http://127.0.0.1:8080/p/demo
 minifactory login http://127.0.0.1:8080  # reads the token on stdin, checks it, keeps it in the system keyring
+minifactory project add http://127.0.0.1:8080/p/demo
 minifactory init
 ```
 
