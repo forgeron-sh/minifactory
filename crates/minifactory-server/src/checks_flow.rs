@@ -433,11 +433,10 @@ async fn rewrite_text(
     blocking(move || backend.update_change(&repository, &change, &text)).await
 }
 
-/// The source of the events of the host's checks (DEC-0106): not a `minifactory://`
-/// source, so its types need no entry in the registry of the events the CLI writes.
+/// The source of the events of the host's checks (DEC-0106). Their types are registered
+/// with schemas (DEC-0090) even though the source is not a `minifactory://` one.
 const CHECKS_SOURCE: &str = "checks://server";
-const RUN_EVENT: &str = "dev.minifactory.checks.run.v1";
-const JOB_EVENT: &str = "dev.minifactory.checks.job.v1";
+use minifactory_model::event::registry::{CHECKS_JOB as JOB_EVENT, CHECKS_RUN as RUN_EVENT};
 
 /// One event for each run and one for each of its jobs, as the warehouse sees them. A run
 /// is recorded on the mission once per change of its state, and so are these.
