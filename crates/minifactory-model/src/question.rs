@@ -98,7 +98,7 @@ pub enum Route {
 const fn routed_role(scope: &NoteScope) -> Option<Role> {
     match scope {
         NoteScope::Mission(_) => Some(Role::Author),
-        NoteScope::Initiative(_) | NoteScope::Project => None,
+        NoteScope::Delivery(_) | NoteScope::Project => None,
     }
 }
 
@@ -106,13 +106,13 @@ const fn routed_role(scope: &NoteScope) -> Option<Role> {
 pub struct Question {
     pub id: QuestionId,
     /// Its scope when it is a mission's. A question stored before DEC-0049 always has one;
-    /// none with no initiative either is the project.
+    /// none with no delivery either is the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<MissionId>,
-    /// Its scope when it is an initiative's (DEC-0048): never beside a mission. Questions
+    /// Its scope when it is an delivery's (DEC-0048): never beside a mission. Questions
     /// stored before this field read back with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<DeliveryId>,
+    pub delivery: Option<DeliveryId>,
     /// The session that asked; none for the human.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -170,15 +170,15 @@ pub enum QuestionError {
     #[error(transparent)]
     Note(#[from] NoteError),
     #[error(
-        "only an agent's question at its own mission can block: a human, the project scope or an initiative has no role to stop"
+        "only an agent's question at its own mission can block: a human, the project scope or an delivery has no role to stop"
     )]
     CannotBlock,
     #[error("the steward asks only at the project scope, not blocking, not at {scope} (DEC-0051)")]
     StewardScope { scope: String },
-    #[error("a question holds both {mission} and {initiative}: it has one scope")]
+    #[error("a question holds both {mission} and {delivery}: it has one scope")]
     TwoScopes {
         mission: MissionId,
-        initiative: DeliveryId,
+        delivery: DeliveryId,
     },
     #[error("only a question that does not block states an assumption: a blocking one waits")]
     BlockingAssumption,
@@ -259,11 +259,8 @@ impl Question {
         Self::check_content(&self.text, &self.options)?;
         self.author().check()?;
         note::check_links(&self.links)?;
-        if let (Some(mission), Some(initiative)) = (self.mission, self.initiative) {
-            return Err(QuestionError::TwoScopes {
-                mission,
-                initiative,
-            });
+        if let (Some(mission), Some(delivery)) = (self.mission, self.delivery) {
+            return Err(QuestionError::TwoScopes { mission, delivery });
         }
         if self.blocking && (self.role.is_human() || self.mission.is_none()) {
             return Err(QuestionError::CannotBlock);
@@ -345,7 +342,7 @@ impl Question {
         Ok(Self {
             id,
             mission: Some(mission),
-            initiative: None,
+            delivery: None,
             session: Some(session),
             role,
             text,
@@ -363,7 +360,7 @@ impl Question {
     }
 
     /// Any question, as `author` asks it at `scope`, after every check of asking.
-    /// `place` is the mission of the author's session and its initiative, which only an
+    /// `place` is the mission of the author's session and its delivery, which only an
     /// agent has. Only an agent at a mission can block: DEC-0017 stops "the role on its mission".
     #[expect(
         clippy::too_many_arguments,
@@ -393,9 +390,9 @@ impl Question {
                         scope: mission.to_string(),
                     });
                 }
-                NoteScope::Initiative(initiative) => {
+                NoteScope::Delivery(delivery) => {
                     return Err(QuestionError::StewardScope {
-                        scope: initiative.to_string(),
+                        scope: delivery.to_string(),
                     });
                 }
             }
@@ -403,9 +400,9 @@ impl Question {
             note::check_scope(&author, place, &scope)?;
         }
         note::check_links(&links)?;
-        let (mission, initiative) = match scope {
+        let (mission, delivery) = match scope {
             NoteScope::Mission(mission) => (Some(mission), None),
-            NoteScope::Initiative(initiative) => (None, Some(initiative)),
+            NoteScope::Delivery(delivery) => (None, Some(delivery)),
             NoteScope::Project => (None, None),
         };
         if blocking && (author.role.is_human() || mission.is_none()) {
@@ -414,7 +411,7 @@ impl Question {
         Ok(Self {
             id,
             mission,
-            initiative,
+            delivery,
             session: author.session,
             role: author.role,
             text,
@@ -453,7 +450,7 @@ impl Question {
         Ok(Self {
             id,
             mission: None,
-            initiative: None,
+            delivery: None,
             session: author.session,
             role: author.role,
             text,
@@ -470,11 +467,11 @@ impl Question {
         })
     }
 
-    /// Where it was asked: its mission, its initiative, or the project.
+    /// Where it was asked: its mission, its delivery, or the project.
     pub fn scope(&self) -> NoteScope {
-        match (self.mission, self.initiative) {
+        match (self.mission, self.delivery) {
             (Some(mission), _) => NoteScope::Mission(mission),
-            (None, Some(initiative)) => NoteScope::Initiative(initiative),
+            (None, Some(delivery)) => NoteScope::Delivery(delivery),
             (None, None) => NoteScope::Project,
         }
     }

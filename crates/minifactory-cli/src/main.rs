@@ -230,7 +230,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative,
+                delivery,
                 session,
             } => drive::create(
                 &name,
@@ -238,7 +238,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative.as_deref(),
+                delivery.as_deref(),
                 session.as_deref(),
             ),
             DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
@@ -332,7 +332,7 @@ fn command_words() -> String {
 fn steward_refusal(command: &str) -> Failure {
     Failure::new(
         format!("cannot run minifactory {command} as agent:steward"),
-        "the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)",
+        "the steward writes only draft deliveries and non-blocking questions at the project (DEC-0051)",
         Some(format!(
             "the human runs minifactory {command}, or the role that owns it does"
         )),

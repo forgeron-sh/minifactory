@@ -196,7 +196,7 @@ pub fn list(
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Delivery => listed_rows::<Delivery>(&store, filters, |_| None)?,
-        EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
+        EntityKind::Initiative => listed_rows::<Delivery>(&store, filters, |_| None)?,
         EntityKind::Ticket => listed_rows::<minifactory_model::Ticket>(&store, filters, |_| None)?,
         EntityKind::Product => {
             listed_rows::<minifactory_model::product::Product>(&store, filters, |_| None)?
@@ -452,8 +452,8 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     );
     links.extend(
         mission
-            .initiative
-            .map(|id| link::<Delivery>(store, "initiative", id)),
+            .delivery
+            .map(|id| link::<Delivery>(store, "delivery", id)),
     );
     // The notes a rule proposed the mission for, by their type (DEC-0050).
     links.extend(
@@ -465,20 +465,20 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     Ok(links)
 }
 
-/// The missions of `missions` that name the initiative, in their order: what `show` of an
-/// initiative lists, and what the view counts for its progress.
+/// The missions of `missions` that name the delivery, in their order: what `show` of an
+/// delivery lists, and what the view counts for its progress.
 pub(crate) fn missions_of<'a>(
     missions: impl IntoIterator<Item = &'a MissionSnapshot>,
-    initiative: DeliveryId,
+    delivery: DeliveryId,
 ) -> Vec<&'a MissionSnapshot> {
     missions
         .into_iter()
-        .filter(|mission| mission.mission.initiative == Some(initiative))
+        .filter(|mission| mission.mission.delivery == Some(delivery))
         .collect()
 }
 
-/// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), its drives, then
+/// The missions that name an delivery, in identifier order, read from the missions (the
+/// delivery holds no list, DEC-0048), its drives, then
 /// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Failure> {
@@ -489,11 +489,11 @@ fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Fa
             relation: "mission",
             row: Row::of(mission),
         });
-    // Then each drive of scope initiative that names it, in identifier order (DEC-0048).
+    // Then each drive of scope delivery that names it, in identifier order (DEC-0048).
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     let drives = snapshots
         .iter()
-        .filter(|drive| drive.scope == Scope::Initiative && drive.initiative == Some(snapshot.id))
+        .filter(|drive| drive.scope == Scope::Delivery && drive.delivery == Some(snapshot.id))
         .map(|drive| Link {
             relation: "drive",
             row: Row::of(drive),
@@ -502,7 +502,7 @@ fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Fa
     // Then its live notes and open questions, in the order of `notes` (DEC-0048).
     let notes = crate::notes::live_at(
         store,
-        minifactory_model::note::NoteScope::Initiative(snapshot.id),
+        minifactory_model::note::NoteScope::Delivery(snapshot.id),
     )?
     .iter()
     .map(|entry| {

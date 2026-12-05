@@ -570,7 +570,7 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     // says where the question is asked.
     let mission = match question.scope() {
         NoteScope::Mission(mission) => json!(mission.to_string()),
-        NoteScope::Project | NoteScope::Initiative(_) => Value::Null,
+        NoteScope::Project | NoteScope::Delivery(_) => Value::Null,
     };
     fields.insert("mission".to_owned(), mission);
     fields.insert(
