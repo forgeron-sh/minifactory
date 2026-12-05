@@ -54,10 +54,11 @@ use minifactory_protocol::{SyncGroup, TokenKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
+use super::super::Live;
 use super::super::act::Act;
 use super::super::app::App;
 use super::super::draw::draw;
-use super::super::live::{Link, Live};
+use super::super::live::Link;
 use super::super::look::Look;
 use super::super::model::{Snapshot, read};
 use super::super::pages::Page;
