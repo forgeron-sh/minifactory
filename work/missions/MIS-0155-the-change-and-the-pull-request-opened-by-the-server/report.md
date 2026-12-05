@@ -27,6 +27,10 @@ None of DEC-0093's code is removed here: the local merge and the reviewer's reru
 - The model's own tests: `flow::tests` (the four transitions, refusals, hold and abandon from the new states) and `change::tests` (title, body, rounds kept).
 - Gates run here: `cargo fmt` on the touched crates, `cargo test -p minifactory-model -p minifactory-server -p minifactory-store -p minifactory-cli` (the warehouse and events tests need `duckdb` on PATH). Clippy and the full workspace suite are left to CI.
 
+## Review
+
+One fresh pass found no blocker. Fixed: the server alone writes `ChangeOpened`, `ChecksPassed` and `HumanRequested` (the writer refuses them from any other token, test `a_client_token_cannot_open_a_change_or_pass_the_checks`). Known and left to later slices: a mission in review whose branch was not pushed makes the host refuse the change, which is said on stderr and retried at the next write (the coder's push closes this); checks read at most 100 runs; the change id is read from the mission's log, not stored in its snapshot.
+
 ## Not proven here
 
 The real App is not exercised: no test calls GitHub, and the manual run on a scratch repository is still to do before MIS-0156 starts relying on it. The coder's report is not on the server yet, so the body's tickets and product delta read "None" until the coder's push carries it.

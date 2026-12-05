@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use minifactory_model::{
-    Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
+    Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, MissionEvent, Role, SessionId,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, Command, Create, CreateWithDrive, Definition,
@@ -21,6 +21,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::blobs::Blobs;
 use crate::judge::{self, JudgeError};
+
+/// The token id of the server's own writes: tokens minted for clients are `tok_...`.
+pub const FLOW_TOKEN: &str = "server";
 
 /// How many jobs wait for a project's writer before a sender waits too.
 const QUEUE: usize = 256;
@@ -702,6 +705,22 @@ impl State<'_> {
                     expected: version.sequence,
                     current,
                 });
+            }
+        }
+        // The host's side of the flow is the server's own: a minted token is `tok_...`, so
+        // no client can carry the server's id, and a coder cannot skip the checks.
+        if self.caller.token != FLOW_TOKEN {
+            for change in group.changes.changes() {
+                if let Change::Mission(
+                    MissionEvent::ChangeOpened { .. }
+                    | MissionEvent::ChecksPassed { .. }
+                    | MissionEvent::HumanRequested { .. },
+                ) = change
+                {
+                    return Err(Refusal::forbidden(
+                        "a change is opened and its checks read by the server alone (DEC-0064)",
+                    ));
+                }
             }
         }
         let records = judge::group(&board, &group.changes, group.actor).map_err(refused)?;

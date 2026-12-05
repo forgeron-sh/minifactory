@@ -20,10 +20,7 @@ use tokio::task::JoinHandle;
 
 use crate::code::{CodeBackend, CodeError, OpenChange};
 use crate::project::Project;
-use crate::writer::{Caller, Done, Work};
-
-/// The token id the flow's own writes carry.
-const FLOW_TOKEN: &str = "server";
+use crate::writer::{Caller, Done, FLOW_TOKEN, Work};
 
 #[derive(Debug, Error)]
 pub enum FlowError {

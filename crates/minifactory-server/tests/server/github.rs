@@ -522,3 +522,22 @@ fn a_key_that_is_not_an_rsa_key_is_refused_with_one_line() {
     );
     assert!(matches!(err, Err(CodeError::Credentials { .. })));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_token_cannot_open_a_change_or_pass_the_checks() {
+    let opened = in_review().await;
+    let work = Work::Command(Command::Group(GroupWrite {
+        actor: minifactory_model::Role::Coder,
+        mission: mis(1),
+        changes: minifactory_model::Group::new(vec![minifactory_model::Change::Mission(
+            MissionEvent::ChangeOpened {
+                mission: mis(1),
+                change: ChangeId::new("1").unwrap(),
+            },
+        )]),
+        read: Vec::new(),
+    }));
+    let refused = opened.project.write(human(), work).await.unwrap_err();
+    assert!(refused.to_string().contains("server alone"), "{refused}");
+    assert_eq!(state(&opened.project).await, MissionState::Review);
+}
