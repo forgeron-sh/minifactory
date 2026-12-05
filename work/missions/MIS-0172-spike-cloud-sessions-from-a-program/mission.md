@@ -1,28 +1,20 @@
 +++
 id = "MIS-0172"
 title = "Spike: can a program start a Claude Code cloud session the project may rely on, with go or no-go"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0103", "DEC-0104", "DEC-0010", "DEC-0092"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0105-one-protocol-crate-one-websocket-and-the-sync-engine.md",
+  "work/plan.md",
   "work/decisions/DEC-0103-a-machine-declares-its-projects-their-priority-and-its-runners.md",
+  "work/decisions/DEC-0104-the-factory-server-is-a-self-hosted-rust-binary.md",
   "work/decisions/DEC-0010-human-gates-have-one-actor.md",
 ]
 touches = [
-  "crates/minifactory-server/**",
-  "crates/minifactory-protocol/**",
   "work/spikes/2026-12/**",
-  "crates/minifactory-cli/src/runner.rs",
-  "crates/minifactory-cli/src/runner/**",
-  "crates/minifactory-cli/src/machine.rs",
-  "crates/minifactory-cli/src/machine/**",
-  "crates/minifactory-cli/tests/**",
-  "docs/getting-started.md",
-  "docs/self-hosting.md",
-  "Cargo.lock",
+  "work/missions/MIS-0172-spike-cloud-sessions-from-a-program/**",
 ]
 drives = []
 +++
@@ -54,7 +46,7 @@ The feature as a whole, of which this slice does only its own milestones:
 ## Checklist
 
 - [ ] The spike report exists, names each way it found with its source link, gives the timings of the one tried end to end, and ends with go or no-go and its reason, shown by the file.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
+- [ ] The spike changes no code: the diff holds only the report, this mission and its `report.md`, shown by `git diff --stat origin/main`.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
@@ -74,3 +66,7 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
+
+## Refreshed on 2026-12-05
+
+Set `ready` against `main` at 376379ba. This slice writes the spike and nothing else: the MCP endpoint is MIS-0171 and the `cloud` pool kind MIS-0173, so the code touches, the `rmcp` note and the test made false belong to them. `touches` keeps only the spike's folder and this mission's. DEC-0105 is dropped from `context`, since the spike does not touch the protocol; DEC-0104 replaces it, for the job token a delegated session carries.
