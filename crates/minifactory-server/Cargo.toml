@@ -42,9 +42,9 @@ thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
 # Reads server.toml.
 toml.workspace = true
-# One DuckDB warehouse per project (DEC-0106), built from source with the server only: the
-# CLI links none. MIT.
-duckdb = { version = "1.20001.0", features = ["bundled"], optional = true }
+# The project's event warehouse (DEC-0106): the server is its only writer, and DuckDB runs
+# as the `duckdb` binary, as in MIS-0125 (the bundled library is a 16 minute clean build).
+minifactory-events = { path = "../minifactory-events" }
 
 [dev-dependencies]
 # The judge is compared with the git store on the same records.
@@ -57,8 +57,3 @@ ureq = { version = "3", default-features = false }
 # Apache-2.0.
 tungstenite = "0.28"
 
-[features]
-default = ["warehouse"]
-# The event warehouse. Off, the server builds without DuckDB, whose clean build is the
-# slowest part of this workspace.
-warehouse = ["dep:duckdb"]

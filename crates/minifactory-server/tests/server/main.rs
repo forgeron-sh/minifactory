@@ -16,7 +16,7 @@ mod mcp;
 mod sync;
 #[cfg(test)]
 mod tokens;
-#[cfg(all(test, feature = "warehouse"))]
+#[cfg(test)]
 mod warehouse;
 #[cfg(test)]
 mod writer;

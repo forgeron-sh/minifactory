@@ -57,7 +57,7 @@ jobs:
           has '^crates/minifactory-store/' && { store=true; cli=true; server=true; }
           has '^crates/minifactory-protocol/' && { protocol=true; server=true; }
           has '^crates/minifactory-server/' && server=true
-          has '^crates/minifactory-events/' && { events=true; cli=true; }
+          has '^crates/minifactory-events/' && { events=true; cli=true; server=true; }
           has '^crates/minifactory-cli/' && cli=true
           # DEC-0086 stage 2: a pull request from a claude/* branch that names a mission,
           # as claude/mis-0124-no-lanes, is checked against that mission.
@@ -89,7 +89,7 @@ jobs:
       # library took 16 minutes to build). The wheel on PyPI is DuckDB's own build of it;
       # it is downloaded, not installed, so no Python environment is touched.
       - name: Install the DuckDB command line
-        if: steps.scope.outputs.events == 'true' || steps.scope.outputs.cli == 'true'
+        if: steps.scope.outputs.events == 'true' || steps.scope.outputs.cli == 'true' || steps.scope.outputs.server == 'true'
         run: |
           dir="$RUNNER_TEMP/duckdb"
           python3 -m pip download --quiet --no-deps --only-binary=:all: duckdb-cli==2.0.1 -d "$dir"
@@ -124,18 +124,6 @@ jobs:
         if: steps.scope.outputs.protocol == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-protocol
-      # MIS-0174: the server builds DuckDB from source; its build time goes in the
-      # report, and the CLI must stay free of it.
-      - name: Build the server with DuckDB, timed
-        if: steps.scope.outputs.server == 'true' || steps.scope.outputs.cli == 'true'
-        timeout-minutes: 25
-        run: |
-          start=$SECONDS
-          timeout -k 15 1380 cargo test -p minifactory-server --no-run
-          echo "server build with DuckDB: $((SECONDS - start)) s"
-          if cargo tree -p minifactory-cli | grep -E 'duckdb|libduckdb'; then
-            echo "the CLI links DuckDB"; exit 1
-          fi
       # --nocapture: the timing of 1,000 appends is printed for the mission's report.
       - name: Test the server
         if: steps.scope.outputs.server == 'true'

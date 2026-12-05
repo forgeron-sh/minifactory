@@ -18,7 +18,6 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::blobs::{Blobs, DiskBlobs};
 use crate::db;
 use crate::error::ServerError;
-#[cfg(feature = "warehouse")]
 use crate::warehouse::Warehouse;
 use crate::writer::{Announced, Announcer, Caller, Done, Work, WriterHandle};
 use tokio::sync::broadcast;
@@ -83,7 +82,6 @@ pub struct Project {
     writer: WriterHandle,
     readers: Arc<Readers>,
     blobs: Arc<dyn Blobs>,
-    #[cfg(feature = "warehouse")]
     warehouse: Warehouse,
 }
 
@@ -112,7 +110,6 @@ impl Project {
         let blobs = dir.join(BLOBS);
         fs::create_dir_all(&blobs).map_err(ServerError::io(&blobs))?;
         db::open_writer(&dir.join(STATE), db::PROJECT).map(drop)?;
-        #[cfg(feature = "warehouse")]
         Warehouse::open(dir)?;
         Ok(())
     }
@@ -145,13 +142,11 @@ impl Project {
                 idle: Mutex::new(Vec::new()),
             }),
             blobs,
-            #[cfg(feature = "warehouse")]
             warehouse: Warehouse::open(dir)?,
         })
     }
 
     /// The project's event warehouse.
-    #[cfg(feature = "warehouse")]
     pub fn warehouse(&self) -> &Warehouse {
         &self.warehouse
     }

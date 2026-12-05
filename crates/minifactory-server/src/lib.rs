@@ -14,7 +14,6 @@ pub mod mcp;
 pub mod project;
 pub mod server;
 pub mod sync;
-#[cfg(feature = "warehouse")]
 pub mod warehouse;
 pub mod writer;
 

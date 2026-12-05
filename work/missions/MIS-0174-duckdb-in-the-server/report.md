@@ -2,27 +2,23 @@
 
 ## What was built
 
-`minifactory-server` links DuckDB through the `duckdb` crate (1.20001.0, `bundled`, MIT) behind a cargo feature `warehouse`, on by default. The CLI does not depend on it. The new `warehouse` module opens `<project>/warehouse/raw/` and `<project>/warehouse/warehouse.duckdb` with one `events` table keyed on `(source, id)`; `Warehouse::insert` skips events already held and returns how many were new, `count` reads the total. `Project::create` makes both, and `Project::open` opens them, so a project made before this change gets its warehouse on its next start. One connection behind a lock is the project's only warehouse writer, apart from the state's writer, so telemetry never delays a mission's write. The thread-per-project job queue of the state writer is left to MIS-0175, which is the first slice that writes in volume.
+Each project of `minifactory-server` has a warehouse under `<project>/warehouse/`, created by `Project::create` and opened by `Project::open` (so a project made before this change gets one on its next start). The server is its only writer: one `minifactory-events` `Writer` behind a lock, apart from the state's writer so telemetry never delays a mission's write. `Warehouse::append` validates and appends an event to the raw tier, `Warehouse::query` runs SQL against the `events` view, which already keeps one row per `(source, id)`, so a resent event is one event.
 
-The column holding the event time is `happened_at`: `at` is a reserved word in DuckDB.
+## A departure from the mission, and why
 
-## Build time
-
-Clean build of `minifactory-server` tests with DuckDB bundled, on a 4 core cloud session: 16 min 2 s (`cargo test -p minifactory-server`, includes every other dependency). That is over the 10 minute line of the mission, but the mission's rule is about the CI machine. CI gets a step, "Build the server with DuckDB, timed", that prints the server's build time and fails if `cargo tree -p minifactory-cli` lists DuckDB. The numbers of CI's clean and cached runs are in the pull request's checks, and the decision to keep bundled or to link a prebuilt `libduckdb` follows them: this report does not make it. A prebuilt library could not be tried here because GitHub release downloads are blocked in sessions.
+The mission and DEC-0106 ask for the `duckdb` crate, with a prebuilt `libduckdb` if the clean build passes 10 minutes. The crate was built first: a clean build of the server's tests took 16 min 2 s on 4 cores, and every slice's CI would pay it. The coordinator chose DEC-0106's last fallback instead, the `duckdb` binary on `PATH`, as `minifactory-events` runs it since MIS-0125. So the server links no DuckDB library, adds no dependency beyond `minifactory-events`, and `Cargo.lock` gains no package. CI installs the binary for the server's tests too. The `warehouse.duckdb` file of the mission is not written: the binary reads the raw files into an in-memory database on each call, and DEC-0106 says the database can always be rebuilt from the raw tier.
 
 ## Checklist
 
-- `cargo tree -p minifactory-cli | grep -ci duckdb` prints `0`; CI repeats it and fails otherwise.
-- Local gates, as the project asks: `cargo fmt` and `cargo test -p minifactory-server` (38 passed, including the four in `tests/server/warehouse.rs`). Clippy and the workspace tests are left to CI.
-- The mission lists no test of the local engine that this slice makes false: the client side engine stays until MIS-0176.
+- Build time: the bundled build above (16 min 2 s clean, local) is the figure that decided the change; with the binary the server's build is unchanged.
+- The CLI does not link DuckDB: it never did, and it still depends on none (`cargo tree` lists no `duckdb` crate anywhere in the workspace).
+- Local gates: `cargo fmt` and `cargo test -p minifactory-server` (52 passed, with the binary 2.0.1 from the PyPI wheel). Clippy and the workspace tests are left to CI.
 
 ## Tests
 
-- `warehouse::a_project_is_created_with_its_raw_tier_and_its_database`
+- `warehouse::a_project_is_created_with_its_raw_tier`
 - `warehouse::an_event_sent_twice_is_held_once`
 - `warehouse::the_events_are_still_there_after_a_restart`
 - `warehouse::a_project_made_before_the_warehouse_gets_one_when_opened`
 
-## Dependencies
-
-`duckdb` (MIT), with `libduckdb-sys` and its Arrow stack under it; all permissive, no change to `deny.toml` was needed as far as the licences in `Cargo.lock` go, but `cargo deny` is not run here or in CI.
+No test of the local engine is made false: the client side engine stays until MIS-0176.

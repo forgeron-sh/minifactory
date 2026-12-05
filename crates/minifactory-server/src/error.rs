@@ -30,9 +30,8 @@ pub enum ServerError {
         found: i64,
         expected: i64,
     },
-    /// DuckDB's error, as text: its type is not the server's to expose.
-    #[error("{}: {message}", .path.display())]
-    Warehouse { path: PathBuf, message: String },
+    #[error("the warehouse: {0}")]
+    Warehouse(#[from] minifactory_events::EventsError),
     #[error("{0}")]
     Refused(String),
 }
