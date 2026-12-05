@@ -1,7 +1,7 @@
 +++
 id = "MIS-0147"
 title = "Client: every CLI command reads and writes the factory's state on the project server through the protocol, project add and login, CLI tests against an in-process server, and the git-refs state code removed"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0109", "DEC-0104", "DEC-0105", "DEC-0108", "DEC-0013", "DEC-0030"]
@@ -82,5 +82,5 @@ Today every CLI command opens a `Store`, a git repository whose refs under `refs
 - Order inside milestone 2: move the tests of one command to the harness, then switch that command, so `cargo test` stays green at each commit.
 - The view reads the board through the client; it keeps its current refresh until MIS-0150.
 - Missions MIS-0126 and later write through this client and add their kinds to the protocol, not to the store.
-- This mission runs alone: it touches every command.
+- This mission runs alone: it touches every command. It lands in two pull requests on the coordinator's call (2026-12-05): the first holds milestone 1 and changes nothing the CLI does; the second holds milestones 2 and 3, since the switch of the commands cannot be cut.
 - Stop condition: if a command needs a state operation the protocol cannot express without a git type in its signature, stop and name it.

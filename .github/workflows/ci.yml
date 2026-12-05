@@ -171,5 +171,7 @@ jobs:
           RUSTFLAGS: -D warnings
         run: |
           rustup target add x86_64-pc-windows-gnu
-          # The server builds C (SQLite, ring) and runs on Linux; no Windows linker here.
+          # The client's TLS (ring) builds C for the target.
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          # The server builds C (SQLite) and runs on Linux; no Windows linker here.
           cargo check --workspace --exclude minifactory-server --target x86_64-pc-windows-gnu

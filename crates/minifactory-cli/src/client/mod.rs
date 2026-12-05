@@ -1,0 +1,458 @@
+//! The client of the project server (DEC-0105, DEC-0109): every read and write of the
+//! factory's state is a request to the server of the project, with the caller's token.
+//!
+//! Entities travel as the model's own serde types. The calls are generic over the
+//! model's `Stored` types and go through the protocol's JSON, which names each kind, so
+//! this module needs no table of kinds beside the protocol's.
+
+mod error;
+mod http;
+mod types;
+
+use std::collections::BTreeMap;
+
+use minifactory_model::stored::{Record, RecordOf, Stored};
+use minifactory_model::{
+    Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId,
+};
+use minifactory_protocol::{
+    Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, GroupWrite, Kind,
+    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId, Version, Versioned,
+    Written,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub use error::ClientError;
+pub use types::{BoardRead, Entry, Head, Logged};
+
+use http::Http;
+
+/// A project on a server, reached with one token.
+#[derive(Debug, Clone)]
+pub struct Client {
+    http: Http,
+    slug: String,
+}
+
+/// The wire name of a kind: the tag its definitions, events and snapshots carry.
+fn tag(kind: Kind) -> Result<String, ClientError> {
+    match serde_json::to_value(kind) {
+        Ok(Value::String(name)) => Ok(name),
+        Ok(_) | Err(_) => Err(ClientError::bad("a kind that does not serialize as a name")),
+    }
+}
+
+fn entity_id<I: NumberedId>(id: I) -> Result<EntityId, ClientError> {
+    id.to_string()
+        .parse()
+        .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+}
+
+fn kind_of<I: NumberedId>() -> Kind {
+    Kind::of(I::KIND)
+}
+
+/// The value under `key` of the JSON object `value`, or a refusal naming what is missing.
+fn field(value: &Value, key: &str) -> Result<Value, ClientError> {
+    value
+        .get(key)
+        .cloned()
+        .ok_or_else(|| ClientError::bad(format!("an answer without {key:?}")))
+}
+
+fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, ClientError> {
+    serde_json::from_value(value).map_err(|err| ClientError::bad(err.to_string()))
+}
+
+/// The snapshot of an entity answer, as the model's type `S`.
+fn snapshot<S: Stored>(entity: &minifactory_protocol::Entity) -> Result<S, ClientError> {
+    let value = serde_json::to_value(entity).map_err(|err| ClientError::bad(err.to_string()))?;
+    from_value(field(&value, "snapshot")?)
+}
+
+/// The record of a history entry, as the model's record of `S`.
+fn record<S: Stored>(
+    recorded: &minifactory_protocol::Recorded,
+) -> Result<RecordOf<S>, ClientError> {
+    let value = serde_json::to_value(recorded).map_err(|err| ClientError::bad(err.to_string()))?;
+    if let Some(created) = value.get("created") {
+        Ok(Record::Created(from_value(field(created, "definition")?)?))
+    } else if let Some(event) = value.get("event") {
+        Ok(Record::Event(from_value(field(event, "event")?)?))
+    } else {
+        Err(ClientError::bad(
+            "a record that is neither a creation nor an event",
+        ))
+    }
+}
+
+impl Client {
+    /// The project `slug` of the server at `url`, reached with `token`.
+    pub fn new(url: &str, slug: &str, token: &str) -> Result<Self, ClientError> {
+        Ok(Self {
+            http: Http::new(url, token)?,
+            slug: slug.to_owned(),
+        })
+    }
+
+    pub fn url(&self) -> &str {
+        self.http.url()
+    }
+
+    fn path(&self, rest: &str) -> String {
+        format!("/p/{}/{rest}", self.slug)
+    }
+
+    fn post<B: Serialize, T: DeserializeOwned>(
+        &self,
+        rest: &str,
+        body: &B,
+    ) -> Result<T, ClientError> {
+        let bytes = serde_json::to_vec(body).map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http.json(&self.path(rest), Some(bytes))
+    }
+
+    fn get<T: DeserializeOwned>(&self, rest: &str) -> Result<T, ClientError> {
+        self.http.json(&self.path(rest), None)
+    }
+
+    /// The last `syncId` of the project. It also tells whether the server speaks this
+    /// client's protocol and whether the token reaches the project.
+    pub fn sync_id(&self) -> Result<u64, ClientError> {
+        Ok(self.get::<SyncId>("sync_id")?.sync_id)
+    }
+
+    /// Hands out the next number of `I`'s kind.
+    pub fn allocate<I: NumberedId>(&self) -> Result<I, ClientError> {
+        let allocated: Allocated = self.post(
+            "allocate",
+            &Allocate {
+                kind: kind_of::<I>(),
+            },
+        )?;
+        allocated
+            .id
+            .to_string()
+            .parse()
+            .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+    }
+
+    /// The entity `id` and the sequence it was read at, `None` when it does not exist.
+    pub fn read<S: Stored>(&self, id: S::Id) -> Result<Option<Entry<S>>, ClientError> {
+        let found: Result<Versioned, ClientError> = self.get(&format!("entity/{id}"));
+        match found {
+            Ok(versioned) => Ok(Some(Entry {
+                head: Head::new(versioned.sequence),
+                snapshot: snapshot::<S>(&versioned.entity)?,
+            })),
+            Err(err) if err.is_not_found() => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Every entity of `S`'s kind, in identifier order.
+    pub fn read_all<S: Stored>(&self) -> Result<Vec<Entry<S>>, ClientError> {
+        let kind = tag(kind_of::<S::Id>())?;
+        let all: Vec<Versioned> = self.get(&format!("entities/{kind}"))?;
+        all.iter()
+            .map(|versioned| {
+                Ok(Entry {
+                    head: Head::new(versioned.sequence),
+                    snapshot: snapshot::<S>(&versioned.entity)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The identifiers of `I`'s kind, in order.
+    pub fn list<I: NumberedId>(&self) -> Result<Vec<I>, ClientError> {
+        let kind = tag(kind_of::<I>())?;
+        let all: Vec<Versioned> = self.get(&format!("entities/{kind}"))?;
+        all.iter()
+            .map(|versioned| {
+                versioned
+                    .entity
+                    .id()
+                    .to_string()
+                    .parse()
+                    .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+            })
+            .collect()
+    }
+
+    /// The sequence an entity is at, `None` when it does not exist.
+    pub fn head<I: NumberedId>(&self, id: I) -> Result<Option<Head>, ClientError> {
+        let found: Result<Versioned, ClientError> = self.get(&format!("entity/{id}"));
+        match found {
+            Ok(versioned) => Ok(Some(Head::new(versioned.sequence))),
+            Err(err) if err.is_not_found() => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Every record of an entity, oldest first, with who wrote it and when.
+    pub fn log<S: Stored>(&self, id: S::Id) -> Result<Vec<Logged<RecordOf<S>>>, ClientError> {
+        let logged: Vec<WireLogged> = self.get(&format!("history/{id}"))?;
+        logged
+            .into_iter()
+            .map(|entry| {
+                Ok(Logged {
+                    head: Head::new(entry.sequence),
+                    time: entry.time,
+                    actor: entry.actor,
+                    token: entry.token,
+                    record: record::<S>(&entry.record)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The records of an entity, oldest first.
+    pub fn history<S: Stored>(&self, id: S::Id) -> Result<Vec<RecordOf<S>>, ClientError> {
+        Ok(self
+            .log::<S>(id)?
+            .into_iter()
+            .map(|entry| entry.record)
+            .collect())
+    }
+
+    /// Writes a creation of `id`, under a number `allocate` handed out, or an event after
+    /// `head`. Returns the sequence written.
+    pub fn append<S: Stored>(
+        &self,
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+        actor: Role,
+    ) -> Result<Head, ClientError> {
+        let kind = tag(kind_of::<S::Id>())?;
+        let wrote: Written = match (head, record) {
+            (None, Record::Created(definition)) => self.post(
+                "create",
+                &json!({
+                    "actor": actor,
+                    "numbering": Numbering::Allocated,
+                    "definition": { "kind": kind, "definition": definition },
+                }),
+            )?,
+            (Some(head), Record::Event(event)) => self.post(
+                "append",
+                &json!({
+                    "actor": actor,
+                    "id": entity_id(id)?,
+                    "sequence": head.sequence(),
+                    "event": { "kind": kind, "event": event },
+                }),
+            )?,
+            (None, Record::Event(_)) => {
+                return Err(ClientError::bad("an event needs the head it follows"));
+            }
+            (Some(_), Record::Created(_)) => {
+                return Err(ClientError::bad("a creation follows no head"));
+            }
+        };
+        sequence_of(&wrote, entity_id(id)?)
+    }
+
+    /// The board of `mission`: the mission, the milestones its plan lists and its fix
+    /// items, each with the sequence it was read at.
+    pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, ClientError> {
+        let Some(found) = self.read::<MissionSnapshot>(mission)? else {
+            return Err(ClientError::not_found(format!("{mission} does not exist")));
+        };
+        let mut heads: BTreeMap<EntityId, Head> = BTreeMap::new();
+        heads.insert(EntityId::Mission(mission), found.head);
+        let mut milestones = Vec::new();
+        for id in &found.snapshot.mission.milestones {
+            // A listed milestone that does not exist is left out, so the plan check
+            // names it.
+            if let Some(entry) = self.read::<MilestoneSnapshot>(*id)? {
+                heads.insert(EntityId::Milestone(*id), entry.head);
+                milestones.push(entry.snapshot);
+            }
+        }
+        let mut fixes = Vec::new();
+        for entry in self.read_all::<minifactory_model::FixSnapshot>()? {
+            if entry.snapshot.item.mission == mission {
+                heads.insert(EntityId::Fix(entry.snapshot.item.id), entry.head);
+                fixes.push(entry.snapshot);
+            }
+        }
+        let board = Board::from_snapshots(found.snapshot, milestones, fixes)
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        Ok(BoardRead::new(board, heads))
+    }
+
+    /// Writes a group on the board it was decided on, all or none. A change of an entity
+    /// that moved since the board was read is refused. Returns the board as written.
+    pub fn write_group(
+        &self,
+        read: &BoardRead,
+        group: &Group,
+        actor: Role,
+    ) -> Result<BoardRead, ClientError> {
+        let versions: Vec<Version> = read
+            .heads()
+            .map(|(id, head)| Version {
+                id,
+                sequence: head.sequence(),
+            })
+            .collect();
+        let _: Written = self.post(
+            "group",
+            &GroupWrite {
+                actor,
+                mission: read.board().mission().mission.id,
+                changes: group.clone(),
+                read: versions,
+            },
+        )?;
+        self.read_board(read.board().mission().mission.id)
+    }
+
+    /// Creates a mission or a session with its drive, both or neither. Returns the
+    /// sequences written.
+    pub fn create_with_drive(
+        &self,
+        owner: minifactory_protocol::Definition,
+        drive: &Drive,
+        actor: Role,
+    ) -> Result<(Head, Head), ClientError> {
+        let owner_id = owner.id();
+        let wrote: Written = self.post(
+            "create_with_drive",
+            &CreateWithDrive {
+                actor,
+                definition: owner,
+                drive: drive.clone(),
+            },
+        )?;
+        Ok((
+            sequence_of(&wrote, owner_id)?,
+            sequence_of(&wrote, EntityId::Drive(drive.id))?,
+        ))
+    }
+
+    /// Activates the initiative read at `head` and, with `drive`, creates its drive.
+    pub fn activate_initiative(
+        &self,
+        id: InitiativeId,
+        head: Head,
+        drive: Option<&Drive>,
+        actor: Role,
+    ) -> Result<(Head, Option<Head>), ClientError> {
+        let wrote: Written = self.post(
+            "activate",
+            &Activate {
+                actor,
+                id,
+                sequence: head.sequence(),
+                drive: drive.cloned(),
+            },
+        )?;
+        let drive = drive
+            .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
+            .transpose()?;
+        Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+    }
+
+    /// Ends the session read at `head` and keeps `log` as its log, in one write.
+    pub fn end_session(
+        &self,
+        id: SessionId,
+        head: Head,
+        event: SessionEvent,
+        log: &[u8],
+        actor: Role,
+        log_actor: Role,
+    ) -> Result<Head, ClientError> {
+        let command = serde_json::to_vec(&EndSession {
+            actor,
+            id,
+            sequence: head.sequence(),
+            event,
+            log_actor,
+        })
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        let body = Bundle {
+            files: vec![
+                minifactory_protocol::BundleFile {
+                    path: "command".to_owned(),
+                    bytes: command,
+                },
+                minifactory_protocol::BundleFile {
+                    path: "log".to_owned(),
+                    bytes: log.to_vec(),
+                },
+            ],
+        }
+        .encode()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        let wrote: Written = self.http.json(&self.path("end_session"), Some(body))?;
+        sequence_of(&wrote, EntityId::Session(id))
+    }
+
+    /// The log kept for a session, `None` when it has none.
+    pub fn read_log(&self, id: SessionId) -> Result<Option<Vec<u8>>, ClientError> {
+        match self.http.bytes(&self.path(&format!("logs/{id}")), None) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.is_not_found() => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Appends `bytes` to the log of a session. Returns the log's size.
+    pub fn append_log(&self, id: SessionId, bytes: &[u8], actor: Role) -> Result<u64, ClientError> {
+        let answer: Value = self.http.json(
+            &self.path(&format!("logs/{id}?actor={actor}")),
+            Some(bytes.to_vec()),
+        )?;
+        answer
+            .get("bytes")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| ClientError::bad("an answer without the size of the log"))
+    }
+
+    /// The saves of a drive, oldest first.
+    pub fn drive_saves(&self, id: DriveId) -> Result<Vec<SaveInfo>, ClientError> {
+        self.get(&format!("drives/{id}/saves"))
+    }
+
+    /// The files of save number `save` of a drive.
+    pub fn drive_files(&self, id: DriveId, save: u64) -> Result<Bundle, ClientError> {
+        let bytes = self
+            .http
+            .bytes(&self.path(&format!("drives/{id}/saves/{save}")), None)?;
+        Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
+    }
+
+    /// Saves `files` as the next save of a drive, written as `actor`.
+    pub fn save_drive(
+        &self,
+        id: DriveId,
+        files: &Bundle,
+        actor: Role,
+    ) -> Result<SaveInfo, ClientError> {
+        let body = files
+            .encode()
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        let saved: WireSaved = self.http.json(
+            &self.path(&format!("drives/{id}/saves?actor={actor}")),
+            Some(body),
+        )?;
+        Ok(saved.save)
+    }
+}
+
+/// The sequence an entity was written at in `wrote`.
+fn sequence_of(wrote: &Written, id: EntityId) -> Result<Head, ClientError> {
+    wrote
+        .entities
+        .iter()
+        .find(|versioned| versioned.entity.id() == id)
+        .map(|versioned| Head::new(versioned.sequence))
+        .ok_or_else(|| ClientError::bad(format!("an answer that does not name {id}")))
+}

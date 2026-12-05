@@ -70,6 +70,9 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/append", post(append))
         .route("/p/{slug}/group", post(group))
         .route("/p/{slug}/allocate", post(allocate))
+        .route("/p/{slug}/create_with_drive", post(create_with_drive))
+        .route("/p/{slug}/activate", post(activate))
+        .route("/p/{slug}/end_session", post(end_session))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
@@ -257,6 +260,65 @@ async fn allocate(
     bytes: Bytes,
 ) -> Answer {
     command(server, headers, slug, bytes, Command::Allocate).await
+}
+
+async fn create_with_drive(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::CreateWithDrive).await
+}
+
+async fn activate(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::Activate).await
+}
+
+/// The end of a session: a bundle of two files, `command` (the JSON of
+/// [`minifactory_protocol::EndSession`]) and `log`, the session's log, empty for none.
+async fn end_session(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+    let mut command = None;
+    let mut log = Vec::new();
+    let mut seen = Vec::new();
+    for file in bundle.files {
+        if seen.contains(&file.path) {
+            return Err(Refusal::bad_request(format!("{:?} is given twice", file.path)).into());
+        }
+        seen.push(file.path.clone());
+        match file.path.as_str() {
+            "command" => {
+                command = Some(
+                    serde_json::from_slice(&file.bytes)
+                        .map_err(|err| Refusal::bad_request(format!("the command: {err}")))?,
+                );
+            }
+            "log" => log = file.bytes,
+            other => {
+                return Err(
+                    Refusal::bad_request(format!("{other:?} is no part of this write")).into(),
+                );
+            }
+        }
+    }
+    let command = command.ok_or_else(|| Refusal::bad_request("the bundle holds no command"))?;
+    Ok(done(
+        project
+            .write(caller, Work::EndSession { command, log })
+            .await?,
+    ))
 }
 
 async fn entity(

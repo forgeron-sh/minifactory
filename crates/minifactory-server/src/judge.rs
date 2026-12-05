@@ -270,3 +270,67 @@ fn step<S: Snapshot>(id: EntityId, current: &S, event: &S::Event) -> Result<S, J
         .map_err(|issue| JudgeError::Invalid { id, issue })?;
     Ok(after)
 }
+
+/// Whether `drive` is the one the model makes for the mission or session `owner` creates
+/// with it, as the git store checks it.
+pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> {
+    match owner {
+        Definition::Mission(mission) => {
+            if mission.drive != Some(drive.id) {
+                return Err(JudgeError::Wrong {
+                    id: EntityId::Mission(mission.id),
+                    reason: "the mission does not name the drive created with it as its own",
+                });
+            }
+            if *drive != Drive::for_mission(drive.id, mission.id) {
+                return Err(JudgeError::Wrong {
+                    id: EntityId::Drive(drive.id),
+                    reason: "the drive created with a mission is the one Drive::for_mission makes for it",
+                });
+            }
+        }
+        Definition::Session(session) => {
+            if *drive
+                != Drive::for_session(drive.id, session.id.to_string(), session.id, session.role)
+            {
+                return Err(JudgeError::Wrong {
+                    id: EntityId::Drive(drive.id),
+                    reason: "the drive created with a session is the one Drive::for_session makes for it",
+                });
+            }
+        }
+        Definition::Milestone(_)
+        | Definition::Fix(_)
+        | Definition::Decision(_)
+        | Definition::Drive(_)
+        | Definition::Question(_)
+        | Definition::Debt(_)
+        | Definition::Defect(_)
+        | Definition::Risk(_)
+        | Definition::Note(_)
+        | Definition::Trap(_)
+        | Definition::Alert(_)
+        | Definition::Initiative(_) => {
+            return Err(JudgeError::Wrong {
+                id: owner.id(),
+                reason: "only a mission or a session is created with a drive",
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Whether `drive` is the one the model makes for initiative `initiative`.
+pub fn initiative_drive(
+    initiative: minifactory_model::InitiativeId,
+    drive: &Drive,
+) -> Result<(), JudgeError> {
+    if *drive == Drive::for_initiative(drive.id, initiative) {
+        Ok(())
+    } else {
+        Err(JudgeError::Wrong {
+            id: EntityId::Drive(drive.id),
+            reason: "the drive created with an initiative is the one Drive::for_initiative makes for it",
+        })
+    }
+}

@@ -12,8 +12,9 @@ use minifactory_model::{
     Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
 };
 use minifactory_protocol::{
-    Allocate, Allocated, Append, Bundle, Command, Create, Delta, Entity, GroupWrite, Kind,
-    Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, Command, Create, CreateWithDrive, Definition,
+    Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo,
+    Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -58,6 +59,11 @@ pub enum Work {
         session: SessionId,
         actor: Role,
         bytes: Vec<u8>,
+    },
+    /// The end of a session and its log, kept together (DEC-0044). An empty log is none.
+    EndSession {
+        command: EndSession,
+        log: Vec<u8>,
     },
 }
 
@@ -142,7 +148,10 @@ impl WriterHandle {
                 while let Some(job) = receiver.blocking_recv() {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
-                        Work::Command(_) | Work::Save { .. } | Work::Log { .. } => None,
+                        Work::Command(_)
+                        | Work::Save { .. }
+                        | Work::Log { .. }
+                        | Work::EndSession { .. } => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -236,6 +245,11 @@ impl Writer {
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
             Work::Command(Command::Group(group)) => (written.group(group)?, None),
             Work::Command(Command::Allocate(allocate)) => (written.allocate(allocate)?, None),
+            Work::Command(Command::CreateWithDrive(create)) => {
+                (written.create_with_drive(create)?, None)
+            }
+            Work::Command(Command::Activate(activate)) => (written.activate(activate)?, None),
+            Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Save {
                 drive,
@@ -422,24 +436,35 @@ impl State<'_> {
             .map_err(sql)
     }
 
-    fn create(&self, create: Create) -> Result<Done, Refusal> {
-        gate(self.caller, create.actor)?;
-        let kind = create.definition.kind();
-        let definition = match create.numbering {
+    /// The definition a creation writes, under its number, and the snapshot it makes.
+    fn made(
+        &self,
+        definition: Definition,
+        numbering: Numbering,
+        actor: Role,
+    ) -> Result<(Definition, Entity), Refusal> {
+        let kind = definition.kind();
+        let definition = match numbering {
             Numbering::Next => {
                 let number = self.take_number(kind)?;
-                judge::numbered(create.definition, number)
+                judge::numbered(definition, number)
             }
             Numbering::Allocated => {
-                self.check_allocated(create.definition.id())?;
-                create.definition
+                self.check_allocated(definition.id())?;
+                definition
             }
         };
         let id = definition.id();
         if self.load(id)?.is_some() {
             return Err(Refusal::model(format!("{id} already exists")));
         }
-        let entity = judge::create(&definition, create.actor).map_err(refused)?;
+        let entity = judge::create(&definition, actor).map_err(refused)?;
+        Ok((definition, entity))
+    }
+
+    fn create(&self, create: Create) -> Result<Done, Refusal> {
+        gate(self.caller, create.actor)?;
+        let (definition, entity) = self.made(create.definition, create.numbering, create.actor)?;
         let sync_id = self.next_sync_id()?;
         self.put(
             sync_id,
@@ -455,6 +480,141 @@ impl State<'_> {
                 sequence: 1,
                 entity,
             }],
+        }))
+    }
+
+    /// Writes the creations in `made`, in order, under one `syncId`.
+    fn put_created(
+        &self,
+        made: Vec<(Definition, Entity)>,
+        actor: Role,
+        sync_id: u64,
+    ) -> Result<Vec<Versioned>, Refusal> {
+        let time = now();
+        let mut written = Vec::new();
+        for (definition, entity) in made {
+            self.put(
+                sync_id,
+                1,
+                &entity,
+                &Recorded::Created(definition),
+                actor,
+                time,
+            )?;
+            written.push(Versioned {
+                sequence: 1,
+                entity,
+            });
+        }
+        Ok(written)
+    }
+
+    fn create_with_drive(&self, create: CreateWithDrive) -> Result<Done, Refusal> {
+        gate(self.caller, create.actor)?;
+        judge::owned_drive(&create.definition, &create.drive).map_err(refused)?;
+        let owner = self.made(create.definition, Numbering::Allocated, create.actor)?;
+        let drive = self.made(
+            Definition::Drive(create.drive),
+            Numbering::Allocated,
+            create.actor,
+        )?;
+        let sync_id = self.next_sync_id()?;
+        let entities = self.put_created(vec![owner, drive], create.actor, sync_id)?;
+        Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    fn activate(&self, activate: Activate) -> Result<Done, Refusal> {
+        gate(self.caller, activate.actor)?;
+        if let Some(drive) = &activate.drive {
+            judge::initiative_drive(activate.id, drive).map_err(refused)?;
+        }
+        let id = EntityId::Initiative(activate.id);
+        let (sequence, current) = self
+            .load(id)?
+            .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
+        if sequence != activate.sequence {
+            return Err(Refusal::Moved {
+                id,
+                expected: activate.sequence,
+                current: sequence,
+            });
+        }
+        let event = Event::Initiative(minifactory_model::InitiativeEvent::Activated {
+            initiative: activate.id,
+        });
+        let activated = judge::append(&current, &event, activate.actor).map_err(refused)?;
+        let drive = activate
+            .drive
+            .map(|drive| {
+                self.made(
+                    Definition::Drive(drive),
+                    Numbering::Allocated,
+                    activate.actor,
+                )
+            })
+            .transpose()?;
+        let sync_id = self.next_sync_id()?;
+        let time = now();
+        let sequence = sequence.saturating_add(1);
+        self.put(
+            sync_id,
+            sequence,
+            &activated,
+            &Recorded::Event(event),
+            activate.actor,
+            time,
+        )?;
+        let mut entities = vec![Versioned {
+            sequence,
+            entity: activated,
+        }];
+        if let Some(drive) = drive {
+            entities.extend(self.put_created(vec![drive], activate.actor, sync_id)?);
+        }
+        Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    fn end_session(&self, end: EndSession, log: &[u8]) -> Result<Done, Refusal> {
+        gate(self.caller, end.actor)?;
+        gate(self.caller, end.log_actor)?;
+        let id = EntityId::Session(end.id);
+        if !matches!(end.event, minifactory_model::SessionEvent::Ended { .. }) {
+            return Err(Refusal::model(format!(
+                "{id}: only the end of a session is written with its log"
+            )));
+        }
+        let (sequence, current) = self
+            .load(id)?
+            .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
+        if sequence != end.sequence {
+            return Err(Refusal::Moved {
+                id,
+                expected: end.sequence,
+                current: sequence,
+            });
+        }
+        let event = Event::Session(end.event);
+        let entity = judge::append(&current, &event, end.actor).map_err(refused)?;
+        let sync_id = self.next_sync_id()?;
+        let sequence = sequence.saturating_add(1);
+        self.put(
+            sync_id,
+            sequence,
+            &entity,
+            &Recorded::Event(event),
+            end.actor,
+            now(),
+        )?;
+        // Last, so a refusal above leaves no log; a commit that fails after it leaves a
+        // log the next end of this session appends to.
+        if !log.is_empty() {
+            self.blobs
+                .append_log(end.id, log)
+                .map_err(|err| Refusal::internal(err.to_string()))?;
+        }
+        Ok(Done::Written(Written {
+            sync_id,
+            entities: vec![Versioned { sequence, entity }],
         }))
     }
 
@@ -612,6 +772,8 @@ impl State<'_> {
             Command::Create(create) => self.create(create)?,
             Command::Append(append) => self.append(append)?,
             Command::Group(group) => self.group(group)?,
+            Command::CreateWithDrive(create) => self.create_with_drive(create)?,
+            Command::Activate(activate) => self.activate(activate)?,
             Command::Allocate(_) => {
                 return Err(Refusal::bad_request(
                     "an allocation is not a mutation: send it over HTTP",
