@@ -1,7 +1,7 @@
 +++
 id = "MIS-0168"
 title = "Runners: `machine.toml`, its validation, named agents, `machine setup` and `machine show` without the server"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0103", "DEC-0102", "DEC-0104", "DEC-0013", "DEC-0097", "DEC-0045"]
@@ -17,20 +17,15 @@ context = [
 touches = [
   "crates/minifactory-cli/src/machine.rs",
   "crates/minifactory-cli/src/machine/**",
-  "crates/minifactory-cli/src/runner.rs",
-  "crates/minifactory-cli/src/runner/**",
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/help.rs",
-  "crates/minifactory-cli/src/view/settings.rs",
   "crates/minifactory-cli/tests/**",
   "crates/minifactory-cli/Cargo.toml",
+  "work/missions/MIS-0168-machine-toml-and-named-agents/report.md",
   "docs/getting-started.md",
-  "crates/minifactory-protocol/**",
-  "crates/minifactory-server/src/**",
-  "crates/minifactory-server/tests/**",
   "Cargo.lock",
 ]
 drives = []
@@ -57,14 +52,14 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Milestones
 
-1. **`machine.toml` and named agents, tests first.** The file of DEC-0103 in the user's configuration directory (DEC-0013): `name`, `[[project]]` with `url`, `priority` (1 to 100) and optional `pools`, `[[pool]]` with `name`, `kind`, `agent`, `models`, `slots`, `builds`. `agent.toml` gains named agents, `[agents.<name>]` with the keys a configuration has today (`command`, `resume`, `prompt`, `heartbeat_seconds`, `models`); its current top-level form stays valid as the agent named `default`. Every refusal names the key, the value and the expected form on one line. `machine setup` writes the file from answers; `machine show` prints it.
+1. **`machine.toml` and named agents, tests first.** The file of DEC-0103 in the user's configuration directory (DEC-0013): `name`, `[[project]]` with `url`, `priority` (1 to 100) and optional `pools`, `[[pool]]` with `name`, `kind`, `agent`, `models`, `slots`, `builds`. `agent.toml` gains named agents, `[agents.<name>]` with the keys a configuration has today (`command`, `resume`, `prompt`, `heartbeat_seconds`, `models`); its current top-level form stays valid as the agent named `default`. Every refusal names the key, the value and the expected form on one line. `machine setup` writes the file from answers read on stdin; `machine show` prints it. Free and busy slots need the server's records and come with MIS-0169/0170: here `show` prints the declared slots.
 
 ## Checklist
 
 - [ ] A pool of kind `cloud` is refused by name, and the message gives the spike report's path, `work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md`, shown by a unit test.
 - [ ] `machine.toml` with each of these refused with the key, value and expected form on one line: an unknown key, a priority of 0 or 101, a pool of kind `cloud` or `container`, a pool naming an agent absent from `agent.toml`, a project naming an unknown pool, shown by unit tests.
-- [ ] An `agent.toml` in today's top-level form still loads as the agent `default`, and `run` on a git-refs project behaves as before, shown by the existing run tests unchanged.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
+- [ ] An `agent.toml` in today's top-level form still loads as the agent `default`, and `[agents.<name>]` tables load as named agents, shown by unit tests and by the existing run tests unchanged.
+- [ ] `cargo fmt` and the tests of `minifactory-cli` pass locally; clippy and the full suite are left to CI (project gates), and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
