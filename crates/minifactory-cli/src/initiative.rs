@@ -147,7 +147,7 @@ fn gatherable(store: &Store, links: &[EntityId]) -> Result<(), Fault> {
                 refs.join(", ")
             ),
             Some(
-                "minifactory list initiatives shows why; minifactory sync may fetch it again"
+                "minifactory list initiatives shows why"
                     .to_owned(),
             ),
         )
@@ -331,7 +331,7 @@ fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
                 refs.join(", ")
             ),
             Some(
-                "minifactory list missions shows why; minifactory sync may fetch it again"
+                "minifactory list missions shows why"
                     .to_owned(),
             ),
         )

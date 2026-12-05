@@ -668,6 +668,25 @@ impl State<'_> {
             clean.actor,
             time,
         )?;
+        // A cleaned drive keeps no save: the rows go with the transaction, the files
+        // right after (a failed commit afterwards leaves rows without files, which a
+        // reader reports as a missing save rather than serving wrong content).
+        let kept: Vec<u64> = {
+            let mut statement = self
+                .tx
+                .prepare_cached("SELECT save FROM saves WHERE drive = ?1")
+                .map_err(sql)?;
+            let rows = statement
+                .query_map([clean.id.to_string()], |row| row.get(0))
+                .map_err(sql)?;
+            rows.collect::<Result<_, _>>().map_err(sql)?
+        };
+        self.tx
+            .execute("DELETE FROM saves WHERE drive = ?1", [clean.id.to_string()])
+            .map_err(sql)?;
+        for save in kept {
+            self.blobs.remove_save(clean.id, save).ok();
+        }
         Ok(Done::Written(Written {
             sync_id,
             entities: vec![Versioned {

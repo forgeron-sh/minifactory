@@ -1,6 +1,6 @@
 //! How the project is set up, as data: what the warning line under the project row is
 //! made of (DEC-0098). Every fact is read by
-//! the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page
+//! the code the commands use (`init`, `run --dry-run`, `rules check`), so the page
 //! and the commands cannot disagree. Pure of the screen, so it is tested without one.
 
 use std::path::Path;

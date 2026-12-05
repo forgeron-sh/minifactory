@@ -1037,8 +1037,11 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     let finished = row("MIS-0004", &done);
     assert_eq!(finished.state, "done");
     assert_eq!(finished.title, "Done one");
-    assert_eq!(finished.right.len(), 7, "{}", finished.right);
-    assert!(finished.right.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(
+        finished.right.chars().all(|c| c.is_ascii_digit()),
+        "{}",
+        finished.right
+    );
 }
 
 /// MIS-0001 in state `running` at round 0 with a coder session that ended (`session`

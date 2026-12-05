@@ -1,5 +1,5 @@
 //! `minifactory question`: an agent session asks the human, and the human answers
-//! (DEC-0017). Both write locally; `sync` sends them.
+//! (DEC-0017). Both are written to the project's server.
 
 use crate::state::Store;
 use anyhow::Result;

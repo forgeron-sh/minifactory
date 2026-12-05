@@ -31,45 +31,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-/// Makes the store of `f` fail to read: the object the ref of mission `id` points to is
-/// gone.
-pub(super) fn lose(f: &Fixture, id: &str) {
-    let dir = f.path();
-    let head = git(
-        dir,
-        &["rev-parse", &format!("refs/minifactory/missions/{id}")],
+/// Makes the project of `f` fail to read: its repository records a server nobody answers.
+pub(super) fn lose(f: &Fixture, _id: &str) {
+    git(
+        f.path(),
+        &["config", "minifactory.server", "http://127.0.0.1:1/p/demo"],
     );
-    let (fan, rest) = head.split_at(2);
-    let object = dir.join(".git").join("objects").join(fan).join(rest);
-    std::fs::remove_file(object).expect("a loose object");
 }
 
 fn corrupt(f: &Fixture) {
     f.mission("Lost", 1);
     lose(f, "MIS-0001");
-}
-
-/// A ref that holds no entity: `status` reports it as a stray.
-fn stray(f: &Fixture) {
-    let dir = f.path();
-    let tree = git(dir, &["mktree"]);
-    let commit = git(
-        dir,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit-tree",
-            &tree,
-            "-m",
-            "junk",
-        ],
-    );
-    git(
-        dir,
-        &["update-ref", "refs/minifactory/missions/junk", &commit],
-    );
 }
 
 fn counts(line: &Line) -> Counts {
@@ -225,19 +197,6 @@ fn a_missing_path_a_path_outside_a_repository_and_a_corrupt_store_are_unreadable
 }
 
 #[test]
-fn a_stray_ref_is_counted_and_shown() {
-    let f = Fixture::empty();
-    stray(&f);
-    let lines = read_all(&[project("stray", f.path())], f.now);
-    assert_eq!(counts(&lines[0]).strays, 1);
-    assert!(
-        lines[0].text().contains("  ! 1 strays  "),
-        "{}",
-        lines[0].text()
-    );
-}
-
-#[test]
 fn the_store_is_opened_again_at_each_reading() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("later");
@@ -250,6 +209,8 @@ fn the_store_is_opened_again_at_each_reading() {
         "not a repository yet"
     );
     git(&path, &["init", "-q"]);
+    let served = crate::support::Served::start("demo");
+    served.connect(&path, "demo");
     assert_eq!(
         counts(&read_all(&list, now)[0]),
         Counts {

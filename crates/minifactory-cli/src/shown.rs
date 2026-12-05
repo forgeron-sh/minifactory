@@ -644,10 +644,7 @@ pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
     Failure::new(
         format!("cannot read {id}"),
         "it does not exist in this repository",
-        Some(format!(
-            "{}, or minifactory sync to fetch it",
-            list_command(kind)
-        )),
+        Some(list_command(kind)),
     )
 }
 

@@ -359,7 +359,7 @@ fn the_activity_tab_lists_the_events_of_log_newest_first() {
             assert_eq!(event_id, id);
             // The sentences are checked in `ticket_facts_tests`: here, the time and the
             // 7-character commit of each event, newest first.
-            let head = &head[..7];
+            let head = &head[..head.len().min(7)];
             let found = lines
                 .iter()
                 .enumerate()

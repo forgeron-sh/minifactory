@@ -177,7 +177,8 @@ fn a_repository_without_init_shows_each_missing_piece_with_its_command() {
 fn a_bare_repository_shows_the_worktree_items_as_no_worktree_and_the_rest_as_read() {
     let dir = tempfile::tempdir().expect("tempdir");
     git(dir.path(), &["init", "-q", "--bare"]);
-    let store = Store::open(dir.path()).expect("opens");
+    let served = crate::support::Served::start("demo");
+    let store = served.connect(dir.path(), "demo");
     let config = tempfile::tempdir().expect("tempdir");
     let agent = config.path().join("agent.toml");
     let project = read(&store, Ok(&agent));

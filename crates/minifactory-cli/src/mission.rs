@@ -97,7 +97,7 @@ fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
         return Err(Fault::Stop(Failure::new(
             "cannot create the mission",
             format!("it names {id}, which does not exist"),
-            Some("minifactory list initiatives, or minifactory sync to fetch it".to_owned()),
+            Some("minifactory list initiatives".to_owned()),
         )));
     };
     match entry.snapshot.status {
@@ -189,7 +189,7 @@ pub fn new(path: &Path) -> Result<Output> {
             return Err(Failure::new(
                 &what,
                 format!("it decides {id}, which does not exist"),
-                Some("minifactory decision propose, or minifactory sync to fetch it".to_owned()),
+                Some("minifactory decision propose".to_owned()),
             )
             .into());
         }

@@ -475,7 +475,7 @@ fn the_activity_of_a_mission_is_in_sentences_newest_first_with_the_time_and_the_
             .iter()
             .enumerate()
             .skip(after)
-            .find(|(_, row)| row.contains(&format!("{sentence}  {time}  {}", &head[..7])))
+            .find(|(_, row)| row.contains(&format!("{sentence}  {time}  {}", &head[..head.len().min(7)])))
             .unwrap_or_else(|| panic!("{sentence} after row {after}:\n{screen}"));
         after = found.0 + 1;
     }

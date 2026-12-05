@@ -224,14 +224,16 @@ fn repo_name(f: &Fixture) -> String {
         .into_owned()
 }
 
+/// What the server of the project at `path` has written so far: its sync id moves with
+/// every write.
 fn refs(path: &Path) -> String {
-    let output = Command::new("git")
-        .args(["for-each-ref", "--format=%(refname) %(objectname)"])
-        .current_dir(path)
-        .output()
-        .expect("git");
-    assert!(output.status.success());
-    String::from_utf8(output.stdout).expect("utf8")
+    let store = crate::state::Store::open(path).expect("opens");
+    let id = store
+        .client()
+        .expect("a server")
+        .sync_id()
+        .expect("its sync id");
+    id.to_string()
 }
 
 fn line_with<'a>(screen: &'a str, needle: &str) -> &'a str {
@@ -554,7 +556,7 @@ fn every_act_key_pressed_in_an_opened_project_writes_nothing_anywhere() {
     let three = Three::new();
     let projects = three.projects();
     let before = (refs(three.alpha.path()), refs(three.beta.path()));
-    assert!(before.0.contains("refs/minifactory/"));
+    assert_ne!(before.0, "0");
     let mut keys = vec![key(KeyCode::Enter)];
     for _ in 0..4 {
         for _ in 0..8 {

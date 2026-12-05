@@ -1578,7 +1578,7 @@ mod tests {
         Event {
             id: "MIS-0001".to_owned(),
             logged: Logged {
-                head: "a".repeat(40).parse().unwrap(),
+                head: crate::state::Head::new(1),
                 at: Timestamp::from_unix_seconds(0),
                 record: json!({ "created": {} }),
                 actor,
@@ -1619,7 +1619,7 @@ mod tests {
     fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
         assert!(
-            line.ends_with(&format!("{} agent:reviewer", "a".repeat(40))),
+            line.ends_with("1 agent:reviewer"),
             "{line}"
         );
     }
