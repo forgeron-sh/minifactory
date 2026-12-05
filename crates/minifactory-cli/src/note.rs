@@ -527,6 +527,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Ticket(id) => present::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => present::<minifactory_model::product::Product>(store, id),
         EntityId::Research(id) => present::<minifactory_model::research::Research>(store, id),
+        EntityId::Bench(id) => present::<minifactory_model::bench::Bench>(store, id),
         EntityId::Architecture(id) => {
             present::<minifactory_model::architecture::Architecture>(store, id)
         }
@@ -852,6 +853,7 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Ticket(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
+        | EntityId::Bench(_)
         | EntityId::Architecture(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
@@ -903,6 +905,7 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
         | EntityId::Ticket(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
+        | EntityId::Bench(_)
         | EntityId::Architecture(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
@@ -935,6 +938,7 @@ pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<
         | EntityId::Ticket(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
+        | EntityId::Bench(_)
         | EntityId::Architecture(_) => Err(Failure::new(
             format!("cannot fix {id}"),
             "only a debt or a defect has the status fixed",

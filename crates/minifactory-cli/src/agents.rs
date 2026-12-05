@@ -75,6 +75,14 @@ pub fn run(check: bool, words: &[String]) -> Result<Output> {
     match rest {
         [flag] if flag == "--help" || flag == "-h" => Ok(help(agent)),
         [] => Ok(help(agent)),
+        [verb] if verb == "run" && agent.name == "bench" => Err(Failure::new(
+            "cannot run agents bench",
+            "it runs the next stage of one bench",
+            Some("minifactory agents bench run <BEN-ID>".to_owned()),
+        )
+        .usage_error()
+        .into()),
+        [verb, id] if verb == "run" && agent.name == "bench" => crate::bench::run_agent(id),
         [verb] if verb == "run" => run_agent(agent),
         [verb] if verb == "instructions" => instructions_of(agent),
         [verb] if verb == "status" => status(agent),
@@ -643,9 +651,14 @@ mod tests {
 
     #[test]
     fn a_factory_agent_without_a_skill_says_so() {
-        for name in ["inspection", "product", "bench"] {
+        for name in ["inspection", "product"] {
             assert!(run_failure(name).contains("has no skill yet"), "{name}");
         }
+    }
+
+    #[test]
+    fn the_bench_run_names_its_bench() {
+        assert!(run_failure("bench").contains("minifactory agents bench run <BEN-ID>"));
     }
 
     #[test]

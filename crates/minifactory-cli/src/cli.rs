@@ -200,6 +200,9 @@ pub enum Command {
     /// A question to the human, from an agent session or from the human (DEC-0017, DEC-0049); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
+    /// Pose a problem for a rational decision, read a bench or drop it (DEC-0075).
+    #[command(subcommand)]
+    Bench(BenchCommand),
     /// Write a note, or move its status (DEC-0046).
     #[command(subcommand)]
     Note(NoteCommand),
@@ -395,6 +398,10 @@ impl Command {
                 | DriveCommand::Caps { .. } => true,
                 DriveCommand::Status { .. } => false,
             },
+            Command::Bench(command) => match command {
+                BenchCommand::New { .. } | BenchCommand::Drop { .. } => true,
+                BenchCommand::List { .. } | BenchCommand::Show { .. } => false,
+            },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. }
                 | QuestionCommand::Answer { .. }
@@ -502,6 +509,13 @@ impl Command {
                 | DriveCommand::Clean { .. }
                 | DriveCommand::Caps { .. } => false,
                 DriveCommand::Status { .. } => true,
+            },
+            // The steward asks benches (DEC-0075) and reads them; dropping one is the asker's.
+            Command::Bench(command) => match command {
+                BenchCommand::New { .. }
+                | BenchCommand::List { .. }
+                | BenchCommand::Show { .. } => true,
+                BenchCommand::Drop { .. } => false,
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
@@ -712,6 +726,61 @@ pub enum NoteCommand {
     Close {
         #[arg(value_name = "ID")]
         id: String,
+    },
+}
+
+/// What a bench decides about.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum BenchKindArg {
+    Tech,
+    Product,
+    Process,
+}
+
+impl BenchKindArg {
+    pub const fn kind(self) -> minifactory_model::bench::BenchKind {
+        match self {
+            BenchKindArg::Tech => minifactory_model::bench::BenchKind::Tech,
+            BenchKindArg::Product => minifactory_model::bench::BenchKind::Product,
+            BenchKindArg::Process => minifactory_model::bench::BenchKind::Process,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BenchCommand {
+    /// Ask a bench: a problem for the `bench` agent to take through research, tries and a
+    /// workshop. The human, the product role or the steward asks.
+    New {
+        /// One line.
+        #[arg(value_name = "TITLE", allow_hyphen_values = true)]
+        title: String,
+        #[arg(long, value_enum)]
+        kind: BenchKindArg,
+        /// The problem, in a few lines.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        problem: String,
+        /// What it is for: a pitch, a mission or a feature.
+        #[arg(long = "for", value_name = "ID")]
+        serves: Option<String>,
+    },
+    /// List the benches.
+    List {
+        /// Keep only the benches in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show a bench with its stages, options, rounds and recommendation.
+    Show {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+    },
+    /// Give a bench up, with a reason.
+    Drop {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        reason: String,
     },
 }
 

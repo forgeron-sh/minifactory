@@ -69,6 +69,18 @@ impl Shown for minifactory_model::research::Research {
     }
 }
 
+impl Shown for minifactory_model::bench::Bench {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.state.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.problem)
+    }
+}
+
 impl Shown for minifactory_model::architecture::Architecture {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed("Architecture")
@@ -298,6 +310,7 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Ticket => "tickets",
         EntityKind::Product => "products",
         EntityKind::Research => "research",
+        EntityKind::Bench => "benches",
         EntityKind::Architecture => "architectures",
     }
 }
@@ -721,6 +734,7 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => format!("minifactory list {}", plural(kind)),
     }
 }

@@ -81,6 +81,7 @@ fn event_of(entry: Logged) -> Result<Event, String> {
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => None,
     };
     let (actor, role) = match entry.actor.as_deref() {
@@ -141,6 +142,7 @@ fn mission_of(entity: EntityId, record: &Value) -> Option<String> {
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => find_mission(record),
     }
 }

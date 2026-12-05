@@ -3,6 +3,7 @@
 
 mod actor;
 mod agents;
+mod bench;
 mod check;
 mod checkpoints;
 mod checks;
@@ -64,8 +65,8 @@ use minifactory_cli::state;
 
 use crate::actor::Actor;
 use crate::cli::{
-    CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
-    InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
+    BenchCommand, CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand,
+    FixCommand, InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
     ResearchCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
@@ -256,6 +257,17 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
+        },
+        Command::Bench(command) => match command {
+            BenchCommand::New {
+                title,
+                kind,
+                problem,
+                serves,
+            } => bench::new(&title, kind.kind(), &problem, serves.as_deref()),
+            BenchCommand::List { state } => bench::list(state.as_deref(), json),
+            BenchCommand::Show { id } => bench::show(&id),
+            BenchCommand::Drop { id, reason } => bench::drop(&id, &reason),
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask {

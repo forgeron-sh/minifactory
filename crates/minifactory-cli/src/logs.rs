@@ -139,6 +139,7 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
         | EntityId::Ticket(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
+        | EntityId::Bench(_)
         | EntityId::Architecture(_) => {
             let kind = shown::parse_any(id)?.kind();
             Err(Failure::new(

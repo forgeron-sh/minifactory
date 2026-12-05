@@ -53,7 +53,7 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         .into_iter()
         .map(Event::Delivery)
         .collect(),
-        Definition::Research(_) => Vec::new(),
+        Definition::Research(_) | Definition::Bench(_) => Vec::new(),
         Definition::StrategicInitiative(_) => vec![
             StrategicEvent::Planned {
                 initiative: sin(),
