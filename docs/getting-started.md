@@ -338,3 +338,11 @@ These commands are not in `minifactory --help`; each answers `--help` by name. `
 - `minifactory rules check` lists what each rule of `.minifactory/rules.toml` would do, and writes nothing.
 - `minifactory agents` writes `AGENTS.md` again, or `agents --check` says whether it is current.
 - `minifactory drive create`, `drive caps` and `drive clean` make a drive, set its caps, and delete the content of the drives whose mission, initiative or session is over.
+
+## 8. Claude over MCP
+
+A Minifactory server serves MCP at `/p/<slug>/mcp`, one tool per command and query of the protocol (`create`, `append`, `group`, `allocate`, `entity`, `entities`, `history`, `sync_id`). Each call is judged with the bearer token of the request, so a human token can accept a decision and a runner token cannot. Add it to Claude Code with a human token:
+
+```
+claude mcp add --transport http minifactory https://<server>/p/<slug>/mcp --header "Authorization: Bearer <token>"
+```
