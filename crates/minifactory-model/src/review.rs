@@ -12,6 +12,15 @@ use crate::id::MissionId;
 use crate::note::{Actor, Effort, Evidence, Priority, Severity};
 use crate::ticket::{Properties, Source};
 
+mod gate;
+mod pack;
+
+pub use gate::{DiffId, Gate, checks_passed, start};
+pub use pack::{
+    Caller, Claim, ClaimSource, ContextPack, Declined, MissionParts, PackError, PackInputs,
+    RuleDocument,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ReviewError {
     #[error("lines run from 1 and the first must not pass the last")]
@@ -365,5 +374,7 @@ pub fn needs_human(verified: &[(Outcome, Verification)]) -> bool {
         .any(|(outcome, check)| matches!(outcome, Outcome::Block) && check.needs_human)
 }
 
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod tests;
