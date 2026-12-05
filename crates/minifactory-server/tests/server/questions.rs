@@ -110,13 +110,20 @@ fn non_blocking() -> Entity {
 fn no_role_assumes_a_question_by_hand() {
     let entity = non_blocking();
     let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
-    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+        HUMAN,
+    ] {
         let error = judge::append(&entity, &event, role)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("human alone"), "{role}: {error}");
+        assert!(error.contains("policy alone"), "{role}: {error}");
     }
-    let Entity::Question(assumed) = judge::append(&entity, &event, HUMAN).unwrap() else {
+    let Entity::Question(assumed) = judge::append(&entity, &event, Role::Policy).unwrap() else {
         panic!("not a question");
     };
     assert_eq!(assumed.state(), QuestionState::Assumed);
@@ -126,7 +133,7 @@ fn no_role_assumes_a_question_by_hand() {
 #[test]
 fn a_blocking_question_cannot_be_assumed() {
     let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
-    assert!(judge::append(&open(), &event, HUMAN).is_err());
+    assert!(judge::append(&open(), &event, Role::Policy).is_err());
 }
 
 #[test]
@@ -134,7 +141,7 @@ fn only_the_human_contradicts_and_only_an_assumption() {
     let assumed = judge::append(
         &non_blocking(),
         &Event::Question(QuestionEvent::Assumed { at: at(9) }),
-        HUMAN,
+        Role::Policy,
     )
     .unwrap();
     let event = Event::Question(QuestionEvent::Contradicted {

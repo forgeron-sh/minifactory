@@ -431,6 +431,7 @@ fn serve_refuses_plain_http_off_loopback_before_it_listens() {
         listen: "0.0.0.0:0".parse().unwrap(),
         tls: None,
         projects: Default::default(),
+        sweep: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let refused = runtime
@@ -525,4 +526,35 @@ fn a_batch_of_events_is_acknowledged_and_a_replay_is_counted_as_held() {
     let replay: EventsAck = running.post("/p/demo/events", &token, &batch).ok();
     assert_eq!((replay.accepted, replay.duplicates), (0, 1));
     running.post("/p/demo/events", &other, &batch).refused(403);
+}
+
+// MIS-0251: the policy is the server's sweep, never a request.
+#[test]
+fn no_token_kind_writes_as_the_policy_or_assumes_by_hand_over_http() {
+    let running = running();
+    let human = running.project("demo", TokenKind::Human);
+    let owner = running.mint("demo", TokenKind::Owner).token;
+    let runner = running.mint("demo", TokenKind::Runner).token;
+    let create = Create {
+        actor: minifactory_model::Role::Coder,
+        numbering: Numbering::Next,
+        definition: Definition::Question(question(1)),
+    };
+    let _: Written = running.post("/p/demo/create", &human, &create).ok();
+    for token in [&human, &owner, &runner] {
+        for actor in [minifactory_model::Role::Policy, HUMAN] {
+            let assume = Append {
+                actor,
+                id: EntityId::Question(minifactory_model::QuestionId::new(1)),
+                sequence: 1,
+                event: Event::Question(minifactory_model::QuestionEvent::Assumed { at: t(9) }),
+            };
+            let answer = running.post("/p/demo/append", token, &assume);
+            assert!(
+                answer.status == 403 || answer.status == 422,
+                "{actor}: {}",
+                answer.status
+            );
+        }
+    }
 }

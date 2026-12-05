@@ -476,3 +476,32 @@ fn idle_connections_memory() {
     child.kill().ok();
     child.wait().ok();
 }
+
+// MIS-0251: the policy is the server's sweep, never a request.
+#[test]
+fn a_mutation_cannot_write_as_the_policy_over_the_socket() {
+    let running = running(SyncLimits::default());
+    let mut client = running.connect();
+    client.bootstrap(None, PROJECT);
+    client.send(&ClientMessage::Mutate {
+        mutation: "q".to_owned(),
+        command: Command::Create(Create {
+            actor: Role::Coder,
+            numbering: Numbering::Next,
+            definition: Definition::Question(question(1)),
+        }),
+    });
+    assert_eq!(client.delta().sync_id, 1);
+    for (n, actor) in [Role::Policy, HUMAN].into_iter().enumerate() {
+        client.send(&ClientMessage::Mutate {
+            mutation: format!("a{n}"),
+            command: Command::Append(Append {
+                actor,
+                id: EntityId::Question(minifactory_model::QuestionId::new(1)),
+                sequence: 1,
+                event: Event::Question(minifactory_model::QuestionEvent::Assumed { at: t(9) }),
+            }),
+        });
+        assert!(matches!(client.next(), ServerMessage::Refused { .. }));
+    }
+}
