@@ -8,8 +8,6 @@ use minifactory_protocol::SyncGroup;
 
 use crate::state::Store;
 
-pub(crate) use super::Live;
-
 /// How long the loop of a live view waits for a key before it looks at the cache again.
 /// A delta reaches the screen within about this long.
 pub const LIVE_SLICE: std::time::Duration = std::time::Duration::from_millis(50);
@@ -102,6 +100,8 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
+        | EntityKind::Product
+        | EntityKind::Research
         | EntityKind::Ticket => true,
         EntityKind::Debt
         | EntityKind::Defect

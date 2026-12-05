@@ -288,6 +288,7 @@ fn open_project<B: Backend>(
 /// server project the lines are read from each project's cache and read again when a delta
 /// changes what they count; without a data directory every project is read again every
 /// [`REFRESH`] and on `r`.
+#[cfg(test)]
 pub fn overview_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
