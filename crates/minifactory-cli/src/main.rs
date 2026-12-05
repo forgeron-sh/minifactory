@@ -31,6 +31,7 @@ mod overview;
 mod plan;
 mod question;
 mod read;
+mod report;
 mod review;
 mod rules;
 mod run;
@@ -293,6 +294,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             EventsCommand::Query { target } => events::query(&target),
             EventsCommand::Ingest => events::ingest(),
         },
+        Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
             NoteCommand::Claim { id, link } => note::claim(&id, &link),

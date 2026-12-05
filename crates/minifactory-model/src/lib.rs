@@ -11,6 +11,7 @@ pub mod drive;
 pub mod entity;
 pub mod event;
 pub mod flow;
+pub mod friction;
 pub mod gate;
 pub mod glob;
 pub mod id;
