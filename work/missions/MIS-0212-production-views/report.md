@@ -32,3 +32,9 @@ None.
 ## Not done, for the next slices
 
 The pages (MIS-0214), the cost and review views (MIS-0213), and the wiring of these names into the CLI's built-in views. The cost of stoppages and the check runs' own events (`checks://server`) are not read: the line's checks station comes from the mission's `checks_*` events.
+
+## Known limits
+
+- A hold met after a mission's first request for checks counts against no station's first try, and an open stoppage (no resume event yet) counts its hours up to now.
+- The shared prefix of the views is repeated in each file because a view must be one `SELECT`; the tests run every view, so a copy that drifted would show in them.
+- The mission's status was set to `ready` at the coordinator's request, as the thread's instructions asked.
