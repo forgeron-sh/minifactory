@@ -58,6 +58,9 @@ None.
 - **A mission may close a ticket in triage.** The ticket stays in triage and starts following when it is accepted: `followed` also runs when a ticket enters the backlog.
 - **A done ticket's issue is closed by `issues_flow::watch`**, which runs on each announced write and remembers what it closed while the server runs. After a restart it closes each done issue once more, which GitHub accepts.
 
+- **The steward role is a claim, as every agent role is.** A runner token can write an event naming `Steward`, so under policy `auto` or `veto` any agent session can pass the triage gate; the CLI checks the role from the environment, the server cannot. This matches the existing role model, and the human chooses `auto`. If wrong: bind the steward role to a token kind in `gate()`.
+- **`veto` counts from the ticket's `written_at`,** which the client sets. A backdated ticket passes at once under `veto`. If wrong: use the server's creation time.
+
 ## Assumptions that turned out false
 
 - The mission text speaks of the orchestrator moving the ticket and of `closes` in git refs. The orchestrator is retired (DEC-0110) and the store is the server (DEC-0109), so both live in the server's writer, as the "Since DEC-0109" section says.

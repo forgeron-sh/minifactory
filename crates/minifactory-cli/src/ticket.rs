@@ -92,9 +92,10 @@ fn moved(
         // The model's own refusal first, so a ticket past its gate says where it is.
         minifactory_model::Snapshot::apply(&entry.snapshot, &event).map_err(|refusal| {
             let failure = Failure::new(&what, &refusal, Some(fix.clone()));
-            match refusal {
-                minifactory_model::Refusal::NoteRole { .. } => failure.refused(),
-                _ => failure,
+            if matches!(refusal, minifactory_model::Refusal::NoteRole { .. }) {
+                failure.refused()
+            } else {
+                failure
             }
         })?;
         writer.append::<Ticket>(id, Some(entry.head), &Record::Event(event), role)?;
