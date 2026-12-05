@@ -7,7 +7,7 @@ model = "sonnet"
 decided = ["DEC-0066", "DEC-0074", "DEC-0104", "DEC-0110", "DEC-0010"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0066-a-question-is-a-ticket-routed-before-the-human.md",
+  "work/decisions/DEC-0066-a-question-is-a-ticket.md",
   "work/decisions/DEC-0074-factory-settings-gate-policies-and-preferences.md",
   "work/decisions/DEC-0110-the-cli-is-the-factory-and-the-server-starts-the-work-by-itself.md",
   "work/missions/MIS-0192-assumed-and-contradicted-questions/report.md",
