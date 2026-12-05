@@ -1,7 +1,7 @@
 +++
 id = "MIS-0188"
 title = "Agents: every agent declared once with kind, trigger and model from Settings, and `agents list`"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0092", "DEC-0091", "DEC-0051", "DEC-0010", "DEC-0011"]
@@ -18,6 +18,9 @@ touches = [
   "crates/minifactory-model/src/agent.rs",
   "crates/minifactory-model/src/agent/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-cli/src/state.rs",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/agents.rs",
   "crates/minifactory-cli/src/agents/**",
   "crates/minifactory-cli/src/instructions.rs",

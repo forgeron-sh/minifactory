@@ -89,4 +89,4 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 
 ## Since DEC-0111
 
-Accounts, isolation, tags and the model catalog are MIS-0243, after this mission. `kind = "cloud"` stays refused here by name; DEC-0111 picks Claude Managed Agents for it, built by MIS-0248.
+Accounts, isolation, tags and the model catalog are MIS-0243, after this mission. `kind = "cloud"` stays refused here by name; DEC-0113 makes it Claude Code started with `claude --cloud`, built by MIS-0248.

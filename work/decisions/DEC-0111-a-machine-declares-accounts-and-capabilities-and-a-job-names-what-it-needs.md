@@ -2,6 +2,7 @@
 id = "DEC-0111"
 title = "A machine declares accounts (how it is allowed to use a provider) and the capabilities of its pools, a job states what it needs, and the server matches the two; providers and models are data, not code"
 status = "accepted"
+amended_by = ["DEC-0113"]
 kind = "architecture"
 +++
 

@@ -22,12 +22,12 @@ drives = []
 
 ## Objective
 
-MIS-0242 wires the OTLP receiver into the runner and writes the session's sums. With DEC-0112 the runner must instead stamp every record with the job's account, provider, job and mission, pass the account's default billing to the adapter, and add an `extra` record for any metered charge the launcher knows (none for local sessions). A session that reports nothing writes one zero record flagged as such. This is folded into MIS-0242's work: it needs MIS-0242 merged, MIS-0245 and MIS-0246.
+MIS-0242 wires the OTLP receiver into the runner and writes the session's sums. With DEC-0112 the runner must instead stamp every record with the job's account, provider, job and mission, pass the account's default billing to the adapter, and add an `extra` record for any metered charge the launcher knows (none for local sessions; a `cloud` job writes one duration record flagged `reported_nothing`, DEC-0113). A session that reports nothing writes one zero record flagged as such. This is folded into MIS-0242's work: it needs MIS-0242 merged, MIS-0245 and MIS-0246.
 
 ## Scope
 
 **Out of scope.**
-- The `cloud` launcher's session-hour charge: MIS-0248.
+- The `cloud` launcher: MIS-0248.
 
 ## Milestones
 
