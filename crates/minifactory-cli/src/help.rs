@@ -27,6 +27,10 @@ const WORK: Circle = Circle {
         ),
         ("login", "Keep the token for a server, read from stdin"),
         (
+            "machine",
+            "Set up or show this machine's projects and pools of runners",
+        ),
+        (
             "decision",
             "Propose a decision, or accept, reject or supersede one",
         ),

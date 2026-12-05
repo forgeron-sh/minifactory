@@ -319,3 +319,7 @@ claude mcp add --transport http minifactory https://<server>/p/<slug>/mcp --head
 ## 9. Leaving a server
 
 `minifactory project export <dir>` writes the project as plain files: `events.jsonl` (every event in `syncId` order, with its actor, token and time), `snapshots.jsonl`, `saves.jsonl`, the files of each drive save under `drives/` and each session's log under `logs/`, and `manifest.json` last. `minifactory project import <dir>` restores such a folder into an empty project of any server of the same version, with an owner token (`MINIFACTORY_TOKEN`). The project refuses every other write until a final check finds each snapshot equal to the export's; an import that stopped starts over when you run it again.
+
+## 10. Setting up a machine
+
+`minifactory machine setup` asks for the machine's name, the projects it serves with a priority from 1 to 100 each, and its pools of runners, then writes `machine.toml` beside `agent.toml` in the configuration directory. `minifactory machine show` prints the file after checking it. A pool names an agent of `agent.toml`, written as the top-level keys (the agent `default`) or as `[agents.<name>]` tables. Only `kind = "local"` is accepted: `cloud` is refused for good after the spike in `work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md`, and `container` is not built yet. The runner that claims jobs from this file comes with `runner start`.

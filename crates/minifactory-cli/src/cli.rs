@@ -38,6 +38,12 @@ pub enum Command {
         #[arg(value_name = "URL")]
         url: String,
     },
+    /// This machine's file, `machine.toml`: the projects it serves with a priority each and
+    /// its pools of runners (DEC-0103).
+    Machine {
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
     /// List the entities of one type. With --json, one JSON object per line.
     List {
         #[arg(value_name = "TYPE")]
@@ -317,6 +323,18 @@ pub enum ProjectCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum MachineCommand {
+    /// Write machine.toml from answers read on the terminal.
+    Setup {
+        /// Replace the file when it exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print machine.toml, checked against agent.toml.
+    Show,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum RulesCommand {
     /// What each rule would do now, one line for each proposal; writes nothing.
     Check,
@@ -344,6 +362,7 @@ impl Command {
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => writes_file(*check, words),
+            Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -455,6 +474,7 @@ impl Command {
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => !writes_file(*check, words),
+            Command::Machine { command } => matches!(command, MachineCommand::Show),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
