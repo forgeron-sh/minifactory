@@ -596,3 +596,26 @@ fn an_unborn_base_is_not_merged_and_is_no_error() {
     repo.git(&["checkout", "-q", "--orphan", "unborn"]);
     assert!(!repo.store().branch_merged(mission31()).unwrap());
 }
+
+#[test]
+fn a_branch_is_merged_once_the_base_moved_to_include_it() {
+    let repo = repo_with_mission31();
+    let store = repo.store();
+    assert!(
+        !store.branch_merged(mission31()).unwrap(),
+        "before the merge"
+    );
+    repo.git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "merge",
+        "minifactory/MIS-0031",
+    ]);
+    assert!(store.branch_merged(mission31()).unwrap(), "after the merge");
+}
