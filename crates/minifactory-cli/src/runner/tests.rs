@@ -72,7 +72,10 @@ fn run_fake_sessions(slots: &Slots, pools: &[&str], sessions_each: u32) -> u32 {
 fn two_pools_on_one_account_never_run_more_sessions_than_the_account_slots() {
     let slots = Slots::from_machine(&machine("slots = 4", 3));
     let most = run_fake_sessions(&slots, &["one", "two"], 6);
-    assert!(most <= 4, "{most} sessions ran together on a 4 slot account");
+    assert!(
+        most <= 4,
+        "{most} sessions ran together on a 4 slot account"
+    );
     assert!(most >= 2, "the fake sessions never overlapped: {most}");
     assert_eq!(slots.used("max"), 0, "every slot is given back");
 }
