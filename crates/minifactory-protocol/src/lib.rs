@@ -13,7 +13,9 @@ mod sync;
 mod tools;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
-pub use export::{ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave};
+pub use export::{
+    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
+};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0249"
 title = "Self-hosting: the factory's Settings events travel in the export manifest and are checked by the import's final comparison"
-status = "draft"
+status = "ready"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0074"]
@@ -17,6 +17,7 @@ touches = [
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/project.rs",
   "crates/minifactory-cli/src/project/**",
+  "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/tests/**",
   "Cargo.lock",
 ]

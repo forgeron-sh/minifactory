@@ -22,8 +22,8 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
     EndSession, EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent,
-    ExportedSave, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved,
-    SettingsRead, SyncId, Version, Versioned, Written,
+    ExportedSave, ExportedSetting, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo,
+    Saved as WireSaved, SettingsRead, SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -560,6 +560,11 @@ impl Client {
         self.get(&format!("export/saves?until={until}"))
     }
 
+    /// Every Settings event written up to `until`.
+    pub fn export_settings(&self, until: u64) -> Result<Vec<ExportedSetting>, ClientError> {
+        self.get(&format!("export/settings?until={until}"))
+    }
+
     fn import_step<B: Serialize>(&self, rest: &str, body: &B) -> Result<(), ClientError> {
         self.post::<_, Value>(&format!("import/{rest}"), body)
             .map(drop)
@@ -573,6 +578,10 @@ impl Client {
 
     pub fn import_events(&self, events: &[ExportedEvent]) -> Result<(), ClientError> {
         self.import_step("events", &events)
+    }
+
+    pub fn import_settings(&self, rows: &[ExportedSetting]) -> Result<(), ClientError> {
+        self.import_step("settings", &rows)
     }
 
     /// One save of a drive, written under its number with the actor and time it had.
