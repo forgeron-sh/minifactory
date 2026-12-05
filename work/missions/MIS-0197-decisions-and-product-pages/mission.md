@@ -14,6 +14,7 @@ context = [
   "docs/prototypes/factory-shell.py",
 ]
 touches = [
+  "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/tests/**",
 ]
