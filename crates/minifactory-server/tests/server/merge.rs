@@ -28,6 +28,8 @@ struct Fake {
     state: Mutex<RunState>,
     mergeability: Mutex<Mergeability>,
     merged: Mutex<Vec<Head>>,
+    /// The head the host reports now.
+    head: Mutex<String>,
 }
 
 impl Fake {
@@ -36,6 +38,7 @@ impl Fake {
             state: Mutex::new(RunState::Passed),
             mergeability: Mutex::new(Mergeability::Clean),
             merged: Mutex::new(Vec::new()),
+            head: Mutex::new(HEAD.to_owned()),
         })
     }
 
@@ -61,11 +64,12 @@ impl CodeBackend for Fake {
         })
     }
     fn runs(&self, _: &str, _: &ChangeId) -> Result<ChangeRuns, CodeError> {
+        let head = Head(self.head.lock().unwrap().clone());
         Ok(ChangeRuns {
-            head: Head(HEAD.to_owned()),
+            head: head.clone(),
             runs: vec![CheckRun {
                 run: 1,
-                head: Head(HEAD.to_owned()),
+                head,
                 jobs: vec![CheckJob {
                     name: "check".to_owned(),
                     state: *self.state.lock().unwrap(),
@@ -410,4 +414,15 @@ async fn only_the_server_writes_a_merge() {
         .await;
     assert!(refused.is_err());
     assert_eq!(merged_events(project).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_after_the_review_is_not_merged_unreviewed() {
+    let (opened, fake, backend) = in_review(None).await;
+    let project = &opened.project;
+    declare(project, reviewer(), Role::Reviewer, Declaration::Valid).await;
+    *fake.head.lock().unwrap() = "pushed-later".to_owned();
+
+    assert_eq!(look(project, &backend).await, Merging::HeadMoved);
+    assert_eq!(fake.merges(), 0);
 }

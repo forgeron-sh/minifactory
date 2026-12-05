@@ -8,6 +8,8 @@ The model gained three things. `Mission.human_gate` (written once at creation, r
 
 The reviewer's instructions (4.0.0) say it is started only on a mission in `in review`, runs no build, no test and no `minifactory checks`, and takes its evidence from a test it reads or the host's log. The orchestrator already gave `checks` and `human` to no agent (`turn` in `run.rs`), so the reviewer starts on `review` only.
 
+The merge also requires the change's head to be the one of the last recorded run, so a push after the review is never merged unreviewed (`a_push_after_the_review_is_not_merged_unreviewed`).
+
 ## Differences from the mission text
 
 - Files outside the listed touches, now listed: `crates/minifactory-model/src/stored.rs` (the new event is not a human gate), `crates/minifactory-cli/src/plan.rs` (`human_gate` in a plan file), `crates/minifactory-cli/src/instructions.rs` (its tests follow the instructions version), `crates/minifactory-cli/src/view/ticket.rs` (one Activity sentence, the match is exhaustive) and `instructions/**` (version and changelog).

@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use minifactory_model::{
-    ChangeId, ChangeRuns, CheckRun, Declaration, EntityId, Group, Mergeability, MissionEvent,
+    ChangeId, ChangeRuns, CheckRun, Declaration, EntityId, Group, Head, Mergeability, MissionEvent,
     MissionId, MissionState, Role, RunState, mission_branch,
 };
 use minifactory_protocol::{
@@ -32,11 +32,27 @@ pub enum Merging {
     NotWaiting,
     /// The checks at the head are not all green: nothing merges on a red or pending run.
     ChecksNotGreen,
+    /// The change's head is no longer the one whose checks passed before the review: the
+    /// code at the head was not reviewed, so nothing merges.
+    HeadMoved,
     /// The host has not worked out whether the change merges: ask again later.
     Unknown,
     Merged,
     /// The host reported a conflict and a merge round is open.
     Conflicted,
+}
+
+/// The head of the last run recorded for the change: the one the review followed.
+fn reviewed_head(history: &[Logged]) -> Option<&Head> {
+    history
+        .iter()
+        .rev()
+        .find_map(|logged| match &logged.record {
+            Recorded::Event(Event::Mission(MissionEvent::ChecksRecorded { run, .. })) => {
+                Some(&run.head)
+            }
+            Recorded::Event(_) | Recorded::Created(_) => None,
+        })
 }
 
 fn merged(history: &[Logged]) -> bool {
@@ -126,6 +142,9 @@ pub async fn merge_for(
         let backend = Arc::clone(backend);
         blocking(move || backend.runs(&repository, &change)).await?
     };
+    if reviewed_head(&history) != Some(&runs.head) {
+        return Ok(Merging::HeadMoved);
+    }
     if !green(&runs, gate) {
         return Ok(Merging::ChecksNotGreen);
     }
