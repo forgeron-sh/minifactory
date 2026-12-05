@@ -33,6 +33,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// Makes the project of `f` fail to read: its repository records a server nobody answers.
 pub(super) fn lose(f: &Fixture, _id: &str) {
+    f.served.cut_off();
     git(
         f.path(),
         &["config", "minifactory.server", "http://127.0.0.1:1/p/demo"],

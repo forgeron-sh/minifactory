@@ -12,6 +12,7 @@ pub struct Served {
     _dir: TempDir,
     pub url: String,
     pub server: Arc<Server>,
+    minted: std::sync::Mutex<Vec<String>>,
     /// Serves until the test ends.
     _runtime: tokio::runtime::Runtime,
 }
@@ -38,16 +39,26 @@ impl Served {
             _dir: dir,
             url,
             server,
+            minted: std::sync::Mutex::new(Vec::new()),
             _runtime: runtime,
         }
     }
 
     /// The secret of a new token of `kind` that reaches `slug`.
     pub fn token(&self, kind: TokenKind, slug: &str) -> String {
-        self.server
+        let minted = self
+            .server
             .mint(kind, "test", &[slug.to_owned()], None)
-            .unwrap()
-            .token
+            .unwrap();
+        self.minted.lock().unwrap().push(minted.id);
+        minted.token
+    }
+
+    /// Revokes every token this server gave out: the clients already open start failing.
+    pub fn cut_off(&self) {
+        for id in self.minted.lock().unwrap().drain(..) {
+            self.server.revoke(&id).unwrap();
+        }
     }
 
     pub fn client(&self, slug: &str, token: &str) -> Client {

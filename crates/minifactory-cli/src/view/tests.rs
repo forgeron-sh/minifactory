@@ -34,7 +34,7 @@ impl Drop for Back {
 
 pub struct Fixture {
     _dir: tempfile::TempDir,
-    _served: crate::support::Served,
+    pub(crate) served: crate::support::Served,
     pub store: Store,
     pub now: Timestamp,
 }
@@ -60,7 +60,7 @@ impl Fixture {
         let store = served.connect(dir.path(), "demo");
         Self {
             _dir: dir,
-            _served: served,
+            served,
             store,
             now: crate::write::now(),
         }

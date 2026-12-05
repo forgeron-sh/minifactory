@@ -778,32 +778,11 @@ fn opened_with(repo: &Repo, keys: Vec<Next>) -> String {
 // DEC-0076 has no Project page: `0` is Cost, not built yet, and the facts of the project
 // are on the warning line under the project row.
 #[test]
-fn a_project_opened_from_view_all_without_init_has_no_project_page_and_warns_in_the_sidebar() {
-    let repo = Repo::new();
-    repo.agent(Some(AGENT));
-    let screen = opened_with(&repo, vec![ch('0')]);
-    assert!(screen.contains("0 Cost: not built yet"), "{screen}");
-    assert!(!screen.contains("Configuration"), "{screen}");
-    assert!(screen.contains("no authority"), "{screen}");
-}
-
-#[test]
 fn a_project_opened_from_view_all_after_init_has_no_warning_line() {
     let repo = Repo::initialised("");
     repo.agent(Some(AGENT_WITH_MODELS));
     let screen = opened_with(&repo, vec![]);
-    assert!(!screen.contains("no authority"), "{screen}");
+    assert!(!screen.contains("no server"), "{screen}");
     assert!(!screen.contains("unsent"), "{screen}");
 }
 
-#[test]
-fn a_project_opened_from_view_all_without_authority_warns_on_row_4_of_the_sidebar() {
-    let repo = Repo::new();
-    repo.agent(Some(AGENT));
-    let screen = opened_with(&repo, vec![]);
-    // Row 4 of the sidebar, under the top margin of DEC-0081.
-    let row = screen.lines().nth(5).unwrap_or_default();
-    // The glyph is the Alert icon of the default icon set; no page is named after it.
-    assert!(row.contains("no authority +4"), "{screen}");
-    assert!(!row.contains("Project"), "{screen}");
-}

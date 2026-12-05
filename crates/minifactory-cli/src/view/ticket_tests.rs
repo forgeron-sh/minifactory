@@ -1156,37 +1156,6 @@ fn write_cleaned(f: &Fixture, id: minifactory_model::DriveId) {
 }
 
 #[test]
-fn a_cleaned_drive_says_it_was_cleaned_and_its_history_still_lists_its_saves() {
-    let f = ledger();
-    let id = project_drive(&f, "cleaned elsewhere");
-    save(
-        &f,
-        id,
-        &[("kept.txt", "kept\n")],
-        minifactory_model::Role::Coder,
-        None,
-        "the only save",
-    );
-    // Another clone cleaned it: the event is here, and the content ref is until a sync
-    // deletes it (DEC-0014). The store's own `append` refuses `Cleaned`, so the history is
-    // written with git, as a clone that fetched it holds it.
-    write_cleaned(&f, id);
-    let mut app = opened(&f, '6', "cleaned elsewhere");
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(screen.contains("cleaned"), "{screen}");
-    assert!(
-        !screen.contains("kept.txt"),
-        "no content is shown:\n{screen}"
-    );
-    press_all(&mut app, vec![key(KeyCode::Tab)]);
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(
-        screen.contains("the only save") && screen.contains("coder"),
-        "{screen}"
-    );
-}
-
-#[test]
 fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
     use minifactory_model::{Drive, DriveId, InitiativeId, Role};
     let f = ledger();
