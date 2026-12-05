@@ -35,7 +35,6 @@ const WORK: Circle = Circle {
             "Propose a decision, or accept, reject or supersede one",
         ),
         (
-        (
             "research",
             "Write research, or list and show it with how stale it is",
         ),

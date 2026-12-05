@@ -1118,6 +1118,7 @@ pub enum ResearchCommand {
         stale: bool,
     },
 }
+#[derive(Debug, Subcommand)]
 
 pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
