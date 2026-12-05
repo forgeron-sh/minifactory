@@ -20,6 +20,14 @@ Local gates are fmt and the touched crate's tests, per the project method. Clipp
 - `list` line with kind, age and staleness: `list_prints_the_kind_the_age_and_the_staleness_on_one_line`.
 - The help test now lists `research` among the work commands. 5 new tests and the 12 help tests pass.
 
+## Outputs
+
+`cargo test -p minifactory-cli --test cli research` printed `running 5 tests`, five `ok` lines and `test result: ok. 5 passed; 0 failed`. `cargo test -p minifactory-cli --test cli -- help` printed `test result: ok. 12 passed`.
+
 ## Notes
+
+One file outside the touches changed: `crates/minifactory-cli/src/read.rs`, one line, so that `show` of a research entry calls `research::detail`. The generic show is dispatched there and `shown.rs` has no hook for it, so the line could not live in an allowed file.
+
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` were not run locally, by the project method (CI runs them). The checklist line for them is proven by CI on this PR, not here.
 
 `events::tests::every_builtin_view_answers_on_an_empty_warehouse` fails in this environment with and without this change (it fails on a stashed tree too), so it is not caused by this mission.
