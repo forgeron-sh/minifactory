@@ -31,6 +31,7 @@ pub mod review;
 pub mod risk;
 pub mod role;
 pub mod rule;
+pub mod schedule;
 pub mod session;
 pub mod settings;
 pub mod stored;
