@@ -79,7 +79,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0202 Events: a loopback OTLP receiver per session, the `claude-code` source, and each session's model, tokens an... | 0175 |
 |  | MIS-0203 Events: the `transcript` and `git` sources | 0175 |
 |  | MIS-0225 Friction: `minifactory report` and the debrief at the end of every skill and instructions file | 0175 |
-| 5 | MIS-0150 View: the view and the overview on the cache, redrawn on each delta | 0164 |
+| 5 | MIS-0150 View: the bare `minifactory` view and project list on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
 |  | MIS-0176 Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the l... | 0175, 0156 |
 |  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177, 0178 |
@@ -110,7 +110,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0209 Shaping: pitches with appetite and product delta, and a bet that is a decision creating or extending a deli... | 0177, 0194, 0184 |
 |  | MIS-0220 Bench: the workshop with the human and the proposed decision with its delta | 0219, 0194, 0204 |
 |  | MIS-0227 Friction: the `inspection` agent writing `INS` reports with recommendations as triage tickets | 0226, 0189, 0212, 0184 |
-| 9 | MIS-0167 Queue: `minifactory orchestrate` claims each job it launches, heartbeats and finishes it | 0166 |
+| 9 | MIS-0167 Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request | 0166 |
 |  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166 |
 |  | MIS-0193 Questions: closed with where the answer goes, the instructions, and the Inbox order | 0191, 0192, 0185 |
 |  | MIS-0201 Review: re-review rules and `review.md`, with the review skills | 0200 |
@@ -147,7 +147,7 @@ After wave 2 nothing of the factory's state is in git refs. The server's core pa
 | --- | --- |
 | state in `refs/minifactory/`, counter refs, the store lock, `sync`, `fetch`, `push`, drives and logs in refs (DEC-0006, 0009, 0020, 0034) | MIS-0147 |
 | the local merge and `checks.toml` on the merged result | MIS-0158 |
-| DEC-0021's foreground orchestrator | MIS-0167 and MIS-0170 |
+| DEC-0021's foreground orchestrator, `orchestrate`, local `run`, `merge`, `sync`, `view`, `status`, `overview`, `notebook`, `events ingest` (DEC-0110) | MIS-0147 removes the commands, MIS-0167 and MIS-0170 replace the dispatch |
 | the `duckdb` binary on the CLI's machine | MIS-0176 |
 | notes `DEF`, `DBT`, `RSK`, `ALR`, `NTE`, `QST`, `TRP`, `RES`, `WAT` | MIS-0183, 0191, 0204, 0207 (model changes only, DEC-0109) |
 | the initiative of DEC-0048 | MIS-0177 (becomes a delivery) |
