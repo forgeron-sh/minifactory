@@ -19,4 +19,4 @@ Start with `plan.md` (what is active), then `product.md`, `decisions/` (the acce
 - `archive/FLOW.md` and `archive/prompts/`: how a mission was run before the move to Nanofactory, with its roles and launch prompts.
 - The former rows of the flow log are at the top of `log.md`, in their own columns.
 
-The skills of the former flow (`write-mission`, `write-milestone`, `implement-mission`, `review-mission`, `write-fix-brief`, `apply-fixes`) are still in `.claude/skills/`: they move to `archive/skills/`, and the `nf-*` skills come in, once TSK-0348 is done.
+The `nf-*` skills in `.claude/skills/` are the layer's text with the five-field Debrief of DEC-0091 appended, which `crates/minifactory-cli/tests/debrief.rs` requires; re-append it when the method is updated. The skills of the former flow (`write-mission`, `write-milestone`, `implement-mission`, `review-mission`, `write-fix-brief`, `apply-fixes`) stay beside them: they are the instructions set the product ships (DEC-0011), and leave `.claude/skills/` only if the owner decides so with DEC-0114.

@@ -67,6 +67,6 @@ States: `triage`, `backlog`, `shaping`, `planned`, `in_progress`, `done`, `wont_
 | DEF-0347 | The steward ticket title names nothing | triage |  | NB-0347 |  |
 | DBT-0348 | Drive lifetime is still stored and printed | triage |  | NB-0348 |  |
 | TSK-0347 | Mission statuses drifted after MIS-0122: 31 missions are `ready` with a report.md | triage |  | migration to Nanofactory (DEC-0114) |  |
-| TSK-0348 | Install the `nf-*` skills: `crates/minifactory-cli/tests/debrief.rs` requires every `.claude/skills/*/SKILL.md` to end with the five-field Debrief, which they lack | triage |  | migration to Nanofactory (DEC-0114) |  |
+| TSK-0348 | Install the `nf-*` skills: `crates/minifactory-cli/tests/debrief.rs` requires every `.claude/skills/*/SKILL.md` to end with the five-field Debrief (DEC-0091); the local copies carry it, appended to the layer's text | done |  | migration to Nanofactory (DEC-0114) | migration PR |
 
 The rows whose source is `NB-nnnn` come from the notes still `open` in the former notebook (`work/archive/notebook/`), one per note, keeping its number: `defect` became `DEF`, `risk` `RSK`, `debt` `DBT`, every other kind `TSK`. The title is the note's file name; the note itself has the detail.
