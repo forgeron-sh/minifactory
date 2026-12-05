@@ -127,11 +127,11 @@ jobs:
       # MIS-0174: the server builds DuckDB from source; its build time goes in the
       # report, and the CLI must stay free of it.
       - name: Build the server with DuckDB, timed
-        if: steps.scope.outputs.server == 'true'
+        if: steps.scope.outputs.server == 'true' || steps.scope.outputs.cli == 'true'
         timeout-minutes: 25
         run: |
           start=$SECONDS
-          cargo test -p minifactory-server --no-run
+          timeout -k 15 1380 cargo test -p minifactory-server --no-run
           echo "server build with DuckDB: $((SECONDS - start)) s"
           if cargo tree -p minifactory-cli | grep -E 'duckdb|libduckdb'; then
             echo "the CLI links DuckDB"; exit 1

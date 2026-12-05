@@ -83,7 +83,11 @@ impl Warehouse {
             message: "the warehouse's writer is poisoned".to_owned(),
         })?;
         let mut added = 0;
-        let mut insert = connection
+        // One commit for the batch, so it is stored whole or not at all.
+        let batch = connection
+            .unchecked_transaction()
+            .map_err(duck(&self.path))?;
+        let mut insert = batch
             .prepare(
                 "INSERT INTO events (source, id, happened_at, content) VALUES (?, ?, ?, ?)
                  ON CONFLICT DO NOTHING",
@@ -94,6 +98,8 @@ impl Warehouse {
                 .execute(params![event.source, event.id, event.at, event.content])
                 .map_err(duck(&self.path))?;
         }
+        drop(insert);
+        batch.commit().map_err(duck(&self.path))?;
         Ok(added)
     }
 
