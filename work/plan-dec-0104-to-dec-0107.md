@@ -21,15 +21,16 @@ Nine missions build the self-hosted factory server, its protocol and sync engine
 | Wave | Missions in parallel |
 | --- | --- |
 | 1 | MIS-0146 |
-| 2 | MIS-0147, MIS-0151 |
-| 3 | MIS-0148, MIS-0149, MIS-0152 |
-| 4 | MIS-0150, MIS-0153, MIS-0154 |
+| 2 | MIS-0147, alone |
+| 3 | MIS-0148, MIS-0149, MIS-0151 |
+| 4 | MIS-0150, MIS-0152, MIS-0154 |
+| 5 | MIS-0153 |
 
 ## Ordering against MIS-0126 to MIS-0145
 
 - MIS-0146 adds two crates and changes nothing else: it runs beside the first plan.
 - MIS-0147 runs alone, since it routes every CLI command through the trait. After it, the first plan's remaining drafts are re-read to write through the trait, with no change of scope.
-- MIS-0151 waits for MIS-0127, which changes the flow it moves.
+- MIS-0151 waits for MIS-0127, which changes the flow it moves, and for MIS-0147, which touches `orchestrate.rs` too.
 
 ## What these missions retire
 

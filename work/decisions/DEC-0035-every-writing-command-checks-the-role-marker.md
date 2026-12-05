@@ -2,6 +2,7 @@
 id = "DEC-0035"
 title = "Every command that writes refuses a malformed role marker, not only the commands that derive their actor"
 status = "accepted"
+amended_by = ["DEC-0104"]
 kind = "process"
 +++
 

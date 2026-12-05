@@ -29,7 +29,7 @@ drives = []
 
 ## Objective
 
-After MIS-0152 the server is reached by the CLI and by local runners. After this mission it also serves MCP at `/p/<slug>/mcp` (DEC-0105): one tool per query and command of the protocol, plus one to queue a factory agent's job (DEC-0092), each judged with the caller's bearer token like any other request, so Claude can read a project, pass a gate with a human token, and launch work. Then a spike answers what DEC-0103 left open: whether a Claude Code session in Anthropic's cloud can be started and followed from a program in a way the project may rely on. On go, `machine.toml` accepts `kind = "cloud"`: the machine starts remote sessions with the job token alone, follows them, renews their leases, and returns the job when they end or vanish.
+After MIS-0152 the server is reached by the CLI and by local runners. After this mission it also serves MCP at each project's `/mcp`, that is `/p/<slug>/mcp` (DEC-0104, DEC-0105): one tool per query and command of the protocol, plus one to queue a factory agent's job (DEC-0092), each judged with the caller's bearer token like any other request, so Claude can read a project, pass a gate with a human token, and launch work. Then a spike answers what DEC-0103 left open: whether a Claude Code session in Anthropic's cloud can be started and followed from a program in a way the project may rely on. On go, `machine.toml` accepts `kind = "cloud"`: the machine starts remote sessions with the job token alone, follows them, renews their leases, and returns the job when they end or vanish.
 
 ## Scope
 

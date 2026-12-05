@@ -18,6 +18,7 @@ touches = [
   "crates/minifactory-cli/tests/**",
   "crates/minifactory-store/src/**",
   "crates/minifactory-store/tests/**",
+  "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "deploy/**",
   "docs/self-hosting.md",
