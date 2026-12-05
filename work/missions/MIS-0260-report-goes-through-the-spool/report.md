@@ -11,9 +11,9 @@
 
 ## Checklist
 
-- Server named and away: `a_report_with_a_server_named_and_away_waits_in_the_spool_and_exits_zero` (`cargo test -p minifactory-cli --test report`): exit 0, empty stderr, one closed file under `spool/<slug>`, nothing in the local warehouse.
+- Server named and away, half proven: the event waits in the spool and the command exits 0 (the CLI has no sender of its own, the server's runner sends). The half "then reaches the server" is covered only by the MIS-0175 tests (`events_wait_in_the_spool_while_the_server_is_away_and_arrive_when_it_returns`, `a_batch_sent_twice_is_stored_once_even_across_a_restart`), not by a `report` test. Test: `a_report_with_a_server_named_and_away_waits_in_the_spool_and_exits_zero` (`cargo test -p minifactory-cli --test report`): exit 0, empty stderr, one closed file under `spool/<slug>`, nothing in the local warehouse.
 - No server named, local write unchanged: `a_valid_report_writes_one_event_of_the_report_source`, passing.
-- `cargo fmt` clean; the `report` tests of `minifactory-cli` pass (4 of 4). Clippy and the full suite are left to CI.
+- `cargo fmt` clean; `cargo test -p minifactory-cli --test report` output: `running 4 tests ... test result: ok. 4 passed; 0 failed`. Clippy and the full suite are left to CI.
 - Touches: none widened.
 
 ## Tests removed
