@@ -27,6 +27,8 @@ mod common;
 #[cfg(test)]
 mod create;
 #[cfg(test)]
+mod decision_template;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod drive;

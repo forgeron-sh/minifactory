@@ -21,6 +21,8 @@ mod mcp;
 #[cfg(test)]
 mod plans;
 #[cfg(test)]
+mod product;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sync;
