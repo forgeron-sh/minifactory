@@ -527,6 +527,10 @@ pub enum SnapshotIssue {
     QuestionBlankAnswer { question: QuestionId },
     #[error("{question} is answered before it was asked")]
     QuestionAnsweredBefore { question: QuestionId },
+    #[error(
+        "{question} keeps a superseded assumption that is not an assumption the human contradicted"
+    )]
+    QuestionSuperseded { question: QuestionId },
     /// A note breaks a rule of its writing. Notes are named by [`EntityId`] so every note
     /// type reuses these variants.
     #[error("{note}: {error}")]

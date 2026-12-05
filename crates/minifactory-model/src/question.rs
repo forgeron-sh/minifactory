@@ -668,6 +668,15 @@ impl Snapshot for Question {
         let question = self.id;
         self.check_stored()
             .map_err(|error| SnapshotIssue::Question { question, error })?;
+        if let Some(superseded) = &self.superseded {
+            let contradicted = self
+                .answer
+                .as_ref()
+                .is_some_and(|answer| answer.by == Answerer::Human && answer.at >= superseded.at);
+            if superseded.by != Answerer::Nobody || !contradicted {
+                return Err(SnapshotIssue::QuestionSuperseded { question });
+            }
+        }
         match &self.answer {
             Some(answer) if answer.text.trim().is_empty() => {
                 Err(SnapshotIssue::QuestionBlankAnswer { question })

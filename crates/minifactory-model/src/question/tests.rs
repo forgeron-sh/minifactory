@@ -1364,3 +1364,19 @@ fn a_mission_relied_on_a_question_when_it_named_it_and_ran_after_it_was_asked() 
     assert!(!question.relied_on_by(&naming, Some(at(ASKED - 1))));
     assert!(!question.relied_on_by(&naming, None));
 }
+
+#[test]
+fn a_superseded_answer_only_stands_under_the_humans_contradiction() {
+    let question = assumed(&assuming(), ASKED + DAY);
+    let mut contradicted = question
+        .apply(&contradicted(ASKED + 2 * DAY, "no"))
+        .unwrap();
+    assert_eq!(contradicted.validate(), Ok(()));
+    let issue = Err(SnapshotIssue::QuestionSuperseded { question: qst() });
+    // Still assumed, or answered by the agent, with an assumption set aside.
+    let mut still = question.clone();
+    still.superseded = question.answer.clone();
+    assert_eq!(still.validate(), issue);
+    contradicted.superseded.as_mut().unwrap().by = Answerer::Human;
+    assert_eq!(contradicted.validate(), issue);
+}

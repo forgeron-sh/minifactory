@@ -9,7 +9,8 @@ Decisions of the slice:
 - `QuestionEvent::Contradicted` is the human's answer to an assumed question only. The answer becomes the human's and the assumption stays in `Question.superseded`. An open, declined or answered question is refused (`QuestionNotAssumed`), so a contradiction happens once.
 - A mission relied on a question when it asked it or lists it in its `links`, and ran from the time it was asked (its latest session ended or beat at or after `asked_at`). I read "ran after the assumption" as from the asking, because the work that relies on an assumption starts when the agent states it, not when the delay ends. Say so if the later reading was meant.
 - `minifactory question contradict <QST-ID> <TEXT>` (human gate) writes the answer, then for each mission that relied on it in checks, review, human or done and not merged, `MissionEvent::Contradicted` and one fix item, in a new round of fix. The round is counted with the others (`MAX_FIX_ROUNDS`; a mission past the last round is refused). Missions already merged are listed, since their rework needs a new mission. Missions still running are listed and left as they are, since a round cannot be opened under milestones.
-- The two writes (question, then each mission) are not one atomic group: a failure on a mission leaves the answer recorded and the command to run again for that mission is not provided. Left as is, the case is a server failure in the middle of the command.
+- The missions are sent back first and the answer is written last, so a failure on a mission leaves the question assumed and the command can be run again. Missions in problem or held that relied on the question are listed so the human sees them. A store read error is a failure, not "no activity".
+- Review (one pass): the five findings were fixed, except that the checklist's "named it after it was assumed" stays read as "from the asking", as above.
 
 ## Checklist
 

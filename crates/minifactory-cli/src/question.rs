@@ -491,7 +491,20 @@ pub fn assume_due(store: &Store) -> Result<Vec<QuestionId>, Failure> {
         .flow
         .question_delay_days;
     let at = now();
-    let due = due(&crate::orchestrate::questions_of(store), delay, at);
+    let mut questions = Vec::new();
+    for id in store
+        .list::<QuestionId>()
+        .map_err(|err| Failure::store(what, &err))?
+        .ids
+    {
+        if let Some(entry) = store
+            .read::<Question>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        {
+            questions.push(entry.snapshot);
+        }
+    }
+    let due = due(&questions, delay, at);
     if due.is_empty() {
         return Ok(due);
     }
@@ -535,22 +548,37 @@ struct Sent {
     merged: Vec<MissionId>,
     /// Still running: they read the answer in their next session.
     running: Vec<MissionId>,
+    /// In problem or held: a human decides what becomes of them, and should know.
+    stopped: Vec<MissionId>,
 }
 
 /// The end of the latest session of each mission, from the sessions of the store.
-fn last_activity(store: &Store, mission: MissionId) -> Option<Timestamp> {
-    let listing = store.list::<SessionId>().ok()?;
-    listing
-        .ids
-        .into_iter()
-        .filter_map(|id| store.read::<Session>(id).ok().flatten())
-        .map(|entry| entry.snapshot)
-        .filter(|session| session.mission == Some(mission))
-        .map(|session| match session.end {
-            Some(end) => end.at().max(session.last_heartbeat),
-            None => session.last_heartbeat,
-        })
-        .max()
+fn last_activity(
+    store: &Store,
+    mission: MissionId,
+    what: &str,
+) -> Result<Option<Timestamp>, Failure> {
+    let listing = store
+        .list::<SessionId>()
+        .map_err(|err| Failure::store(what, &err))?;
+    let mut latest = None;
+    for id in listing.ids {
+        let Some(entry) = store
+            .read::<Session>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        else {
+            continue;
+        };
+        let session = entry.snapshot;
+        if session.mission != Some(mission) {
+            continue;
+        }
+        let end = session.end.map_or(session.last_heartbeat, |end| {
+            end.at().max(session.last_heartbeat)
+        });
+        latest = latest.max(Some(end));
+    }
+    Ok(latest)
 }
 
 fn contradiction_title(question: &Question) -> String {
@@ -619,25 +647,24 @@ pub fn contradict(input: &str, text: &str) -> Result<Output> {
         .into());
     }
     let store = crate::init::open()?;
-    let writer = writer(&store)?;
-    let fix = format!("minifactory show {id}");
-    let question = retried(&what, &fix, || {
-        let Some(entry) = writer.store().read::<Question>(id)? else {
-            return Err(shown::missing(&id, EntityKind::Question).into());
-        };
-        let event = QuestionEvent::Contradicted {
-            at: now(),
-            text: text.to_owned(),
-        };
-        let after = entry.snapshot.apply(&event)?;
-        writer.append::<Question>(
-            id,
-            Some(entry.head),
-            &Record::Event(event),
-            role_of(Actor::Human),
-        )?;
-        Ok(after)
-    })?;
+    let at = now();
+    let event = QuestionEvent::Contradicted {
+        at,
+        text: text.to_owned(),
+    };
+    // The question as it will be, before anything is written: the missions are sent back
+    // first and the answer is written last, so a failure on a mission leaves the question
+    // assumed and the command can be run again.
+    let Some(entry) = store
+        .read::<Question>(id)
+        .map_err(|err| Failure::store(&what, &err))?
+    else {
+        return Err(shown::missing(&id, EntityKind::Question).into());
+    };
+    let question = entry
+        .snapshot
+        .apply(&event)
+        .map_err(|refusal| Failure::new(&what, refusal, Some(format!("minifactory show {id}"))))?;
     let mut sent = Sent::default();
     let listing = store
         .list::<MissionId>()
@@ -649,7 +676,8 @@ pub fn contradict(input: &str, text: &str) -> Result<Output> {
         else {
             continue;
         };
-        if !question.relied_on_by(&entry.snapshot, last_activity(&store, mission)) {
+        let ran = last_activity(&store, mission, &what)?;
+        if !question.relied_on_by(&entry.snapshot, ran) {
             continue;
         }
         match entry.snapshot.state {
@@ -669,13 +697,25 @@ pub fn contradict(input: &str, text: &str) -> Result<Output> {
                     sent.back.push(mission);
                 }
             }
-            MissionState::Draft
-            | MissionState::Ready
-            | MissionState::Problem
-            | MissionState::Abandoned
-            | MissionState::Held => {}
+            MissionState::Problem | MissionState::Held => sent.stopped.push(mission),
+            MissionState::Draft | MissionState::Ready | MissionState::Abandoned => {}
         }
     }
+    let writer = writer(&store)?;
+    let fix = format!("minifactory show {id}");
+    let question = retried(&what, &fix, || {
+        let Some(entry) = writer.store().read::<Question>(id)? else {
+            return Err(shown::missing(&id, EntityKind::Question).into());
+        };
+        let after = entry.snapshot.apply(&event)?;
+        writer.append::<Question>(
+            id,
+            Some(entry.head),
+            &Record::Event(event.clone()),
+            role_of(Actor::Human),
+        )?;
+        Ok(after)
+    })?;
     Ok(contradicted_output(&question, &sent))
 }
 
@@ -699,6 +739,12 @@ fn contradicted_output(question: &Question, sent: &Sent) -> Output {
     if !sent.running.is_empty() {
         lines.push(format!("still running, unchanged: {}", list(&sent.running)));
     }
+    if !sent.stopped.is_empty() {
+        lines.push(format!(
+            "in problem or held, they relied on it too: {}",
+            list(&sent.stopped)
+        ));
+    }
     let ids = |ids: &[MissionId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
     Output::new(
         lines.clone(),
@@ -708,6 +754,7 @@ fn contradicted_output(question: &Question, sent: &Sent) -> Output {
             "sent_back": ids(&sent.back),
             "merged": ids(&sent.merged),
             "running": ids(&sent.running),
+            "stopped": ids(&sent.stopped),
         }),
     )
     .with_human(lines.iter().map(|line| crate::ui::ok(line)).collect())
