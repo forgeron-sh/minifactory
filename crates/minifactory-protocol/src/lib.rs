@@ -1,0 +1,26 @@
+//! The contract between `minifactory-server` and every client (DEC-0105): the commands,
+//! the queries, their answers and their refusals, as serde types. JSON on the wire.
+//!
+//! Entities travel as the model's own types. This crate does no I/O and holds no rule:
+//! the server judges every write with `minifactory-model`.
+
+mod bundle;
+mod kinds;
+mod message;
+mod refusal;
+
+pub use bundle::{Bundle, BundleError, BundleFile};
+pub use kinds::{Definition, Entity, Event, Kind, Recorded};
+pub use message::{
+    Allocate, Allocated, Append, Command, Create, CreateProject, GroupWrite, Logged, MintToken,
+    Minted, Numbering, ProjectCreated, Query, Revoked, RevokeToken, SaveInfo, Saved,
+    ServerCommand, SyncId, TokenKind, Version, Versioned, Written,
+};
+pub use refusal::Refusal;
+
+/// The version of this contract. Raised when a message changes in a way an older client
+/// cannot read (DEC-0105).
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The HTTP header a client names its protocol version in.
+pub const VERSION_HEADER: &str = "minifactory-protocol";

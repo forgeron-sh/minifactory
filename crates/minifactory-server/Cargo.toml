@@ -1,0 +1,52 @@
+[package]
+name = "minifactory-server"
+version = "0.1.0"
+description = "The factory's state on a self-hosted server: one SQLite database and one writer per project (DEC-0104)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Every write is judged by the model's own rules, natively (DEC-0104).
+minifactory-model = { path = "../minifactory-model" }
+# The contract the server answers in (DEC-0105).
+minifactory-protocol = { path = "../minifactory-protocol" }
+# The binary's errors, as the code rules ask of binaries.
+anyhow.workspace = true
+# The binary's subcommands.
+clap.workspace = true
+# The HTTP server (DEC-0108). MIT.
+axum = "0.8"
+# Serves HTTPS from the configured certificate (DEC-0104), with rustls and no OpenSSL so
+# the binary can stay static (DEC-0108). MIT.
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"] }
+# The crypto provider of rustls: ring builds without cmake, unlike aws-lc-rs. ISC and
+# Apache-2.0 for ring, MIT or Apache-2.0 for rustls.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# The authority of each project, with its bundled SQLite (DEC-0108). MIT; SQLite is
+# public domain.
+rusqlite = { version = "0.43", features = ["bundled"] }
+# Snapshots and records are stored as JSON, the model's own serde format.
+serde.workspace = true
+serde_json.workspace = true
+# Tokens are kept as their SHA-256 only, and drawn from the system's randomness (DEC-0108).
+sha2 = "0.11"
+getrandom = "0.4"
+# The library's typed errors.
+thiserror.workspace = true
+# The async runtime of axum; the writer threads talk to it through its channels.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal"] }
+# Reads server.toml.
+toml.workspace = true
+
+[dev-dependencies]
+# The judge is compared with the git store on the same records.
+minifactory-store = { path = "../minifactory-store" }
+# Each test works in its own data directory, removed afterwards.
+tempfile.workspace = true
+# The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
+ureq = { version = "3", default-features = false }
