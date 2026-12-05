@@ -6,7 +6,7 @@ Document de direction, en français. Les décisions de `work/decisions/` en sont
 
 Minifactory est une usine à produit menée par des agents. Elle ne se contente pas d'exécuter des missions : elle garde ce qui est vrai du produit et de son architecture, trouve et façonne le travail suivant, livre chaque mission par une pull request que la CI vérifie, et se mesure elle-même pour s'améliorer. Tu restes la seule porte pour les choix qui comptent.
 
-La direction tient en huit idées :
+La direction tient en neuf idées :
 
 1. **Une hiérarchie du travail** : Initiative (stratégie) > Pitch (proposition) > Delivery (livrable) > Mission (exécution) > Ticket (unité de travail) (DEC-0063).
 2. **Une mission passe par une pull request** : GitHub Actions lance les checks, un échec revient au coder, une review valide fusionne. Il n'y a plus de lanes : les checks exécutent le code, la review lit le diff (DEC-0064, DEC-0085).
@@ -16,6 +16,7 @@ La direction tient en huit idées :
 6. **La découverte avant le code** : pitches, sketches et bench préparent les décisions avant qu'une mission existe (DEC-0072, DEC-0075).
 7. **L'usine se mesure** : un entrepôt local d'événements bruts, une télémétrie exacte puis classée, Health et Cost, un optimizer qui propose des diffs jugés sur rejeu, des rapports de friction triés par une inspection (DEC-0073, DEC-0087 à DEC-0091).
 8. **Les portes humaines sont réglées par politique**, mais trois restent toujours humaines : accepter une décision, couper une release, accepter un risque (DEC-0074).
+9. **L'état de l'usine vit sur un serveur Minifactory auto-hébergé**, un binaire Rust qui sert le CLI, le MCP, un futur site et les runners. Le code reste sur GitHub. Minifactory devient la Factory au fil du temps (DEC-0104 à DEC-0107).
 
 La garantie qu'on affaiblit : le reviewer ne lance plus rien. Les checks de la CI sont le seul contrôle par exécution, et un défaut que seule l'exécution montre et qu'aucun check ne couvre passe la review. La réponse est un check, pas un reviewer qui exécute du code.
 
@@ -141,7 +142,7 @@ Le critère : est-ce que ça doit suivre le code, ou être identique partout mai
 | Préférences d'une personne | thème, icônes | `view.toml`, jamais dans le store |
 | Généré | `AGENTS.md` (`minifactory agents file`), et éventuellement `PRODUCT.md` ou `CLAUDE.md` | arbre git, jamais édité à la main |
 
-Le store, ce sont les refs git : une ref par entité sous un identifiant global, les numéros tirés d'une ref compteur par type (DEC-0006, DEC-0009). GitHub n'affiche pas ces refs, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`).
+Le store, c'est le serveur du projet : chaque entité garde son identifiant global et ses événements, dans une base SQLite par projet dont une seule tâche écrit, et les numéros sont tirés dans la transaction qui crée (DEC-0104). Les refs git (DEC-0006, DEC-0009) restent derrière le même trait pour les projets existants, l'import et l'export.
 
 Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/` (DEC-0001).
 
@@ -190,9 +191,15 @@ Chaque rôle suit un skill versionné dans un jeu d'instructions (DEC-0011). Auc
 
 L'Inbox contient tout ce qui t'attend, dans un ordre fixe par type, et rien d'autre (DEC-0083). Chaque type d'enregistrement a ses onglets, chaque page ses vues enregistrées (DEC-0084), chaque enregistrement qui change d'état a un board en plus de sa liste (DEC-0081).
 
-## Superviser plusieurs repos
+## Le serveur
 
-Tout l'état étant dans des refs git standard, un outil externe peut le lire sans serveur dédié. `minifactory overview` liste les projets d'un fichier utilisateur et ouvre la vue de chacun (DEC-0030). Une application de supervision peut récupérer `refs/minifactory/*` et réutiliser la crate `minifactory-model`, sans I/O, plutôt que réimplémenter les règles. Un serveur MCP, si on en fait un un jour, n'est qu'un transport de plus pour les mêmes commandes, sans confirmation propre.
+Un serveur Minifactory est un binaire Rust, `minifactory-server`, qu'on héberge soi-même sur un VPS ou sur sa machine. Il tient plusieurs projets, chacun dans son répertoire : une base SQLite qui fait autorité, ses fichiers de drives et de logs, son entrepôt d'événements DuckDB (DEC-0104, DEC-0106). Le modèle juge chaque écriture en natif, et le serveur refuse ce que le modèle refuse. Les jetons humain, runner et job séparent les acteurs : un agent lancé par un runner ne peut pas passer une porte humaine, par construction.
+
+Le contrat entre le serveur et ses clients est une crate Rust, `minifactory-protocol`. Le moteur de sync, à la manière de Linear, ordonne chaque mutation par un `syncId` ; le client l'applique tout de suite sur son cache, la met en file, puis reçoit le delta qui la confirme ou l'annule (DEC-0105). Le CLI, l'endpoint MCP, un futur site et les runners sont des clients du même protocole, sans règle à eux. Le travail attend dans une file par projet, et les runners le prennent sur un bail (DEC-0102, DEC-0103).
+
+`minifactory overview` liste les projets par URL (DEC-0030). Exporter un projet en bundle git et en JSONL garantit qu'aucun n'est enfermé. La façon dont un projet garde son code, GitHub aujourd'hui, passe par une interface, pour qu'un mode sans git reste possible plus tard (DEC-0107).
+
+Le coût : quelqu'un fait tourner le serveur. Mises à jour, certificat, supervision et surtout sauvegardes (`minifactory-server backup`) sont à sa charge.
 
 ## Ce qu'on retire, ce qu'on garde, ce qu'on perd
 
@@ -221,8 +228,8 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 - **Savoir périmé.** Atténué par les citations du code, vérifiées dans les checks, à la review et à l'injection.
 - **Signaux classés trompeurs.** Leur précision est mesurée, et un comportement qui ne prédit aucun résultat dur sur 100 missions est proposé au retrait.
 - **Optimizer qui triche avec sa mesure.** Rejeux appariés, part tenue à l'écart, métrique de garde, et revue humaine pour toute surface manipulable.
-- **Refs invisibles dans GitHub et sans protection réelle.** Le CLI doit proposer `show`, `log`, `search` et `diff` de qualité ; on détecte après coup.
-- **Portes humaines contournables.** Un agent de rôle qui retire son marqueur passe une porte. Détection après coup seulement (DEC-0010).
+- **Un serveur à opérer.** Un disque perdu sans sauvegarde, c'est l'état de l'usine perdu. La sauvegarde à chaud et l'export font partie des premières missions (DEC-0104).
+- **Portes humaines.** Sur un serveur, une session lancée par un runner n'a qu'un jeton job et ne peut pas passer une porte. Sur un projet resté en refs git, un agent qui retire son marqueur peut encore en passer une, et on ne le détecte qu'après coup (DEC-0010).
 
 ## Tranché et encore ouvert
 
@@ -236,7 +243,10 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 - Le Product, l'Architecture et la Research sont des états courants dans le store, qui citent le code (DEC-0069 à DEC-0071, DEC-0089).
 - Les rondes de fix sont limitées à 3, puis la mission t'attend dans l'Inbox (DEC-0021).
 - Il n'y a qu'un acteur humain, et trois portes restent toujours humaines (DEC-0010, DEC-0074).
-- Un seul entrepôt local d'événements bruts nourrit toute mesure (DEC-0090).
+- Un seul entrepôt d'événements bruts nourrit toute mesure (DEC-0090), un par projet sur son serveur (DEC-0106).
+- L'état vit sur un serveur Minifactory auto-hébergé en Rust, une base SQLite par projet, le code sur GitHub (DEC-0104).
+- Une crate de protocole partagée, un moteur de sync à la Linear, et quatre sortes de clients : le CLI, le MCP, le site et les runners (DEC-0105).
+- Minifactory devient la Factory ; le backend de code est une interface (DEC-0107).
 - `factory-shell.py` est la référence de la vue (DEC-0082).
 - Tous les champs, rôles et commandes sont en anglais.
 - Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.

@@ -1,7 +1,8 @@
 +++
 id = "DEC-0101"
 title = "A sync engine in the manner of Linear makes every action instant: the server orders every mutation, clients apply it first with the same model, keep a local cache, queue writes, and receive numbered deltas"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0105"
 kind = "architecture"
 +++
 

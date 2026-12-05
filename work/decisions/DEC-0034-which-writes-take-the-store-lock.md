@@ -2,7 +2,7 @@
 id = "DEC-0034"
 title = "The store lock is taken by writes of several refs and by sends to the authority; one append takes none"
 status = "accepted"
-amended_by = ["DEC-0100"]
+amended_by = ["DEC-0100", "DEC-0104"]
 kind = "architecture"
 +++
 

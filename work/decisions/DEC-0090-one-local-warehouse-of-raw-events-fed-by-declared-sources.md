@@ -2,6 +2,7 @@
 id = "DEC-0090"
 title = "Everything the factory sees enters one local warehouse of raw events, through declared sources and one envelope; every view, rate and alert is a query over it, and an alert is a rule in a file"
 status = "accepted"
+amended_by = ["DEC-0106"]
 kind = "architecture"
 +++
 
