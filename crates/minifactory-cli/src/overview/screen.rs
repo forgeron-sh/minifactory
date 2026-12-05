@@ -295,9 +295,19 @@ pub fn overview_loop<B: Backend>(
     agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
-    let followed = crate::events::Places::from_env()
-        .ok()
-        .map(|places| open_live(projects, places.data()));
+    overview_loop_on(terminal, input, projects, agent, raised, None)
+}
+
+/// [`overview_loop`], following the projects through caches under `data` when there is one.
+pub fn overview_loop_on<B: Backend>(
+    terminal: &mut Terminal<B>,
+    input: &mut impl Input,
+    projects: &[Project],
+    agent: &Result<PathBuf, String>,
+    raised: &dyn Fn() -> Raised,
+    data: Option<&std::path::Path>,
+) -> Result<Exit> {
+    let followed = data.map(|data| open_live(projects, data));
     for store in followed.iter().flatten().flatten() {
         // What was applied before the first reading is in it.
         changes_of(store);
