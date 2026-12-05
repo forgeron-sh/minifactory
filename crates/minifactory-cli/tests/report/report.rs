@@ -95,3 +95,29 @@ fn an_unwritable_warehouse_prints_why_and_exits_zero() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("report not written"), "{stderr}");
 }
+
+#[test]
+fn a_report_with_a_server_named_and_away_waits_in_the_spool_and_exits_zero() {
+    let dir = TempDir::new().unwrap();
+    // Nothing listens there; `report` must not depend on the server answering.
+    let output = report(dir.path(), &["--kind", "other", "--observed", "x"])
+        .env("MINIFACTORY_SERVER", "http://127.0.0.1:9")
+        .env("MINIFACTORY_PROJECT", "demo")
+        .env("MINIFACTORY_TOKEN", "t")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let spooled = lines(&dir.path().join("minifactory").join("spool").join("demo"));
+    assert_eq!(spooled.len(), 1, "{spooled:?}");
+    let text = std::fs::read_to_string(&spooled[0]).unwrap();
+    let event: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(event["type"], "dev.minifactory.report.v1");
+    assert_eq!(event["session"], "SES-0001");
+    // Nothing went to the machine's own warehouse.
+    assert!(lines(&dir.path().join("minifactory").join("events")).is_empty());
+}

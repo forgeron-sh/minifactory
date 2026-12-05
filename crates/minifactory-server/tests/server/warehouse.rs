@@ -353,3 +353,113 @@ fn an_old_event_sent_again_after_compaction_is_held_once() {
     assert_eq!(count(&project), 2);
     assert_eq!(stored_lines(&path), 0);
 }
+
+mod alerts {
+    //! The server runs the project's alert rules over what it appends (MIS-0259).
+
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    const FAILURES: &str = r#"name = "many-events"
+query = "select cast(source as varchar) as grp, count(*) as value, count(*) as n from events where time >= {since} group by 1"
+threshold = 1
+window = "3650d"
+severity = "inbox"
+annotation = "more events than one"
+"#;
+
+    fn rules(path: &std::path::Path, files: &[(&str, &str)]) {
+        let dir = path.join("rules/alerts");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+    }
+
+    fn fired(project: &Project) -> u64 {
+        let table = project
+            .warehouse()
+            .query("select count(*) from events where type like '%alert.fired%'")
+            .unwrap();
+        table.rows[0][0].as_u64().unwrap()
+    }
+
+    #[test]
+    fn a_batch_matching_a_rule_writes_one_alert_and_the_same_cause_again_none() {
+        let (_dir, path, project) = open_demo();
+        rules(&path, &[("many.toml", FAILURES)]);
+        let warehouse = project.warehouse();
+        warehouse
+            .append_batch(&[event(1, "test://a"), event(2, "test://a")], MS)
+            .unwrap();
+        let run = warehouse.evaluate_alerts(MS).unwrap();
+        assert_eq!((run.rules, run.fired.len()), (1, 1));
+        assert!(run.unreadable.is_empty());
+        assert_eq!(fired(&project), 1);
+        warehouse.append_batch(&[event(3, "test://a")], MS).unwrap();
+        let again = warehouse.evaluate_alerts(MS + 1_000).unwrap();
+        assert!(again.fired.is_empty(), "the cause is the same");
+        assert_eq!(fired(&project), 1);
+    }
+
+    #[test]
+    fn an_append_evaluates_the_rules_without_waiting_for_them() {
+        let (_dir, path, project) = open_demo();
+        rules(&path, &[("many.toml", FAILURES)]);
+        let warehouse = project.warehouse();
+        warehouse
+            .append_batch(&[event(1, "test://a"), event(2, "test://a")], MS)
+            .unwrap();
+        warehouse.evaluate_later(MS);
+        assert!(warehouse.wait_for_alerts(Duration::from_secs(60)));
+        assert_eq!(fired(&project), 1);
+    }
+
+    #[test]
+    fn a_rule_file_that_does_not_parse_is_reported_and_the_others_run() {
+        let (_dir, path, project) = open_demo();
+        rules(
+            &path,
+            &[("a-broken.toml", "name = \n"), ("many.toml", FAILURES)],
+        );
+        let warehouse = project.warehouse();
+        warehouse
+            .append_batch(&[event(1, "test://a"), event(2, "test://a")], MS)
+            .unwrap();
+        let run = warehouse.evaluate_alerts(MS).unwrap();
+        assert_eq!(run.rules, 1);
+        assert_eq!(run.fired.len(), 1);
+        assert_eq!(run.unreadable.len(), 1, "{:?}", run.unreadable);
+        assert!(run.unreadable[0].contains("a-broken.toml"));
+    }
+
+    #[test]
+    fn appending_does_not_wait_for_a_slow_evaluation() {
+        let (_dir, path, project) = open_demo();
+        let slow = FAILURES.replace(
+            "count(*) as value",
+            "(select sum(x) from range(2000000000) t(x)) as value",
+        );
+        rules(&path, &[("slow.toml", &slow)]);
+        let warehouse = project.warehouse();
+        warehouse
+            .append_batch(&[event(1, "test://a"), event(2, "test://a")], MS)
+            .unwrap();
+        warehouse.evaluate_later(MS);
+        let started = Instant::now();
+        warehouse.append_batch(&[event(3, "test://a")], MS).unwrap();
+        let appended = started.elapsed();
+        assert!(
+            !warehouse.wait_for_alerts(Duration::from_millis(1)),
+            "the evaluation is still running"
+        );
+        let waited = Instant::now();
+        assert!(warehouse.wait_for_alerts(Duration::from_secs(120)));
+        assert!(
+            appended < waited.elapsed(),
+            "append took {appended:?}, the evaluation {:?}",
+            waited.elapsed()
+        );
+    }
+}

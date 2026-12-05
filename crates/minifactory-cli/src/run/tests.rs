@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use minifactory_model::flow::Hold;
-use minifactory_model::{MAX_FIX_ROUNDS, Mission, MissionSnapshot, MissionState};
+use minifactory_model::review::Stage;
+use minifactory_model::{Difficulty, MAX_FIX_ROUNDS, Mission, MissionSnapshot, MissionState};
 
 use super::*;
 
@@ -28,6 +29,7 @@ fn a_config_reads_the_command_and_the_prompt() {
         config(),
         AgentConfig {
             models: Models::default(),
+            review: ReviewConfig::default(),
             command: vec![
                 "agent".to_owned(),
                 "--print".to_owned(),
@@ -790,4 +792,100 @@ mod readiness {
             );
         }
     }
+}
+
+// MIS-0200 milestone 1: `[review]`.
+
+fn with_review(review: &str) -> Result<AgentConfig, ConfigIssue> {
+    AgentConfig::parse(&format!("{MODEL_ARGS}\n[review]\n{review}\n"))
+}
+
+#[test]
+fn a_review_table_gives_the_defect_runs_and_a_model_per_stage() {
+    let config = with_review(
+        "defect_runs = { low = 1, medium = 2, high = 3 }\ncontract = \"c\"\ndefect = \"d\"\nverify = \"v\"",
+    )
+    .unwrap();
+    assert_eq!(
+        config.review.defect_runs.for_difficulty(Difficulty::High),
+        3
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Contract, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("c")
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Defect, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("d")
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Verifier, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("v")
+    );
+}
+
+#[test]
+fn without_a_review_table_the_defaults_hold_and_no_stage_names_a_model() {
+    let config = AgentConfig::parse(MODEL_ARGS).unwrap();
+    assert_eq!(config.review, ReviewConfig::default());
+    assert_eq!(
+        config.review.defect_runs.for_difficulty(Difficulty::Medium),
+        2
+    );
+    assert!(
+        config
+            .review
+            .model(Stage::Verifier, Difficulty::High)
+            .is_none()
+    );
+}
+
+#[test]
+fn a_review_entry_that_cannot_be_used_is_refused_naming_its_key() {
+    for (review, key) in [
+        (
+            "defect_runs = { low = 0, medium = 2, high = 3 }",
+            "review.defect_runs",
+        ),
+        (
+            "defect_runs = { low = 1, medium = 2, high = 4 }",
+            "review.defect_runs",
+        ),
+        (
+            "defect_runs = { low = 1, medium = 2 }",
+            "review.defect_runs",
+        ),
+        ("defect_runs = \"2\"", "review.defect_runs"),
+        ("verify = 3", "review.verify"),
+        ("judge = \"m\"", "review.judge"),
+    ] {
+        let found = with_review(review).unwrap_err();
+        assert_eq!(found.key.as_deref(), Some(key), "{review}: {found:?}");
+    }
+}
+
+#[test]
+fn defect_runs_may_be_one_number_and_a_stage_model_a_table_by_difficulty() {
+    let config = with_review(
+        "defect_runs = 2\ndefect = { low = \"d-low\", medium = \"d-medium\", high = \"d-high\" }",
+    )
+    .unwrap();
+    assert_eq!(config.review.defect_runs.for_difficulty(Difficulty::Low), 2);
+    let model = |difficulty| {
+        config
+            .review
+            .model(Stage::Defect, difficulty)
+            .map(ModelName::as_str)
+    };
+    assert_eq!(model(Difficulty::Low), Some("d-low"));
+    assert_eq!(model(Difficulty::High), Some("d-high"));
 }

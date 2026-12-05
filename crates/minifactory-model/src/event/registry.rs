@@ -55,6 +55,10 @@ pub const CLAUDE_CODE_COMPACTION: &str = "dev.minifactory.claude_code.compaction
 pub const CLAUDE_CODE_PERMISSION_MODE_CHANGED: &str =
     "dev.minifactory.claude_code.permission_mode_changed.v1";
 
+/// The types of the `checks` source: a run of the host's checks and each of its jobs.
+pub const CHECKS_RUN: &str = "dev.minifactory.checks.run.v1";
+pub const CHECKS_JOB: &str = "dev.minifactory.checks.job.v1";
+
 pub const REGISTRY: &[RegisteredType] = &[
     recorded!("mission"),
     recorded!("milestone"),
@@ -148,6 +152,16 @@ pub const REGISTRY: &[RegisteredType] = &[
     RegisteredType {
         name: USAGE_RECORDED,
         schema: include_str!("../../schemas/dev.minifactory.usage.recorded.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CHECKS_RUN,
+        schema: include_str!("../../schemas/dev.minifactory.checks.run.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CHECKS_JOB,
+        schema: include_str!("../../schemas/dev.minifactory.checks.job.v1.json"),
         content: &[],
     },
     RegisteredType {

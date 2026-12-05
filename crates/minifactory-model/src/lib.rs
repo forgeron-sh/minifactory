@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod architecture;
 pub mod bench;
+pub mod catalog;
 pub mod change;
 pub mod decision;
 pub mod delivery;
@@ -41,6 +42,9 @@ pub mod usage;
 pub mod workflow;
 
 pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
+pub use catalog::{
+    Ability, By, Catalog, CatalogError, Class, Model, Resolution as ModelResolution,
+};
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
