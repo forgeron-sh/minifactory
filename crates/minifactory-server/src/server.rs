@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use minifactory_protocol::{Minted, Refusal, TokenKind};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -80,6 +80,8 @@ pub struct Server {
     /// The code host the server opens changes on, if the configuration names one.
     code: Option<Arc<dyn CodeBackend>>,
     checks: ChecksSettings,
+    /// The time between two sweeps of each project (MIS-0251).
+    sweep: Duration,
 }
 
 fn now() -> i64 {
@@ -177,6 +179,7 @@ impl Server {
             projects: Mutex::new(HashMap::new()),
             code: None,
             checks: ChecksSettings::default(),
+            sweep: crate::sweep::DEFAULT_EVERY,
         })
     }
 
@@ -192,6 +195,31 @@ impl Server {
     }
 
     /// How the checks of changes are read, before the server is shared.
+    /// Sets the time between two sweeps of each project.
+    pub fn set_sweep(&mut self, every: Duration) {
+        self.sweep = every;
+    }
+
+    /// Opens every project, so that each one's sweep runs from the start and not from
+    /// the first request that reaches it.
+    pub fn open_projects(&self) -> Result<(), Refusal> {
+        let slugs: Vec<String> = {
+            let database = self.database()?;
+            let mut statement = database
+                .prepare("SELECT slug FROM projects ORDER BY slug")
+                .map_err(sql)?;
+            statement
+                .query_map([], |row| row.get(0))
+                .map_err(sql)?
+                .collect::<Result<_, _>>()
+                .map_err(sql)?
+        };
+        for slug in slugs {
+            self.project(&slug)?;
+        }
+        Ok(())
+    }
+
     pub fn set_checks(&mut self, checks: ChecksSettings) {
         self.checks = checks;
     }
@@ -429,6 +457,9 @@ impl Server {
         );
         // Without a runtime there is nothing to run the flow on: a command line that
         // only reads the project does not need it.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            crate::sweep::tick(Arc::clone(&project), self.sweep);
+        }
         if let (Some(backend), Some(repository), Ok(_)) = (
             &self.code,
             repository,

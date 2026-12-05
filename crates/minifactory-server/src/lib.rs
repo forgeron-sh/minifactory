@@ -17,6 +17,7 @@ pub mod judge;
 pub mod mcp;
 pub mod project;
 pub mod server;
+pub mod sweep;
 pub mod sync;
 pub mod usage;
 pub mod warehouse;

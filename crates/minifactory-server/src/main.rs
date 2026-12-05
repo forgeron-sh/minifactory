@@ -150,7 +150,9 @@ async fn run() -> Result<()> {
                 server.set_code_backend(Arc::new(backend));
             }
             server.set_checks(config.checks());
+            server.set_sweep(config.sweep_every());
             let server = Arc::new(server);
+            server.open_projects().context("opening the projects")?;
             let scheme = if config.tls.is_some() {
                 "https"
             } else {

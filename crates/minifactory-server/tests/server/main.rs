@@ -31,6 +31,8 @@ mod research;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]
+mod sweep;
+#[cfg(test)]
 mod sync;
 #[cfg(test)]
 mod tickets;

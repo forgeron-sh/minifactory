@@ -281,3 +281,33 @@ fn the_endpoint_opens_no_stream() {
         .as_u16();
     assert_eq!(status, 405);
 }
+
+// MIS-0251: the policy is the server's sweep, never a request.
+#[test]
+fn no_token_kind_writes_as_the_policy_or_assumes_by_hand_over_mcp() {
+    let running = running();
+    let (_, human) = running.token(TokenKind::Human);
+    let (_, owner) = running.token(TokenKind::Owner);
+    let (_, runner) = running.token(TokenKind::Runner);
+    let question = serde_json::to_value(Create {
+        actor: minifactory_model::Role::Coder,
+        numbering: Numbering::Next,
+        definition: Definition::Question(question(1)),
+    })
+    .unwrap();
+    let (refused, body) = running.call(&human, "create", question);
+    assert!(!refused, "{body}");
+    for token in [&human, &owner, &runner] {
+        for actor in [minifactory_model::Role::Policy, HUMAN] {
+            let assume = serde_json::to_value(Append {
+                actor,
+                id: EntityId::Question(minifactory_model::QuestionId::new(1)),
+                sequence: 1,
+                event: Event::Question(minifactory_model::QuestionEvent::Assumed { at: t(9) }),
+            })
+            .unwrap();
+            let (refused, _) = running.call(token, "append", assume);
+            assert!(refused, "{actor} assumed over MCP");
+        }
+    }
+}
