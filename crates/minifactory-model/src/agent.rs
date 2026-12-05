@@ -169,10 +169,10 @@ impl Agents {
             ),
             factory(
                 "bench",
-                "the human, or a schedule",
-                "measures the factory against its benchmarks",
-                false,
-                "the benchmarks, the sessions",
+                "a bench asked by the human, the product role or the steward",
+                "takes a problem through frame, research, tries and a recommendation",
+                true,
+                "the problem, the decisions, the Architecture, the research",
                 "records only",
             ),
         ])

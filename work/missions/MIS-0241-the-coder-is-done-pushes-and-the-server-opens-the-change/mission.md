@@ -1,7 +1,7 @@
 +++
 id = "MIS-0241"
 title = "Flow: when the coder finishes, its session pushes the mission branch and writes the step, and the server opens the change"
-status = "ready"
+status = "draft"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0107", "DEC-0110", "DEC-0109"]
@@ -47,14 +47,14 @@ MIS-0155 gave the server the `checks` and `human` states and the code backend th
 
 Each milestone is a commit, tests first.
 
-1. **Push and step, tests first.** The coder's final command pushes the branch of the mission (`minifactory/MIS-NNNN`, DEC-0022) and, only if the push succeeded, writes the step that asks the server to open the change; a failed push writes nothing and prints the cause on one line.
+1. **Push and step, tests first.** The coder's final command pushes the branch of the mission (named by DEC-0022) and, only if the push succeeded, writes the step that asks the server to open the change; a failed push writes nothing and prints the cause on one line.
 2. **Instructions.** The coder's instructions name the command as the last step and say that no local merge or check run is left to do.
 
 ## Checklist
 
-- [ ] With a bare repository as the remote, the coder's final command pushes `minifactory/MIS-NNNN` and the mission is in `review`, shown by a CLI test; `review` to `checks` is the server's, shown by MIS-0155's test.
+- [ ] With a bare repository as the remote, the coder's final command pushes `claude/mis-NNNN-...` and the mission is `checks` on the in-process server with the recorded GitHub, shown by a CLI test.
 - [ ] With a remote that refuses the push, no step is written and the mission stays `in progress`, shown by a CLI test.
-- [ ] The coder instructions file names the command and says there is no local merge, shown by a test on the file.
+- [ ] The coder instructions file names the command and no longer mentions a local merge, shown by a test on the file.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
