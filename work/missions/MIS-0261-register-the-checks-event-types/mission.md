@@ -16,6 +16,7 @@ context = [
 touches = [
   "crates/minifactory-model/src/event.rs",
   "crates/minifactory-model/src/event/**",
+  "crates/minifactory-model/schemas/dev.minifactory.checks.*.v1.json",
   "crates/minifactory-server/src/checks_flow.rs",
   "crates/minifactory-server/tests/**",
 ]

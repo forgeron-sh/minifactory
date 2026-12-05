@@ -7,7 +7,7 @@
 ## Differences from the mission text
 
 - The repository has no JSON Schema validator and the mission adds no dependency. The server test checks the stored `data` against the registered schema with a small checker of what these schemas use (`required`, `type`, `enum`, and no key outside `properties`).
-- Files outside the touches: `crates/minifactory-model/src/event/registry.rs` is named by `event/**`, and `crates/minifactory-model/schemas/*.json` is new but sits beside the registry. No exhaustive match forced anything else.
+- The two new schema files were outside the touches, which CI refused. Ely authorized widening the touches (message of 2026-12-05 21:43 UTC, "J'autorise"), so `mission.md` now lists `crates/minifactory-model/schemas/dev.minifactory.checks.*.v1.json`. `registry.rs` is named by `event/**`. No exhaustive match forced anything else.
 
 ## Tests removed
 
