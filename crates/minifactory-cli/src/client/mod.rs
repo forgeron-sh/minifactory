@@ -15,13 +15,13 @@ use std::collections::BTreeMap;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
     Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Timestamp,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, BundleFile, CleanDrive, CreateWithDrive, EndSession,
-    EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SettingsRead,
-    SyncId, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
+    EndSession, EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent,
+    ExportedSave, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved,
+    SettingsRead, SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -384,6 +384,13 @@ impl Client {
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
         Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+    }
+
+    /// Changes one setting. The server refuses any actor but the human, and a fixed gate
+    /// set to anything but `human` (DEC-0074).
+    pub fn change_settings(&self, setting: Setting, actor: Role) -> Result<(), ClientError> {
+        let _: Written = self.post("change_settings", &ChangeSettings { actor, setting })?;
+        Ok(())
     }
 
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.

@@ -77,6 +77,24 @@ pub fn ask(dir: &Path, role: &str, session: SessionId, args: &[&str]) -> Run {
     run
 }
 
+/// `ask`, then the author passes the question on, so it waits for the human (DEC-0066).
+pub fn ask_to_human(dir: &Path, role: &str, session: SessionId, args: &[&str]) {
+    let run = ask(dir, role, session, args);
+    let id = run
+        .stdout
+        .split_whitespace()
+        .find(|word| word.starts_with("QST-"))
+        .unwrap_or_else(|| panic!("no question in {:?}", run.stdout))
+        .to_owned();
+    let declined = with(
+        dir,
+        Some("author"),
+        None,
+        &["question", "decline", &id, "no record covers it"],
+    );
+    assert_eq!(declined.code, 0, "{}", declined.stderr);
+}
+
 /// A command that failed: exit 1, one line on stderr, and nothing written.
 fn refused(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
     let before = state_of(dir);

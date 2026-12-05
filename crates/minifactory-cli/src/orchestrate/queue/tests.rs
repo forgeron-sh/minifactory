@@ -183,6 +183,8 @@ fn a_question_on_another_role_or_another_mission_or_answered_leaves_it_in() {
     answered.answer = Some(minifactory_model::Answer {
         text: "This one".to_owned(),
         at: Timestamp::from_unix_seconds(20),
+        by: minifactory_model::Answerer::Human,
+        reference: None,
     });
     let questions = [
         question(1, 1, Role::Reviewer),

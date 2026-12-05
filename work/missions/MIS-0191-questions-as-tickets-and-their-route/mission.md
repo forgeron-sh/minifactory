@@ -1,7 +1,7 @@
 +++
 id = "MIS-0191"
 title = "Questions: `QST` tickets routed to the agent that can answer before the human, blocking runs while open"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0065", "DEC-0017", "DEC-0049", "DEC-0053", "DEC-0010", "DEC-0083"]
@@ -21,6 +21,11 @@ touches = [
   "crates/minifactory-model/src/note.rs",
   "crates/minifactory-model/src/note/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/rule/facts.rs",
+  "crates/minifactory-model/src/rule/tests.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/question.rs",
@@ -33,10 +38,13 @@ touches = [
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/ui.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/write-mission/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-server/tests/**",
 ]
 drives = []
 +++
@@ -93,4 +101,5 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
+- Refreshed against main on 2026-12-05 (MIS-0183 and MIS-0180 merged): the question stays its own entity with the prefix `QST`, which is the ticket type `QST`; the model derives its ticket line (`triage` while open, `done` once answered or assumed) with `Question::ticket_status`, and no `Ticket` row is written for it. The CLI parts are limited to what the trim of MIS-0147 PR 3 leaves: `question answer --from-record`, `question decline` and `question ask --assumption`. Deferred to the CLI follow-up slices: the Questions page under Tickets, the `contradict` and `close` commands.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.

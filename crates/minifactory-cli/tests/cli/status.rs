@@ -121,9 +121,9 @@ fn status_writes_nothing() {
 
 // MIS-0022 milestone 4: questions wait in the inbox until answered.
 
-use minifactory_model::{MissionId, Question, QuestionId, Role, SessionId};
+use minifactory_model::{MissionId, Question, QuestionEvent, QuestionId, Role, SessionId};
 
-use crate::questions::{ask, now, session};
+use crate::questions::{ask_to_human as ask, now, session};
 
 /// MIS-0001 ready with a coder session, then DEC-0001 proposed, then QST-0001 asked
 /// on MIS-0001, then MIS-0002 in draft. Each step a second apart.
@@ -226,8 +226,16 @@ fn two_questions_in_their_asking_order() {
             at(asked),
         )
         .unwrap();
-        store
+        let head = store
             .append::<Question>(id, None, &Record::Created(question), HUMAN_ACTOR)
+            .unwrap();
+        // The author passed it on: it waits for the human.
+        let declined = QuestionEvent::Declined {
+            at: at(asked + 1),
+            reason: "no record covers it".to_owned(),
+        };
+        store
+            .append::<Question>(id, Some(head), &Record::Event(declined), Role::Author)
             .unwrap();
     }
     let items = items(&repo);

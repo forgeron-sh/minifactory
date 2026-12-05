@@ -128,6 +128,7 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Factory",
         "Sessions",
         "Drives",
+        "Settings",
         "Preferences",
         "running",
         "queued",
@@ -141,7 +142,6 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Notes",
         "Questions",
         "Project",
-        "Settings",
         "Product",
         "Health",
     ] {

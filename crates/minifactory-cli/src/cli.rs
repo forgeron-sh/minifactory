@@ -342,7 +342,9 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Question(command) => match command {
-                QuestionCommand::Ask { .. } => true,
+                QuestionCommand::Ask { .. }
+                | QuestionCommand::Answer { .. }
+                | QuestionCommand::Decline { .. } => true,
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => false,
@@ -438,6 +440,7 @@ impl Command {
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
+                QuestionCommand::Answer { .. } | QuestionCommand::Decline { .. } => false,
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => true,
@@ -663,6 +666,28 @@ pub enum QuestionCommand {
         /// agent at its own mission, false everywhere else.
         #[arg(long, value_name = "BOOL", allow_hyphen_values = true)]
         blocking: Option<String>,
+        /// What the agent assumes if nobody answers; only a question that does not block states one.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        assumption: Option<String>,
+    },
+    /// Answer a question routed to the author from what the record says, naming what was read
+    /// (DEC-0066). The author's step: the human answers with `answer`.
+    Answer {
+        /// The question, QST-NNNN.
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// A decision, a file or any record the answer comes from.
+        #[arg(long = "from-record", value_name = "REF", allow_hyphen_values = true)]
+        from_record: String,
+    },
+    /// Pass a routed question to the human, saying why the record cannot answer it (DEC-0066).
+    /// The author's step.
+    Decline {
+        /// The question, QST-NNNN.
+        id: String,
+        #[arg(value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
     },
 }
 

@@ -7,6 +7,8 @@ mod app;
 mod blocks;
 mod draw;
 mod editor;
+mod factory;
+mod factory_draw;
 mod forge;
 pub(crate) mod icons;
 pub(crate) mod ledger;
@@ -28,6 +30,8 @@ mod views_draw;
 mod act_tests;
 #[cfg(test)]
 mod blocks_tests;
+#[cfg(test)]
+mod factory_tests;
 #[cfg(test)]
 mod forge_tests;
 #[cfg(test)]

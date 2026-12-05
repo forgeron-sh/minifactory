@@ -53,6 +53,7 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
         "Factory",
         "Sessions",
         "Drives",
+        "Settings",
         "Preferences",
     ];
     let screen = screen_of(&render(&app, 120, 40, false));
@@ -63,11 +64,11 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let blank = |row: usize| rows[row].trim().is_empty();
     assert_eq!(at[2], at[1] + 2, "{screen}");
     assert!(blank(at[1] + 1), "{screen}");
-    for title in [4, 6, 9] {
+    for title in [4, 6, 10] {
         assert!(blank(at[title] - 1), "{}:\n{screen}", order[title]);
     }
     // Preferences is the last page, above the counts.
-    assert!(at[9] < row_of(&rows, "running"), "{screen}");
+    assert!(at[10] < row_of(&rows, "running"), "{screen}");
 
     // At the smallest height the blank rows go first, and every page stays.
     let short = screen_of(&render(&app, 120, 20, false));
@@ -118,12 +119,10 @@ fn keys_1_to_0_open_the_built_pages_and_say_when_a_page_is_not_built_yet() {
 
 #[test]
 fn no_page_is_named_notebooks_questions_notes_or_project() {
-    // The factory's Settings of DEC-0076 is a slot not built yet; DEC-0062's Settings is
-    // Preferences.
+    // DEC-0062's settings are the Preferences page; Settings is the factory's (DEC-0074).
     let gone = ["Notebooks", "Questions", "Notes", "Project"];
     for page in Page::ALL {
         assert!(!gone.contains(&page.title()), "{page:?}");
-        assert_ne!(page.title(), "Settings", "{page:?}");
     }
     // Questions is still a word of the table, as a ticket type under Tickets (DEC-0076),
     // which no page lists yet; it is not the Questions page DEC-0076 retires.

@@ -23,6 +23,8 @@ mod mcp;
 #[cfg(test)]
 mod plans;
 #[cfg(test)]
+mod questions;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sync;

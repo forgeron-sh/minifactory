@@ -21,11 +21,12 @@ pub enum Page {
     Missions,
     Sessions,
     Drives,
+    Settings,
     Preferences,
 }
 
 impl Page {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Home,
         Self::Inbox,
         Self::Initiatives,
@@ -33,6 +34,7 @@ impl Page {
         Self::Missions,
         Self::Sessions,
         Self::Drives,
+        Self::Settings,
         Self::Preferences,
     ];
 
@@ -55,7 +57,7 @@ impl Page {
             Self::Missions => Icon::Running,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
-            Self::Preferences => Icon::Preferences,
+            Self::Settings | Self::Preferences => Icon::Preferences,
         }
     }
 
@@ -68,6 +70,7 @@ impl Page {
             | Self::Initiatives
             | Self::Decisions
             | Self::Drives
+            | Self::Settings
             | Self::Preferences => false,
         }
     }
@@ -75,7 +78,7 @@ impl Page {
     /// The number on the right of the sidebar's entry.
     pub fn count(self, snapshot: &Snapshot) -> Option<usize> {
         match self {
-            Self::Home | Self::Preferences => None,
+            Self::Home | Self::Settings | Self::Preferences => None,
             Self::Inbox => Some(inbox_count(snapshot)),
             Self::Initiatives => Some(snapshot.ledger.initiatives.len()),
             Self::Decisions => Some(snapshot.ledger.decisions.len()),
@@ -182,7 +185,7 @@ pub const SLOTS: [Slot; 29] = [
     slot("Cost", Group::Factory, Some('0'), None),
     slot("Sessions", Group::Factory, None, Some(Page::Sessions)),
     slot("Drives", Group::Factory, None, Some(Page::Drives)),
-    slot("Settings", Group::Factory, None, None),
+    slot("Settings", Group::Factory, None, Some(Page::Settings)),
     slot("Preferences", Group::Bottom, None, Some(Page::Preferences)),
 ];
 
