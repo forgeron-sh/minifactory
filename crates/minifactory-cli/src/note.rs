@@ -525,6 +525,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::StrategicInitiative(id) => {
             present::<minifactory_model::StrategicInitiative>(store, id)
         }
+        EntityId::Ticket(id) => present::<minifactory_model::Ticket>(store, id),
     }
 }
 
@@ -843,7 +844,8 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Question(_)
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_) => Err(Failure::new(
+        | EntityId::StrategicInitiative(_)
+        | EntityId::Ticket(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
             Some("minifactory note --help".to_owned()),
@@ -894,7 +896,8 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
         | EntityId::Question(_)
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_) => Err(Failure::new(
+        | EntityId::StrategicInitiative(_)
+        | EntityId::Ticket(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
             None,
@@ -922,7 +925,8 @@ pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<
         | EntityId::Alert(_)
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_) => Err(Failure::new(
+        | EntityId::StrategicInitiative(_)
+        | EntityId::Ticket(_) => Err(Failure::new(
             format!("cannot fix {id}"),
             "only a debt or a defect has the status fixed",
             Some(format!("minifactory show {id}")),

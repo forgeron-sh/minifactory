@@ -2,9 +2,11 @@
 //! a ticket, the human alone leaves triage or says won't do, and no role, the human
 //! included, sets planned, in progress or done by hand.
 
+use minifactory_model::note::{
+    Actor, Effort, Evidence, Level, NoteAuthor, NoteLink, NoteScope, Priority, Severity,
+};
 use minifactory_model::{
-    Actor, Effort, EntityId, Evidence, HumanForm, Level, MissionId, NoteAuthor, NoteLink,
-    NoteScope, Priority, Properties, Role, SessionId, Severity, Source, Ticket, TicketEvent,
+    EntityId, HumanForm, MissionId, Properties, Role, SessionId, Source, Ticket, TicketEvent,
     TicketId, TicketStatus, TicketType, Timestamp,
 };
 use minifactory_protocol::{Definition, Entity, Event, Kind};
@@ -175,7 +177,9 @@ fn leaving_triage_and_wont_do_are_the_humans() {
         let entity = judge::create(&ticket(ticket_type, false), HUMAN).unwrap();
         for role in AGENTS {
             for event in [accepted(role), wont_do(role)] {
-                let error = judge::append(&entity, &event, role).unwrap_err().to_string();
+                let error = judge::append(&entity, &event, role)
+                    .unwrap_err()
+                    .to_string();
                 assert!(error.contains("the human's gate"), "{role}: {error}");
             }
         }

@@ -54,7 +54,8 @@ impl Kind {
                 EntityId::Milestone(_)
                 | EntityId::Fix(_)
                 | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_),
+                | EntityId::StrategicInitiative(_)
+                | EntityId::Ticket(_),
             )
             | Err(_) => Self::Other,
         }

@@ -721,6 +721,10 @@ impl Store {
             Named::Entity(EntityId::StrategicInitiative(id)) => {
                 self.mismatch::<StrategicInitiative>(id)
             }
+            Named::Entity(EntityId::Ticket(id)) => self.mismatch::<minifactory_model::Ticket>(id),
+            Named::Counter(EntityKind::Ticket) => {
+                self.counter_moved_back::<minifactory_model::TicketId>()
+            }
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -783,7 +787,8 @@ impl Store {
             | EntityId::Alert(_)
             | EntityId::Initiative(_)
             | EntityId::Delivery(_)
-            | EntityId::StrategicInitiative(_) => None,
+            | EntityId::StrategicInitiative(_)
+            | EntityId::Ticket(_) => None,
         })
     }
 

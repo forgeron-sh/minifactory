@@ -26,6 +26,7 @@ pub const fn folder(kind: EntityKind) -> &'static str {
         EntityKind::Initiative => "initiatives",
         EntityKind::Delivery => "deliveries",
         EntityKind::StrategicInitiative => "strategic-initiatives",
+        EntityKind::Ticket => "tickets",
     }
 }
 

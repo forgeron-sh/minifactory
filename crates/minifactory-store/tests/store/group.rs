@@ -135,6 +135,7 @@ fn a_group_with_one_conflicting_ref_leaves_all_refs_as_they_were() {
             | EntityId::Alert(_)
             | EntityId::Delivery(_)
             | EntityId::StrategicInitiative(_)
+            | EntityId::Ticket(_)
             | EntityId::Initiative(_) => unreachable!(),
         };
         let before = repo.minifactory_refs();

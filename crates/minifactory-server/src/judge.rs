@@ -14,7 +14,7 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     Board, Change, Decision, Delivery, Drive, EntityId, FixSnapshot, Group, Initiative,
     MilestoneSnapshot, MissionSnapshot, NumberedId, Question, Refusal, Role, Session, Snapshot,
-    SnapshotIssue, StrategicInitiative,
+    SnapshotIssue, StrategicInitiative, Ticket,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -101,6 +101,7 @@ macro_rules! by_kind {
             Initiative: Initiative,
             Delivery: Delivery,
             StrategicInitiative: StrategicInitiative,
+            Ticket: Ticket,
         }
     };
 }
@@ -315,7 +316,8 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Alert(_)
         | Definition::Initiative(_)
         | Definition::Delivery(_)
-        | Definition::StrategicInitiative(_) => {
+        | Definition::StrategicInitiative(_)
+        | Definition::Ticket(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",
