@@ -113,7 +113,7 @@ fn the_environment_token_wins_and_a_runner_token_cannot_accept_a_decision() {
 fn login_checks_the_token_before_it_keeps_it() {
     let repo = Repo::new();
     let output = minifactory(&repo.path)
-        .args(["login", &repo.server_url()])
+        .args(["login", &format!("{}/p/{}", repo.server_url(), PROJECT)])
         .env_remove("MINIFACTORY_TOKEN")
         .write_stdin("mf_wrong\n")
         .output()
