@@ -24,14 +24,20 @@ pub struct Span {
     pub billing: Billing,
 }
 
-/// One record per model among the model requests of `events`. The speed is standard and
-/// the billing is the span's: neither is in a request's own event, and the slice that
-/// reads them from the agent overrides them (MIS-0246). `at_ms` is the latest request, and
+/// One record per model and speed among the model requests of `events`.
+///
+/// Claude Code's export marks only fast mode (`speed = "fast"`), and a subscription pays
+/// for fast mode from usage credits, past the plan's allowance. A fast request is therefore
+/// `metered`, as the agent reported. Every other request takes the span's billing with
+/// `billing_source = account`: the export does not say when a standard request went past
+/// the allowance, and that is not inferred. A request with no `speed` is standard.
+/// <https://code.claude.com/docs/en/monitoring-usage> and
+/// <https://code.claude.com/docs/en/fast-mode>, read on 2026-12-05. `at_ms` is the latest request, and
 /// a request whose time cannot be read counts at the epoch. The caller passes only the
 /// requests not yet sent: a record's event id does not hold its counts, so a later span
 /// of the same session is a new event and a resent whole session would count twice.
 pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
-    let mut by_model: BTreeMap<String, UsageRecord> = BTreeMap::new();
+    let mut by_model: BTreeMap<(String, bool), UsageRecord> = BTreeMap::new();
     // A resent export carries the same ids: each request counts once.
     let mut counted: HashSet<&str> = HashSet::new();
     for event in events.iter().filter(|e| e.kind == CLAUDE_CODE_API_REQUEST) {
@@ -45,9 +51,10 @@ pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
             .and_then(Value::as_str)
             // An absent model stays absent (empty), as in the session's cost.
             .unwrap_or("");
+        let fast = data.get("speed").and_then(Value::as_str) == Some("fast");
         let at_ms = parse_rfc3339(&event.time).unwrap_or(0);
         let record = by_model
-            .entry(model.to_owned())
+            .entry((model.to_owned(), fast))
             .or_insert_with(|| UsageRecord {
                 session: span.session.clone(),
                 job: span.job.clone(),
@@ -56,9 +63,13 @@ pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
                 account: span.account.clone(),
                 provider: span.provider.clone(),
                 model: model.to_owned(),
-                speed: Speed::Standard,
-                billing: span.billing,
-                billing_source: BillingSource::Account,
+                speed: if fast { Speed::Fast } else { Speed::Standard },
+                billing: if fast { Billing::Metered } else { span.billing },
+                billing_source: if fast {
+                    BillingSource::Reported
+                } else {
+                    BillingSource::Account
+                },
                 tokens: Tokens::default(),
                 reported_cost_micros: None,
                 extra: Vec::new(),

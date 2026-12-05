@@ -53,6 +53,8 @@ const API_REQUEST: Fields = &[
     ("model", "model", Text),
     ("request_id", "request_id", Text),
     ("query_source", "query_source", Text),
+    // `"fast"` or `"normal"`: the only marker of billing the export carries.
+    ("speed", "speed", Text),
     ("duration_ms", "duration_ms", Count),
     ("input_tokens", "input_tokens", Count),
     ("output_tokens", "output_tokens", Count),
