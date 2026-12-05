@@ -1,6 +1,8 @@
 //! The server's tests, in one binary so the fixtures are shared.
 
 #[cfg(test)]
+mod architecture;
+
 mod backup;
 #[cfg(test)]
 mod binary;
