@@ -1,7 +1,7 @@
 +++
 id = "MIS-0238"
 title = "Deliveries: `minifactory delivery` and `minifactory initiative` commands on the client, and the steward proposing draft deliveries"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0010", "DEC-0051", "DEC-0109", "DEC-0110"]
