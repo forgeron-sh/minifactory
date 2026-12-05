@@ -223,10 +223,11 @@ mod tests {
     ];
 
     /// What the steward's text names: the commands it reads with, and its two writes.
-    const STEWARD_REQUIRED: [&str; 10] = [
+    const STEWARD_REQUIRED: [&str; 11] = [
         "minifactory notes",
         "minifactory list deliveries",
-        "minifactory show <INI-ID>",
+        "minifactory show <DLV-ID>",
+        "minifactory delivery new",
         "minifactory list decisions",
         "minifactory show <DEC-ID>",
         "AGENTS.md",

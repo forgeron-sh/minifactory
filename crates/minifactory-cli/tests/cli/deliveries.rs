@@ -302,3 +302,68 @@ fn a_reading_of_an_initiative_that_is_not_active_is_refused() {
     run.assert_one_line_error();
     assert!(initiative(&repo, 1).history.is_empty());
 }
+
+// MIS-0238 milestone 2: the steward proposes draft deliveries and never an initiative.
+
+#[test]
+fn a_steward_writes_a_draft_delivery_marked_as_its_own() {
+    let repo = Repo::new();
+    let run = step_as(
+        &repo.path,
+        "steward",
+        &[
+            "delivery",
+            "new",
+            "--title",
+            "Fix the flaky lock",
+            "--goal",
+            "One cause, one fix.",
+        ],
+    );
+    assert_eq!(
+        run.stdout.lines().next().unwrap(),
+        "delivery DLV-0001 draft Fix the flaky lock"
+    );
+    let held = repo
+        .store()
+        .read::<Delivery>(minifactory_model::DeliveryId::new(1))
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    assert_eq!(held.origin, Origin::Steward);
+    assert_eq!(held.status, DeliveryStatus::Draft);
+}
+
+#[test]
+fn a_steward_writes_no_initiative_and_proposes_no_plan() {
+    let repo = Repo::new();
+    let run = run_as(
+        &repo.path,
+        "steward",
+        &[
+            "initiative",
+            "new",
+            "--title",
+            "Grow",
+            "--why",
+            "More.",
+            "--measure",
+            "users",
+            "--target",
+            "10",
+            "--to",
+            "2030-01-01",
+        ],
+    );
+    let line = run.assert_one_line_error();
+    assert!(line.contains("never a strategic initiative"), "{line}");
+    assert!(repo.store().list::<InitiativeId>().unwrap().ids.is_empty());
+    let store = repo.store();
+    let id = delivery_at(&store, "draft");
+    run_as(
+        &repo.path,
+        "steward",
+        &["delivery", "plan", &id.to_string()],
+    )
+    .assert_one_line_refusal();
+}
