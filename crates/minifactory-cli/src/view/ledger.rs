@@ -5,7 +5,7 @@
 use crate::state::Store;
 use minifactory_model::{
     Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
-    Timestamp,
+    Timestamp, product::Product,
 };
 
 use super::icons::Icon;
@@ -22,6 +22,8 @@ pub struct Ledger {
     pub notes: Vec<NoteInfo>,
     pub decisions: Vec<Decision>,
     pub questions: Vec<Question>,
+    /// The Product of the project, none until a decision with a delta is accepted.
+    pub product: Option<Product>,
 }
 
 /// A drive and when it was last saved.
@@ -78,6 +80,11 @@ pub struct DecisionRow {
     pub id: String,
     pub status: DecisionStatus,
     pub title: String,
+    /// What the decision is about, when it has the template of DEC-0068.
+    pub kind: Option<&'static str>,
+    pub size: Option<&'static str>,
+    /// The delivery or strategic initiative a plan decision authorizes, else empty.
+    pub authorizes: String,
 }
 
 /// Reads the records of the five kinds, each as the command of its kind reads it. A ref
@@ -127,12 +134,18 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         snapshots: questions,
         ..
     } = listed::<Question>(store)?;
+    let Listed {
+        snapshots: products,
+        ..
+    } = listed::<Product>(store)?;
     Ok(Ledger {
         initiatives,
         drives,
         notes,
         decisions,
         questions,
+        // One Product per project.
+        product: products.into_iter().next(),
     })
 }
 
@@ -227,8 +240,97 @@ pub fn decisions(snapshot: &Snapshot) -> Vec<DecisionRow> {
             id: decision.id.to_string(),
             status: decision.status,
             title: decision.title.clone(),
+            kind: decision
+                .template
+                .as_ref()
+                .map(|template| template.kind.as_str()),
+            size: decision
+                .template
+                .as_ref()
+                .map(|template| template.size.as_str()),
+            authorizes: decision
+                .authorizes
+                .map_or_else(String::new, |record| record.entity().to_string()),
         })
         .collect();
     rows.reverse();
     rows
+}
+
+/// The sections of the Product page, in the order Tab goes through them (DEC-0069). The
+/// page opens on the first.
+pub const PRODUCT_TABS: [&str; 3] = ["Features", "Glossary", "Identity"];
+
+/// A row of the Product page: an entry of the section shown, or a line of the Identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductRow {
+    pub id: String,
+    pub title: String,
+    /// A feature's status, which its row shows as a pill.
+    pub status: Option<&'static str>,
+}
+
+/// The entries that are not ended are listed: an end keeps the entry in the store and out
+/// of the page.
+pub fn product_rows(snapshot: &Snapshot, tab: usize) -> Vec<ProductRow> {
+    let Some(product) = &snapshot.ledger.product else {
+        return Vec::new();
+    };
+    match PRODUCT_TABS.get(tab).copied() {
+        Some("Features") => product
+            .features
+            .iter()
+            .filter(|entry| entry.is_current())
+            .map(|entry| ProductRow {
+                id: entry.content.id.to_string(),
+                title: entry.content.name.clone(),
+                status: Some(entry.content.status.as_str()),
+            })
+            .collect(),
+        Some("Glossary") => product
+            .terms
+            .iter()
+            .filter(|entry| entry.is_current())
+            .map(|entry| ProductRow {
+                id: entry.content.id.to_string(),
+                title: format!("{}: {}", entry.content.name, entry.content.meaning),
+                status: None,
+            })
+            .collect(),
+        Some("Identity") => product
+            .identity
+            .iter()
+            .filter(|entry| entry.is_current())
+            .flat_map(|entry| {
+                let identity = &entry.content;
+                let line = |label: &str, text: &str| ProductRow {
+                    id: label.to_owned(),
+                    title: text.to_owned(),
+                    status: None,
+                };
+                let mut rows = vec![
+                    line("Vision", &identity.vision),
+                    line("Audience", &identity.audience),
+                    line("Problem", &identity.problem),
+                ];
+                rows.extend(
+                    identity
+                        .principles
+                        .iter()
+                        .map(|text| line("Principle", text)),
+                );
+                rows.extend(identity.non_goals.iter().map(|text| line("Non-goal", text)));
+                rows
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How many current entries a section of the Product holds, for its tab.
+pub fn product_count(snapshot: &Snapshot, tab: usize) -> Option<usize> {
+    match PRODUCT_TABS.get(tab).copied() {
+        Some("Features" | "Glossary") => Some(product_rows(snapshot, tab).len()),
+        _ => None,
+    }
 }

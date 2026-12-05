@@ -8,6 +8,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::architecture::ArchitectureDraft;
 use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
@@ -102,6 +103,9 @@ pub struct Decision {
     /// entry it was written on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delta: Vec<ProductDraft>,
+    /// The drafts of the Architecture it applies when accepted (DEC-0070).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub architecture_delta: Vec<ArchitectureDraft>,
     /// Why the decision went back to draft, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<String>,
@@ -118,6 +122,7 @@ impl Decision {
             authorizes: None,
             template: None,
             delta: Vec::new(),
+            architecture_delta: Vec::new(),
             returned: None,
         }
     }
@@ -144,6 +149,20 @@ impl Decision {
     #[must_use]
     pub fn with_delta(self, delta: Vec<ProductDraft>) -> Self {
         Self { delta, ..self }
+    }
+
+    /// The decision with the delta it applies to the Architecture when accepted.
+    #[must_use]
+    pub fn with_architecture_delta(self, architecture_delta: Vec<ArchitectureDraft>) -> Self {
+        Self {
+            architecture_delta,
+            ..self
+        }
+    }
+
+    /// Whether the decision carries a delta on the Product or on the Architecture.
+    pub const fn has_delta(&self) -> bool {
+        !self.delta.is_empty() || !self.architecture_delta.is_empty()
     }
 
     /// The decision with its reasoning.
@@ -213,6 +232,8 @@ pub enum DecisionEvent {
     Redrafted {
         decision: DecisionId,
         delta: Vec<ProductDraft>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        architecture_delta: Vec<ArchitectureDraft>,
     },
 }
 
@@ -307,8 +328,13 @@ impl Snapshot for Decision {
         };
         match event {
             DecisionEvent::Returned { reason, .. } => next.returned = Some(reason.clone()),
-            DecisionEvent::Redrafted { delta, .. } => {
+            DecisionEvent::Redrafted {
+                delta,
+                architecture_delta,
+                ..
+            } => {
                 next.delta = delta.clone();
+                next.architecture_delta = architecture_delta.clone();
                 next.returned = None;
             }
             DecisionEvent::Accepted { .. }
@@ -322,7 +348,7 @@ impl Snapshot for Decision {
         let entity = EntityId::Decision(self.id);
         one_line(entity, "title", &self.title)?;
         let Some(template) = &self.template else {
-            return if self.delta.is_empty() {
+            return if !self.has_delta() {
                 Ok(())
             } else {
                 Err(SnapshotIssue::DeltaWithoutTemplate { decision: self.id })
@@ -492,6 +518,11 @@ pub struct Mission {
     /// written then, so a mission stored before rules reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntityId>,
+    /// Whether a human approves the change before it merges (DEC-0064): a valid review
+    /// then moves the mission to `human` instead of merging it. Written once at creation;
+    /// a mission created before it has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human_gate: bool,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -512,6 +543,7 @@ impl Mission {
             initiative: None,
             rule: None,
             links: Vec::new(),
+            human_gate: false,
             milestones: Vec::new(),
             body: String::new(),
         }

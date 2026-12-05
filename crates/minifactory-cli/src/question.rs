@@ -5,8 +5,9 @@ use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Route, Session,
-    SessionEnd, SessionId, Snapshot,
+    Declaration, EntityKind, FixId, MissionId, MissionSnapshot, MissionState, Question,
+    QuestionError, QuestionEvent, QuestionId, Role, Route, Session, SessionEnd, SessionId,
+    Snapshot, Timestamp,
 };
 use minifactory_store::Record;
 use serde_json::json;
@@ -223,6 +224,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     // Before the lock and the counter, so a refused question allocates nothing.
     Question::check_content(text, options).map_err(rule)?;
     let store = crate::init::open()?;
+    // No loop runs on this machine since DEC-0110, so what passed its delay is assumed by
+    // whoever next writes to the questions; a server tick is the follow-up.
+    assume_due(&store)?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
         let (author, place) = match session {
@@ -468,4 +472,335 @@ pub fn decline(input: &str, reason: &str) -> Result<Output> {
         reason: reason.to_owned(),
     })?;
     Ok(routed_output(&question, "passed to the human"))
+}
+
+/// The questions whose delay has passed at `now`: what the orchestrator assumes.
+pub fn due(questions: &[Question], delay_days: u32, now: Timestamp) -> Vec<QuestionId> {
+    questions
+        .iter()
+        .filter(|question| question.assumption_due(delay_days, now))
+        .map(|question| question.id)
+        .collect()
+}
+
+/// Becomes `assumed` every question of the store whose delay has passed (DEC-0066), as the
+/// human the orchestrator acts for. The delay counts from when the question was asked, so
+/// an orchestrator that restarts assumes what it would have assumed.
+pub fn assume_due(store: &Store) -> Result<Vec<QuestionId>, Failure> {
+    let what = "cannot assume the questions whose delay has passed";
+    let delay = store
+        .settings()
+        .map_err(|err| Failure::store(what, &err))?
+        .flow
+        .question_delay_days;
+    let at = now();
+    let mut questions = Vec::new();
+    for id in store
+        .list::<QuestionId>()
+        .map_err(|err| Failure::store(what, &err))?
+        .ids
+    {
+        if let Some(entry) = store
+            .read::<Question>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        {
+            questions.push(entry.snapshot);
+        }
+    }
+    let due = due(&questions, delay, at);
+    if due.is_empty() {
+        return Ok(due);
+    }
+    let writer = writer(store)?;
+    let mut assumed = Vec::new();
+    for id in due {
+        let fix = format!("minifactory show {id}");
+        let done = retried(what, &fix, || {
+            let Some(entry) = writer.store().read::<Question>(id)? else {
+                return Ok(false);
+            };
+            // Answered since it was read: nothing to assume.
+            if !entry.snapshot.assumption_due(delay, at) {
+                return Ok(false);
+            }
+            let event = QuestionEvent::Assumed { at };
+            entry.snapshot.apply(&event)?;
+            writer.append::<Question>(
+                id,
+                Some(entry.head),
+                &Record::Event(event),
+                role_of(Actor::Human),
+            )?;
+            Ok(true)
+        })?;
+        if done {
+            assumed.push(id);
+        }
+    }
+    Ok(assumed)
+}
+
+const CONTRADICT_FIX: &str = "minifactory question contradict <QST-ID> <TEXT>";
+
+/// What came of a contradiction for the missions that relied on the assumption.
+#[derive(Default)]
+struct Sent {
+    /// Back to running, in a round of fix.
+    back: Vec<MissionId>,
+    /// Merged already: the work needs a new mission.
+    merged: Vec<MissionId>,
+    /// Still running: they read the answer in their next session.
+    running: Vec<MissionId>,
+    /// In problem or held: a human decides what becomes of them, and should know.
+    stopped: Vec<MissionId>,
+}
+
+/// The end of the latest session of each mission, from the sessions of the store.
+fn last_activity(
+    store: &Store,
+    mission: MissionId,
+    what: &str,
+) -> Result<Option<Timestamp>, Failure> {
+    let listing = store
+        .list::<SessionId>()
+        .map_err(|err| Failure::store(what, &err))?;
+    let mut latest = None;
+    for id in listing.ids {
+        let Some(entry) = store
+            .read::<Session>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        else {
+            continue;
+        };
+        let session = entry.snapshot;
+        if session.mission != Some(mission) {
+            continue;
+        }
+        let end = session.end.map_or(session.last_heartbeat, |end| {
+            end.at().max(session.last_heartbeat)
+        });
+        latest = latest.max(Some(end));
+    }
+    Ok(latest)
+}
+
+fn contradiction_title(question: &Question) -> String {
+    format!(
+        "{} was contradicted: rework what relied on the assumption",
+        question.id
+    )
+}
+
+fn contradiction_body(question: &Question, answer: &str) -> String {
+    let assumed = question
+        .superseded
+        .as_ref()
+        .map_or("", |assumed| assumed.text.as_str());
+    format!(
+        "The question {} was assumed after its delay, and the work went on with that assumption.\n\n\
+         Question: {}\n\nAssumed: {assumed}\n\nThe human's answer: {answer}\n\n\
+         Rework what this mission did on the assumption so that it follows the answer, and \
+         make the checks pass (minifactory checks).\n",
+        question.id,
+        question.text.trim()
+    )
+}
+
+/// Sends `mission` back to running in a round of fix, written as the human.
+fn send_back(
+    store: &Store,
+    mission: MissionId,
+    question: &Question,
+    answer: &str,
+) -> Result<(), Failure> {
+    let what = format!("cannot send {mission} back after {}", question.id);
+    let fix = format!("minifactory show {mission}");
+    let writer = writer(store)?;
+    let declaration = |item: FixId| Declaration::Contradict {
+        question: question.id,
+        fix: item,
+        title: contradiction_title(question),
+        body: contradiction_body(question, answer),
+    };
+    retried(&what, &fix, || {
+        let read = crate::mission::board(writer.store(), mission, &what)?;
+        // Checked first on an identifier no counter reaches, so a refusal allocates nothing.
+        read.board().decide(&declaration(FixId::new(u32::MAX)))?;
+        let item = writer.allocate::<FixId>(role_of(Actor::Human))?;
+        let group = read.board().decide(&declaration(item))?;
+        writer.write_group(&read, &group, role_of(Actor::Human))?;
+        Ok(())
+    })
+}
+
+/// `question contradict`: the human answers an assumed question, and the missions that
+/// ran on the assumption go back to be reworked (DEC-0066). An answered question is not
+/// contradicted: its answer stands.
+pub fn contradict(input: &str, text: &str) -> Result<Output> {
+    let actor = Actor::from_env()?;
+    require_human(actor, "question contradict")?;
+    let id: QuestionId = shown::parse(input, EntityKind::Question)?;
+    let what = format!("cannot contradict {id}");
+    if text.trim().is_empty() {
+        return Err(Failure::new(
+            &what,
+            "an answer cannot be blank",
+            Some(CONTRADICT_FIX.to_owned()),
+        )
+        .into());
+    }
+    let store = crate::init::open()?;
+    let at = now();
+    let event = QuestionEvent::Contradicted {
+        at,
+        text: text.to_owned(),
+    };
+    // The question as it will be, before anything is written: the missions are sent back
+    // first and the answer is written last, so a failure on a mission leaves the question
+    // assumed and the command can be run again.
+    let Some(entry) = store
+        .read::<Question>(id)
+        .map_err(|err| Failure::store(&what, &err))?
+    else {
+        return Err(shown::missing(&id, EntityKind::Question).into());
+    };
+    let question = entry
+        .snapshot
+        .apply(&event)
+        .map_err(|refusal| Failure::new(&what, refusal, Some(format!("minifactory show {id}"))))?;
+    let mut sent = Sent::default();
+    let listing = store
+        .list::<MissionId>()
+        .map_err(|err| Failure::store(&what, &err))?;
+    for mission in listing.ids {
+        let Some(entry) = store
+            .read::<MissionSnapshot>(mission)
+            .map_err(|err| Failure::store(&what, &err))?
+        else {
+            continue;
+        };
+        let ran = last_activity(&store, mission, &what)?;
+        if !question.relied_on_by(&entry.snapshot, ran) {
+            continue;
+        }
+        match entry.snapshot.state {
+            MissionState::Running => sent.running.push(mission),
+            MissionState::Checks
+            | MissionState::Review
+            | MissionState::Human
+            | MissionState::Done => {
+                let merged = entry.snapshot.state == MissionState::Done
+                    && store
+                        .branch_merged(mission)
+                        .map_err(|err| Failure::store(&what, &err))?;
+                if merged {
+                    sent.merged.push(mission);
+                } else {
+                    send_back(&store, mission, &question, text)?;
+                    sent.back.push(mission);
+                }
+            }
+            MissionState::Problem | MissionState::Held => sent.stopped.push(mission),
+            MissionState::Draft | MissionState::Ready | MissionState::Abandoned => {}
+        }
+    }
+    let writer = writer(&store)?;
+    let fix = format!("minifactory show {id}");
+    let question = retried(&what, &fix, || {
+        let Some(entry) = writer.store().read::<Question>(id)? else {
+            return Err(shown::missing(&id, EntityKind::Question).into());
+        };
+        let after = entry.snapshot.apply(&event)?;
+        writer.append::<Question>(
+            id,
+            Some(entry.head),
+            &Record::Event(event.clone()),
+            role_of(Actor::Human),
+        )?;
+        Ok(after)
+    })?;
+    Ok(contradicted_output(&question, &sent))
+}
+
+fn contradicted_output(question: &Question, sent: &Sent) -> Output {
+    let list = |ids: &[MissionId]| {
+        ids.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut lines = vec![format!("question {} contradicted", question.id)];
+    if !sent.back.is_empty() {
+        lines.push(format!("sent back to running: {}", list(&sent.back)));
+    }
+    if !sent.merged.is_empty() {
+        lines.push(format!(
+            "already merged, a new mission takes the rework up: {}",
+            list(&sent.merged)
+        ));
+    }
+    if !sent.running.is_empty() {
+        lines.push(format!("still running, unchanged: {}", list(&sent.running)));
+    }
+    if !sent.stopped.is_empty() {
+        lines.push(format!(
+            "in problem or held, they relied on it too: {}",
+            list(&sent.stopped)
+        ));
+    }
+    let ids = |ids: &[MissionId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+    Output::new(
+        lines.clone(),
+        json!({
+            "id": question.id.to_string(),
+            "state": question.state().as_str(),
+            "sent_back": ids(&sent.back),
+            "merged": ids(&sent.merged),
+            "running": ids(&sent.running),
+            "stopped": ids(&sent.stopped),
+        }),
+    )
+    .with_human(lines.iter().map(|line| crate::ui::ok(line)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use minifactory_model::MissionId;
+
+    const ASKED: u64 = 1_000_000;
+    const DAY: u64 = 86_400;
+
+    fn assuming(id: u32, blocking: bool) -> Question {
+        let asked = Question::ask(
+            QuestionId::new(id),
+            MissionId::new(1),
+            SessionId::new(1),
+            Role::Coder,
+            "Keep the old flag?",
+            Vec::new(),
+            Timestamp::from_unix_seconds(ASKED),
+        )
+        .unwrap();
+        if blocking {
+            return asked;
+        }
+        Question {
+            blocking: false,
+            ..asked
+        }
+        .assuming("keep it")
+        .unwrap()
+    }
+
+    #[test]
+    fn only_the_non_blocking_questions_past_the_delay_are_due() {
+        let questions = [assuming(1, false), assuming(2, true)];
+        let at = |seconds| Timestamp::from_unix_seconds(ASKED + seconds);
+        assert_eq!(due(&questions, 1, at(DAY - 1)), Vec::<QuestionId>::new());
+        assert_eq!(due(&questions, 1, at(DAY)), vec![QuestionId::new(1)]);
+        // An orchestrator that restarts reads the same questions and finds the same ones.
+        assert_eq!(due(&questions, 1, at(3 * DAY)), vec![QuestionId::new(1)]);
+        assert!(due(&questions, 7, at(3 * DAY)).is_empty());
+    }
 }

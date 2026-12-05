@@ -3,16 +3,18 @@
 //! the server call the same ones (DEC-0104).
 
 use crate::alert::{Alert, AlertEvent, AlertStatus};
+use crate::architecture::Architecture;
 use crate::debt::{Debt, DebtEvent, DebtStatus};
 use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
+use crate::research::Research;
 use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId,
-    ProductId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus,
-    Ticket, TicketEvent, TicketId, TrapId,
+    AlertId, ArchitectureId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
+    NoteId, ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative,
+    StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -144,6 +146,8 @@ mod sealed {
     impl Sealed for crate::StrategicInitiative {}
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
+    impl Sealed for crate::research::Research {}
+    impl Sealed for crate::architecture::Architecture {}
 }
 
 impl Stored for MissionSnapshot {
@@ -185,6 +189,7 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Held { .. }
                 | MissionEvent::Released { .. }
                 | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Contradicted { .. }
                 | MissionEvent::Abandoned { .. } => true,
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
@@ -192,13 +197,14 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::ChecksRecorded { .. }
                 | MissionEvent::ChecksPassed { .. }
                 | MissionEvent::ChecksFailed { .. }
+                | MissionEvent::Merged { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Conflicted { .. } => false,
             },
         };
         (gate && !actor.is_human()).then_some(
-            "a mission is validated, resolved, held, released or abandoned by the human alone (DEC-0010)",
+            "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
 }
@@ -285,6 +291,7 @@ impl Stored for Decision {
             authorizes: definition.authorizes,
             template: definition.template,
             delta: definition.delta,
+            architecture_delta: definition.architecture_delta,
             ..Decision::new(definition.id, definition.title).with_body(definition.body)
         }
     }
@@ -530,6 +537,77 @@ impl Stored for Product {
     }
 }
 
+impl Stored for Research {
+    type Id = ResearchId;
+    type Definition = Research;
+
+    fn id(&self) -> ResearchId {
+        self.id
+    }
+
+    fn definition_id(definition: &Research) -> ResearchId {
+        definition.id
+    }
+
+    fn numbered(definition: Research, id: ResearchId) -> Research {
+        Research { id, ..definition }
+    }
+
+    /// A new entry has no history, whatever its definition says: only a recheck writes it.
+    fn create(definition: Research) -> Self {
+        Research {
+            history: Vec::new(),
+            ..definition
+        }
+    }
+
+    /// Research belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Architecture {
+    type Id = ArchitectureId;
+    type Definition = Architecture;
+
+    fn id(&self) -> ArchitectureId {
+        self.id
+    }
+
+    fn definition_id(definition: &Architecture) -> ArchitectureId {
+        definition.id
+    }
+
+    fn numbered(definition: Architecture, id: ArchitectureId) -> Architecture {
+        Architecture { id, ..definition }
+    }
+
+    /// A Architecture starts empty whatever its definition says: entries come from deltas.
+    fn create(definition: Architecture) -> Self {
+        Architecture::empty(definition.id)
+    }
+
+    /// The Architecture belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// No command writes the Architecture: the delta of a decision is applied when the decision
+    /// is accepted, in the same write (DEC-0068).
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Created(_) | Record::Event(_) => Some(
+                "the Architecture is written by accepting a decision that carries a delta (DEC-0068)",
+            ),
+        }
+    }
+}
+
 impl Stored for Ticket {
     type Id = TicketId;
     type Definition = Ticket;
@@ -689,6 +767,7 @@ impl Stored for Question {
             answer: None,
             declined: None,
             destination: None,
+            superseded: None,
             ..definition
         }
     }
@@ -702,7 +781,8 @@ impl Stored for Question {
 
     /// The answer is the human's (DEC-0017), and a question asked as the human is the
     /// human's to write. The author answers from the record or declines what is routed to
-    /// it (DEC-0066); `Assumed` is derived from the delay, so no role writes it by hand.
+    /// it (DEC-0066). `Assumed` is derived from the delay and written by the orchestrator
+    /// for the human; a contradiction is the human's.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         match record {
             Record::Created(question) if !question.role.is_human() => None,
@@ -716,8 +796,11 @@ impl Stored for Question {
             ) => (actor != Role::Author).then_some(
                 "a routed question is answered from the record, or declined, by the author alone (DEC-0066)",
             ),
-            Record::Event(QuestionEvent::Assumed { .. }) => Some(
-                "a question becomes assumed when its delay passes: no role writes it by hand (DEC-0066)",
+            Record::Event(QuestionEvent::Assumed { .. }) => (!actor.is_human()).then_some(
+                "a question becomes assumed when its delay passes, written by the human alone: the orchestrator acts for them (DEC-0066)",
+            ),
+            Record::Event(QuestionEvent::Contradicted { .. }) => (!actor.is_human()).then_some(
+                "an assumption is contradicted by the human alone (DEC-0066)",
             ),
         }
     }

@@ -3485,3 +3485,206 @@ fn a_fixed_round_of_a_mission_with_a_change_is_checked_again_after_a_review_roun
     let board = round_done(&board, "FIX-0001");
     assert_eq!(state(&board), MissionState::Checks);
 }
+
+// MIS-0192 milestone 1: contradicting an assumption sends the mission back with a fix item.
+
+fn contradict(id: &str) -> Declaration {
+    Declaration::Contradict {
+        question: QuestionId::new(4),
+        fix: fix(id),
+        title: "QST-0004 was contradicted".to_owned(),
+        body: "body\n".to_owned(),
+    }
+}
+
+#[test]
+fn a_contradiction_sends_a_reviewed_or_done_mission_back_to_running_in_a_new_round() {
+    for (name, board) in [("review", run(after_milestones())), ("done", done_board())] {
+        let (group, after) = board.declare(&contradict("FIX-0001")).unwrap();
+        assert_eq!(
+            group.changes(),
+            [
+                Change::Mission(MissionEvent::Contradicted {
+                    mission: mission(),
+                    question: QuestionId::new(4),
+                    fix: fix("FIX-0001"),
+                }),
+                Change::NewFix(
+                    FixItem::new(fix("FIX-0001"), mission(), 1, "QST-0004 was contradicted")
+                        .with_body("body\n")
+                ),
+            ],
+            "{name}"
+        );
+        assert_eq!(state(&after), MissionState::Running, "{name}");
+        assert_eq!(after.mission().round, 1, "{name}");
+        assert_eq!(after.mission().round_fixes, vec![fix("FIX-0001")], "{name}");
+        assert_eq!(board.apply(&group).unwrap(), after, "{name}");
+        Board::from_snapshots(
+            after.mission().clone(),
+            after.milestones().to_vec(),
+            after.fixes().to_vec(),
+        )
+        .unwrap();
+        // The round is worked like any round of fix, then reviewed.
+        let finished = after
+            .declare(&item_started("FIX-0001"))
+            .and_then(|(_, board)| board.declare(&item_done("FIX-0001")))
+            .unwrap()
+            .1;
+        assert_eq!(state(&finished), MissionState::Review, "{name}");
+    }
+}
+
+#[test]
+fn a_contradiction_is_refused_on_a_mission_that_has_not_reached_review() {
+    let boards: Vec<(&str, Board)> = vec![
+        ("draft", draft()),
+        ("ready", planned()),
+        ("running", run([started("MIL-0001")])),
+        (
+            "fixing",
+            run(with(after_milestones(), [not_valid(1, &["FIX-0001"])])),
+        ),
+        ("problem", in_problem()),
+        (
+            "abandoned",
+            run(with(after_milestones(), [Declaration::Abandon])),
+        ),
+        ("held", run(with(after_milestones(), [hold()]))),
+    ];
+    for (name, board) in &boards {
+        let err = board.decide(&contradict("FIX-0009")).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Refusal::MissionOutOfOrder {
+                    got: MissionStep::Contradiction,
+                    ..
+                }
+            ),
+            "{name}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_contradiction_after_the_last_round_of_fix_is_refused() {
+    let board = run(with(three_rounds(), [Declaration::Valid]));
+    assert_eq!(state(&board), MissionState::Done);
+    assert_eq!(
+        refusal(&board, contradict("FIX-0009")),
+        Refusal::FixRoundsExhausted {
+            max: MAX_FIX_ROUNDS
+        }
+    );
+}
+
+#[test]
+fn a_contradiction_event_has_a_name_and_round_trips() {
+    assert_eq!(MissionStep::Contradiction.to_string(), "contradiction");
+    let event = MissionEvent::Contradicted {
+        mission: mission(),
+        question: QuestionId::new(4),
+        fix: fix("FIX-0001"),
+    };
+    let text = serde_json::to_string(&event).unwrap();
+    assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+}
+
+// MIS-0158: the human gate after a valid review, and the merge that closes a done mission.
+
+/// The mission of every test, but one that asks for a human, with its checks passed.
+fn gated_in_review() -> Board {
+    let mut gated = Mission::new(mission(), "Model");
+    gated.human_gate = true;
+    gated.milestones = vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")];
+    let board = Board::new(
+        gated,
+        vec![
+            definition("MIL-0001"),
+            definition("MIL-0002"),
+            definition("MIL-0003"),
+        ],
+    )
+    .unwrap();
+    let board = [Declaration::Validate]
+        .into_iter()
+        .chain(after_milestones())
+        .fold(board, |board, step| board.declare(&step).unwrap().1);
+    apply_raw(
+        &board,
+        vec![
+            change_opened(),
+            Change::Mission(MissionEvent::ChecksPassed { mission: mission() }),
+        ],
+    )
+    .unwrap()
+}
+
+fn merged() -> Change {
+    Change::Mission(MissionEvent::Merged { mission: mission() })
+}
+
+#[test]
+fn a_valid_review_of_a_mission_that_asks_for_a_human_waits_at_human() {
+    let board = gated_in_review();
+    assert_eq!(state(&board), MissionState::Review);
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Human);
+    // The gate is passed by the human's approval, not by a second verdict.
+    assert!(
+        board
+            .decide(&Declaration::Valid)
+            .is_err_and(|refused| matches!(refused, Refusal::MissionOutOfOrder { .. }))
+    );
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::HumanApproved {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_request_for_changes_at_the_human_gate_opens_the_next_round() {
+    let board = gated_in_review().declare(&Declaration::Valid).unwrap().1;
+    let board = board.declare(&not_valid(1, &["FIX-0001"])).unwrap().1;
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 1);
+}
+
+#[test]
+fn a_mission_with_no_human_gate_goes_from_a_valid_review_to_done() {
+    let board = apply_raw(&run(after_milestones()), vec![change_opened()]).unwrap();
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::ChecksPassed {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_merge_is_only_of_a_done_mission_and_leaves_it_done() {
+    let board = apply_raw(&run(after_milestones()), vec![change_opened()]).unwrap();
+    assert!(matches!(
+        apply_raw(&board, vec![merged()]).unwrap_err(),
+        Refusal::MissionOutOfOrder { .. }
+    ));
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::ChecksPassed {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    let board = apply_raw(&board, vec![merged()]).unwrap();
+    assert_eq!(state(&board), MissionState::Done);
+}

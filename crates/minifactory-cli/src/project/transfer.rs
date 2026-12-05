@@ -5,6 +5,7 @@
 //! ```text
 //! <dir>/events.jsonl                every event, one per line, in `syncId` order
 //! <dir>/snapshots.jsonl             the snapshot of every entity, as the export read it
+//! <dir>/settings.jsonl              the factory's Settings events, in order
 //! <dir>/saves.jsonl                 one line per save of a drive
 //! <dir>/drives/<DRV>/<save>/<path>  the files of each save
 //! <dir>/logs/<SES>.log              the log of each session
@@ -21,7 +22,8 @@ use anyhow::Result;
 use minifactory_cli::client::Client;
 use minifactory_model::{DriveId, SessionId, check_path};
 use minifactory_protocol::{
-    Bundle, BundleFile, Entity, ExportManifest, ExportedEvent, ExportedSave, Versioned,
+    Bundle, BundleFile, Entity, ExportManifest, ExportedEvent, ExportedSave, ExportedSetting,
+    Versioned,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -34,6 +36,7 @@ const MANIFEST: &str = "manifest.json";
 const EVENTS: &str = "events.jsonl";
 const SNAPSHOTS: &str = "snapshots.jsonl";
 const SAVES: &str = "saves.jsonl";
+const SETTINGS: &str = "settings.jsonl";
 
 /// How many events travel in one request of an import.
 const BATCH: usize = 500;
@@ -182,6 +185,22 @@ pub fn export(dir: &str) -> Result<Output> {
     }
     write_lines(&what, &dir.join(EVENTS), &events)?;
     write_lines(&what, &dir.join(SNAPSHOTS), &state.entities)?;
+    let settings = client
+        .export_settings(manifest.last_sync_id)
+        .map_err(|err| server(&what, err))?;
+    if u64::try_from(settings.len()).ok() != Some(manifest.settings) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "the server gave {} settings events and its manifest counts {}",
+                settings.len(),
+                manifest.settings
+            ),
+            Some("minifactory project export again".to_owned()),
+        )
+        .into());
+    }
+    write_lines(&what, &dir.join(SETTINGS), &settings)?;
     let saves = client
         .export_saves(manifest.last_sync_id)
         .map_err(|err| server(&what, err))?;
@@ -264,6 +283,25 @@ pub fn import(dir: &str) -> Result<Output> {
     let events: Vec<ExportedEvent> = read_lines(&what, &dir.join(EVENTS))?;
     let snapshots: Vec<Versioned> = read_lines(&what, &dir.join(SNAPSHOTS))?;
     let saves: Vec<ExportedSave> = read_lines(&what, &dir.join(SAVES))?;
+    // An export written before Settings travelled has no such file and no count.
+    let settings_path = dir.join(SETTINGS);
+    let settings: Vec<ExportedSetting> = if settings_path.is_file() {
+        read_lines(&what, &settings_path)?
+    } else {
+        Vec::new()
+    };
+    if u64::try_from(settings.len()).ok() != Some(manifest.settings) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "settings.jsonl holds {} settings events and the manifest {}",
+                settings.len(),
+                manifest.settings
+            ),
+            None,
+        )
+        .into());
+    }
     let client = client(&what)?;
     // An import that stops after this leaves the project importing; the same command
     // starts it over.
@@ -329,6 +367,7 @@ pub fn import(dir: &str) -> Result<Output> {
     for batch in events.chunks(BATCH) {
         client.import_events(batch).map_err(failed)?;
     }
+    client.import_settings(&settings).map_err(failed)?;
     for meta in &saves {
         let source = drive_dir(&dir, meta.drive, meta.save);
         let files = if source.is_dir() {

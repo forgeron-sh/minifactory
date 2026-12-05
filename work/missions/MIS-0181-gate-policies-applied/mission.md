@@ -58,7 +58,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is in scope: milestone 1 reads it from Settings and drops the `server.toml` key.
 
 **Accepted risks.**
-- A `veto` deadline is checked when the orchestrator or a command next reads the gate, not by a timer. Accepted: nothing waits on the minute, and the passage is recorded with the time it became due.
+- A `veto` deadline is read by the server's sweep (MIS-0251), so a passage can be up to one sweep interval (60 s by default) after its deadline; it is recorded with the time it became due.
 
 ## Milestones
 

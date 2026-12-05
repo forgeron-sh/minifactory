@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use minifactory_model::{
     Board, ChangeId, ChangeText, ChecksOutcome, Declaration, EntityId, Head, Mergeability,
-    MilestoneEvent, MissionEvent, MissionState,
+    MilestoneEvent, Mission, MissionEvent, MissionState,
 };
 use minifactory_protocol::{Command, Definition, Entity, Event, GroupWrite, Recorded, Version};
 use minifactory_server::Project;
@@ -141,7 +141,12 @@ fn pull(number: u64, sha: &str, mergeable: Value) -> Value {
 /// Where a coder's done leaves mission 1: validated, its one milestone through its four
 /// steps, and the review requested by the last of them, each as the board writes it.
 pub(crate) async fn drive_to_review(project: &Project) {
-    create(project, Definition::Mission(mission(1, &[1])))
+    drive_to_review_of(project, mission(1, &[1])).await;
+}
+
+/// The same for a mission of the caller's making, such as one that asks for a human.
+pub(crate) async fn drive_to_review_of(project: &Project, of: Mission) {
+    create(project, Definition::Mission(of.clone()))
         .await
         .unwrap();
     create(project, Definition::Milestone(milestone(1, 1)))
@@ -149,7 +154,7 @@ pub(crate) async fn drive_to_review(project: &Project) {
         .unwrap();
     let id = mil(1);
     let hash = |text: &str| text.parse().unwrap();
-    let mut board = Board::new(mission(1, &[1]), vec![milestone(1, 1)]).unwrap();
+    let mut board = Board::new(of, vec![milestone(1, 1)]).unwrap();
     for declaration in [
         Declaration::Validate,
         Declaration::Milestone(MilestoneEvent::Started { milestone: id }),

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0197"
 title = "View: the Decision and Delta tabs and the Product page"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0068", "DEC-0069", "DEC-0089", "DEC-0066", "DEC-0010", "DEC-0076", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -14,6 +14,7 @@ context = [
   "docs/prototypes/factory-shell.py",
 ]
 touches = [
+  "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/tests/**",
 ]

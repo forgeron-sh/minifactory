@@ -41,7 +41,9 @@ impl SyncGroup {
             | Entity::Delivery(_)
             | Entity::StrategicInitiative(_)
             | Entity::Ticket(_)
-            | Entity::Product(_) => None,
+            | Entity::Product(_)
+            | Entity::Research(_)
+            | Entity::Architecture(_) => None,
         };
         match self {
             SyncGroup::Project => !matches!(entity, Entity::Milestone(_) | Entity::Fix(_)),

@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use crate::change::{ChangeId, CheckRun};
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
-use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, QuestionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, one_line,
@@ -137,8 +137,9 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
             "wont_do",
         ],
-        // The Product has no state: its entries carry their own.
-        EntityKind::Product => &[],
+        // The Product and the Architecture have no state: their entries carry their own.
+        EntityKind::Product | EntityKind::Architecture => &[],
+        EntityKind::Research => &["current", "stale"],
     }
 }
 
@@ -252,6 +253,9 @@ pub enum MissionEvent {
     HumanRequested { mission: MissionId },
     /// A human approved the change, which merges it.
     HumanApproved { mission: MissionId },
+    /// The server merged the change by squash: the mission is done and nothing is left to
+    /// merge. Without it, a done mission with a change still waits for its merge.
+    Merged { mission: MissionId },
     /// The reviewer's verdict. A `not valid` one that opens a round lists the fix items
     /// of that round in the order of the findings (DEC-0031); the one after the last
     /// round keeps the findings (DEC-0032). Both lists are empty otherwise, and a verdict
@@ -289,6 +293,13 @@ pub enum MissionEvent {
         paths: Vec<String>,
         fix: FixId,
     },
+    /// The human contradicted an assumption the mission relied on (DEC-0066): it goes back
+    /// to running in a new round of fix whose only item is `fix`.
+    Contradicted {
+        mission: MissionId,
+        question: QuestionId,
+        fix: FixId,
+    },
 }
 
 /// What a mission event does, for refusals.
@@ -303,12 +314,14 @@ pub enum MissionStep {
     ChecksFailed,
     HumanRequested,
     HumanApproved,
+    Merged,
     Verdict,
     Resolved,
     Held,
     Released,
     Abandoned,
     Conflicted,
+    Contradiction,
 }
 
 impl MissionStep {
@@ -323,12 +336,14 @@ impl MissionStep {
             MissionStep::ChecksFailed => "checks failure",
             MissionStep::HumanRequested => "human request",
             MissionStep::HumanApproved => "human approval",
+            MissionStep::Merged => "merge",
             MissionStep::Verdict => "verdict",
             MissionStep::Resolved => "resolution",
             MissionStep::Held => "hold",
             MissionStep::Released => "release",
             MissionStep::Abandoned => "abandonment",
             MissionStep::Conflicted => "conflict",
+            MissionStep::Contradiction => "contradiction",
         }
     }
 }
@@ -351,12 +366,14 @@ impl MissionEvent {
             | MissionEvent::ChecksFailed { mission, .. }
             | MissionEvent::HumanRequested { mission }
             | MissionEvent::HumanApproved { mission }
+            | MissionEvent::Merged { mission }
             | MissionEvent::Verdict { mission, .. }
             | MissionEvent::Resolved { mission, .. }
             | MissionEvent::Held { mission, .. }
             | MissionEvent::Released { mission }
             | MissionEvent::Abandoned { mission }
-            | MissionEvent::Conflicted { mission, .. } => *mission,
+            | MissionEvent::Conflicted { mission, .. }
+            | MissionEvent::Contradicted { mission, .. } => *mission,
         }
     }
 
@@ -371,12 +388,14 @@ impl MissionEvent {
             MissionEvent::ChecksFailed { .. } => MissionStep::ChecksFailed,
             MissionEvent::HumanRequested { .. } => MissionStep::HumanRequested,
             MissionEvent::HumanApproved { .. } => MissionStep::HumanApproved,
+            MissionEvent::Merged { .. } => MissionStep::Merged,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
             MissionEvent::Resolved { .. } => MissionStep::Resolved,
             MissionEvent::Held { .. } => MissionStep::Held,
             MissionEvent::Released { .. } => MissionStep::Released,
             MissionEvent::Abandoned { .. } => MissionStep::Abandoned,
             MissionEvent::Conflicted { .. } => MissionStep::Conflicted,
+            MissionEvent::Contradicted { .. } => MissionStep::Contradiction,
         }
     }
 }
@@ -505,6 +524,9 @@ impl Snapshot for MissionSnapshot {
             (MissionState::Human, MissionEvent::HumanApproved { .. }) => {
                 (MissionState::Done, self.round, None)
             }
+            (MissionState::Done, MissionEvent::Merged { .. }) => {
+                (MissionState::Done, self.round, None)
+            }
             // The only way back from done: a merge that conflicted. The verdict that
             // follows the round is the reviewer's, so no path leads from here to done
             // without one.
@@ -521,7 +543,34 @@ impl Snapshot for MissionSnapshot {
                     max: MAX_MERGE_ROUNDS,
                 });
             }
+            // A contradicted assumption is a finding the reviewer could not have made: a
+            // round of fix, counted with the others.
+            (
+                MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done,
+                MissionEvent::Contradicted { fix, .. },
+            ) if self.round < MAX_FIX_ROUNDS => {
+                round_fixes = vec![*fix];
+                (MissionState::Running, self.round.saturating_add(1), None)
+            }
+            (
+                MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done,
+                MissionEvent::Contradicted { .. },
+            ) => {
+                return Err(Refusal::FixRoundsExhausted {
+                    max: MAX_FIX_ROUNDS,
+                });
+            }
+            // A mission that asks for a human waits for one after a valid review (DEC-0064).
             (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
+                Verdict::Valid if self.mission.human_gate => {
+                    (MissionState::Human, self.round, None)
+                }
                 Verdict::Valid => (MissionState::Done, self.round, None),
                 Verdict::NotValid if self.round < MAX_FIX_ROUNDS => {
                     round_fixes.clone_from(fixes);
@@ -529,6 +578,24 @@ impl Snapshot for MissionSnapshot {
                 }
                 Verdict::NotValid => (MissionState::Problem, self.round, None),
             },
+            // The human's request for changes is a verdict that is not valid: it sends the
+            // mission back to the coder like the reviewer's does (DEC-0064). Approval is
+            // `HumanApproved`, so a valid verdict at this gate says nothing new.
+            (
+                MissionState::Human,
+                MissionEvent::Verdict {
+                    verdict: Verdict::NotValid,
+                    fixes,
+                    ..
+                },
+            ) => {
+                if self.round < MAX_FIX_ROUNDS {
+                    round_fixes.clone_from(fixes);
+                    (MissionState::Running, self.round.saturating_add(1), None)
+                } else {
+                    (MissionState::Problem, self.round, None)
+                }
+            }
             (MissionState::Problem, MissionEvent::Resolved { resolution, .. }) => {
                 match resolution {
                     Resolution::Done => (MissionState::Done, self.round, None),
@@ -645,11 +712,32 @@ impl Snapshot for MissionSnapshot {
                 MissionState::Draft
                 | MissionState::Ready
                 | MissionState::Running
+                | MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::Merged { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
                 | MissionState::Review
                 | MissionState::Problem
                 | MissionState::Abandoned
                 | MissionState::Held,
                 MissionEvent::Conflicted { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::Contradicted { .. },
             )
             | (
                 MissionState::Checks,
@@ -882,6 +970,14 @@ pub enum Declaration {
     Conflict {
         base: String,
         paths: Vec<String>,
+        fix: FixId,
+        title: String,
+        body: String,
+    },
+    /// The human contradicted an assumption this mission relied on: `fix` is the only item
+    /// of the new round of fix, with its title and body.
+    Contradict {
+        question: QuestionId,
         fix: FixId,
         title: String,
         body: String,
@@ -1315,6 +1411,23 @@ impl Board {
             })],
             Declaration::Release => vec![Change::Mission(MissionEvent::Released { mission })],
             Declaration::Abandon => vec![Change::Mission(MissionEvent::Abandoned { mission })],
+            Declaration::Contradict {
+                question,
+                fix,
+                title,
+                body,
+            } => {
+                // The round the event opens: the item is created in it.
+                let round = self.mission.round.saturating_add(1);
+                vec![
+                    Change::Mission(MissionEvent::Contradicted {
+                        mission,
+                        question: *question,
+                        fix: *fix,
+                    }),
+                    Change::NewFix(FixItem::new(*fix, mission, round, title).with_body(body)),
+                ]
+            }
             Declaration::Conflict {
                 base,
                 paths,
@@ -1401,7 +1514,10 @@ impl Board {
             .collect();
         let mut listed: Vec<FixId> = Vec::new();
         for change in changes {
-            if let Change::Mission(MissionEvent::Conflicted { fix, .. }) = change {
+            if let Change::Mission(
+                MissionEvent::Conflicted { fix, .. } | MissionEvent::Contradicted { fix, .. },
+            ) = change
+            {
                 if listed.contains(fix) {
                     return Err(Refusal::FixListedTwice { item: *fix });
                 }
@@ -1481,12 +1597,14 @@ impl Board {
             | MissionEvent::ChecksFailed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }
+            | MissionEvent::Merged { .. }
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }
             | MissionEvent::Released { .. }
             | MissionEvent::Abandoned { .. }
-            | MissionEvent::Conflicted { .. } => {}
+            | MissionEvent::Conflicted { .. }
+            | MissionEvent::Contradicted { .. } => {}
         }
         self.mission = next;
         Ok(())

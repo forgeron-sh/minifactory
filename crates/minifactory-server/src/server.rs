@@ -21,6 +21,7 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
 use crate::writer::Caller;
@@ -450,6 +451,13 @@ impl Server {
                     every,
                 );
             }
+            merge_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+                self.checks.gates.get(slug).cloned().unwrap_or_default(),
+                self.checks.poll,
+            );
             change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));

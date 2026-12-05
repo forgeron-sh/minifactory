@@ -57,7 +57,9 @@ impl Kind {
                 | EntityId::Delivery(_)
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
-                | EntityId::Product(_),
+                | EntityId::Product(_)
+                | EntityId::Research(_)
+                | EntityId::Architecture(_),
             )
             | Err(_) => Self::Other,
         }
@@ -92,7 +94,8 @@ impl Kind {
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
             Self::Initiative => &["Overview", "Gathers", "Missions"],
-            Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
+            Self::Decision => &["Decision", "Delta"],
+            Self::Question | Self::Note | Self::Other => &["Text"],
         }
     }
 
@@ -169,6 +172,7 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
         }
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
+        MissionEvent::Merged { .. } => plain("the change was merged by squash".to_owned()),
         MissionEvent::Verdict {
             verdict,
             fixes,
@@ -226,6 +230,10 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
                 mood: Mood::Bad,
             }
         }
+        MissionEvent::Contradicted { question, fix, .. } => Sentence {
+            text: format!("{question} was contradicted: a round of fix opened with {fix}"),
+            mood: Mood::Bad,
+        },
     }
 }
 

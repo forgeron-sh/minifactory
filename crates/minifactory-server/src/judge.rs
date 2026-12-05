@@ -5,10 +5,12 @@
 //! and writes what the judge returns.
 
 use minifactory_model::alert::Alert;
+use minifactory_model::architecture::Architecture;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
+use minifactory_model::research::Research;
 use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
@@ -104,6 +106,8 @@ macro_rules! by_kind {
             StrategicInitiative: StrategicInitiative,
             Ticket: Ticket,
             Product: Product,
+            Research: Research,
+            Architecture: Architecture,
         }
     };
 }
@@ -412,7 +416,9 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Delivery(_)
         | Definition::StrategicInitiative(_)
         | Definition::Ticket(_)
-        | Definition::Product(_) => {
+        | Definition::Product(_)
+        | Definition::Research(_)
+        | Definition::Architecture(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",

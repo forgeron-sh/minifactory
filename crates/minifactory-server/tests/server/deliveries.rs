@@ -53,6 +53,7 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         .into_iter()
         .map(Event::Delivery)
         .collect(),
+        Definition::Research(_) => Vec::new(),
         Definition::StrategicInitiative(_) => vec![
             StrategicEvent::Planned {
                 initiative: sin(),
@@ -81,7 +82,8 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         | Definition::Alert(_)
         | Definition::Initiative(_)
         | Definition::Ticket(_)
-        | Definition::Product(_) => Vec::new(),
+        | Definition::Product(_)
+        | Definition::Architecture(_) => Vec::new(),
     }
 }
 

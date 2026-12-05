@@ -152,7 +152,8 @@ pub fn said(setting: &Setting) -> String {
         | Setting::InspectionEvery(_)
         | Setting::MonthlyBudget(_)
         | Setting::BudgetWarning(_)
-        | Setting::TranscriptDays(_) => "a flow setting changed".to_owned(),
+        | Setting::TranscriptDays(_)
+        | Setting::QuestionDelayDays(_) => "a flow setting changed".to_owned(),
     }
 }
 

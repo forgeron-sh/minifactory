@@ -1,6 +1,8 @@
 //! The server's tests, in one binary so the fixtures are shared.
 
 #[cfg(test)]
+mod architecture;
+#[cfg(test)]
 mod backup;
 #[cfg(test)]
 mod binary;
@@ -21,11 +23,15 @@ mod judge;
 #[cfg(test)]
 mod mcp;
 #[cfg(test)]
+mod merge;
+#[cfg(test)]
 mod plans;
 #[cfg(test)]
 mod product;
 #[cfg(test)]
 mod questions;
+#[cfg(test)]
+mod research;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]

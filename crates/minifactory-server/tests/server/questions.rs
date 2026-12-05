@@ -86,17 +86,78 @@ fn a_declined_question_is_the_humans_and_the_author_cannot_answer_it_again() {
     assert_eq!(answered.answer.unwrap().by, Answerer::Human);
 }
 
+fn non_blocking() -> Entity {
+    let question = Question::ask(
+        QuestionId::new(1),
+        MissionId::new(1),
+        SessionId::new(2),
+        Role::Coder,
+        "Keep the old flag?",
+        Vec::new(),
+        at(0),
+    )
+    .unwrap();
+    let question = Question {
+        blocking: false,
+        ..question
+    }
+    .assuming("keep it")
+    .unwrap();
+    judge::create(&Definition::Question(question), Role::Coder).unwrap()
+}
+
 #[test]
 fn no_role_assumes_a_question_by_hand() {
-    let entity = open();
-    for role in [Role::Author, Role::Coder, HUMAN] {
-        let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
+    let entity = non_blocking();
+    let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
+    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
         let error = judge::append(&entity, &event, role)
             .unwrap_err()
             .to_string();
-        assert!(
-            error.contains("no role writes it by hand"),
-            "{role}: {error}"
-        );
+        assert!(error.contains("human alone"), "{role}: {error}");
     }
+    let Entity::Question(assumed) = judge::append(&entity, &event, HUMAN).unwrap() else {
+        panic!("not a question");
+    };
+    assert_eq!(assumed.state(), QuestionState::Assumed);
+    assert_eq!(assumed.answer.unwrap().by, Answerer::Nobody);
+}
+
+#[test]
+fn a_blocking_question_cannot_be_assumed() {
+    let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
+    assert!(judge::append(&open(), &event, HUMAN).is_err());
+}
+
+#[test]
+fn only_the_human_contradicts_and_only_an_assumption() {
+    let assumed = judge::append(
+        &non_blocking(),
+        &Event::Question(QuestionEvent::Assumed { at: at(9) }),
+        HUMAN,
+    )
+    .unwrap();
+    let event = Event::Question(QuestionEvent::Contradicted {
+        at: at(20),
+        text: "drop it".to_owned(),
+    });
+    for role in [Role::Author, Role::Coder, Role::Steward] {
+        assert!(judge::append(&assumed, &event, role).is_err(), "{role}");
+    }
+    let Entity::Question(contradicted) = judge::append(&assumed, &event, HUMAN).unwrap() else {
+        panic!("not a question");
+    };
+    assert_eq!(contradicted.answer.unwrap().by, Answerer::Human);
+    assert_eq!(contradicted.superseded.unwrap().by, Answerer::Nobody);
+    // An answered question is not contradicted.
+    let answered = judge::append(
+        &open(),
+        &Event::Question(QuestionEvent::Answered {
+            at: at(5),
+            text: "yes".to_owned(),
+        }),
+        HUMAN,
+    )
+    .unwrap();
+    assert!(judge::append(&answered, &event, HUMAN).is_err());
 }

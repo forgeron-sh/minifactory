@@ -30,7 +30,7 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0134 | MIS-0198, MIS-0199, MIS-0200, MIS-0201 |
 | MIS-0135 | MIS-0202, MIS-0203 |
 | MIS-0136 | MIS-0204, MIS-0205 |
-| MIS-0137 | MIS-0206, MIS-0207, MIS-0208 |
+| MIS-0137 | MIS-0206, MIS-0207, MIS-0208, MIS-0252, MIS-0253, MIS-0254, MIS-0255 |
 | MIS-0138 | MIS-0209, MIS-0210, MIS-0211 |
 | MIS-0139 | MIS-0212, MIS-0213, MIS-0214 |
 | MIS-0140 | MIS-0215, MIS-0216, MIS-0217, MIS-0218 |
@@ -59,6 +59,9 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 | 1 | MIS-0146 Server: the binary and the protocol crate (running) |  |
 |  | MIS-0172 Spike: can a program start a Claude Code cloud session the project may rely on, with go or no-go |  |
 |  | MIS-0186 Checks: a workflow file laid out as stages from `needs`, with matrix and `if`, as a pure function |  |
+|  | MIS-0250 Check: `check mission` accepts a removed test that the report names under "Tests removed" with a reason |  |
+|  | MIS-0256 Instructions: version 3.2.0 and the report section "Tests removed" in the report format |  |
+|  | MIS-0257 Store: the dead local merge and its tests removed |  |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
 |  | MIS-0160 Self-hosting: `minifactory-server backup` of a running server, restored by copying the directory back | 0146 |
 |  | MIS-0162 Sync: the WebSocket at `/p/<slug>/sync` with bootstrap, mutate, delta broadcast and idempotent mutations, o... | 0146 |
@@ -84,6 +87,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0237 Deliveries: the old initiative removed, the strategic initiative takes the name `Initiative` and the id `INI` | 0147, 0177 |
 |  | MIS-0239 Settings: `minifactory settings show` and `set`, human only | 0180, 0147 |
 |  | MIS-0241 Flow: the coder pushes its branch and writes the step that makes the server open the change | 0155, 0147 |
+|  | MIS-0243 Runners: accounts, isolation and tags in `machine.toml`, the model catalog, and the account slot limit | 0168 |
 |  | MIS-0249 Self-hosting: the factory's Settings events travel in the export manifest and the import's final check | 0159, 0180 |
 | 5 | MIS-0150 View: the bare `minifactory` view and project list on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
@@ -95,6 +99,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0226 Friction: the mailbox grouping reports, and checkpoints as files checked by `rules check` | 0225 |
 |  | MIS-0238 Deliveries: `delivery` and `initiative` commands and the steward proposing draft deliveries | 0237, 0178 |
 |  | MIS-0240 Tickets: the four note kinds removed, each ticket type with its own prefix | 0183, 0147 |
+|  | MIS-0245 Usage: the usage record with its billing, the price table, and valuation as a pure function | 0202, 0175 |
 | 6 | MIS-0158 Flow: the reviewer starts on a passing head, a valid verdict merges by squash or waits at `human`, conflict... | 0156, 0157 |
 |  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177, 0178, 0238 |
 |  | MIS-0187 View: the Checks page, a run's tabs and logs, rerun, and the PR and Checks tabs of a mission | 0186, 0156, 0150, 0157 |
@@ -105,50 +110,53 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0206 Research: `RES` entries with kinds and sources, current or stale, and `research recheck` | 0194, 0189 |
 |  | MIS-0212 Warehouse: the views behind Production and Health's exact measures | 0176 |
 |  | MIS-0232 Improvements: `minifactory replay` of a frozen mission under a given instructions version and model | 0189 |
+|  | MIS-0246 Usage: the `claude-code` adapter tells subscription from metered for each span | 0245 |
 | 7 | MIS-0165 Queue: `next_step` moved from `orchestrate.rs` to the model, unchanged in behaviour | 0157, 0158 |
-|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178, 0239 |
 |  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0180, 0240 |
 |  | MIS-0198 Review: the context pack from the base and the gate that starts a review only on a changed diff | 0158 |
-|  | MIS-0208 View: the Research page and its recheck key | 0206 |
 |  | MIS-0219 Bench: the bench entity and its pipeline run by the `bench` agent, with feedback | 0189, 0206 |
+|  | MIS-0251 Server tick: a periodic sweep that does what has come due, starting with assuming due questions, as the policy | 0192, 0180 |
+|  | MIS-0252 Research: `minifactory research list`, `show` and `new` | 0206, 0147 |
+|  | MIS-0254 Settings: the staleness period of each research kind is a Settings key | 0206, 0180 |
+|  | MIS-0255 Research: the server reads from the code backend which cited paths changed since the check | 0206, 0155 |
 | 8 | MIS-0166 Queue: jobs created by the server's writer, claimed on a lease with a job token, matched by needs, priority... | 0165, 0180 |
+|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178, 0239, 0251 |
 |  | MIS-0185 View: the Tickets and Bugs pages and their keys | 0183, 0184 |
 |  | MIS-0200 Review: contract and defect finders and one verifier per finding as sessions, configured in `[review]` | 0198, 0199, 0180 |
 |  | MIS-0207 Notes: the note family and `minifactory notes` removed, rules counting pitfalls | 0184, 0191, 0204, 0206 |
 |  | MIS-0209 Shaping: pitches with appetite and product delta, and a bet that is a decision creating or extending a deli... | 0177, 0194, 0184 |
 |  | MIS-0220 Bench: the workshop with the human and the proposed decision with its delta | 0219, 0194, 0204 |
 |  | MIS-0227 Friction: the `inspection` agent writing `INS` reports with recommendations as triage tickets | 0226, 0189, 0212, 0184 |
-| 9 | MIS-0243 Runners: accounts, isolation and tags in `machine.toml`, the model catalog, and the account slot limit | 0168 |
-|  | MIS-0245 Usage: the usage record with its billing, the price table, and valuation as a pure function | 0202, 0175 |
-|  | MIS-0167 Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request | 0166 |
-|  | MIS-0244 Queue: a job states its model, isolation, billing and tags, and a claim is matched on accounts and pools | 0166, 0243 |
-|  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166, 0244 |
+| 9 | MIS-0167 Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request | 0166 |
 |  | MIS-0193 Questions: closed with where the answer goes, the instructions, and the Inbox order | 0191, 0192, 0185 |
 |  | MIS-0201 Review: re-review rules and `review.md`, with the review skills | 0200 |
 |  | MIS-0210 Shaping: sketches as drives of scope `sketch` with variants the human chooses | 0209 |
 |  | MIS-0213 Warehouse: the views behind Cost and the review's measures, the projection and the appetite row | 0176, 0200, 0202, 0209, 0245 |
 |  | MIS-0221 View: the Bench board | 0219, 0220 |
-| 10 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167, 0182 |
+|  | MIS-0244 Queue: a job states its model, isolation, billing and tags, and a claim is matched on accounts and pools | 0166, 0243 |
+| 10 | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166, 0244 |
 |  | MIS-0195 Product: features moved by missions, ended entries, `product show` | 0194, 0193 |
 |  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204, 0193 |
 |  | MIS-0211 Shaping: the `product` agent and the Shaping and Sketches pages | 0210, 0189 |
 |  | MIS-0214 View: the Production, Health and Cost pages | 0212, 0213 |
-| 11 | MIS-0246 Usage: the `claude-code` adapter tells subscription from metered for each span | 0245 |
+|  | MIS-0253 Research: `research recheck` asks the server to queue a recheck job | 0252, 0166, 0167 |
+| 11 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167, 0182 |
 |  | MIS-0196 Product: `product check` and its step in CI | 0195 |
+|  | MIS-0208 View: the Research page and its recheck key | 0206, 0253 |
 |  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
 |  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
 |  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
-|  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
-| 12 | MIS-0247 Usage: the runner stamps each usage record with its account and billing | 0242, 0245, 0246 |
-|  | MIS-0248 Runners: the `cloud` kind starts Claude Code with `claude --cloud`, the session reports itself over MCP, a silent lease expires | 0170, 0244, 0247, 0171 |
-|  | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
+| 12 | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
 |  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
+|  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
 | 13 | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
 |  | MIS-0224 Releases: the human cuts, the factory writes the tag and the release, and the Releases board | 0223, 0181 |
 |  | MIS-0228 Signals: the human's messages judged under a versioned rubric | 0203, 0216 |
+|  | MIS-0247 Usage: the runner stamps each usage record with its account and billing | 0242, 0245, 0246 |
 | 14 | MIS-0229 Signals: the monthly labelling task, precision per behaviour and Wilson intervals | 0228 |
 |  | MIS-0230 Signals: clusters with causes read from the record | 0228, 0227, 0216 |
+|  | MIS-0248 Runners: the `cloud` kind starts Claude Code with `claude --cloud`, the session reports itself over MCP, a silent lease expires | 0170, 0244, 0247, 0171 |
 | 15 | MIS-0231 View: rates and clusters in Health | 0229, 0230, 0214 |
 |  | MIS-0233 Improvements: the replay set with a held-out third | 0232, 0227, 0230 |
 | 16 | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
@@ -222,6 +230,18 @@ Missions are named here by their former number; the table of slices above gives 
 ## Follow-ups
 
 MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
+
+The roles' models and effort (MIS-0239 milestone 2, not doable before the queue) are carried by the job: MIS-0166 takes them from Settings when it creates a job, and MIS-0170 launches the agent with them and removes the `[models]` table of `agent.toml`. MIS-0244 later widens the job's model to a class with fallback.
+
+MIS-0252 to MIS-0255 are the follow-ups of MIS-0206's report: the `research` commands, `recheck` as a queue request (it waits for MIS-0166 and MIS-0167, and the Research page's `r` key waits for it), the staleness periods in Settings, and reading which cited paths changed from the code backend.
+
+MIS-0256 bumps the instructions to 3.2.0 and updates the report format for MIS-0250's section (it stopped on files outside its touches). It needs nothing.
+
+MIS-0257 removes the store's local merge (`prepare_merge`, `move_base`, `remove_merge_worktree`), dead since MIS-0158 made the server merge, and its tests, listed under "Tests removed" (MIS-0250). It needs nothing.
+
+MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
+
+MIS-0250 lets `check mission` accept tests removed on purpose when the report lists them under "Tests removed" (MIS-0147 and MIS-0240 had to dodge the check). It needs nothing.
 
 MIS-0249 adds the Settings events to the export and import of MIS-0159 (its report listed them as not covered).
 
