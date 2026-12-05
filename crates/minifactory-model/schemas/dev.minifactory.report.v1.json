@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.report.v1",
+  "title": "An agent reports what slowed it down",
+  "type": "object",
+  "required": [
+    "kind",
+    "observed"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "context-missing",
+        "instruction-unclear",
+        "instruction-conflict",
+        "tool-slow",
+        "tool-failed",
+        "tool-missing",
+        "search-cost",
+        "environment",
+        "other"
+      ]
+    },
+    "observed": {
+      "type": "string",
+      "description": "What happened, in one sentence, checkable."
+    },
+    "workaround": {
+      "type": "string"
+    },
+    "cost": {
+      "type": "string",
+      "description": "Files read, commands run, retries, minutes."
+    },
+    "evidence": {
+      "type": "string",
+      "description": "Event ids, commands, paths, decision ids."
+    },
+    "suspected-cause": {
+      "type": "string",
+      "description": "A hypothesis, kept apart from what was observed."
+    }
+  }
+}

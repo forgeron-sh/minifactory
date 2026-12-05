@@ -89,3 +89,15 @@ minifactory question ask "<the question>" --option "<a full answer>" --option "<
 - A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
 - A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory notes --for` finds a note only through the code links it matches against a mission's touches.
 - A body is at most 2048 bytes. Detail over 2048 bytes goes in a file linked as `--link <DRV-ID>:<path>`, and this file is `findings/<name>.md` of the mission drive.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

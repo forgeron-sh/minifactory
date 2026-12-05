@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0 (2026-12-05)
+
+Every skill and every file of the binary's instructions ends with a debrief of five fields (DEC-0091), and says that `minifactory report` writes the same thing at any time.
+
+Added:
+- A `Debrief` section at the end of each skill and each instructions file: observed, workaround, cost, evidence and suspected cause, where "nothing to report" is valid and nothing blocks the mission.
+
+Expected effect: friction that agents met reaches the events instead of staying in their sessions.
+
+Measure: reports per mission in the `report` source, and how many the inspection corroborates.
+
 ## 3.0.0 (2026-12-04)
 
 A mission has no lane, and the reviewer reads instead of running (DEC-0085); the checks run what a program can decide, `minifactory check mission` among them (DEC-0086 stage 2). What counts as evidence for a block changes, so the version is major.
