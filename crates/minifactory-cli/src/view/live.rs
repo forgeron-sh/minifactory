@@ -99,7 +99,6 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::Alert
         | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
         | EntityKind::Product
         | EntityKind::Research
         | EntityKind::Architecture
