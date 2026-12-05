@@ -25,6 +25,7 @@ pub mod rule;
 pub mod session;
 pub mod stored;
 pub mod strategic_initiative;
+pub mod ticket;
 pub mod trap;
 pub mod workflow;
 
@@ -49,7 +50,7 @@ pub use flow::{
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
     IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId,
-    RiskId, SessionId, StrategicInitiativeId, TrapId, WorkItemId, next,
+    RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{
@@ -60,3 +61,6 @@ pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, 
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
 pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
+pub use ticket::{
+    Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
+};

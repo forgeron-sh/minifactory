@@ -1,0 +1,509 @@
+//! The ticket of DEC-0065: work to do, in one of six types, on one status line
+//! `triage → backlog → planned → in progress → done`, or `won't do` with a reason.
+//!
+//! `planned`, `in progress` and `done` are never set by hand: they follow the missions
+//! that declare the ticket in `closes`. The model only says how (`TicketStatus::following`,
+//! `Ticket::follow`); `Stored::refused_for` refuses the event to every role, so only a
+//! writer that derives it from a mission's state can append it.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::flow::MissionState;
+use crate::id::{EntityId, MissionId, SessionId, TicketId};
+use crate::note::{
+    Actor, Effort, Evidence, Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Priority,
+    SessionPlace, Severity, check_line,
+};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
+use crate::role::Role;
+
+/// The six types. Question (`QST`) is DEC-0066 and not here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketType {
+    Bug,
+    Incident,
+    Risk,
+    Debt,
+    Task,
+    Request,
+}
+
+impl TicketType {
+    pub const ALL: [TicketType; 6] = [
+        TicketType::Bug,
+        TicketType::Incident,
+        TicketType::Risk,
+        TicketType::Debt,
+        TicketType::Task,
+        TicketType::Request,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TicketType::Bug => "bug",
+            TicketType::Incident => "incident",
+            TicketType::Risk => "risk",
+            TicketType::Debt => "debt",
+            TicketType::Task => "task",
+            TicketType::Request => "request",
+        }
+    }
+
+    /// The prefix DEC-0065 gives the type. Until the notes of the same prefixes are
+    /// gone, a ticket's identifier is `TKT` whatever its type.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            TicketType::Bug => "DEF",
+            TicketType::Incident => "ALR",
+            TicketType::Risk => "RSK",
+            TicketType::Debt => "DBT",
+            TicketType::Task => "TSK",
+            TicketType::Request => "REQ",
+        }
+    }
+}
+
+impl fmt::Display for TicketType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The properties of each type, the closed lists of DEC-0046. `priority` is on every
+/// ticket and is not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Properties {
+    Bug {
+        severity: Severity,
+        effort: Effort,
+        evidence: Evidence,
+        actor: Actor,
+    },
+    Incident {
+        level: Level,
+    },
+    Risk {
+        severity: Severity,
+        actor: Actor,
+    },
+    Debt {
+        effort: Effort,
+    },
+    Task {
+        effort: Effort,
+    },
+    Request,
+}
+
+impl Properties {
+    pub const fn ticket_type(&self) -> TicketType {
+        match self {
+            Properties::Bug { .. } => TicketType::Bug,
+            Properties::Incident { .. } => TicketType::Incident,
+            Properties::Risk { .. } => TicketType::Risk,
+            Properties::Debt { .. } => TicketType::Debt,
+            Properties::Task { .. } => TicketType::Task,
+            Properties::Request => TicketType::Request,
+        }
+    }
+}
+
+/// Where a ticket comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum Source {
+    /// An agent's role and session.
+    Agent {
+        role: Role,
+        session: SessionId,
+    },
+    /// A review of a mission.
+    Review {
+        mission: MissionId,
+    },
+    Human,
+    /// A user of the product, through a channel the factory reads.
+    User,
+    /// A GitHub issue by number; the issue is a view, never the source (DEC-0065).
+    GithubIssue {
+        number: u64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketStatus {
+    Triage,
+    Backlog,
+    /// A request a pitch answers; MIS-0138 moves a ticket in, nothing here does.
+    Shaping,
+    Planned,
+    InProgress,
+    Done,
+    WontDo,
+}
+
+impl TicketStatus {
+    pub const ALL: [TicketStatus; 7] = [
+        TicketStatus::Triage,
+        TicketStatus::Backlog,
+        TicketStatus::Shaping,
+        TicketStatus::Planned,
+        TicketStatus::InProgress,
+        TicketStatus::Done,
+        TicketStatus::WontDo,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TicketStatus::Triage => "triage",
+            TicketStatus::Backlog => "backlog",
+            TicketStatus::Shaping => "shaping",
+            TicketStatus::Planned => "planned",
+            TicketStatus::InProgress => "in_progress",
+            TicketStatus::Done => "done",
+            TicketStatus::WontDo => "wont_do",
+        }
+    }
+
+    /// The status the closing missions' states give a ticket: `done` once one merged,
+    /// `in progress` while one runs, `planned` while one is a draft or ready, and back
+    /// to the backlog when none is left (all abandoned, or none).
+    pub fn following(states: &[MissionState]) -> TicketStatus {
+        let has = |wanted: &dyn Fn(MissionState) -> bool| states.iter().any(|s| wanted(*s));
+        if has(&|s| s == MissionState::Done) {
+            TicketStatus::Done
+        } else if has(&|s| {
+            matches!(
+                s,
+                MissionState::Running
+                    | MissionState::Review
+                    | MissionState::Problem
+                    | MissionState::Held
+            )
+        }) {
+            TicketStatus::InProgress
+        } else if has(&|s| matches!(s, MissionState::Draft | MissionState::Ready)) {
+            TicketStatus::Planned
+        } else {
+            TicketStatus::Backlog
+        }
+    }
+}
+
+impl fmt::Display for TicketStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TicketError {
+    #[error(transparent)]
+    Note(#[from] NoteError),
+    #[error("an agent or human source must be the ticket's author")]
+    SourceNotAuthor,
+    #[error("a GitHub issue number starts at 1")]
+    IssueNumber,
+}
+
+/// Who set `won't do`, when, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dismissal {
+    pub by: Role,
+    pub at: Timestamp,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ticket {
+    pub id: TicketId,
+    pub base: NoteBase,
+    pub priority: Priority,
+    pub source: Source,
+    pub properties: Properties,
+    pub status: TicketStatus,
+    /// Set exactly when the status is `won't do`.
+    pub dismissal: Option<Dismissal>,
+    /// The mission that last moved the status.
+    pub followed: Option<MissionId>,
+}
+
+impl Ticket {
+    /// A ticket as its author writes it. It starts in the backlog when the human writes it
+    /// and in triage when an agent, a user or an issue does (DEC-0065).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is a field the author gives when writing; a parameter struct would only rename them"
+    )]
+    pub fn write(
+        id: TicketId,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        scope: NoteScope,
+        author: NoteAuthor,
+        place: Option<SessionPlace>,
+        links: Vec<NoteLink>,
+        priority: Priority,
+        source: Source,
+        properties: Properties,
+        written_at: Timestamp,
+    ) -> Result<Self, TicketError> {
+        let base = NoteBase::new(title, body, scope, author, place, links, written_at)?;
+        let ticket = Self {
+            id,
+            base,
+            priority,
+            source,
+            properties,
+            status: TicketStatus::Triage,
+            dismissal: None,
+            followed: None,
+        };
+        ticket.check_content()?;
+        Ok(Self {
+            status: ticket.first_status(),
+            ..ticket
+        })
+    }
+
+    pub const fn entity(&self) -> EntityId {
+        EntityId::Ticket(self.id)
+    }
+
+    pub const fn ticket_type(&self) -> TicketType {
+        self.properties.ticket_type()
+    }
+
+    /// Backlog for what the human wrote, triage for the rest.
+    fn first_status(&self) -> TicketStatus {
+        match (self.source, self.base.author.role.is_human()) {
+            (Source::Human, true) => TicketStatus::Backlog,
+            (
+                Source::Human
+                | Source::Agent { .. }
+                | Source::Review { .. }
+                | Source::User
+                | Source::GithubIssue { .. },
+                _,
+            ) => TicketStatus::Triage,
+        }
+    }
+
+    fn check_content(&self) -> Result<(), TicketError> {
+        self.base.check_content()?;
+        self.base.check_not_linked_to(self.entity())?;
+        if self.ticket_type() == TicketType::Incident {
+            self.base.check_entity_link(self.entity())?;
+        }
+        let author = self.base.author;
+        match self.source {
+            Source::Human if !author.role.is_human() => Err(TicketError::SourceNotAuthor),
+            Source::Agent { role, session }
+                if author.role != role || author.session != Some(session) =>
+            {
+                Err(TicketError::SourceNotAuthor)
+            }
+            Source::GithubIssue { number: 0 } => Err(TicketError::IssueNumber),
+            Source::Human
+            | Source::Agent { .. }
+            | Source::Review { .. }
+            | Source::User
+            | Source::GithubIssue { .. } => Ok(()),
+        }
+    }
+
+    /// The event that brings the ticket to what the closing missions' `states` say, or
+    /// `None` when it is already there or its status does not follow missions: triage,
+    /// shaping, `won't do` and `done` stay as they are.
+    pub fn follow(
+        &self,
+        mission: MissionId,
+        states: &[MissionState],
+        at: Timestamp,
+    ) -> Option<TicketEvent> {
+        let follows = match self.status {
+            TicketStatus::Backlog | TicketStatus::Planned | TicketStatus::InProgress => true,
+            TicketStatus::Triage
+            | TicketStatus::Shaping
+            | TicketStatus::Done
+            | TicketStatus::WontDo => false,
+        };
+        let to = TicketStatus::following(states);
+        (follows && to != self.status).then_some(TicketEvent::Followed { mission, to, at })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketEvent {
+    /// `triage → backlog`, a gate (DEC-0065).
+    Accepted { by: Role, at: Timestamp },
+    /// `triage` or `backlog` → `won't do`, with a reason.
+    WontDo {
+        by: Role,
+        at: Timestamp,
+        reason: String,
+    },
+    /// The status the missions that close the ticket give it. `mission` is the one that
+    /// moved it.
+    Followed {
+        mission: MissionId,
+        to: TicketStatus,
+        at: Timestamp,
+    },
+}
+
+impl TicketEvent {
+    const fn at(&self) -> Timestamp {
+        match self {
+            TicketEvent::Accepted { at, .. }
+            | TicketEvent::WontDo { at, .. }
+            | TicketEvent::Followed { at, .. } => *at,
+        }
+    }
+
+    const fn action(&self) -> &'static str {
+        match self {
+            TicketEvent::Accepted { .. } => "accept a ticket out of triage",
+            TicketEvent::WontDo { .. } => "set a ticket to won't do",
+            TicketEvent::Followed { .. } => "move a ticket along its missions",
+        }
+    }
+}
+
+impl Snapshot for Ticket {
+    type Event = TicketEvent;
+
+    fn apply(&self, event: &TicketEvent) -> Result<Self, Refusal> {
+        let note = self.entity();
+        let at = event.at();
+        if at < self.base.written_at {
+            return Err(Refusal::NoteBackwards {
+                note,
+                at,
+                written: self.base.written_at,
+            });
+        }
+        let out_of_order = |got: TicketStatus| Refusal::MoveOutOfOrder {
+            entity: note,
+            status: self.status.as_str(),
+            got: got.as_str(),
+        };
+        let mut next = self.clone();
+        match event {
+            TicketEvent::Accepted { by, .. } => {
+                // The steward may also, once the project's gate policy says so (DEC-0074).
+                if !by.is_human() {
+                    return Err(Refusal::NoteRole {
+                        note,
+                        role: *by,
+                        event: event.action(),
+                    });
+                }
+                if self.status != TicketStatus::Triage {
+                    return Err(out_of_order(TicketStatus::Backlog));
+                }
+                next.status = TicketStatus::Backlog;
+            }
+            TicketEvent::WontDo { by, reason, .. } => {
+                if !by.is_human() {
+                    return Err(Refusal::NoteRole {
+                        note,
+                        role: *by,
+                        event: event.action(),
+                    });
+                }
+                match self.status {
+                    TicketStatus::Triage | TicketStatus::Backlog => {}
+                    TicketStatus::Shaping
+                    | TicketStatus::Planned
+                    | TicketStatus::InProgress
+                    | TicketStatus::Done
+                    | TicketStatus::WontDo => return Err(out_of_order(TicketStatus::WontDo)),
+                }
+                check_line("reason", reason)
+                    .map_err(|error| Refusal::NoteReason { note, error })?;
+                next.status = TicketStatus::WontDo;
+                next.dismissal = Some(Dismissal {
+                    by: *by,
+                    at,
+                    reason: reason.clone(),
+                });
+            }
+            TicketEvent::Followed { mission, to, .. } => {
+                let allowed = match (self.status, to) {
+                    (
+                        TicketStatus::Backlog | TicketStatus::Planned | TicketStatus::InProgress,
+                        TicketStatus::Backlog
+                        | TicketStatus::Planned
+                        | TicketStatus::InProgress
+                        | TicketStatus::Done,
+                    ) => self.status != *to,
+                    _ => false,
+                };
+                if !allowed {
+                    return Err(out_of_order(*to));
+                }
+                next.status = *to;
+                next.followed = Some(*mission);
+            }
+        }
+        Ok(next)
+    }
+
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        let note = self.entity();
+        self.check_content().map_err(|error| match error {
+            TicketError::Note(error) => SnapshotIssue::Note { note, error },
+            TicketError::SourceNotAuthor | TicketError::IssueNumber => {
+                SnapshotIssue::TicketSource {
+                    ticket: note,
+                    error,
+                }
+            }
+        })?;
+        match (self.status, &self.dismissal) {
+            (TicketStatus::WontDo, Some(dismissal)) => {
+                if !dismissal.by.is_human() {
+                    return Err(SnapshotIssue::NoteRecordRole {
+                        note,
+                        role: dismissal.by,
+                    });
+                }
+                if dismissal.at < self.base.written_at {
+                    return Err(SnapshotIssue::NoteBackwards { note });
+                }
+                check_line("reason", &dismissal.reason)
+                    .map_err(|error| SnapshotIssue::Note { note, error })
+            }
+            (TicketStatus::WontDo, None) => Err(SnapshotIssue::NoteNoReason { note }),
+            (
+                TicketStatus::Triage
+                | TicketStatus::Backlog
+                | TicketStatus::Shaping
+                | TicketStatus::Planned
+                | TicketStatus::InProgress
+                | TicketStatus::Done,
+                Some(_),
+            ) => Err(SnapshotIssue::NoteStatusRecord { note }),
+            (
+                TicketStatus::Triage
+                | TicketStatus::Backlog
+                | TicketStatus::Shaping
+                | TicketStatus::Planned
+                | TicketStatus::InProgress
+                | TicketStatus::Done,
+                None,
+            ) => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

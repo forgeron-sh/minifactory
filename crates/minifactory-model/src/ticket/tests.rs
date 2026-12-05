@@ -6,6 +6,7 @@ use crate::flow::{parse_state, state_names};
 use crate::id::{EntityKind, MissionId, SessionId};
 use crate::note::{Actor, Effort, Evidence, Level, Severity};
 use crate::role::HumanForm;
+use crate::stored::{Record, Stored};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 const AGENTS: [Role; 5] = [
@@ -59,7 +60,7 @@ fn properties(ticket_type: TicketType) -> Properties {
             actor: Actor::Crafted,
         },
         TicketType::Debt => Properties::Debt { effort: Effort::M },
-        TicketType::Task => Properties::Task { effort: Effort::XS },
+        TicketType::Task => Properties::Task { effort: Effort::Xs },
         TicketType::Request => Properties::Request,
     }
 }
@@ -237,7 +238,9 @@ fn wont_do_keeps_its_reason_and_leaves_triage_or_backlog_only() {
                 let refused = ticket.apply(&wont_do(role, "why"));
                 assert!(matches!(refused, Err(Refusal::NoteRole { .. })));
             }
-            let dismissed = ticket.apply(&wont_do(HUMAN, "duplicate of TKT-0002")).unwrap();
+            let dismissed = ticket
+                .apply(&wont_do(HUMAN, "duplicate of TKT-0002"))
+                .unwrap();
             assert_eq!(dismissed.status, TicketStatus::WontDo);
             assert_eq!(
                 dismissed.dismissal.as_ref().map(|d| d.reason.as_str()),
@@ -304,11 +307,7 @@ fn the_closing_mission_moves_a_ticket_along_the_line() {
         let back = running.apply(&followed(TicketStatus::Backlog)).unwrap();
         assert_eq!(back.status, TicketStatus::Backlog);
         // Only the three states follow a mission.
-        assert!(
-            ticket
-                .apply(&followed(TicketStatus::WontDo))
-                .is_err()
-        );
+        assert!(ticket.apply(&followed(TicketStatus::WontDo)).is_err());
     }
 }
 
@@ -338,11 +337,14 @@ fn the_status_follows_the_states_of_the_closing_missions() {
 #[test]
 fn follow_proposes_the_event_only_where_the_status_changes() {
     let ticket = by_human(TicketType::Bug);
-    assert_eq!(ticket.follow(mis(5), &[MissionState::Done], at(4_000)), Some(TicketEvent::Followed {
-        mission: mis(5),
-        to: TicketStatus::Done,
-        at: at(4_000),
-    }));
+    assert_eq!(
+        ticket.follow(mis(5), &[MissionState::Done], at(4_000)),
+        Some(TicketEvent::Followed {
+            mission: mis(5),
+            to: TicketStatus::Done,
+            at: at(4_000),
+        })
+    );
     assert_eq!(ticket.follow(mis(5), &[], at(4_000)), None);
     for status in [
         TicketStatus::Triage,
@@ -351,7 +353,10 @@ fn follow_proposes_the_event_only_where_the_status_changes() {
         TicketStatus::Done,
     ] {
         let ticket = with_status(TicketType::Task, status);
-        assert_eq!(ticket.follow(mis(5), &[MissionState::Running], at(4_000)), None);
+        assert_eq!(
+            ticket.follow(mis(5), &[MissionState::Running], at(4_000)),
+            None
+        );
     }
 }
 
