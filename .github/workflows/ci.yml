@@ -57,7 +57,7 @@ jobs:
           has '^crates/minifactory-store/' && { store=true; cli=true; server=true; }
           has '^crates/minifactory-protocol/' && { protocol=true; server=true; }
           has '^crates/minifactory-server/' && server=true
-          has '^crates/minifactory-events/' && { events=true; cli=true; }
+          has '^crates/minifactory-events/' && { events=true; cli=true; server=true; }
           has '^crates/minifactory-cli/' && cli=true
           # DEC-0086 stage 2: a pull request from a claude/* branch that names a mission,
           # as claude/mis-0124-no-lanes, is checked against that mission.
@@ -89,7 +89,7 @@ jobs:
       # library took 16 minutes to build). The wheel on PyPI is DuckDB's own build of it;
       # it is downloaded, not installed, so no Python environment is touched.
       - name: Install the DuckDB command line
-        if: steps.scope.outputs.events == 'true' || steps.scope.outputs.cli == 'true'
+        if: steps.scope.outputs.events == 'true' || steps.scope.outputs.cli == 'true' || steps.scope.outputs.server == 'true'
         run: |
           dir="$RUNNER_TEMP/duckdb"
           python3 -m pip download --quiet --no-deps --only-binary=:all: duckdb-cli==2.0.1 -d "$dir"

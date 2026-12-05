@@ -30,6 +30,8 @@ pub enum ServerError {
         found: i64,
         expected: i64,
     },
+    #[error("the warehouse: {0}")]
+    Warehouse(#[from] minifactory_events::EventsError),
     #[error("{0}")]
     Refused(String),
 }

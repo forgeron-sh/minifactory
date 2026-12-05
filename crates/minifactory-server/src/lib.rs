@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod project;
 pub mod server;
 pub mod sync;
+pub mod warehouse;
 pub mod writer;
 
 pub use error::ServerError;
