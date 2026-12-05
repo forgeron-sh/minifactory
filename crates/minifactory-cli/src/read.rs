@@ -1000,7 +1000,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             store,
             id,
             |_, _| Ok(Vec::new()),
-            |_, _| None,
+            |_, research| Some(crate::research::detail(research)),
         ),
         EntityId::Drive(id) => shown::<Drive>(
             store,

@@ -35,6 +35,10 @@ const WORK: Circle = Circle {
             "Create an initiative, or activate, finish or abandon one",
         ),
         (
+            "research",
+            "Write research, or list and show it with how stale it is",
+        ),
+        (
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),

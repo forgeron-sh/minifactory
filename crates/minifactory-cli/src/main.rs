@@ -37,6 +37,7 @@ mod project;
 mod question;
 mod read;
 mod report;
+mod research;
 mod review;
 mod rules;
 mod run;
@@ -68,7 +69,7 @@ use crate::actor::Actor;
 use crate::cli::{
     CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
     InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
-    ReviewCommand, RulesCommand,
+    ResearchCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -182,6 +183,18 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             InitiativeCommand::List => {
                 read::list(minifactory_model::EntityKind::Initiative, None, None, json)
             }
+        },
+        Command::Research(command) => match command {
+            ResearchCommand::New {
+                kind,
+                title,
+                finding,
+                web,
+                paths,
+                entries,
+            } => research::new(&kind, &title, &finding, &web, &paths, &entries),
+            ResearchCommand::Show { id } => read::show(&id),
+            ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
             MissionCommand::New { from } => mission::new(&from),
