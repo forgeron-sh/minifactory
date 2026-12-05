@@ -287,6 +287,14 @@ pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
 /// The human gate (DEC-0010, DEC-0104): a record whose actor is the human needs a token
 /// that may act as the human, whatever path writes it.
 fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
+    // The policy is the server's own sweep (DEC-0074): no token a client holds, of any
+    // kind, writes as it, and no route, tool or message can name it.
+    if actor == Role::Policy && caller.token != FLOW_TOKEN {
+        return Err(Refusal::forbidden(format!(
+            "a {} token cannot write as the policy: only the server's sweep does (DEC-0074)",
+            caller.kind.as_str()
+        )));
+    }
     if actor.is_human() && !caller.kind.may_act_as_human() {
         return Err(Refusal::forbidden(format!(
             "a {} token cannot write as the human (DEC-0010)",
@@ -497,15 +505,13 @@ impl State<'_> {
         actor: Role,
         time: u64,
     ) -> Result<(), Refusal> {
-        self.put_by(
-            &self.caller.token,
-            sync_id,
-            sequence,
-            entity,
-            record,
-            actor,
-            time,
-        )
+        // The policy has no token: the event says it was the rule, not who ran the sweep.
+        let token = if actor == Role::Policy {
+            ""
+        } else {
+            &self.caller.token
+        };
+        self.put_by(token, sync_id, sequence, entity, record, actor, time)
     }
 
     /// [`State::put`] under the token that wrote the record, which an import keeps.

@@ -224,9 +224,6 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     // Before the lock and the counter, so a refused question allocates nothing.
     Question::check_content(text, options).map_err(rule)?;
     let store = crate::init::open()?;
-    // No loop runs on this machine since DEC-0110, so what passed its delay is assumed by
-    // whoever next writes to the questions; a server tick is the follow-up.
-    assume_due(&store)?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
         let (author, place) = match session {
@@ -474,72 +471,6 @@ pub fn decline(input: &str, reason: &str) -> Result<Output> {
     Ok(routed_output(&question, "passed to the human"))
 }
 
-/// The questions whose delay has passed at `now`: what the orchestrator assumes.
-pub fn due(questions: &[Question], delay_days: u32, now: Timestamp) -> Vec<QuestionId> {
-    questions
-        .iter()
-        .filter(|question| question.assumption_due(delay_days, now))
-        .map(|question| question.id)
-        .collect()
-}
-
-/// Becomes `assumed` every question of the store whose delay has passed (DEC-0066), as the
-/// human the orchestrator acts for. The delay counts from when the question was asked, so
-/// an orchestrator that restarts assumes what it would have assumed.
-pub fn assume_due(store: &Store) -> Result<Vec<QuestionId>, Failure> {
-    let what = "cannot assume the questions whose delay has passed";
-    let delay = store
-        .settings()
-        .map_err(|err| Failure::store(what, &err))?
-        .flow
-        .question_delay_days;
-    let at = now();
-    let mut questions = Vec::new();
-    for id in store
-        .list::<QuestionId>()
-        .map_err(|err| Failure::store(what, &err))?
-        .ids
-    {
-        if let Some(entry) = store
-            .read::<Question>(id)
-            .map_err(|err| Failure::store(what, &err))?
-        {
-            questions.push(entry.snapshot);
-        }
-    }
-    let due = due(&questions, delay, at);
-    if due.is_empty() {
-        return Ok(due);
-    }
-    let writer = writer(store)?;
-    let mut assumed = Vec::new();
-    for id in due {
-        let fix = format!("minifactory show {id}");
-        let done = retried(what, &fix, || {
-            let Some(entry) = writer.store().read::<Question>(id)? else {
-                return Ok(false);
-            };
-            // Answered since it was read: nothing to assume.
-            if !entry.snapshot.assumption_due(delay, at) {
-                return Ok(false);
-            }
-            let event = QuestionEvent::Assumed { at };
-            entry.snapshot.apply(&event)?;
-            writer.append::<Question>(
-                id,
-                Some(entry.head),
-                &Record::Event(event),
-                role_of(Actor::Human),
-            )?;
-            Ok(true)
-        })?;
-        if done {
-            assumed.push(id);
-        }
-    }
-    Ok(assumed)
-}
-
 const CONTRADICT_FIX: &str = "minifactory question contradict <QST-ID> <TEXT>";
 
 /// What came of a contradiction for the missions that relied on the assumption.
@@ -765,8 +696,10 @@ fn contradicted_output(question: &Question, sent: &Sent) -> Output {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use minifactory_model::MissionId;
+    use minifactory_model::sweep::due;
+    use minifactory_model::{
+        MissionId, Question, QuestionId, Role, SessionId, Settings, Timestamp,
+    };
 
     const ASKED: u64 = 1_000_000;
     const DAY: u64 = 86_400;
@@ -793,14 +726,22 @@ mod tests {
         .unwrap()
     }
 
+    // The CLI no longer assumes anything: what is due is the server's sweep (MIS-0251).
     #[test]
     fn only_the_non_blocking_questions_past_the_delay_are_due() {
         let questions = [assuming(1, false), assuming(2, true)];
-        let at = |seconds| Timestamp::from_unix_seconds(ASKED + seconds);
-        assert_eq!(due(&questions, 1, at(DAY - 1)), Vec::<QuestionId>::new());
-        assert_eq!(due(&questions, 1, at(DAY)), vec![QuestionId::new(1)]);
-        // An orchestrator that restarts reads the same questions and finds the same ones.
-        assert_eq!(due(&questions, 1, at(3 * DAY)), vec![QuestionId::new(1)]);
-        assert!(due(&questions, 7, at(3 * DAY)).is_empty());
+        let mut settings = Settings::default();
+        settings.flow.question_delay_days = 1;
+        let count = |seconds| {
+            due(
+                &questions,
+                &settings,
+                Timestamp::from_unix_seconds(ASKED + seconds),
+            )
+            .len()
+        };
+        assert_eq!(count(DAY - 1), 0);
+        assert_eq!(count(DAY), 1);
+        assert_eq!(count(3 * DAY), 1);
     }
 }
