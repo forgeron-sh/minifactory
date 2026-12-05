@@ -1,7 +1,7 @@
 +++
 id = "MIS-0157"
 title = "Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]
@@ -25,6 +25,7 @@ touches = [
   "crates/minifactory-model/src/change.rs",
   "crates/minifactory-model/src/change/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/stored.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-store/src/**",
@@ -43,6 +44,7 @@ touches = [
   "crates/minifactory-cli/src/live.rs",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/view/model.rs",
+  "crates/minifactory-cli/src/view/ticket.rs",
   "crates/minifactory-cli/src/view/act.rs",
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
