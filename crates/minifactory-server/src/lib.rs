@@ -5,9 +5,12 @@
 
 pub mod backup;
 pub mod blobs;
+pub mod change_flow;
+pub mod code;
 pub mod config;
 mod db;
 pub mod error;
+pub mod github;
 pub mod http;
 pub mod judge;
 pub mod mcp;

@@ -20,11 +20,13 @@ fn at(seconds: u64) -> Timestamp {
 
 /// DEC-0060's board of missions and the prototype's glyphs, one row per state. Abandoned
 /// is off the board (DEC-0081).
-const MISSION_TABLE: [(MissionState, Option<MissionColumn>, &str); 8] = [
+const MISSION_TABLE: [(MissionState, Option<MissionColumn>, &str); 10] = [
     (MissionState::Draft, Some(MissionColumn::Draft), "◌"),
     (MissionState::Ready, Some(MissionColumn::Ready), "○"),
     (MissionState::Running, Some(MissionColumn::InProgress), "◍"),
+    (MissionState::Checks, Some(MissionColumn::InProgress), "◍"),
     (MissionState::Review, Some(MissionColumn::InReview), "◉"),
+    (MissionState::Human, Some(MissionColumn::InReview), "◉"),
     (MissionState::Done, Some(MissionColumn::Done), "●"),
     (MissionState::Problem, Some(MissionColumn::InProgress), "✕"),
     (MissionState::Held, Some(MissionColumn::InProgress), "‖"),
@@ -92,7 +94,9 @@ fn the_missions_board_puts_each_mission_in_its_column_with_its_state_glyph() {
         }
     }
     // Every state is listed, and every mission once.
-    assert_eq!(states.len(), MissionState::ALL.len(), "{states:?}");
+    // The git store this view reads until MIS-0147 never reaches `checks` or `human`,
+    // which only the server writes, so the fixture has no mission in them.
+    assert_eq!(states.len(), MissionState::ALL.len() - 2, "{states:?}");
     assert_eq!(
         columns.iter().map(Vec::len).sum::<usize>(),
         snapshot.missions.len()

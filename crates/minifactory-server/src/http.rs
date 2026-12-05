@@ -537,7 +537,7 @@ pub enum ServeError {
     deprecated,
     reason = "ring builds without cmake and keeps the licence set of deny.toml; the server's TLS needs no post-quantum key exchange yet"
 )]
-fn install_ring() {
+pub(crate) fn install_ring() {
     rustls::crypto::ring::default_provider()
         .install_default()
         .ok();
