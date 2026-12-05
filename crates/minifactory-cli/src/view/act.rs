@@ -13,20 +13,55 @@ use crate::output::Output;
 /// command calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
-    Answer { id: String, text: String },
-    Ready { id: String },
-    Accept { id: String },
-    Reject { id: String },
-    Release { id: String },
-    Resolve { id: String, resolution: Resolution },
-    Hold { id: String, reason: String },
-    Activate { id: String },
-    Finish { id: String },
-    AbandonInitiative { id: String },
-    Acknowledge { id: String },
-    AcceptRisk { id: String },
-    Close { id: String },
-    AbandonMission { id: String },
+    Answer {
+        id: String,
+        text: String,
+    },
+    Ready {
+        id: String,
+    },
+    Accept {
+        id: String,
+    },
+    Reject {
+        id: String,
+    },
+    Release {
+        id: String,
+    },
+    Resolve {
+        id: String,
+        resolution: Resolution,
+    },
+    Hold {
+        id: String,
+        reason: String,
+    },
+    Activate {
+        id: String,
+    },
+    Finish {
+        id: String,
+    },
+    AbandonInitiative {
+        id: String,
+    },
+    Acknowledge {
+        id: String,
+    },
+    AcceptRisk {
+        id: String,
+    },
+    Close {
+        id: String,
+    },
+    AbandonMission {
+        id: String,
+    },
+    /// Enter on a row of the Settings page.
+    ChangeSetting {
+        setting: minifactory_model::Setting,
+    },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
@@ -73,6 +108,9 @@ impl Act {
             Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
             Self::Close { id } => format!("minifactory note close {id}"),
             Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
+            Self::ChangeSetting { setting } => {
+                format!("settings: {}", super::factory::said(setting))
+            }
         }
     }
 
@@ -103,6 +141,15 @@ impl Act {
             Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
             Self::Close { id } => crate::note::close_in(store, actor, id),
             Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
+            Self::ChangeSetting { setting } => {
+                store
+                    .client()?
+                    .change_settings(setting.clone(), crate::drive::role_of(actor))?;
+                Ok(Output::new(
+                    vec![super::factory::said(setting)],
+                    serde_json::json!({ "setting": setting }),
+                ))
+            }
         }
     }
 }

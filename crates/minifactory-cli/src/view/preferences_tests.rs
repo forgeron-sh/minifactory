@@ -491,7 +491,8 @@ fn preferences_closes_the_sidebar_above_its_counts() {
     assert!(at("Drives").is_some(), "{shown}");
     assert!(at("Drives") < at("Preferences"), "{shown}");
     assert!(at("Preferences") < at("queued"), "{shown}");
-    assert_eq!(at("Settings"), None, "{shown}");
+    assert!(at("Drives") < at("Settings"), "{shown}");
+    assert!(at("Settings") < at("Preferences"), "{shown}");
 }
 
 #[test]
