@@ -25,6 +25,14 @@ After the review: candidates are validated by the model before any research numb
 - The commands through the binary: `cargo test -p minifactory-cli --test cli bench`.
 - Checks run locally: fmt; tests of the model, the CLI (598 end to end, 650 unit minus the warehouse tests) and the server; clippy with `-D warnings` on model, protocol, server, events and CLI. Six server tests and one CLI unit test that query the warehouse fail here because the `duckdb` binary is not on this machine's PATH; they fail the same way on `main`.
 
+## Touches widened
+
+Ely authorised the widening of the `touches` on 2026-12-05 (message of 21:43 UTC). They now include the files whose exhaustive matches the new `BEN` kind forces, the schema of its records, and the counts in the debt, defect and id tests.
+
+## Tests removed
+
+- `crates/minifactory-model/src/agent/tests.rs`, `only_inspection_product_and_bench_lack_a_skill`: renamed `only_inspection_and_product_lack_a_skill`. The `bench` agent now has a skill (`.claude/skills/run-bench`), so it leaves the list of agents without one.
+
 ## Left for follow-up slices
 
 - The Inbox row and the Bench page (MIS-0221), the workshop commands `bench feedback`, `bench workshop`, `bench choose` and the proposed decision (MIS-0220).
