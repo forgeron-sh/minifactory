@@ -71,17 +71,11 @@ fn check(title: &str, goal: &str) -> Result<(), NoteError> {
     note::check_body(goal)
 }
 
-/// What an initiative gathers: the seven kinds of note, each once.
+/// What an initiative gathers: the notes, questions and tickets, each once.
 fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
     for (index, link) in links.iter().enumerate() {
         match link.kind() {
-            EntityKind::Note
-            | EntityKind::Debt
-            | EntityKind::Defect
-            | EntityKind::Risk
-            | EntityKind::Trap
-            | EntityKind::Question
-            | EntityKind::Alert => {}
+            EntityKind::Note | EntityKind::Trap | EntityKind::Question | EntityKind::Ticket => {}
             EntityKind::Mission
             | EntityKind::Milestone
             | EntityKind::Fix
@@ -91,7 +85,6 @@ fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
             | EntityKind::Initiative
             | EntityKind::Delivery
             | EntityKind::StrategicInitiative
-            | EntityKind::Ticket
             | EntityKind::Product
             | EntityKind::Research
             | EntityKind::Bench

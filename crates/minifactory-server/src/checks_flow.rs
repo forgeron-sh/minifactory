@@ -388,7 +388,10 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
     let done = project
         .write(
             Caller::new(FLOW_TOKEN, TokenKind::Runner),
-            Work::Command(Command::Allocate(Allocate { kind: Kind::Fix })),
+            Work::Command(Command::Allocate(Allocate {
+                kind: Kind::Fix,
+                ticket_type: None,
+            })),
         )
         .await?;
     match done {

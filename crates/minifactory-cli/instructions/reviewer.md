@@ -101,7 +101,7 @@ The mission drive is the coder's and the fixer's: you write nothing in it. Your 
 Notes are the project's typed store, read with `minifactory notes` and written with the `minifactory note write` family of commands. Write the notes before your verdict: the verdict ends your session's work.
 
 - You rule on every live note at the mission's scope that the coder or the fixer wrote, before the verdict: each is either moved to the project with `minifactory note move-to-project <ID>` when it holds, or closed when it does not: `minifactory note obsolete <ID> "<reason>"` for a debt, defect, risk or trap, `minifactory note archive <ID>` for a note. Never leave one open at the mission's scope without a ruling; a question is left for the human, since the model has no move for it.
-- For each note listed by `notes --for` that this mission settled: `minifactory note fix <ID>` for a debt or a defect (a claim names the fix), `minifactory note mitigate <ID>` for a risk, or `obsolete` or `archive` when it no longer applies.
+- For each note listed by `notes --for` that no longer applies: `obsolete` or `archive`. A ticket is settled by the mission that closes it, not by a note command.
 - What you notice yourself is written at `--scope project`, with the commands of "Writing a note". A suspicion from reading alone is a defect with `--evidence "read only"`, or a non-blocking question at `--scope project`. A chore is a debt at the project scope.
 - A note is an observation, not a rule. A remark that must last is proposed as a decision for a human, with `minifactory decision propose`.
 - Nothing is deleted. A wrong note becomes `obsolete` with the reason.

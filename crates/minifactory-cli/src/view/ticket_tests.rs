@@ -804,12 +804,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
     );
     let ledger = (
         ledger(),
-        vec![
-            ('6', "project drive", ""),
-            ('3', "Active initiative", "vx"),
-            ('7', "a live debt", ""),
-            ('7', "a live alert", "v"),
-        ],
+        vec![('6', "project drive", ""), ('3', "Active initiative", "vx")],
     );
     for (f, cases) in [acting, ledger] {
         let before = super::screen_tests::refs(&f);
@@ -1289,124 +1284,6 @@ fn an_answered_question_ticket_shows_the_answer_and_no_answer_line() {
     assert!(app.keys().is_empty() || !app.keys().iter().any(|(key, _)| *key == 'a'));
 }
 
-fn note_with(
-    f: &Fixture,
-    kind: crate::cli::NoteType,
-    title: &str,
-    body: &str,
-    links: &[&str],
-) -> String {
-    use crate::cli::{NoteType, NoteWrite};
-    let args = NoteWrite {
-        kind,
-        title: title.to_owned(),
-        body: Some(body.to_owned()),
-        scope: "project".to_owned(),
-        links: links.iter().map(|link| (*link).to_owned()).collect(),
-        priority: (kind == NoteType::Debt).then(|| "high".to_owned()),
-        effort: matches!(kind, NoteType::Debt | NoteType::Defect).then(|| "M".to_owned()),
-        severity: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "critical".to_owned()),
-        evidence: (kind == NoteType::Defect).then(|| "reproduced".to_owned()),
-        actor: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "normal use".to_owned()),
-        level: (kind == NoteType::Alert).then(|| "critical".to_owned()),
-    };
-    f.here(|| crate::note::write(&args))
-        .unwrap_or_else(|err| panic!("{title}: {err:#}"))
-        .text()
-        .split_whitespace()
-        .nth(1)
-        .expect("an identifier")
-        .to_owned()
-}
-
-#[test]
-fn a_note_ticket_shows_its_title_body_and_type_properties_for_each_of_the_six_types() {
-    use crate::cli::NoteType;
-    let f = ledger();
-    // (type, the properties its card shows)
-    let cases = [
-        (NoteType::Debt, vec!["priority high", "effort M"]),
-        (
-            NoteType::Defect,
-            vec![
-                "severity critical",
-                "effort M",
-                "evidence reproduced",
-                "actor normal use",
-            ],
-        ),
-        (
-            NoteType::Risk,
-            vec!["severity critical", "actor normal use"],
-        ),
-        (NoteType::Note, vec![]),
-        (NoteType::Trap, vec![]),
-        (NoteType::Alert, vec!["level critical"]),
-    ];
-    for (kind, properties) in cases {
-        let title = format!("ticket of a {kind:?}");
-        let links: &[&str] = if kind == NoteType::Alert {
-            &["MIS-0001"]
-        } else {
-            &[]
-        };
-        let id = note_with(
-            &f,
-            kind,
-            &title,
-            "The body of the note.\nSecond line.",
-            links,
-        );
-        let app = opened(&f, '7', &id);
-        let top = app.tickets.last().expect("a ticket");
-        assert_eq!((top.kind, top.id.as_str()), (Kind::Note, id.as_str()));
-        let screen = screen_of(&render(&app, 170, 40, false));
-        assert!(screen.contains(&title), "{kind:?}:\n{screen}");
-        assert!(
-            screen.contains("The body of the note.") && screen.contains("Second line."),
-            "{kind:?}:\n{screen}"
-        );
-        for property in properties {
-            assert!(screen.contains(property), "{kind:?}: {property}\n{screen}");
-        }
-        // The type and the status are in the properties card, in words.
-        assert!(
-            screen.contains(&format!("{kind:?}").to_lowercase()),
-            "{kind:?}:\n{screen}"
-        );
-    }
-}
-
-#[test]
-fn a_link_of_a_note_opens_the_ticket_of_the_record_it_names() {
-    use crate::cli::NoteType;
-    let f = ledger();
-    let id = note_with(
-        &f,
-        NoteType::Alert,
-        "an alert with links",
-        "Look.",
-        &["MIS-0001", "DEC-0001"],
-    );
-    let mut app = opened(&f, '7', &id);
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(
-        screen.contains("MIS-0001  Running one") && screen.contains("DEC-0001  Proposed one"),
-        "{screen}"
-    );
-    press_all(&mut app, vec![key(KeyCode::Enter)]);
-    assert_eq!(app.tickets.len(), 2);
-    assert_eq!(app.tickets.last().expect("a ticket").id, "MIS-0001");
-    press_all(
-        &mut app,
-        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
-    );
-    let top = app.tickets.last().expect("a ticket");
-    assert_eq!((top.kind, top.id.as_str()), (Kind::Decision, "DEC-0001"));
-    press_all(&mut app, vec![key(KeyCode::Esc), key(KeyCode::Esc)]);
-    assert!(app.tickets.is_empty());
-}
-
 #[test]
 fn the_checklists_drive_with_a_b_c_and_d_shows_a_closed_first_then_b_then_the_text_of_c() {
     let f = ledger();
@@ -1460,7 +1337,6 @@ fn every_kind_of_ticket_draws_its_title_and_its_tabs_at_80_by_24() {
         ('8', "Proposed one", "◇ Proposed one"),
         ('9', "Which grammar?", "◆ Which grammar?"),
         ('3', "Active initiative", "◍ Active initiative"),
-        ('7', "a live debt", "✎ a live debt"),
     ];
     for (digit, needle, title) in cases {
         let app = opened(&f, digit, needle);

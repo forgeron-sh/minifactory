@@ -1,26 +1,20 @@
-//! `minifactory note`: the six note types of DEC-0046 (debt, defect, risk, note, trap and
-//! alert), written from an agent session or by the human, and moved through their
-//! statuses. Every subcommand writes under the store lock (DEC-0034) and after the role
-//! marker check (DEC-0035); the human gates (accept, acknowledge and close) run
-//! `require_human` before the store is opened (DEC-0010).
+//! `minifactory note`: the two notes that remain (note and trap, DEC-0046), written from an
+//! agent session or by the human, and moved through their statuses; and the tickets the
+//! other four note types became (DEC-0065), which it writes until `ticket` does. Every
+//! subcommand writes under the store lock (DEC-0034) and after the role marker check
+//! (DEC-0035).
 
 use crate::state::{Store, Writer};
 use anyhow::Result;
-use minifactory_model::alert::{Alert, AlertEvent};
-use minifactory_model::debt::{Debt, DebtEvent};
-use minifactory_model::defect::{Defect, DefectEvent};
-use minifactory_model::note::{
-    Actor as NoteActor, Effort, Evidence, Level, NoteAuthor, NoteError, NoteLink, NoteScope,
-    Priority, SessionPlace, Severity,
-};
+use minifactory_model::note::{NoteAuthor, NoteError, NoteLink, NoteScope, Priority, SessionPlace};
 use minifactory_model::plain_note::{Note, NoteEvent};
-use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
     Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, InitiativeId, InitiativeStatus,
     MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session,
     SessionId, Timestamp,
 };
+use minifactory_model::{Source, Ticket, TicketId};
 use minifactory_store::{Record, StoreError, Stored};
 use serde_json::json;
 use std::str::FromStr;
@@ -39,32 +33,20 @@ use crate::write::{Fault, now, retried, writer};
 const WRITE: &str = "cannot write a note";
 const WRITE_FIX: &str = "minifactory note write --help";
 
-/// The status moves of DEC-0046, one per subcommand.
+/// The status moves of DEC-0046 that notes keep, one per subcommand.
 enum Move {
-    Claim(NoteLink),
-    Fix,
-    Mitigate,
     Obsolete(String),
     Archive,
     ToProject,
-    Accept,
-    Acknowledge,
-    Close,
 }
 
 impl Move {
     /// The subcommand that makes the move.
     const fn name(&self) -> &'static str {
         match self {
-            Move::Claim(_) => "claim",
-            Move::Fix => "fix",
-            Move::Mitigate => "mitigate",
             Move::Obsolete(_) => "obsolete",
             Move::Archive => "archive",
             Move::ToProject => "move-to-project",
-            Move::Accept => "accept",
-            Move::Acknowledge => "acknowledge",
-            Move::Close => "close",
         }
     }
 }
@@ -119,84 +101,11 @@ trait Kind: Stored<Definition = Self> + Noted + Sized {
 
     /// What a write or a move prints, from the entry `notes` reads the type with.
     fn view(&self) -> View {
-        let entry = self.entry();
-        View {
-            word: entry.word,
-            id: entry.id,
-            status: entry.status.to_owned(),
-            scope: entry.scope,
-            title: entry.title,
-            author: entry.author,
-        }
+        view_of(self.entry())
     }
 
     /// The event of `mv` by `by` at `at`, or `None` when the type has no such move.
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<Self::Event>;
-}
-
-impl Kind for Debt {
-    const WORD: &'static str = "debt";
-    const TAKES: &'static [&'static str] = &["claim", "fix", "obsolete", "move-to-project"];
-
-    fn event(mv: &Move, by: Role, at: Timestamp) -> Option<DebtEvent> {
-        match mv {
-            Move::Claim(link) => Some(DebtEvent::FixClaimed {
-                by,
-                at,
-                link: link.clone(),
-            }),
-            Move::Fix => Some(DebtEvent::Fixed { by, at }),
-            Move::Obsolete(reason) => Some(DebtEvent::Obsoleted {
-                by,
-                at,
-                reason: reason.clone(),
-            }),
-            Move::ToProject => Some(DebtEvent::MovedToProject { by, at }),
-            Move::Mitigate | Move::Archive | Move::Accept | Move::Acknowledge | Move::Close => None,
-        }
-    }
-}
-
-impl Kind for Defect {
-    const WORD: &'static str = "defect";
-    const TAKES: &'static [&'static str] = &["claim", "fix", "obsolete", "move-to-project"];
-
-    fn event(mv: &Move, by: Role, at: Timestamp) -> Option<DefectEvent> {
-        match mv {
-            Move::Claim(link) => Some(DefectEvent::FixClaimed {
-                by,
-                at,
-                link: link.clone(),
-            }),
-            Move::Fix => Some(DefectEvent::Fixed { by, at }),
-            Move::Obsolete(reason) => Some(DefectEvent::Obsoleted {
-                by,
-                at,
-                reason: reason.clone(),
-            }),
-            Move::ToProject => Some(DefectEvent::MovedToProject { by, at }),
-            Move::Mitigate | Move::Archive | Move::Accept | Move::Acknowledge | Move::Close => None,
-        }
-    }
-}
-
-impl Kind for Risk {
-    const WORD: &'static str = "risk";
-    const TAKES: &'static [&'static str] = &["mitigate", "accept", "obsolete", "move-to-project"];
-
-    fn event(mv: &Move, by: Role, at: Timestamp) -> Option<RiskEvent> {
-        match mv {
-            Move::Mitigate => Some(RiskEvent::Mitigated { by, at }),
-            Move::Accept => Some(RiskEvent::Accepted { by, at }),
-            Move::Obsolete(reason) => Some(RiskEvent::Obsoleted {
-                by,
-                at,
-                reason: reason.clone(),
-            }),
-            Move::ToProject => Some(RiskEvent::MovedToProject { by, at }),
-            Move::Claim(_) | Move::Fix | Move::Archive | Move::Acknowledge | Move::Close => None,
-        }
-    }
 }
 
 impl Kind for Note {
@@ -207,13 +116,7 @@ impl Kind for Note {
         match mv {
             Move::Archive => Some(NoteEvent::Archived { by, at }),
             Move::ToProject => Some(NoteEvent::MovedToProject { by, at }),
-            Move::Claim(_)
-            | Move::Fix
-            | Move::Mitigate
-            | Move::Obsolete(_)
-            | Move::Accept
-            | Move::Acknowledge
-            | Move::Close => None,
+            Move::Obsolete(_) => None,
         }
     }
 }
@@ -230,32 +133,7 @@ impl Kind for Trap {
                 reason: reason.clone(),
             }),
             Move::ToProject => Some(TrapEvent::MovedToProject { by, at }),
-            Move::Claim(_)
-            | Move::Fix
-            | Move::Mitigate
-            | Move::Archive
-            | Move::Accept
-            | Move::Acknowledge
-            | Move::Close => None,
-        }
-    }
-}
-
-impl Kind for Alert {
-    const WORD: &'static str = "alert";
-    const TAKES: &'static [&'static str] = &["acknowledge", "close", "move-to-project"];
-
-    fn event(mv: &Move, by: Role, at: Timestamp) -> Option<AlertEvent> {
-        match mv {
-            Move::Acknowledge => Some(AlertEvent::Acknowledged { by, at }),
-            Move::Close => Some(AlertEvent::Closed { by, at }),
-            Move::ToProject => Some(AlertEvent::MovedToProject { by, at }),
-            Move::Claim(_)
-            | Move::Fix
-            | Move::Mitigate
-            | Move::Obsolete(_)
-            | Move::Archive
-            | Move::Accept => None,
+            Move::Archive => None,
         }
     }
 }
@@ -348,48 +226,40 @@ where
 
 pub(crate) fn word_of(kind: NoteType) -> &'static str {
     match kind {
-        NoteType::Debt => Debt::WORD,
-        NoteType::Defect => Defect::WORD,
-        NoteType::Risk => Risk::WORD,
+        NoteType::Debt => "debt",
+        NoteType::Defect => "defect",
+        NoteType::Risk => "risk",
         NoteType::Note => Note::WORD,
         NoteType::Trap => Trap::WORD,
-        NoteType::Alert => Alert::WORD,
+        NoteType::Alert => "alert",
+        NoteType::Task => "task",
+        NoteType::Request => "request",
     }
 }
 
 /// A type's own properties, parsed by the model's types.
 enum Properties {
-    Debt {
-        priority: Priority,
-        effort: Effort,
-    },
-    Defect {
-        severity: Severity,
-        effort: Effort,
-        evidence: Evidence,
-        actor: NoteActor,
-    },
-    Risk {
-        severity: Severity,
-        actor: NoteActor,
-    },
     Note,
     Trap,
-    Alert {
-        level: Level,
+    /// A ticket: its priority, which every type has, and the properties of its type.
+    Ticket {
+        priority: Priority,
+        properties: minifactory_model::Properties,
     },
 }
 
 impl Properties {
-    /// The properties `args` holds, each type requiring exactly its own.
+    /// The properties `args` holds, each type requiring exactly its own. A ticket's
+    /// priority is the only one that may be left out: it is medium then.
     fn parse(args: &NoteWrite) -> Result<Self, Failure> {
         let kind = args.kind;
         let own: &[&str] = match kind {
-            NoteType::Debt => &["priority", "effort"],
-            NoteType::Defect => &["severity", "effort", "evidence", "actor"],
-            NoteType::Risk => &["severity", "actor"],
+            NoteType::Debt | NoteType::Task => &["priority", "effort"],
+            NoteType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
+            NoteType::Risk => &["priority", "severity", "actor"],
             NoteType::Note | NoteType::Trap => &[],
-            NoteType::Alert => &["level"],
+            NoteType::Alert => &["priority", "level"],
+            NoteType::Request => &["priority"],
         };
         let given = [
             ("priority", &args.priority),
@@ -407,27 +277,40 @@ impl Properties {
                 ));
             }
         }
-        Ok(match kind {
-            NoteType::Debt => Properties::Debt {
-                priority: required(kind, "priority", &args.priority)?,
+        let priority = || match &args.priority {
+            Some(_) => required(kind, "priority", &args.priority),
+            None => Ok(Priority::Medium),
+        };
+        let ticket = |properties| -> Result<Self, Failure> {
+            Ok(Properties::Ticket {
+                priority: priority()?,
+                properties,
+            })
+        };
+        match kind {
+            NoteType::Debt => ticket(minifactory_model::Properties::Debt {
                 effort: required(kind, "effort", &args.effort)?,
-            },
-            NoteType::Defect => Properties::Defect {
+            }),
+            NoteType::Task => ticket(minifactory_model::Properties::Task {
+                effort: required(kind, "effort", &args.effort)?,
+            }),
+            NoteType::Defect => ticket(minifactory_model::Properties::Bug {
                 severity: required(kind, "severity", &args.severity)?,
                 effort: required(kind, "effort", &args.effort)?,
                 evidence: required(kind, "evidence", &args.evidence)?,
                 actor: required(kind, "actor", &args.actor)?,
-            },
-            NoteType::Risk => Properties::Risk {
+            }),
+            NoteType::Risk => ticket(minifactory_model::Properties::Risk {
                 severity: required(kind, "severity", &args.severity)?,
                 actor: required(kind, "actor", &args.actor)?,
-            },
-            NoteType::Note => Properties::Note,
-            NoteType::Trap => Properties::Trap,
-            NoteType::Alert => Properties::Alert {
+            }),
+            NoteType::Alert => ticket(minifactory_model::Properties::Incident {
                 level: required(kind, "level", &args.level)?,
-            },
-        })
+            }),
+            NoteType::Request => ticket(minifactory_model::Properties::Request),
+            NoteType::Note => Ok(Properties::Note),
+            NoteType::Trap => Ok(Properties::Trap),
+        }
     }
 }
 
@@ -513,12 +396,8 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Drive(id) => present::<Drive>(store, id),
         EntityId::Session(id) => present::<Session>(store, id),
         EntityId::Question(id) => present::<Question>(store, id),
-        EntityId::Debt(id) => present::<Debt>(store, id),
-        EntityId::Defect(id) => present::<Defect>(store, id),
-        EntityId::Risk(id) => present::<Risk>(store, id),
         EntityId::Note(id) => present::<Note>(store, id),
         EntityId::Trap(id) => present::<Trap>(store, id),
-        EntityId::Alert(id) => present::<Alert>(store, id),
         EntityId::Initiative(id) => present::<Initiative>(store, id),
         EntityId::Delivery(id) => present::<minifactory_model::Delivery>(store, id),
         EntityId::StrategicInitiative(id) => {
@@ -653,6 +532,93 @@ fn create<K: Kind>(
     Ok((view, ran))
 }
 
+/// Writes one ticket for `actor`: the author and the source are the role and session that
+/// write it, or the human.
+fn create_ticket(
+    store: &Store,
+    actor: Actor,
+    session: Option<SessionId>,
+    draft: &Draft,
+    priority: Priority,
+    properties: &minifactory_model::Properties,
+) -> Result<(View, Ran), Failure> {
+    let role = role_of(actor);
+    let ticket_type = properties.ticket_type();
+    let from = FromSession {
+        what: WRITE.to_owned(),
+        subject: "a ticket",
+        verb: "write",
+    };
+    let writer = writer(store)?;
+    let view = retried(WRITE, "minifactory", || {
+        let (author, place, source) = match session {
+            Some(id) => {
+                let live = live_session(writer.store(), id, role, &from)?;
+                (
+                    NoteAuthor {
+                        role,
+                        session: Some(id),
+                    },
+                    live.mission
+                        .map(|mission| place_of(writer.store(), mission))
+                        .transpose()?,
+                    Source::Agent { role, session: id },
+                )
+            }
+            None => (
+                NoteAuthor {
+                    role,
+                    session: None,
+                },
+                None,
+                Source::Human,
+            ),
+        };
+        let make = |id| {
+            Ticket::write(
+                id,
+                &draft.title,
+                &draft.body,
+                draft.scope,
+                author,
+                place,
+                draft.links.clone(),
+                priority,
+                source,
+                properties.clone(),
+                now(),
+            )
+            .map_err(|error| match error {
+                minifactory_model::TicketError::Note(error) => write_refusal(writer.store(), error),
+                other => Failure::new(WRITE, other, Some(WRITE_FIX.to_owned())),
+            })
+        };
+        // Everything the model checks, before the counter moves.
+        make(TicketId::new(ticket_type, u32::MAX))?;
+        check_scope_exists(WRITE, writer.store(), draft.scope)?;
+        for link in &draft.links {
+            point_at(WRITE, writer.store(), link)?;
+        }
+        let id = writer.allocate_ticket(role, ticket_type)?;
+        let ticket = make(id)?;
+        writer.append::<Ticket>(id, None, &Record::Created(ticket.clone()), role)?;
+        Ok(view_of(ticket.entry()))
+    })?;
+    let ran = rules::run_after(&writer, actor, session, &from);
+    Ok((view, ran))
+}
+
+fn view_of(entry: crate::notes::Entry) -> View {
+    View {
+        word: entry.word,
+        id: entry.id,
+        status: entry.status.to_owned(),
+        scope: entry.scope,
+        title: entry.title,
+        author: entry.author,
+    }
+}
+
 pub fn write(args: &NoteWrite) -> Result<Output> {
     let actor = Actor::from_env()?;
     let properties = Properties::parse(args)?;
@@ -682,60 +648,10 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
     let written_at = now();
     let (title, body, scope, links) = (&draft.title, &draft.body, draft.scope, draft.links.clone());
     let (view, ran) = match &draft.properties {
-        Properties::Debt { priority, effort } => {
-            create::<Debt>(&store, actor, session, &draft, |id, author, place| {
-                Debt::write(
-                    id,
-                    title,
-                    body,
-                    scope,
-                    author,
-                    place,
-                    links.clone(),
-                    *priority,
-                    *effort,
-                    written_at,
-                )
-            })
-        }
-        Properties::Defect {
-            severity,
-            effort,
-            evidence,
-            actor: danger,
-        } => create::<Defect>(&store, actor, session, &draft, |id, author, place| {
-            Defect::write(
-                id,
-                title,
-                body,
-                scope,
-                author,
-                place,
-                links.clone(),
-                *severity,
-                *effort,
-                *evidence,
-                *danger,
-                written_at,
-            )
-        }),
-        Properties::Risk {
-            severity,
-            actor: danger,
-        } => create::<Risk>(&store, actor, session, &draft, |id, author, place| {
-            Risk::write(
-                id,
-                title,
-                body,
-                scope,
-                author,
-                place,
-                links.clone(),
-                *severity,
-                *danger,
-                written_at,
-            )
-        }),
+        Properties::Ticket {
+            priority,
+            properties,
+        } => create_ticket(&store, actor, session, &draft, *priority, properties),
         Properties::Note => create::<Note>(&store, actor, session, &draft, |id, author, place| {
             Note::write(
                 id,
@@ -760,21 +676,6 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
                 written_at,
             )
         }),
-        Properties::Alert { level } => {
-            create::<Alert>(&store, actor, session, &draft, |id, author, place| {
-                Alert::write(
-                    id,
-                    title,
-                    body,
-                    scope,
-                    author,
-                    place,
-                    links.clone(),
-                    *level,
-                    written_at,
-                )
-            })
-        }
     }?;
     let mut output = view.output();
     ran.add_to(&mut output, true);
@@ -810,36 +711,20 @@ fn apply_in<K: Kind>(
             )
             .into());
         };
-        let after = match entry.snapshot.apply(&event) {
-            Ok(after) => after,
-            Err(refusal) => {
-                // A link the model takes for no claim may also name nothing: that is the
-                // more useful thing to say, and it comes after the refusals of who you
-                // are and of the note's status, which the model gives first.
-                if let (Move::Claim(link), Refusal::NoteClaimLink { .. }) = (mv, &refusal) {
-                    point_at(&what, writer.store(), link)?;
-                }
-                return Err(move_refusal(&what, &refusal, &fix).into());
-            }
-        };
-        if let Move::Claim(link) = mv {
-            point_at(&what, writer.store(), link)?;
-        }
+        let after = entry
+            .snapshot
+            .apply(&event)
+            .map_err(|refusal| move_refusal(&what, &refusal, &fix))?;
         writer.append::<K>(id, Some(entry.head), &Record::Event(event), role)?;
         Ok(after.view())
     })
 }
 
-/// The identifier a move names, which must be one of the six note types.
+/// The identifier a move names, which must be a note or a trap.
 fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
     let entity = shown::parse_any(input)?;
     match entity {
-        EntityId::Debt(_)
-        | EntityId::Defect(_)
-        | EntityId::Risk(_)
-        | EntityId::Note(_)
-        | EntityId::Trap(_)
-        | EntityId::Alert(_) => Ok(entity),
+        EntityId::Note(_) | EntityId::Trap(_) => Ok(entity),
         EntityId::Mission(_)
         | EntityId::Milestone(_)
         | EntityId::Fix(_)
@@ -856,7 +741,7 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Bench(_)
         | EntityId::Architecture(_) => Err(Failure::new(
             format!("{what} {entity}"),
-            "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
+            "it is not a note: a note is a note or a trap",
             Some("minifactory note --help".to_owned()),
         )),
     }
@@ -869,13 +754,6 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
     Ok(output)
 }
 
-/// A human gate on a note on an opened store, for `actor`: what `minifactory view` calls
-/// for `note accept`, `acknowledge` and `close`.
-fn moved_in(store: &Store, actor: Actor, input: &str, mv: &Move) -> Result<Output> {
-    let entity = checked(actor, input, mv, true)?;
-    applied(store, actor, entity, mv)
-}
-
 /// The note a move names, once the gate is passed when `mv` is one.
 fn checked(actor: Actor, input: &str, mv: &Move, gate: bool) -> Result<EntityId> {
     if gate {
@@ -886,12 +764,8 @@ fn checked(actor: Actor, input: &str, mv: &Move, gate: bool) -> Result<EntityId>
 
 fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<Output> {
     let view = match entity {
-        EntityId::Debt(id) => apply::<Debt>(store, actor, id, mv),
-        EntityId::Defect(id) => apply::<Defect>(store, actor, id, mv),
-        EntityId::Risk(id) => apply::<Risk>(store, actor, id, mv),
         EntityId::Note(id) => apply::<Note>(store, actor, id, mv),
         EntityId::Trap(id) => apply::<Trap>(store, actor, id, mv),
-        EntityId::Alert(id) => apply::<Alert>(store, actor, id, mv),
         EntityId::Mission(_)
         | EntityId::Milestone(_)
         | EntityId::Fix(_)
@@ -915,51 +789,6 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
     Ok(view.output())
 }
 
-/// Sets the debt or the defect `id` fixed as `note fix` does, under the lock `writer`
-/// holds: what `review valid` does for the notes of a rule's mission (DEC-0050).
-pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<(), Failure> {
-    match id {
-        EntityId::Debt(id) => apply_in::<Debt>(writer, actor, id, &Move::Fix).map(drop),
-        EntityId::Defect(id) => apply_in::<Defect>(writer, actor, id, &Move::Fix).map(drop),
-        EntityId::Mission(_)
-        | EntityId::Milestone(_)
-        | EntityId::Fix(_)
-        | EntityId::Decision(_)
-        | EntityId::Drive(_)
-        | EntityId::Session(_)
-        | EntityId::Question(_)
-        | EntityId::Risk(_)
-        | EntityId::Note(_)
-        | EntityId::Trap(_)
-        | EntityId::Alert(_)
-        | EntityId::Initiative(_)
-        | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_)
-        | EntityId::Product(_)
-        | EntityId::Research(_)
-        | EntityId::Bench(_)
-        | EntityId::Architecture(_) => Err(Failure::new(
-            format!("cannot fix {id}"),
-            "only a debt or a defect has the status fixed",
-            Some(format!("minifactory show {id}")),
-        )),
-    }
-}
-
-pub fn claim(id: &str, link: &str) -> Result<Output> {
-    let link = parse_link("cannot claim", WRITE_FIX, link)?;
-    moved(id, &Move::Claim(link), false)
-}
-
-pub fn fix(id: &str) -> Result<Output> {
-    moved(id, &Move::Fix, false)
-}
-
-pub fn mitigate(id: &str) -> Result<Output> {
-    moved(id, &Move::Mitigate, false)
-}
-
 pub fn obsolete(id: &str, reason: &str) -> Result<Output> {
     moved(id, &Move::Obsolete(reason.to_owned()), false)
 }
@@ -970,31 +799,4 @@ pub fn archive(id: &str) -> Result<Output> {
 
 pub fn move_to_project(id: &str) -> Result<Output> {
     moved(id, &Move::ToProject, false)
-}
-
-pub fn accept(id: &str) -> Result<Output> {
-    moved(id, &Move::Accept, true)
-}
-
-/// [`accept`] on an opened store, for `actor`: what `minifactory view` calls.
-pub fn accept_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
-    moved_in(store, actor, id, &Move::Accept)
-}
-
-pub fn acknowledge(id: &str) -> Result<Output> {
-    moved(id, &Move::Acknowledge, true)
-}
-
-/// [`acknowledge`] on an opened store, for `actor`: what `minifactory view` calls.
-pub fn acknowledge_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
-    moved_in(store, actor, id, &Move::Acknowledge)
-}
-
-pub fn close(id: &str) -> Result<Output> {
-    moved(id, &Move::Close, true)
-}
-
-/// [`close`] on an opened store, for `actor`: what `minifactory view` calls.
-pub fn close_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
-    moved_in(store, actor, id, &Move::Close)
 }

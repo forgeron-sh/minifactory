@@ -2,9 +2,9 @@
 //! unknown or a revoked one is unauthorized; a token reaches only its projects; and only
 //! a human or owner token writes a record whose actor is the human, alone or in a group.
 
-use minifactory_model::risk::RiskEvent;
 use minifactory_model::{
-    Change, DecisionEvent, DecisionId, EntityId, Group, MissionEvent, RiskId, Role,
+    Change, DecisionEvent, DecisionId, EntityId, Group, MissionEvent, Role, TicketEvent, TicketId,
+    TicketType,
 };
 use minifactory_protocol::{
     Allocate, Append, Command, Create, Definition, Event, GroupWrite, Kind, Minted, Numbering,
@@ -216,7 +216,10 @@ async fn a_runner_token_never_writes_as_the_human_alone_or_in_a_group() {
         project
             .write(
                 as_human.clone(),
-                Work::Command(Command::Allocate(Allocate { kind })),
+                Work::Command(Command::Allocate(Allocate {
+                    kind,
+                    ticket_type: None,
+                })),
             )
             .await
             .unwrap();
@@ -313,26 +316,26 @@ async fn a_runner_cannot_pass_a_human_gate_by_naming_an_agent_role() {
             Work::Command(Command::Create(Create {
                 actor: Role::Reviewer,
                 numbering: Numbering::Next,
-                definition: Definition::Risk(risk(1)),
+                definition: Definition::Ticket(ticket(1)),
             })),
         )
         .await
         .unwrap();
-    let accepted_risk = Work::Command(Command::Append(Append {
+    let accepted_ticket = Work::Command(Command::Append(Append {
         actor: Role::Reviewer,
-        id: EntityId::Risk(RiskId::new(1)),
+        id: EntityId::Ticket(TicketId::new(TicketType::Debt, 1)),
         sequence: 1,
-        event: Event::Risk(RiskEvent::Accepted {
+        event: Event::Ticket(TicketEvent::Accepted {
             by: HUMAN,
             at: t(1),
         }),
     }));
     let refused = project
-        .write(as_runner.clone(), accepted_risk)
+        .write(as_runner.clone(), accepted_ticket)
         .await
         .unwrap_err();
     assert!(
-        refused.to_string().contains("by the human alone"),
+        refused.to_string().contains("the human's gate"),
         "{refused}"
     );
 
@@ -341,7 +344,10 @@ async fn a_runner_cannot_pass_a_human_gate_by_naming_an_agent_role() {
         project
             .write(
                 as_runner.clone(),
-                Work::Command(Command::Allocate(Allocate { kind })),
+                Work::Command(Command::Allocate(Allocate {
+                    kind,
+                    ticket_type: None,
+                })),
             )
             .await
             .unwrap();

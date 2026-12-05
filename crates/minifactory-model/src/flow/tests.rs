@@ -3102,39 +3102,6 @@ fn an_unfinished_merge_item_after_the_review_is_not_a_board_whole_groups_make() 
 }
 
 #[test]
-fn a_debt_has_the_states_open_fixed_and_obsolete() {
-    assert_eq!(state_names(EntityKind::Debt), ["open", "fixed", "obsolete"]);
-    for name in ["open", "fixed", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Debt, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Debt, "answered").is_err());
-}
-
-#[test]
-fn a_defect_has_the_states_open_fixed_and_obsolete() {
-    assert_eq!(
-        state_names(EntityKind::Defect),
-        ["open", "fixed", "obsolete"]
-    );
-    for name in ["open", "fixed", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Defect, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Defect, "mitigated").is_err());
-}
-
-#[test]
-fn a_risk_has_the_states_open_mitigated_accepted_and_obsolete() {
-    assert_eq!(
-        state_names(EntityKind::Risk),
-        ["open", "mitigated", "accepted", "obsolete"]
-    );
-    for name in ["open", "mitigated", "accepted", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Risk, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Risk, "fixed").is_err());
-}
-
-#[test]
 fn a_note_has_the_states_open_and_archived() {
     assert_eq!(state_names(EntityKind::Note), ["open", "archived"]);
     for name in ["open", "archived"] {
@@ -3153,15 +3120,21 @@ fn a_trap_has_the_states_active_and_obsolete() {
 }
 
 #[test]
-fn an_alert_has_the_states_raised_acknowledged_and_closed() {
-    assert_eq!(
-        state_names(EntityKind::Alert),
-        ["raised", "acknowledged", "closed"]
-    );
-    for name in ["raised", "acknowledged", "closed"] {
-        assert_eq!(parse_state(EntityKind::Alert, name), Ok(name));
+fn a_ticket_has_the_states_of_its_one_status_line() {
+    let names = [
+        "triage",
+        "backlog",
+        "shaping",
+        "planned",
+        "in_progress",
+        "done",
+        "wont_do",
+    ];
+    assert_eq!(state_names(EntityKind::Ticket), names);
+    for name in names {
+        assert_eq!(parse_state(EntityKind::Ticket, name), Ok(name));
     }
-    assert!(parse_state(EntityKind::Alert, "open").is_err());
+    assert!(parse_state(EntityKind::Ticket, "open").is_err());
 }
 
 #[test]
@@ -3176,7 +3149,7 @@ fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
     assert!(parse_state(EntityKind::Initiative, "open").is_err());
     // Every other kind keeps its names.
     assert_eq!(state_names(EntityKind::Decision).len(), 5);
-    assert_eq!(state_names(EntityKind::Alert).len(), 3);
+    assert_eq!(state_names(EntityKind::Ticket).len(), 7);
 }
 
 fn snapshot_after(events: &[MissionEvent]) -> Result<MissionSnapshot, Refusal> {

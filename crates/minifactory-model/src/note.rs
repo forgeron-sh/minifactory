@@ -694,5 +694,21 @@ impl NoteBase {
     }
 }
 
+/// Who set a note's `archived` or `obsolete`, when, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusRecord {
+    pub by: Role,
+    pub at: Timestamp,
+    pub reason: Option<String>,
+}
+
+/// Whether `role` sets `archived`, `obsolete` or the project scope.
+pub(crate) const fn is_reviewer_or_human(role: Role) -> bool {
+    match role {
+        Role::Reviewer | Role::Human(_) => true,
+        Role::Author | Role::Coder | Role::Fixer | Role::Steward | Role::Policy => false,
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -75,7 +75,13 @@ pub async fn append(
 
 async fn allocate(project: &Project, kind: Kind) -> EntityId {
     match project
-        .write(human(), Work::Command(Command::Allocate(Allocate { kind })))
+        .write(
+            human(),
+            Work::Command(Command::Allocate(Allocate {
+                kind,
+                ticket_type: None,
+            })),
+        )
         .await
         .unwrap()
     {

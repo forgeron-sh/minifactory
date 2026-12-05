@@ -13,6 +13,7 @@ use thiserror::Error;
 use crate::entity::{Difficulty, ModelName};
 use crate::note::{Actor, Effort, Evidence, Level, NoteError, NoteScope, Priority, Severity};
 use crate::question::QuestionError;
+use crate::ticket::TicketType;
 
 mod evaluate;
 mod facts;
@@ -82,7 +83,9 @@ impl From<RuleName> for String {
     }
 }
 
-/// The seven note types of DEC-0046.
+/// What a rule selects: notes, questions, and the tickets that replaced four of the note
+/// types (DEC-0065). The words of a rule file did not change, so `debt`, `defect`, `risk`
+/// and `alert` name the tickets of type debt, bug, risk and incident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NoteType {
     Debt,
@@ -92,10 +95,12 @@ pub enum NoteType {
     Trap,
     Alert,
     Question,
+    Task,
+    Request,
 }
 
 impl NoteType {
-    pub const ALL: [NoteType; 7] = [
+    pub const ALL: [NoteType; 9] = [
         NoteType::Debt,
         NoteType::Defect,
         NoteType::Risk,
@@ -103,6 +108,8 @@ impl NoteType {
         NoteType::Trap,
         NoteType::Alert,
         NoteType::Question,
+        NoteType::Task,
+        NoteType::Request,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -114,6 +121,21 @@ impl NoteType {
             NoteType::Trap => "trap",
             NoteType::Alert => "alert",
             NoteType::Question => "question",
+            NoteType::Task => "task",
+            NoteType::Request => "request",
+        }
+    }
+
+    /// The ticket type a rule type selects, or none for the notes and the question.
+    pub const fn ticket_type(self) -> Option<TicketType> {
+        match self {
+            NoteType::Debt => Some(TicketType::Debt),
+            NoteType::Defect => Some(TicketType::Bug),
+            NoteType::Risk => Some(TicketType::Risk),
+            NoteType::Alert => Some(TicketType::Incident),
+            NoteType::Task => Some(TicketType::Task),
+            NoteType::Request => Some(TicketType::Request),
+            NoteType::Note | NoteType::Trap | NoteType::Question => None,
         }
     }
 
@@ -122,30 +144,36 @@ impl NoteType {
     pub const fn properties(self) -> &'static [&'static str] {
         match self {
             NoteType::Debt => &["priority", "effort"],
-            NoteType::Defect => &["severity", "effort", "evidence", "actor"],
-            NoteType::Risk => &["severity", "actor"],
+            NoteType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
+            NoteType::Risk => &["priority", "severity", "actor"],
             NoteType::Note | NoteType::Trap => &[],
-            NoteType::Alert => &["level"],
+            NoteType::Alert => &["priority", "level"],
             NoteType::Question => &["blocking"],
+            NoteType::Task => &["priority", "effort"],
+            NoteType::Request => &["priority"],
         }
     }
 
-    /// The words of the type's statuses, from the type's own list.
+    /// The words of the type's statuses, from the type's own list. A ticket type also has
+    /// `open`, the word its notes had: any status but `done` and `won't do`, so a rule file
+    /// written for the notes keeps its selection.
     pub fn statuses(self) -> Vec<&'static str> {
-        use crate::alert::AlertStatus;
-        use crate::debt::DebtStatus;
-        use crate::defect::DefectStatus;
         use crate::plain_note::NoteStatus;
         use crate::question::QuestionState;
-        use crate::risk::RiskStatus;
+        use crate::ticket::TicketStatus;
         use crate::trap::TrapStatus;
         match self {
-            NoteType::Debt => DebtStatus::ALL.map(DebtStatus::as_str).to_vec(),
-            NoteType::Defect => DefectStatus::ALL.map(DefectStatus::as_str).to_vec(),
-            NoteType::Risk => RiskStatus::ALL.map(RiskStatus::as_str).to_vec(),
+            NoteType::Debt
+            | NoteType::Defect
+            | NoteType::Risk
+            | NoteType::Alert
+            | NoteType::Task
+            | NoteType::Request => ["open"]
+                .into_iter()
+                .chain(TicketStatus::ALL.map(TicketStatus::as_str))
+                .collect(),
             NoteType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
             NoteType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
-            NoteType::Alert => AlertStatus::ALL.map(AlertStatus::as_str).to_vec(),
             NoteType::Question => QuestionState::ALL.map(QuestionState::as_str).to_vec(),
         }
     }
@@ -165,7 +193,7 @@ impl FromStr for NoteType {
             .into_iter()
             .find(|kind| kind.as_str() == input)
             .ok_or_else(|| {
-                format!("{input:?} is not a note type: expected debt, defect, risk, note, trap, alert or question")
+                format!("{input:?} is not a note type: expected debt, defect, risk, note, trap, alert, question, task or request")
             })
     }
 }
@@ -371,6 +399,8 @@ pub enum ProposalError {
     Note(#[from] NoteError),
     #[error(transparent)]
     Question(#[from] QuestionError),
+    #[error(transparent)]
+    Ticket(#[from] crate::ticket::TicketError),
 }
 
 #[cfg(test)]

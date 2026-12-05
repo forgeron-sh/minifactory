@@ -2,7 +2,7 @@
 
 use minifactory_model::{
     Drive, DriveId, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
-    Setting, Settings, Timestamp,
+    Setting, Settings, TicketType, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +61,10 @@ pub struct GroupWrite {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Allocate {
     pub kind: Kind,
+    /// The type of a ticket, whose prefix and counter are its own (DEC-0065); none for any
+    /// other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_type: Option<TicketType>,
 }
 
 /// Creates a mission or a session together with the drive it owns, both or neither. Both

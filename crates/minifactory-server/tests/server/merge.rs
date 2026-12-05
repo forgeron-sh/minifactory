@@ -150,7 +150,10 @@ async fn allocated(project: &Project) -> FixId {
     match project
         .write(
             reviewer(),
-            Work::Command(Command::Allocate(Allocate { kind: Kind::Fix })),
+            Work::Command(Command::Allocate(Allocate {
+                kind: Kind::Fix,
+                ticket_type: None,
+            })),
         )
         .await
         .unwrap()

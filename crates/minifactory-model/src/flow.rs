@@ -117,12 +117,8 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         // Computed by the reader from the time, not written (DEC-0016).
         EntityKind::Session => &["running", "stale", "ended", "lost"],
         EntityKind::Question => &["open", "answered", "assumed"],
-        EntityKind::Debt => &["open", "fixed", "obsolete"],
-        EntityKind::Defect => &["open", "fixed", "obsolete"],
-        EntityKind::Risk => &["open", "mitigated", "accepted", "obsolete"],
         EntityKind::Note => &["open", "archived"],
         EntityKind::Trap => &["active", "obsolete"],
-        EntityKind::Alert => &["raised", "acknowledged", "closed"],
         EntityKind::Initiative => &["draft", "active", "done", "abandoned"],
         EntityKind::Delivery => &["draft", "planned", "active", "review", "done", "abandoned"],
         EntityKind::StrategicInitiative => &[

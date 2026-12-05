@@ -8,7 +8,7 @@ use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
 use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::role::HumanForm;
 use crate::stored::Record;
-use crate::ticket::TicketStatus;
+use crate::ticket::{TicketStatus, TicketType};
 
 const ASKED: u64 = 1_000_000;
 
@@ -1200,7 +1200,7 @@ fn the_destination_names_where_an_answer_goes() {
             decision: DecisionId::new(17),
         },
         Destination::Ticket {
-            ticket: TicketId::new(3),
+            ticket: TicketId::new(TicketType::Task, 3),
         },
     ] {
         question.destination = Some(destination);

@@ -96,7 +96,6 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Alert
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
@@ -105,10 +104,6 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::Architecture
         | EntityKind::Bench
         | EntityKind::Ticket => true,
-        EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
-        | EntityKind::Trap => false,
+        EntityKind::Note | EntityKind::Trap => false,
     }
 }

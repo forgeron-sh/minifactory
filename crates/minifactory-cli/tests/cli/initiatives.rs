@@ -417,14 +417,12 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
     dangling.assert_one_line_error();
     assert_eq!(state_of(&repo.path), before);
 
-    let fix = repo.run(&["note", "fix", "INI-0001"]);
-    let line = fix.assert_one_line_error();
+    let obsolete = repo.run(&["note", "obsolete", "INI-0001", "gone"]);
+    let line = obsolete.assert_one_line_error();
     assert!(line.contains("not a note"), "{line}");
     for args in [
-        &["note", "claim", "INI-0001", "--link", "MIL-0001"][..],
+        &["note", "move-to-project", "INI-0001"][..],
         &["note", "archive", "INI-0001"],
-        &["note", "accept", "INI-0001"],
-        &["note", "close", "INI-0001"],
     ] {
         let run = repo.run(args);
         let line = run.assert_one_line_error();
@@ -896,18 +894,15 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
     };
     let debt = ["--priority", "low", "--effort", "S"];
     write("debt", "Debt one", "INI-0001", &debt);
-    let gone = write("debt", "Debt gone", "INI-0001", &debt);
-    step(&repo.path, &["note", "obsolete", &gone, "not needed"]);
     let archived = write("note", "Note gone", "INI-0001", &[]);
     step(&repo.path, &["note", "archive", &archived]);
     write("trap", "Trap one", "INI-0001", &[]);
-    let alert = write(
+    write(
         "alert",
         "Alert one",
         "INI-0001",
         &["--level", "warning", "--link", "MIS-0001"],
     );
-    step(&repo.path, &["note", "acknowledge", &alert]);
     let ask = |text: &str, scope: &str| {
         step(&repo.path, &["question", "ask", text, "--scope", scope]);
     };
@@ -932,8 +927,8 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
     assert_eq!(
         listed,
         [
-            "link alert ALR-0001 acknowledged Alert one",
-            "link debt DBT-0001 open Debt one",
+            "link alert ALR-0001 backlog Alert one",
+            "link debt DBT-0001 backlog Debt one",
             "link question QST-0001 open Question one",
             "link trap TRP-0001 active Trap one",
         ]
@@ -968,7 +963,7 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
     let alert_link = links.iter().find(|link| link["id"] == "ALR-0001").unwrap();
     assert_eq!(alert_link["relation"], "alert");
     assert_eq!(alert_link["title"], "Alert one");
-    assert_eq!(alert_link["state"], "acknowledged");
+    assert_eq!(alert_link["state"], "backlog");
     // The other initiative lists its own, and a draft one with nothing lists nothing.
     let other = link_lines(&repo, "INI-0002");
     assert!(other[0].starts_with("link mission MIS-0002 "), "{other:?}");
@@ -1002,8 +997,17 @@ fn a_note_written_at_an_initiative_is_still_listed_when_it_is_done() {
 #[test]
 fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mission() {
     let repo = with_initiatives();
-    step(
+    // A ticket waits in triage, which an agent's write leaves it in.
+    let coder = crate::questions::session(
+        &repo.store(),
+        MissionId::new(1),
+        minifactory_model::Role::Coder,
+        &[],
+    );
+    let written = crate::questions::with(
         &repo.path,
+        Some("coder"),
+        Some(&coder.to_string()),
         &[
             "note",
             "write",
@@ -1018,6 +1022,7 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
             "MIS-0001",
         ],
     );
+    assert_eq!(written.code, 0, "{}", written.stderr);
     step(
         &repo.path,
         &["question", "ask", "Which way?", "--scope", "INI-0001"],
@@ -1027,9 +1032,9 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
     let lines: Vec<&str> = run.stdout.lines().collect();
     let at = lines
         .iter()
-        .position(|line| *line == "waits ALR-0001 raised acknowledge Disk full")
+        .position(|line| *line == "waits ALR-0001 triage triage Disk full")
         .unwrap_or_else(|| panic!("no waits line for the alert in {}", run.stdout));
-    assert_eq!(lines[at + 1], "next minifactory note acknowledge ALR-0001");
+    assert_eq!(lines[at + 1], "next minifactory ticket accept ALR-0001");
     assert!(
         lines.contains(&"waits QST-0001 open a-non-blocking-answer Which way?"),
         "{}",
@@ -1297,7 +1302,7 @@ fn an_initiative_gathers_a_debt_and_a_question_and_says_so_in_json_and_show() {
     assert_eq!(
         lines,
         [
-            "link debt DBT-0001 open Rename the helper",
+            "link debt DBT-0001 backlog Rename the helper",
             "link question QST-0001 open Keep the old flag?"
         ],
         "{text}"
@@ -1387,9 +1392,16 @@ fn a_link_to_a_missing_note_is_refused_naming_it_and_notes() {
 #[test]
 fn a_link_to_a_note_that_is_no_longer_live_is_refused_naming_its_status() {
     let repo = with_notes();
-    step(&repo.path, &["note", "fix", "DBT-0001"]);
-    refused(&repo, &["DBT-0001"], "fixed");
-    refused(&repo, &["QST-0001", "DBT-0001"], "DBT-0001");
+    // A ticket leaves the live ones by a `ticket` command (MIS-0184); a note by `archive`.
+    step(
+        &repo.path,
+        &[
+            "note", "write", "note", "--title", "Old", "--scope", "project",
+        ],
+    );
+    step(&repo.path, &["note", "archive", "NTE-0001"]);
+    refused(&repo, &["NTE-0001"], "archived");
+    refused(&repo, &["QST-0001", "NTE-0001"], "NTE-0001");
     // An answered question is not live either.
     step(&repo.path, &["answer", "QST-0001", "yes"]);
     refused(&repo, &["QST-0001"], "answered");

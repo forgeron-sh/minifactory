@@ -13,7 +13,7 @@ use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
     ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
     EntityId, MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent,
-    SettingsRefusal, Snapshot, Timestamp,
+    SettingsRefusal, Snapshot, TicketId, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
@@ -289,6 +289,15 @@ pub(crate) fn number_of(id: EntityId) -> u32 {
         .unwrap_or(0)
 }
 
+/// The counter an identifier is numbered from: each ticket type has its own (DEC-0065),
+/// every other kind has one.
+pub(crate) fn counter_key(id: EntityId) -> &'static str {
+    match id {
+        EntityId::Ticket(ticket) => ticket.ticket_type().prefix(),
+        other => other.kind().prefix(),
+    }
+}
+
 /// The identifier of number `number` of `kind`.
 pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
     format!("{}-{number:04}", kind.entity_kind().prefix())
@@ -429,58 +438,45 @@ impl State<'_> {
             .map_err(sql)
     }
 
-    fn counter(&self, kind: Kind) -> Result<Option<u32>, Refusal> {
+    fn counter(&self, key: &str) -> Result<Option<u32>, Refusal> {
         self.tx
             .prepare_cached("SELECT last FROM counters WHERE kind = ?1")
-            .and_then(|mut statement| {
-                statement
-                    .query_row([kind.entity_kind().prefix()], |row| row.get(0))
-                    .optional()
-            })
+            .and_then(|mut statement| statement.query_row([key], |row| row.get(0)).optional())
             .map_err(sql)
     }
 
-    fn set_counter(&self, kind: Kind, last: u32) -> Result<(), Refusal> {
+    fn set_counter(&self, key: &str, last: u32) -> Result<(), Refusal> {
         self.tx
             .prepare_cached(
                 "INSERT INTO counters (kind, last) VALUES (?1, ?2)
                  ON CONFLICT (kind) DO UPDATE SET last = excluded.last",
             )
-            .and_then(|mut statement| statement.execute(params![kind.entity_kind().prefix(), last]))
+            .and_then(|mut statement| statement.execute(params![key, last]))
             .map(|_| ())
             .map_err(sql)
     }
 
-    /// The next number of `kind`, recorded as handed out.
-    fn take_number(&self, kind: Kind) -> Result<u32, Refusal> {
+    /// The next number of the counter `key`, recorded as handed out.
+    fn take_number(&self, key: &str) -> Result<u32, Refusal> {
         let next = self
-            .counter(kind)?
+            .counter(key)?
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| {
-                Refusal::model(format!(
-                    "no {} identifier is left",
-                    kind.entity_kind().as_str()
-                ))
-            })?;
-        self.set_counter(kind, next)?;
+            .ok_or_else(|| Refusal::model(format!("no {key} identifier is left")))?;
+        self.set_counter(key, next)?;
         Ok(next)
     }
 
     /// Refuses the creation of `id` unless its kind's counter handed it out, as the git
     /// store does: otherwise a later allocation would hand out a number in use.
     fn check_allocated(&self, id: EntityId) -> Result<(), Refusal> {
-        let last = self.counter(Kind::of(id.kind()))?;
+        let last = self.counter(counter_key(id))?;
         if last.is_some_and(|last| number_of(id) <= last) {
             Ok(())
         } else {
             Err(Refusal::model(format!(
                 "{id} was never allocated: its counter's last is {}",
-                last.map_or_else(
-                    || "nothing".to_owned(),
-                    |last| id_of(Kind::of(id.kind()), last)
-                        .map_or_else(|_| last.to_string(), |id| id.to_string())
-                )
+                last.map_or_else(|| "nothing".to_owned(), |last| last.to_string())
             )))
         }
     }
@@ -598,10 +594,15 @@ impl State<'_> {
         numbering: Numbering,
         actor: Role,
     ) -> Result<(Definition, Entity), Refusal> {
-        let kind = definition.kind();
         let definition = match numbering {
             Numbering::Next => {
-                let number = self.take_number(kind)?;
+                // A ticket draws from the counter of its definition's own type: the
+                // placeholder id of a draft may carry another.
+                let key = match &definition {
+                    Definition::Ticket(ticket) => ticket.properties.ticket_type().prefix(),
+                    _ => counter_key(definition.id()),
+                };
+                let number = self.take_number(key)?;
                 judge::numbered(definition, number)
             }
             Numbering::Allocated => {
@@ -1368,8 +1369,27 @@ impl State<'_> {
     }
 
     fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {
-        let number = self.take_number(allocate.kind)?;
-        let id = id_of(allocate.kind, number)?;
+        let (key, ticket_type) = match (allocate.kind, allocate.ticket_type) {
+            (Kind::Ticket, Some(ticket_type)) => (ticket_type.prefix(), Some(ticket_type)),
+            (Kind::Ticket, None) => {
+                return Err(Refusal::model(
+                    "a ticket is numbered under the counter of its type (DEC-0065): name the type"
+                        .to_owned(),
+                ));
+            }
+            (kind, Some(_)) => {
+                return Err(Refusal::model(format!(
+                    "only a ticket has a type: {} takes none",
+                    kind.entity_kind().as_str()
+                )));
+            }
+            (kind, None) => (kind.entity_kind().prefix(), None),
+        };
+        let number = self.take_number(key)?;
+        let id = match ticket_type {
+            Some(ticket_type) => EntityId::Ticket(TicketId::new(ticket_type, number)),
+            None => id_of(allocate.kind, number)?,
+        };
         let sync_id = self.next_sync_id()?;
         Ok(Done::Allocated(Allocated { sync_id, id }))
     }
