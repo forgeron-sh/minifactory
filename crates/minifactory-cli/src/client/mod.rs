@@ -17,9 +17,10 @@ use minifactory_model::{
     MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, CleanDrive, CreateWithDrive, EndSession, EventsAck,
-    EventsBatch, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved,
-    SyncId, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, BundleFile, CleanDrive, CreateWithDrive, EndSession,
+    EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
+    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId,
+    Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -490,6 +491,70 @@ impl Client {
             Some(body),
         )?;
         Ok(saved.save)
+    }
+}
+
+impl Client {
+    /// The manifest of the project and every snapshot, as of one `syncId`.
+    pub fn export_state(&self) -> Result<ExportState, ClientError> {
+        self.get("export/state")
+    }
+
+    /// The page of events written after the row `after`, none past `until`.
+    pub fn export_events(&self, after: u64, until: u64) -> Result<ExportPage, ClientError> {
+        self.get(&format!("export/events?after={after}&until={until}"))
+    }
+
+    /// Every save of every drive written up to `until`.
+    pub fn export_saves(&self, until: u64) -> Result<Vec<ExportedSave>, ClientError> {
+        self.get(&format!("export/saves?until={until}"))
+    }
+
+    fn import_step<B: Serialize>(&self, rest: &str, body: &B) -> Result<(), ClientError> {
+        self.post::<_, Value>(&format!("import/{rest}"), body)
+            .map(drop)
+    }
+
+    /// Starts an import into this project, or starts over one that stopped. The project
+    /// must be empty or importing, and the token the owner's.
+    pub fn import_begin(&self, manifest: &ExportManifest) -> Result<(), ClientError> {
+        self.import_step("begin", manifest)
+    }
+
+    pub fn import_events(&self, events: &[ExportedEvent]) -> Result<(), ClientError> {
+        self.import_step("events", &events)
+    }
+
+    /// One save of a drive, written under its number with the actor and time it had.
+    pub fn import_save(&self, meta: &ExportedSave, files: &Bundle) -> Result<(), ClientError> {
+        let mut sent = vec![BundleFile {
+            path: "meta".to_owned(),
+            bytes: serde_json::to_vec(meta).map_err(|err| ClientError::bad(err.to_string()))?,
+        }];
+        sent.extend(files.files.iter().map(|file| BundleFile {
+            path: format!("files/{}", file.path),
+            bytes: file.bytes.clone(),
+        }));
+        let body = Bundle { files: sent }
+            .encode()
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http
+            .json::<Value>(&self.path("import/save"), Some(body))
+            .map(drop)
+    }
+
+    pub fn import_log(&self, session: SessionId, bytes: &[u8]) -> Result<(), ClientError> {
+        self.http
+            .json::<Value>(
+                &self.path(&format!("import/log/{session}")),
+                Some(bytes.to_vec()),
+            )
+            .map(drop)
+    }
+
+    /// The final check: the project opens if its snapshots are exactly `snapshots`.
+    pub fn import_finish(&self, snapshots: &[Versioned]) -> Result<(), ClientError> {
+        self.import_step("finish", &snapshots)
     }
 }
 

@@ -24,4 +24,4 @@ pub use error::ServerError;
 pub use project::Project;
 pub use server::{Server, Token};
 pub use sync::SyncLimits;
-pub use writer::{Caller, Done, Work};
+pub use writer::{Caller, Done, Import, Work};

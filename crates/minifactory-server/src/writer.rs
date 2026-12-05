@@ -13,13 +13,14 @@ use minifactory_model::{
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, CleanDrive, Command, Create, CreateWithDrive,
-    Definition, Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal,
-    SaveInfo, Saved, TokenKind, Versioned, Written,
+    Definition, Delta, EndSession, Entity, Event, ExportManifest, ExportedEvent, ExportedSave,
+    GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::blobs::Blobs;
+use crate::db;
 use crate::judge::{self, JudgeError};
 
 /// The token id of the server's own writes: tokens minted for clients are `tok_...`.
@@ -72,6 +73,26 @@ pub enum Work {
         command: EndSession,
         log: Vec<u8>,
     },
+    /// A step of an import (DEC-0109): the only writes a project that is `importing`
+    /// accepts, and accepted only from an owner token.
+    Import(Import),
+}
+
+/// The steps of an import, in the order the importer takes them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Import {
+    /// Starts the import, or starts it over: the project must be empty, or already
+    /// importing, in which case what it holds is dropped.
+    Begin(ExportManifest),
+    /// Events in the export's order, each kept with its actor, token and time.
+    Events(Vec<ExportedEvent>),
+    /// One save of a drive, with its files.
+    Save { meta: ExportedSave, bundle: Bundle },
+    /// A session's whole log.
+    Log { session: SessionId, bytes: Vec<u8> },
+    /// The final check: every snapshot the export holds against the one the events made.
+    /// The project opens only if they all agree.
+    Finish(Vec<Versioned>),
 }
 
 /// What an accepted write did.
@@ -86,6 +107,10 @@ pub enum Done {
     /// beside its session, not a change of the project's state.
     Logged {
         bytes: u64,
+    },
+    /// A step of an import: how many things it took in.
+    Imported {
+        accepted: u64,
     },
 }
 
@@ -109,7 +134,7 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
         // every `syncId` in turn.
         Done::Allocated(allocated) => (allocated.sync_id, Vec::new()),
         Done::Saved(saved) => (saved.sync_id, Vec::new()),
-        Done::Replayed(_) | Done::Logged { .. } => return None,
+        Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } => return None,
     };
     Some(Announced {
         token: caller.token.clone(),
@@ -158,7 +183,8 @@ impl WriterHandle {
                         Work::Command(_)
                         | Work::Save { .. }
                         | Work::Log { .. }
-                        | Work::EndSession { .. } => None,
+                        | Work::EndSession { .. }
+                        | Work::Import(_) => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -252,6 +278,30 @@ impl Writer {
             caller,
             cleared: std::cell::RefCell::new(Vec::new()),
         };
+        // A project that is importing takes the import's steps and nothing else; the
+        // steps are the owner's.
+        let importing = written.importing()?;
+        match (&work, &importing) {
+            (Work::Import(_), _) if caller.kind != TokenKind::Owner => {
+                return Err(Refusal::forbidden(format!(
+                    "a {} token cannot import: only an owner token does",
+                    caller.kind.as_str()
+                )));
+            }
+            (Work::Import(Import::Begin(_)), _) => {}
+            (Work::Import(_), None) => {
+                return Err(Refusal::model(
+                    "the project is not importing: start with the export's manifest",
+                ));
+            }
+            (Work::Import(_), Some(_)) => {}
+            (_, Some(_)) => {
+                return Err(Refusal::model(
+                    "the project is importing and takes no other write: run `minifactory project import` again to finish or restart it",
+                ));
+            }
+            (_, None) => {}
+        }
         let (done, save) = match work {
             Work::Command(Command::Create(create)) => (written.create(create)?, None),
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
@@ -263,6 +313,7 @@ impl Writer {
             Work::Command(Command::Activate(activate)) => (written.activate(activate)?, None),
             Work::Command(Command::CleanDrive(clean)) => (written.clean_drive(clean)?, None),
             Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
+            Work::Import(step) => written.import(step, importing)?,
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Save {
                 drive,
@@ -409,6 +460,32 @@ impl State<'_> {
         actor: Role,
         time: u64,
     ) -> Result<(), Refusal> {
+        self.put_by(
+            &self.caller.token,
+            sync_id,
+            sequence,
+            entity,
+            record,
+            actor,
+            time,
+        )
+    }
+
+    /// [`State::put`] under the token that wrote the record, which an import keeps.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one row of the events table, whose columns are all needed"
+    )]
+    fn put_by(
+        &self,
+        token: &str,
+        sync_id: u64,
+        sequence: u64,
+        entity: &Entity,
+        record: &Recorded,
+        actor: Role,
+        time: u64,
+    ) -> Result<(), Refusal> {
         let id = entity.id();
         // A board reads its fix items by their mission: no other kind is on a board
         // without its mission listing it.
@@ -451,7 +528,7 @@ impl State<'_> {
                         err.to_string().into()
                     ))?,
                     actor.to_string(),
-                    self.caller.token,
+                    token,
                     time,
                 ])
             })
@@ -1094,6 +1171,260 @@ impl State<'_> {
             }),
             Some((drive, save)),
         ))
+    }
+
+    /// The manifest of the import under way, if the project is importing.
+    fn importing(&self) -> Result<Option<ExportManifest>, Refusal> {
+        let text: Option<String> = self
+            .tx
+            .prepare_cached("SELECT manifest FROM import WHERE one = 1")
+            .and_then(|mut statement| statement.query_row([], |row| row.get(0)).optional())
+            .map_err(sql)?;
+        text.map(|text| {
+            serde_json::from_str(&text)
+                .map_err(|err| Refusal::internal(format!("the import's manifest: {err}")))
+        })
+        .transpose()
+    }
+
+    fn count(&self, table: &'static str) -> Result<u64, Refusal> {
+        self.tx
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .map_err(sql)
+    }
+
+    /// One step of an import. The save it may write is returned like a save's, so its
+    /// files are taken back if the commit fails.
+    fn import(
+        &self,
+        step: Import,
+        importing: Option<ExportManifest>,
+    ) -> Result<(Done, Option<(DriveId, u64)>), Refusal> {
+        match (step, importing) {
+            (Import::Begin(manifest), importing) => {
+                Ok((self.import_begin(&manifest, importing.is_some())?, None))
+            }
+            (Import::Events(events), Some(manifest)) => {
+                Ok((self.import_events(&manifest, events)?, None))
+            }
+            (Import::Save { meta, bundle }, Some(manifest)) => {
+                let saved = self.import_save(&manifest, &meta, &bundle)?;
+                Ok((saved, Some((meta.drive, meta.save))))
+            }
+            (Import::Log { session, bytes }, Some(_)) => {
+                let id = EntityId::Session(session);
+                if self.load(id)?.is_none() {
+                    return Err(Refusal::model(format!(
+                        "{id} was not imported: no log for it"
+                    )));
+                }
+                self.blobs
+                    .append_log(session, &bytes)
+                    .map_err(|err| Refusal::internal(err.to_string()))?;
+                Ok((Done::Imported { accepted: 1 }, None))
+            }
+            (Import::Finish(snapshots), Some(manifest)) => {
+                Ok((self.import_finish(&manifest, &snapshots)?, None))
+            }
+            (
+                Import::Events(_) | Import::Save { .. } | Import::Log { .. } | Import::Finish(_),
+                None,
+            ) => Err(Refusal::internal("an import step ran outside an import")),
+        }
+    }
+
+    /// Starts an import into an empty project, or starts over one that stopped.
+    fn import_begin(&self, manifest: &ExportManifest, restart: bool) -> Result<Done, Refusal> {
+        let ours = u32::try_from(db::PROJECT.len()).unwrap_or(u32::MAX);
+        if manifest.schema != ours {
+            return Err(Refusal::model(format!(
+                "the export is of schema version {} and this server's projects are of version {ours}: export it again from a server of the same version",
+                manifest.schema
+            )));
+        }
+        if restart {
+            for table in ["events", "entities", "saves", "counters", "mutations"] {
+                self.tx
+                    .execute(&format!("DELETE FROM {table}"), [])
+                    .map_err(sql)?;
+            }
+            self.tx
+                .execute("UPDATE sync SET last = 0 WHERE one = 1", [])
+                .map_err(sql)?;
+            self.blobs
+                .clear()
+                .map_err(|err| Refusal::internal(err.to_string()))?;
+        } else {
+            let last: u64 = self
+                .tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            if last != 0 || self.count("entities")? != 0 || self.count("counters")? != 0 {
+                return Err(Refusal::model(
+                    "the project is not empty: an import needs an empty project, and two histories are never merged",
+                ));
+            }
+        }
+        for (prefix, last) in &manifest.counters {
+            self.tx
+                .execute(
+                    "INSERT INTO counters (kind, last) VALUES (?1, ?2)",
+                    params![prefix, last],
+                )
+                .map_err(sql)?;
+        }
+        self.tx
+            .execute(
+                "INSERT OR REPLACE INTO import (one, manifest) VALUES (1, ?1)",
+                [json(manifest)?],
+            )
+            .map_err(sql)?;
+        Ok(Done::Imported { accepted: 0 })
+    }
+
+    /// Folds each event onto its entity and writes it as it was written: same sequence,
+    /// actor, token, time and `syncId`.
+    fn import_events(
+        &self,
+        manifest: &ExportManifest,
+        events: Vec<ExportedEvent>,
+    ) -> Result<Done, Refusal> {
+        let accepted = u64::try_from(events.len()).unwrap_or(u64::MAX);
+        for event in events {
+            let id = event.id;
+            if event.sync_id == 0 || event.sync_id > manifest.last_sync_id {
+                return Err(Refusal::model(format!(
+                    "{id} sequence {}: syncId {} is outside the export's 1 to {}",
+                    event.sequence, event.sync_id, manifest.last_sync_id
+                )));
+            }
+            if let Recorded::Created(definition) = &event.record
+                && definition.id() != id
+            {
+                return Err(Refusal::model(format!(
+                    "{id}: its creation defines {}",
+                    definition.id()
+                )));
+            }
+            let current = self.load(id)?;
+            let held = current.as_ref().map_or(0, |(sequence, _)| *sequence);
+            if event.sequence != held.saturating_add(1) {
+                return Err(Refusal::model(format!(
+                    "{id}: sequence {} follows {held}, not {}",
+                    event.sequence,
+                    held.saturating_add(1)
+                )));
+            }
+            let entity = judge::replay(
+                id,
+                current.as_ref().map(|(_, entity)| entity),
+                &event.record,
+            )
+            .map_err(refused)?;
+            self.put_by(
+                &event.token,
+                event.sync_id,
+                event.sequence,
+                &entity,
+                &event.record,
+                event.actor,
+                event.time,
+            )?;
+        }
+        Ok(Done::Imported { accepted })
+    }
+
+    fn import_save(
+        &self,
+        manifest: &ExportManifest,
+        meta: &ExportedSave,
+        bundle: &Bundle,
+    ) -> Result<Done, Refusal> {
+        let id = EntityId::Drive(meta.drive);
+        if self.load(id)?.is_none() {
+            return Err(Refusal::model(format!(
+                "{id} was not imported: no save for it"
+            )));
+        }
+        if meta.sync_id > manifest.last_sync_id
+            || u64::try_from(bundle.files.len()).ok() != Some(meta.files)
+        {
+            return Err(Refusal::model(format!(
+                "{} save {}: it does not match what the export says of it",
+                meta.drive, meta.save
+            )));
+        }
+        self.tx
+            .execute(
+                "INSERT INTO saves (drive, save, files, bytes, actor, token, time, sync_id, message)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    meta.drive.to_string(),
+                    meta.save,
+                    meta.files,
+                    meta.bytes,
+                    meta.actor.to_string(),
+                    meta.token,
+                    meta.time,
+                    meta.sync_id,
+                    meta.message
+                ],
+            )
+            .map_err(sql)?;
+        self.blobs
+            .write_save(meta.drive, meta.save, bundle)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        Ok(Done::Imported { accepted: 1 })
+    }
+
+    /// The final check: the project opens only if its snapshots are the export's.
+    fn import_finish(
+        &self,
+        manifest: &ExportManifest,
+        snapshots: &[Versioned],
+    ) -> Result<Done, Refusal> {
+        let events = self.count("events")?;
+        let held = self.count("entities")?;
+        if events != manifest.events || held != manifest.entities {
+            return Err(Refusal::model(format!(
+                "the import holds {events} events and {held} entities, the export {} and {}",
+                manifest.events, manifest.entities
+            )));
+        }
+        if u64::try_from(snapshots.len()).ok() != Some(held) {
+            return Err(Refusal::model(format!(
+                "{} snapshots were given to check, the project holds {held}",
+                snapshots.len()
+            )));
+        }
+        for expected in snapshots {
+            let id = expected.entity.id();
+            match self.load(id)? {
+                Some((sequence, entity))
+                    if sequence == expected.sequence && entity == expected.entity => {}
+                Some((sequence, _)) => {
+                    return Err(Refusal::model(format!(
+                        "{id}: the import's snapshot at sequence {sequence} differs from the export's at {}",
+                        expected.sequence
+                    )));
+                }
+                None => {
+                    return Err(Refusal::model(format!(
+                        "{id}: the export holds it, the import does not"
+                    )));
+                }
+            }
+        }
+        self.tx
+            .execute(
+                "UPDATE sync SET last = ?1 WHERE one = 1",
+                [manifest.last_sync_id],
+            )
+            .map_err(sql)?;
+        self.tx.execute("DELETE FROM import", []).map_err(sql)?;
+        Ok(Done::Imported { accepted: held })
     }
 
     fn log(&self, session: SessionId, actor: Role, bytes: &[u8]) -> Result<Done, Refusal> {

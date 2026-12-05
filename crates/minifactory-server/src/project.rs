@@ -12,8 +12,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
-use minifactory_protocol::{Bundle, Entity, Kind, Logged, Recorded, Refusal, SaveInfo, Versioned};
-use rusqlite::{Connection, OptionalExtension};
+use minifactory_protocol::{
+    Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, Kind,
+    Logged, Recorded, Refusal, SaveInfo, Versioned,
+};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::blobs::{Blobs, DiskBlobs};
 use crate::db;
@@ -84,6 +87,14 @@ pub struct Project {
     blobs: Arc<dyn Blobs>,
     warehouse: Warehouse,
 }
+
+/// The columns of an event, after its row: `sync_id`, `id`, `sequence`, `record`, `actor`,
+/// `token`, `time`.
+type EventRow = (u64, u64, String, u64, String, String, String, u64);
+
+/// The columns of a save: `drive`, `save`, `files`, `bytes`, `actor`, `token`, `time`,
+/// `sync_id`, `message`.
+type SaveRow = (String, u64, u64, u64, String, String, u64, u64, String);
 
 fn sql(err: rusqlite::Error) -> Refusal {
     Refusal::internal(err.to_string())
@@ -304,6 +315,165 @@ impl Project {
                 .prepare_cached("SELECT last FROM sync WHERE one = 1")
                 .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
                 .map_err(sql)
+        })
+        .await
+    }
+
+    /// The manifest and every snapshot, read in one transaction so they agree. A project
+    /// that is importing is not exported: its state is not whole yet.
+    pub async fn export_state(&self) -> Result<ExportState, Refusal> {
+        self.read(|connection| {
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let importing: u64 = tx
+                .query_row("SELECT COUNT(*) FROM import", [], |row| row.get(0))
+                .map_err(sql)?;
+            if importing != 0 {
+                return Err(Refusal::model(
+                    "the project is importing: it cannot be exported until the import is finished",
+                ));
+            }
+            let last_sync_id: u64 = tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            let counters: Vec<(String, u32)> = tx
+                .prepare_cached("SELECT kind, last FROM counters ORDER BY kind")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect()
+                })
+                .map_err(sql)?;
+            let events: u64 = tx
+                .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+                .map_err(sql)?;
+            let rows: Vec<(u64, String)> = tx
+                .prepare_cached("SELECT sequence, snapshot FROM entities ORDER BY kind, number")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect()
+                })
+                .map_err(sql)?;
+            let entities = rows
+                .into_iter()
+                .map(|(sequence, snapshot)| {
+                    parse::<Entity>("an entity", &snapshot)
+                        .map(|entity| Versioned { sequence, entity })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ExportState {
+                manifest: ExportManifest {
+                    schema: u32::try_from(db::PROJECT.len()).unwrap_or(u32::MAX),
+                    last_sync_id,
+                    counters: counters.into_iter().collect(),
+                    events,
+                    entities: u64::try_from(entities.len()).unwrap_or(u64::MAX),
+                },
+                entities,
+            })
+        })
+        .await
+    }
+
+    /// Up to `limit` events written after the row `after`, and not past `until`, in the
+    /// order they were written.
+    pub async fn export_events(
+        &self,
+        after: u64,
+        until: u64,
+        limit: u32,
+    ) -> Result<ExportPage, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<EventRow> = connection
+                .prepare_cached(
+                    "SELECT rowid, sync_id, id, sequence, record, actor, token, time FROM events
+                     WHERE rowid > ?1 AND sync_id <= ?2 ORDER BY rowid LIMIT ?3",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map(params![after, until, limit], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                                row.get(5)?,
+                                row.get(6)?,
+                                row.get(7)?,
+                            ))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            let done = u32::try_from(rows.len()).is_ok_and(|held| held < limit);
+            let next = rows.last().map_or(after, |row| row.0);
+            let events = rows
+                .into_iter()
+                .map(|(_, sync_id, id, sequence, record, actor, token, time)| {
+                    Ok(ExportedEvent {
+                        sync_id,
+                        id: id.parse().map_err(|err: minifactory_model::IdError| {
+                            Refusal::internal(err.to_string())
+                        })?,
+                        sequence,
+                        actor: role(&actor)?,
+                        token,
+                        time,
+                        record: parse::<Recorded>(&id, &record)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, Refusal>>()?;
+            Ok(ExportPage { events, next, done })
+        })
+        .await
+    }
+
+    /// Every save of every drive written up to `until`, drive by drive.
+    pub async fn export_saves(&self, until: u64) -> Result<Vec<ExportedSave>, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<SaveRow> = connection
+                .prepare_cached(
+                    "SELECT drive, save, files, bytes, actor, token, time, sync_id, message
+                     FROM saves WHERE sync_id <= ?1 ORDER BY drive, save",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([until], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                                row.get(5)?,
+                                row.get(6)?,
+                                row.get(7)?,
+                                row.get(8)?,
+                            ))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(
+                    |(drive, save, files, bytes, actor, token, time, sync_id, message)| {
+                        Ok(ExportedSave {
+                            drive: drive.parse().map_err(|err: minifactory_model::IdError| {
+                                Refusal::internal(err.to_string())
+                            })?,
+                            save,
+                            files,
+                            bytes,
+                            actor: role(&actor)?,
+                            token,
+                            time,
+                            sync_id,
+                            message,
+                        })
+                    },
+                )
+                .collect()
         })
         .await
     }

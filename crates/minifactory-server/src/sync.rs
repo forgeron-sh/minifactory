@@ -263,7 +263,12 @@ async fn handle(
                     };
                     send(socket, limits, &ServerMessage::Delta(delta)).await
                 }
-                Ok(Done::Allocated(_) | Done::Saved(_) | Done::Logged { .. }) => {
+                Ok(
+                    Done::Allocated(_)
+                    | Done::Saved(_)
+                    | Done::Logged { .. }
+                    | Done::Imported { .. },
+                ) => {
                     client.pending.remove(&mutation);
                     let refusal = Refusal::internal("a mutation wrote something else");
                     send(socket, limits, &refused(Some(mutation), refusal)).await

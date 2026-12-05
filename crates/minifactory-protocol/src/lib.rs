@@ -5,6 +5,7 @@
 //! the server judges every write with `minifactory-model`.
 
 mod bundle;
+mod export;
 mod kinds;
 mod message;
 mod refusal;
@@ -12,6 +13,7 @@ mod sync;
 mod tools;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
+pub use export::{ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, CleanDrive, Command, Create, CreateProject,

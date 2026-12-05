@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use crate::config::{Config, ConfigError};
 use crate::project::Project;
 use crate::server::Server;
-use crate::writer::{Caller, Done, Work};
+use crate::writer::{Caller, Done, Import, Work};
 
 /// The largest body a route reads: a notebook save of 50 MB with its framing.
 const BODY_LIMIT: usize = 64 * 1024 * 1024;
@@ -79,6 +79,14 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/events", post(events))
         .route("/p/{slug}/sync_id", get(sync_id))
+        .route("/p/{slug}/export/state", get(export_state))
+        .route("/p/{slug}/export/events", get(export_events))
+        .route("/p/{slug}/export/saves", get(export_saves))
+        .route("/p/{slug}/import/begin", post(import_begin))
+        .route("/p/{slug}/import/events", post(import_events))
+        .route("/p/{slug}/import/save", post(import_save))
+        .route("/p/{slug}/import/log/{session}", post(import_log))
+        .route("/p/{slug}/import/finish", post(import_finish))
         .route("/p/{slug}/sync", get(sync))
         .route(
             "/p/{slug}/mcp",
@@ -212,6 +220,9 @@ fn done(done: Done) -> Response {
         Done::Allocated(allocated) => Json(allocated).into_response(),
         Done::Saved(saved) => Json(saved).into_response(),
         Done::Logged { bytes } => Json(serde_json::json!({ "bytes": bytes })).into_response(),
+        Done::Imported { accepted } => {
+            Json(serde_json::json!({ "accepted": accepted })).into_response()
+        }
     }
 }
 
@@ -402,6 +413,141 @@ async fn sync_id(
     let (project, _) = reach(&server, &headers, slug).await?;
     let sync_id = project.sync_id().await?;
     Ok(Json(SyncId { sync_id }).into_response())
+}
+
+/// The most events a page of an export holds, whatever the client asks.
+const EXPORT_PAGE: u32 = 1000;
+
+async fn export_state(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_state().await?).into_response())
+}
+
+async fn export_events(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let number = |name: &str| -> Result<u64, Refusal> {
+        query
+            .get(name)
+            .ok_or_else(|| Refusal::bad_request(format!("name {name}")))
+            .and_then(|text| parsed("number", text))
+    };
+    let after = number("after")?;
+    let until = number("until")?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_events(after, until, EXPORT_PAGE).await?).into_response())
+}
+
+async fn export_saves(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_saves(until).await?).into_response())
+}
+
+async fn import_step(
+    server: Arc<Server>,
+    headers: HeaderMap,
+    slug: String,
+    step: impl FnOnce() -> Result<Import, Refusal>,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(done(project.write(caller, Work::Import(step()?)).await?))
+}
+
+async fn import_begin(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    import_step(server, headers, slug, || Ok(Import::Begin(body(&bytes)?))).await
+}
+
+async fn import_events(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    import_step(server, headers, slug, || Ok(Import::Events(body(&bytes)?))).await
+}
+
+/// One save: a bundle holding `meta`, the save's row as JSON, and `files/<path>` for each
+/// of its files.
+async fn import_save(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    import_step(server, headers, slug, || {
+        let sent = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+        let mut meta = None;
+        let mut files = Vec::new();
+        for file in sent.files {
+            if file.path == "meta" {
+                meta = Some(body(&Bytes::from(file.bytes))?);
+            } else if let Some(path) = file.path.strip_prefix("files/") {
+                files.push(minifactory_protocol::BundleFile {
+                    path: path.to_owned(),
+                    bytes: file.bytes,
+                });
+            } else {
+                return Err(Refusal::bad_request(format!(
+                    "{:?} is no part of a save",
+                    file.path
+                )));
+            }
+        }
+        let meta = meta.ok_or_else(|| Refusal::bad_request("the bundle holds no meta"))?;
+        Ok(Import::Save {
+            meta,
+            bundle: Bundle { files },
+        })
+    })
+    .await
+}
+
+async fn import_log(
+    State(server): State<Arc<Server>>,
+    Path((slug, session)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let session: SessionId = parsed("session", &session)?;
+    import_step(server, headers, slug, || {
+        Ok(Import::Log {
+            session,
+            bytes: bytes.to_vec(),
+        })
+    })
+    .await
+}
+
+async fn import_finish(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    import_step(server, headers, slug, || Ok(Import::Finish(body(&bytes)?))).await
 }
 
 async fn save(
