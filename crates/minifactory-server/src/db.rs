@@ -10,9 +10,10 @@ use rusqlite::{Connection, OpenFlags};
 use crate::error::ServerError;
 
 /// A project's migrations, in order; the n-th brings the schema to version n.
-pub(crate) const PROJECT: &[&str] = &[include_str!(
-    "../migrations/project/0001-events-and-snapshots.sql"
-)];
+pub(crate) const PROJECT: &[&str] = &[
+    include_str!("../migrations/project/0001-events-and-snapshots.sql"),
+    include_str!("../migrations/project/0002-mutations.sql"),
+];
 
 /// The server's own migrations.
 pub(crate) const SERVER: &[&str] = &[include_str!(

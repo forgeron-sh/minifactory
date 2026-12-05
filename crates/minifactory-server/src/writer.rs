@@ -13,11 +13,11 @@ use minifactory_model::{
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, Command, Create, CreateWithDrive, Definition,
-    EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved,
-    TokenKind, Versioned, Written,
+    Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo,
+    Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::blobs::Blobs;
 use crate::judge::{self, JudgeError};
@@ -43,12 +43,13 @@ impl Caller {
 
 /// A write on a project.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a write is built once and moved once into the writer's channel"
-)]
 pub enum Work {
     Command(Command),
+    /// A command a client names with its own id, so sending it again writes nothing.
+    Mutate {
+        mutation: String,
+        command: Command,
+    },
     Save {
         drive: DriveId,
         actor: Role,
@@ -70,6 +71,8 @@ pub enum Work {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Done {
     Written(Written),
+    /// What an earlier send of the same mutation wrote: nothing was written now.
+    Replayed(Written),
     Allocated(Allocated),
     Saved(Saved),
     /// The log's size after the append. A log takes no `syncId`: it is a stream kept
@@ -77,6 +80,39 @@ pub enum Done {
     Logged {
         bytes: u64,
     },
+}
+
+/// One accepted write, as the writer announces it once committed: who wrote it, under
+/// which client mutation id, and what it changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Announced {
+    pub token: String,
+    pub mutation: Option<String>,
+    pub delta: Delta,
+}
+
+/// The channel the writer announces on. A receiver that falls behind it is told so and
+/// loses what it missed; the writer never waits for one.
+pub type Announcer = broadcast::Sender<Arc<Announced>>;
+
+fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Option<Announced> {
+    let (sync_id, entities) = match done {
+        Done::Written(written) => (written.sync_id, written.entities.clone()),
+        // They take a `syncId` and change no entity: announced empty, so a client sees
+        // every `syncId` in turn.
+        Done::Allocated(allocated) => (allocated.sync_id, Vec::new()),
+        Done::Saved(saved) => (saved.sync_id, Vec::new()),
+        Done::Replayed(_) | Done::Logged { .. } => return None,
+    };
+    Some(Announced {
+        token: caller.token.clone(),
+        mutation,
+        delta: Delta {
+            sync_id,
+            mutation: None,
+            entities,
+        },
+    })
 }
 
 struct Job {
@@ -98,6 +134,7 @@ impl WriterHandle {
         path: PathBuf,
         connection: Connection,
         blobs: Arc<dyn Blobs>,
+        announcer: Announcer,
     ) -> std::io::Result<Self> {
         let (sender, mut receiver) = mpsc::channel::<Job>(QUEUE);
         std::thread::Builder::new()
@@ -109,7 +146,21 @@ impl WriterHandle {
                     blobs,
                 };
                 while let Some(job) = receiver.blocking_recv() {
+                    let mutation = match &job.work {
+                        Work::Mutate { mutation, .. } => Some(mutation.clone()),
+                        Work::Command(_)
+                        | Work::Save { .. }
+                        | Work::Log { .. }
+                        | Work::EndSession { .. } => None,
+                    };
                     let answer = writer.run(&job.caller, job.work);
+                    // Before the answer, so a client that hears its write was accepted
+                    // finds the announcement already queued. No receiver is no error.
+                    if let Ok(done) = &answer
+                        && let Some(announced) = announcement(&job.caller, mutation, done)
+                    {
+                        announcer.send(Arc::new(announced)).ok();
+                    }
                     // The caller may have gone, its connection cut: the write stands,
                     // and a client that sends it again is answered by the model.
                     job.reply.send(answer).ok();
@@ -199,6 +250,7 @@ impl Writer {
             }
             Work::Command(Command::Activate(activate)) => (written.activate(activate)?, None),
             Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
+            Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Save {
                 drive,
                 actor,
@@ -697,6 +749,54 @@ impl State<'_> {
             .filter_map(|id| latest.remove(&id))
             .collect();
         Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    /// A command under the client's own id: the answer of an earlier send of it if there
+    /// is one, else the command written and its answer kept under the id.
+    fn mutate(&self, mutation: &str, command: Command) -> Result<Done, Refusal> {
+        let earlier: Option<String> = self
+            .tx
+            .prepare_cached("SELECT written FROM mutations WHERE token = ?1 AND mutation = ?2")
+            .and_then(|mut statement| {
+                statement
+                    .query_row(params![self.caller.token, mutation], |row| row.get(0))
+                    .optional()
+            })
+            .map_err(sql)?;
+        if let Some(earlier) = earlier {
+            return serde_json::from_str(&earlier)
+                .map(Done::Replayed)
+                .map_err(|err| Refusal::internal(format!("mutation {mutation}: {err}")));
+        }
+        let done = match command {
+            Command::Create(create) => self.create(create)?,
+            Command::Append(append) => self.append(append)?,
+            Command::Group(group) => self.group(group)?,
+            Command::CreateWithDrive(create) => self.create_with_drive(create)?,
+            Command::Activate(activate) => self.activate(activate)?,
+            Command::Allocate(_) => {
+                return Err(Refusal::bad_request(
+                    "an allocation is not a mutation: send it over HTTP",
+                ));
+            }
+        };
+        if let Done::Written(written) = &done {
+            self.tx
+                .prepare_cached(
+                    "INSERT INTO mutations (token, mutation, written) VALUES (?1, ?2, ?3)",
+                )
+                .and_then(|mut statement| {
+                    statement.execute(params![
+                        self.caller.token,
+                        mutation,
+                        json(written).map_err(|err| rusqlite::Error::ToSqlConversionFailure(
+                            err.to_string().into()
+                        ))?
+                    ])
+                })
+                .map_err(sql)?;
+        }
+        Ok(done)
     }
 
     fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {

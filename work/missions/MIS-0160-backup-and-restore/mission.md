@@ -1,7 +1,7 @@
 +++
 id = "MIS-0160"
 title = "Self-hosting: `minifactory-server backup` of a running server, restored by copying the directory back"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]
@@ -48,7 +48,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Checklist
 
-- [ ] A backup taken while 16 clients write gives, once restored, a server whose every project is consistent at the `syncId` its manifest records, shown by a server test.
+- [x] A backup taken while 16 clients write gives, once restored, a server whose every project is consistent at the `syncId` its manifest records, shown by a server test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -76,11 +77,32 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/sync_id", get(sync_id))
+        .route("/p/{slug}/sync", get(sync))
         .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
         .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
         .route("/p/{slug}/logs/{session}", post(append_log).get(log))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(server)
+}
+
+/// The sync WebSocket: the same tokens as every route, then `sync::run` on the upgraded
+/// connection. Buffers are small and unshared (DEC-0108): axum's defaults hold 128 KB per
+/// idle connection.
+async fn sync(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let limits = server.sync_limits();
+    Ok(upgrade
+        .read_buffer_size(limits.read_buffer)
+        .write_buffer_size(0)
+        .max_write_buffer_size(limits.max_message)
+        .max_message_size(limits.max_message)
+        .max_frame_size(limits.max_message)
+        .on_upgrade(move |socket| crate::sync::run(socket, project, caller, limits)))
 }
 
 /// Runs a call on the server's own database off the async workers.
@@ -160,7 +182,7 @@ fn actor(query: &HashMap<String, String>) -> Result<Role, Refusal> {
 
 fn done(done: Done) -> Response {
     match done {
-        Done::Written(written) => Json(written).into_response(),
+        Done::Written(written) | Done::Replayed(written) => Json(written).into_response(),
         Done::Allocated(allocated) => Json(allocated).into_response(),
         Done::Saved(saved) => Json(saved).into_response(),
         Done::Logged { bytes } => Json(serde_json::json!({ "bytes": bytes })).into_response(),

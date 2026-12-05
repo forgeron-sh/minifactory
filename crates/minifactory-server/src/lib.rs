@@ -3,6 +3,7 @@
 //! `minifactory-model`, drive files and logs on disk, and tokens that say who may pass
 //! a human gate.
 
+pub mod backup;
 pub mod blobs;
 pub mod config;
 mod db;
@@ -11,9 +12,11 @@ pub mod http;
 pub mod judge;
 pub mod project;
 pub mod server;
+pub mod sync;
 pub mod writer;
 
 pub use error::ServerError;
 pub use project::Project;
 pub use server::{Server, Token};
+pub use sync::SyncLimits;
 pub use writer::{Caller, Done, Work};

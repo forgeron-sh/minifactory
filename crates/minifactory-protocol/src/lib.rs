@@ -8,6 +8,7 @@ mod bundle;
 mod kinds;
 mod message;
 mod refusal;
+mod sync;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
@@ -18,6 +19,7 @@ pub use message::{
     Written,
 };
 pub use refusal::Refusal;
+pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};
 
 /// The version of this contract. Raised when a message changes in a way an older client
 /// cannot read (DEC-0105).
