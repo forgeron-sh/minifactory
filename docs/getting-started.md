@@ -63,7 +63,7 @@ A `[steward]` table with `every = N` in the same file says when a steward sessio
 
 ### AGENTS.md
 
-`minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
+`minifactory agents file` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents file --check` writes nothing and exits 1 when the file is missing or stale.
 
 The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI. The method of each role for a project that runs on Minifactory is in the binary: `minifactory instructions <role>` prints it, and the agent's prompt below points to it.
 
@@ -268,7 +268,7 @@ next minifactory log MIS-0002
 | `merge` | `merged <id> into <branch> at <commit>` (then `interrupted` if the interrupt came after the move), `check <name> <result> <seconds>s [<detail>]`, `worktree <id> removed\|kept\|none`; `already-merged <id>`; a failed check adds `output <log line>` per line and `log <path>` |
 | `checks` | `check <name> passed\|failed\|timed-out\|interrupted\|not-started\|lost <seconds>s [<detail>]` (`code <n>` for a failed one), and for one that did not pass `output <log line>` per line and `log <path>` |
 | `worktree` | `worktree <id> created\|exists\|removed\|none <path>`, `drive <id> restored\|kept <folder>` |
-| `agents` | `agents <path> wrote\|current <count>`, `stray <ref> <reason>`, `note <text>` when the file is not committed |
+| `agents file` | `agents <path> wrote\|current <count>`, `stray <ref> <reason>`, `note <text>` when the file is not committed |
 | `init` | `init <git-dir>`, then `drive <id> created <scope> <lifetime> <layout> <writers> <readers> <name>` or `drive <id> kept <scope> <name>` for the project drive, `note <text>` (the project drive not created included) |
 | `diff` | `diff <id> <from> <to>` or `diff <id> never-saved`, `unchanged` when equal, then for each file `file added\|removed\|modified\|binary <path>` and its hunks as unified-diff lines (`@@ …`, ` `, `+`, `-`), which are the diff's own format and have no keyword |
 | `search` | the matching rows as `list` prints them, each followed by `hit <id> <field> <line> <text>`; `matches 0 <query>` when nothing matches; `stray <ref> <reason>` |
@@ -305,7 +305,7 @@ These commands are not in `minifactory --help`; each answers `--help` by name.
 - `minifactory worktree MIS-0001` creates or finds the mission's branch and worktree and prints its path; `--remove` removes the worktree and keeps the branch.
 - `minifactory checks` runs `.minifactory/checks.toml` in the current directory.
 - `minifactory rules check` lists what each rule of `.minifactory/rules.toml` would do, and writes nothing.
-- `minifactory agents` writes `AGENTS.md` again, or `agents --check` says whether it is current.
+- `minifactory agents file` writes `AGENTS.md` again, or `agents file --check` says whether it is current.
 - `minifactory drive create`, `drive caps` and `drive clean` make a drive, set its caps, and delete the content of the drives whose mission, initiative or session is over.
 
 ## 8. Claude over MCP

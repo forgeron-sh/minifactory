@@ -9,7 +9,7 @@ use crate::drive::{code_commit, folder};
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
 pub(crate) const WRITING: [&[&str]; 43] = [
     &["init"],
-    &["agents"],
+    &["agents", "file"],
     &["checks"],
     &["decision", "propose", "--title", "T", "--body", BODY],
     &["decision", "accept", "DEC-0001"],
@@ -203,7 +203,7 @@ fn a_read_command_ignores_a_malformed_marker() {
         &["log"],
         &["show", "MIS-0001"],
         &[],
-        &["agents", "--check"],
+        &["agents", "file", "--check"],
     ];
     for args in reads {
         let unset = run_marked(&repo.path, &home, None, args);
@@ -238,7 +238,7 @@ fn init_and_agents_pass_with_an_exact_role_and_with_no_marker() {
     assert_eq!(init_with(Some("coder")), init_with(None));
     let agents_with = |marker: Option<&str>| {
         let repo = repository();
-        let run = run_marked(&repo.path, &repo.outside(), marker, &["agents"]);
+        let run = run_marked(&repo.path, &repo.outside(), marker, &["agents", "file"]);
         assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
         assert!(repo.path.join("AGENTS.md").is_file(), "{marker:?}");
         run.stdout.replace(repo.path.to_str().unwrap(), "<repo>")

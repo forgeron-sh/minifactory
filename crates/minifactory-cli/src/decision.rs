@@ -364,7 +364,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
     }
     let mut output = written(&decision);
     // After the decision is recorded: a file that cannot be written is a warning, since
-    // the acceptance stands and `minifactory agents` writes the file again.
+    // the acceptance stands and `minifactory agents file` writes the file again.
     let opened;
     let store = match store {
         Some(store) => Some(store),
@@ -375,7 +375,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
             }
             Err(err) => {
                 output.warn(format!(
-                    "{}: run minifactory agents",
+                    "{}: run minifactory agents file",
                     Failure::from_error(&err)
                 ));
                 None
@@ -387,7 +387,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
             Ok(Some(line)) => output.push_line(format!("note {line}")),
             // The base already holds the file as written: nothing to commit.
             Ok(None) => {}
-            Err(failure) => output.warn(format!("{failure}; fix: minifactory agents")),
+            Err(failure) => output.warn(format!("{failure}; fix: minifactory agents file")),
         }
     }
     Ok(output)

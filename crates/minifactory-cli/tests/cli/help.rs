@@ -151,7 +151,7 @@ fn a_hidden_command_still_runs() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.is_empty());
     // `agents --check` reads and says whether the file is current: no file, exit 1.
-    let run = repo.run(&["agents", "--check"]);
+    let run = repo.run(&["agents", "file", "--check"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
 }
 
