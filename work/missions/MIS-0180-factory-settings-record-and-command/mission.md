@@ -1,7 +1,7 @@
 +++
 id = "MIS-0180"
 title = "Settings: one factory Settings record (models, effort, the flow's numbers, gate policies, budget) and `minifactory settings`"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]
@@ -9,8 +9,6 @@ context = [
   "CLAUDE.md",
   "work/decisions/DEC-0074-factory-settings-gate-policies-and-preferences.md",
   "work/decisions/DEC-0010-human-gates-have-one-actor.md",
-  "crates/minifactory-cli/src/actor.rs",
-  "crates/minifactory-cli/src/run.rs",
   "docs/prototypes/factory-shell.py",
 ]
 touches = [
@@ -18,24 +16,10 @@ touches = [
   "crates/minifactory-model/src/settings/**",
   "crates/minifactory-model/src/gate.rs",
   "crates/minifactory-model/src/gate/**",
-  "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
-  "crates/minifactory-cli/src/settings.rs",
-  "crates/minifactory-cli/src/settings/**",
-  "crates/minifactory-cli/src/actor.rs",
-  "crates/minifactory-cli/src/run.rs",
-  "crates/minifactory-cli/src/run/**",
-  "crates/minifactory-cli/src/orchestrate.rs",
-  "crates/minifactory-cli/src/orchestrate/**",
-  "crates/minifactory-cli/src/mission.rs",
-  "crates/minifactory-cli/src/delivery.rs",
-  "crates/minifactory-cli/src/decision.rs",
-  "crates/minifactory-cli/src/cli.rs",
-  "crates/minifactory-cli/src/view/**",
-  "crates/minifactory-cli/tests/**",
-  "docs/getting-started.md",
+  "work/missions/MIS-0180-*/**",
 ]
 drives = []
 +++
@@ -77,7 +61,7 @@ Each milestone is a commit, tests first.
 - [ ] Each gate of DEC-0074's list resolves to `human` on a store with no settings record, shown by a model test over the list.
 - [ ] `settings set gate.accept-decision auto`, `gate.cut-release auto` and `gate.accept-risk veto 1d` are refused naming the fixed gate, and a store record holding one of them is read as `human`, shown by tests.
 - [ ] `settings set` by each agent role is refused with the gate failure, shown by a test per role.
-- [ ] `run` takes the role's model from Settings; a model still in `agent.toml` and absent from Settings is read once into Settings, shown by a test.
+- [ ] Deferred: `run` takes the role's model from Settings; a model still in `agent.toml` and absent from Settings is read once into Settings.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
@@ -86,6 +70,14 @@ Each milestone is a commit, tests first.
 - This slice comes from MIS-0128; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Depends on MIS-0126 (start a delivery) and MIS-0127 (the merge and the human gate). The role `optimizer` of DEC-0073 is named `inspection` (DEC-0091).
 - Exists, reuse: `require_human` in `actor.rs`, the store's record and event pattern of `decision.rs`, the Preferences page MIS-0123 left for drawing patterns.
+
+## Refreshed against main (2026-12-05)
+
+This slice is cut again, so that it does not touch the CLI MIS-0147 rewrites:
+
+- Done here: milestone 1 (the model: `settings.rs`, `gate.rs`) and the server half of milestone 2. Settings is not a numbered entity: a project has one record, so it has no `EntityKind` and no counter. It is a table of events, `settings_events`, behind the command `change_settings` and the query `settings` (HTTP `/p/<slug>/change_settings` and `/p/<slug>/settings`, and the two MCP tools).
+- Deferred to a later slice, once MIS-0147 PR 2 is merged: `minifactory settings {show,set}`, `run` taking a role's model from Settings, reading `agent.toml`'s role-to-model map once into the record, and the gating workflow read from Settings instead of `server.toml`. The checklist lines for `run` and the CLI move with them.
+- Deferred: announcing a settings change as a delta on the sync WebSocket. A change takes a `syncId` and is announced empty, as an allocation is.
 
 ## Since DEC-0109
 
