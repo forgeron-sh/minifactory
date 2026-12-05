@@ -21,7 +21,10 @@ mod live;
 mod logs;
 mod milestone;
 mod mission;
-#[cfg_attr(not(test), expect(dead_code, reason = "moved to the model by MIS-0165"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "moved to the model by MIS-0165")
+)]
 mod next_step;
 mod note;
 mod notes;

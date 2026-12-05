@@ -54,7 +54,7 @@ fn waiting() -> Repo {
 #[test]
 fn status_lists_exactly_what_waits_on_a_human_by_kind_then_oldest_first() {
     let repo = waiting();
-    let run = repo.run(&["status", "--json"]);
+    let run = repo.run(&["--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let value = run.json();
     let items = value["items"].as_array().unwrap();
@@ -78,7 +78,7 @@ fn status_lists_exactly_what_waits_on_a_human_by_kind_then_oldest_first() {
     assert!(items.iter().all(|item| item["waits_for"].is_string()));
 
     // The text holds the same items, in the same order.
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     // Each item on a `waits` line then its `next` line; then the four counts.
     let lines = waits_lines(&run.stdout);
@@ -99,14 +99,14 @@ fn status_lists_exactly_what_waits_on_a_human_by_kind_then_oldest_first() {
 #[test]
 fn an_empty_status_says_so() {
     let repo = Repo::new();
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout, "waits none\nrunning 0\nqueued 0\nwaiting 0\ndone 0\n",
         "{}",
         run.stdout
     );
-    let value = repo.run(&["status", "--json"]).json();
+    let value = repo.run(&["--json"]).json();
     assert_eq!(value["items"], Value::Array(Vec::new()));
 }
 
@@ -114,8 +114,8 @@ fn an_empty_status_says_so() {
 fn status_writes_nothing() {
     let repo = waiting();
     let before = state_of(&repo.path);
-    repo.run(&["status"]);
-    repo.run(&["status", "--json"]);
+    repo.run(&[]);
+    repo.run(&["--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
 
@@ -147,7 +147,7 @@ fn with_a_question() -> (Repo, SessionId) {
 }
 
 fn items(repo: &Repo) -> Vec<Value> {
-    let run = repo.run(&["status", "--json"]);
+    let run = repo.run(&["--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     run.json()["items"].as_array().unwrap().clone()
 }
@@ -181,7 +181,7 @@ fn an_open_question_waits_before_older_items() {
         "asked after the decision, listed before it"
     );
 
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     // The items, then the line of counts.
     let lines = waits_lines(&run.stdout);
@@ -199,7 +199,7 @@ fn an_answered_question_leaves_the_inbox() {
     let (repo, _) = with_a_question();
     step(&repo.path, &["answer", "QST-0001", "yes"]);
     assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
     assert_eq!(waits_lines(&run.stdout).len(), 2, "{}", run.stdout);
@@ -234,7 +234,7 @@ fn two_questions_in_their_asking_order() {
     assert_eq!(item_ids(&items), ["QST-0002", "QST-0001"]);
     assert_eq!(items[0]["since"], now - 100);
     assert_eq!(items[1]["since"], now - 10);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     let lines = waits_lines(&run.stdout);
     assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(lines[0].contains("QST-0002") && lines[0].contains("Asked first"));
@@ -245,8 +245,8 @@ fn two_questions_in_their_asking_order() {
 fn status_with_questions_writes_nothing() {
     let (repo, _) = with_a_question();
     let before = state_of(&repo.path);
-    repo.run(&["status"]);
-    repo.run(&["status", "--json"]);
+    repo.run(&[]);
+    repo.run(&["--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
 
@@ -255,7 +255,7 @@ fn status_with_questions_writes_nothing() {
 #[test]
 fn status_ends_with_one_line_counting_running_and_queued_missions() {
     let repo = Repo::new();
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let tail: Vec<&str> = run.stdout.lines().rev().take(4).collect();
     assert_eq!(
@@ -278,7 +278,7 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
         now - 60,
         &[minifactory_model::SessionEvent::Heartbeat { at: at(now - 30) }],
     );
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let tail: Vec<&str> = run.stdout.lines().rev().take(4).collect();
     // The mission with a session is running and not queued (NB-0194).
@@ -288,7 +288,7 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
         "{}",
         run.stdout
     );
-    let value = repo.run(&["status", "--json"]).json();
+    let value = repo.run(&["--json"]).json();
     assert_eq!(value["running"], 1, "{value}");
     assert_eq!(value["queued"], 1, "{value}");
     assert_eq!(value["items"], Value::Array(Vec::new()), "{value}");
@@ -309,10 +309,10 @@ fn one_running_mission_is_one_running_and_no_queued() {
         now - 60,
         &[minifactory_model::SessionEvent::Heartbeat { at: at(now - 30) }],
     );
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("running 1\nqueued 0"), "{}", run.stdout);
-    let human = crate::common::run_form(&repo.path, "human", &["status"]);
+    let human = crate::common::run_form(&repo.path, "human", &[]);
     assert!(
         human.stdout.contains("1 running · 0 queued · 0 done"),
         "{}",
@@ -398,7 +398,7 @@ fn a_raised_alert_waits_before_the_decisions_and_missions_with_its_command() {
         "raised after the decision, listed before it"
     );
 
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     let at = lines
@@ -420,7 +420,7 @@ fn an_acknowledged_or_closed_alert_leaves_the_inbox() {
     step(&repo.path, &["note", "acknowledge", "ALR-0001"]);
     let found = items(&repo);
     assert_eq!(item_ids(&found), ["DEC-0001", "MIS-0002"]);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert!(!run.stdout.contains("ALR-0001"), "{}", run.stdout);
     assert!(run.stdout.contains("waiting 2"), "{}", run.stdout);
     step(&repo.path, &["note", "close", "ALR-0001"]);
@@ -463,11 +463,11 @@ fn no_other_note_waits_and_every_raised_alert_does() {
         ["ALR-0001", "ALR-0002", "DEC-0001", "MIS-0002"]
     );
     assert!(found[1].get("mission").is_none(), "{}", found[1]);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
     // A third at MIS-0001 counts with the first, which has that mission already.
     note(&repo, "alert", "MIS-0001", "Third alert", &CRITICAL);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
     assert!(
         run.stdout
@@ -481,8 +481,8 @@ fn no_other_note_waits_and_every_raised_alert_does() {
 fn status_with_an_alert_writes_nothing() {
     let repo = with_an_alert();
     let before = state_of(&repo.path);
-    repo.run(&["status"]);
-    repo.run(&["status", "--json"]);
+    repo.run(&[]);
+    repo.run(&["--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
 
@@ -535,7 +535,7 @@ fn a_non_blocking_question_waits_after_the_blocking_ones_oldest_first() {
         "asked before the blocking one, listed after it"
     );
 
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     let position = |needle: &str| {
@@ -580,7 +580,7 @@ fn an_answered_non_blocking_question_is_not_listed() {
         item_ids(&items(&repo)),
         ["QST-0003", "QST-0002", "DEC-0001", "MIS-0002"]
     );
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
     assert!(
         run.stdout.lines().any(|line| line == "waiting 4"),
@@ -605,7 +605,7 @@ fn a_human_question_at_the_project_waits_as_a_non_blocking_one() {
     let items = items(&repo);
     assert_eq!(item_ids(&items), ["QST-0001", "DEC-0001", "MIS-0001"]);
     assert!(items[0].get("mission").is_none(), "{}", items[0]);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert!(
         run.stdout
             .lines()
@@ -644,7 +644,7 @@ fn a_draft_initiative_waits_beside_a_draft_mission_with_its_own_command() {
     let plan = plan_file(&repo.outside(), "plan", &plan_text("A draft mission", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
 
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     let initiative = lines
@@ -684,7 +684,7 @@ fn the_human_form_ends_the_row_of_a_draft_initiative_with_its_command() {
     let repo = Repo::new();
     step(&repo.path, &["init"]);
     new_initiative(&repo.path, "Typed notes");
-    let run = run_form(&repo.path, "human", &["status"]);
+    let run = run_form(&repo.path, "human", &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     let row = lines
@@ -715,7 +715,7 @@ fn an_active_a_done_and_an_abandoned_initiative_wait_on_nobody() {
     step(&repo.path, &["initiative", "activate", "INI-0002"]);
     step(&repo.path, &["initiative", "done", "INI-0002"]);
     step(&repo.path, &["initiative", "abandon", "INI-0003"]);
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.starts_with("waits none\n"), "{}", run.stdout);
     assert!(!run.stdout.contains("INI-"), "{}", run.stdout);
@@ -741,7 +741,7 @@ fn a_draft_initiative_waits_after_the_questions_and_before_the_decisions() {
             "QST-0003", "QST-0001", "QST-0002", "INI-0001", "DEC-0001", "MIS-0002"
         ]
     );
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let position = |prefix: &str| {
         run.stdout
