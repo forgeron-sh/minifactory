@@ -17,9 +17,9 @@ use minifactory_model::{
     MissionSnapshot, NumberedId, Role, SessionEvent, SessionId,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId, Version, Versioned,
-    Written,
+    Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, EventsAck, EventsBatch,
+    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId,
+    Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -117,6 +117,12 @@ impl Client {
 
     fn get<T: DeserializeOwned>(&self, rest: &str) -> Result<T, ClientError> {
         self.http.json(&self.path(rest), None)
+    }
+
+    /// Sends a batch of scrubbed events to the project's warehouse. The answer counts
+    /// the events written, held already and refused (DEC-0106).
+    pub fn events(&self, batch: &EventsBatch) -> Result<EventsAck, ClientError> {
+        self.post("events", batch)
     }
 
     /// The last `syncId` of the project. It also tells whether the server speaks this

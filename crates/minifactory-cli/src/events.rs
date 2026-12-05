@@ -4,6 +4,7 @@
 //! rules under the user's configuration directory (DEC-0013): none of it is in the
 //! repository or the store.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +16,7 @@ use minifactory_events::compact::CONTENT_DAYS;
 use minifactory_events::query::{Table, is_view_name, view_sql};
 use minifactory_events::scrub::{Scrubber, load_key};
 use minifactory_events::source::{Adapter, SourceKind, Sources, Stamp, ingest as run_source};
+use minifactory_events::spool::{Sink, Spool};
 use minifactory_events::write::Writer;
 use minifactory_events::{EventsError, Warehouse};
 use serde_json::{Value, json};
@@ -22,6 +24,10 @@ use serde_json::{Value, json};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{ConfigVars, Platform, config_location, host_name};
+
+mod send;
+
+use send::Target;
 
 /// The views every warehouse has; a file of the same name in the views directory wins.
 const BUILTIN_VIEWS: &[(&str, &str)] = &[
@@ -93,6 +99,13 @@ pub fn ingest() -> Result<Output> {
     let scrubber = Scrubber::new(env, &key).map_err(|err| fail("cannot scrub", &err))?;
     let mut writer =
         Writer::for_process(&warehouse, &host).map_err(|err| fail("cannot write events", &err))?;
+    // With a server named, events leave the machine through the spool (DEC-0106) and the
+    // local warehouse stays as it is until `events query` moves to the server (MIS-0176).
+    let target = Target::from_env()
+        .map_err(|why| Failure::new("cannot reach the project server", why, None))?;
+    let mut spool = target
+        .as_ref()
+        .map(|target| Spool::new(places.spool(&target.slug)));
     let mut text = Vec::new();
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
@@ -143,19 +156,31 @@ pub fn ingest() -> Result<Output> {
             ),
             now_ms: now,
         };
-        let known = warehouse
-            .known_ids(&source)
-            .map_err(|err| fail("cannot read the warehouse", &err))?;
-        let report = run_source(
-            adapter,
-            &input,
-            &stamp,
-            &scrubber,
-            &known,
-            &mut writer,
-            &now_ms,
-        )
-        .map_err(|err| fail(&format!("cannot ingest source {name}"), &err))?;
+        // The server deduplicates what leaves the machine, so there is nothing to ask
+        // the local warehouse then.
+        let known = match spool {
+            Some(_) => HashSet::new(),
+            None => warehouse
+                .known_ids(&source)
+                .map_err(|err| fail("cannot read the warehouse", &err))?,
+        };
+        let sink: &mut dyn Sink = match &mut spool {
+            Some(spool) => spool,
+            None => &mut writer,
+        };
+        let result = run_source(adapter, &input, &stamp, &scrubber, &known, sink, &now_ms);
+        let report = match result {
+            Ok(report) => report,
+            Err(err) => {
+                // What earlier sources appended must survive this one's failure.
+                if let Some(spool) = &mut spool {
+                    spool
+                        .close(now)
+                        .map_err(|err| fail("cannot write the spool", &err))?;
+                }
+                return Err(fail(&format!("cannot ingest source {name}"), &err).into());
+            }
+        };
         text.push(format!(
             "source {name}: {} read, {} written, {} already held, {} masked",
             report.read, report.written, report.duplicates, report.scrubbed
@@ -171,6 +196,10 @@ pub fn ingest() -> Result<Output> {
             "masked": report.scrubbed,
             "refused": report.refused,
         }));
+    }
+    if let (Some(spool), Some(target)) = (&mut spool, &target) {
+        let places = &places;
+        return finish_sent(spool, target, places, text, warnings, reports);
     }
     let compacted = warehouse
         .compact(now)
@@ -214,6 +243,52 @@ pub fn ingest() -> Result<Output> {
             "mismatches": compacted.mismatches.iter().map(|m| json!({"day": m.day, "expected": m.expected, "read": m.read})).collect::<Vec<_>>(),
             "content_dropped": dropped,
             "alerts": transitions.iter().map(|event| event.data.clone().unwrap_or(Value::Null)).collect::<Vec<_>>(),
+        }),
+    );
+    for warning in warnings {
+        output.warn(warning);
+    }
+    Ok(output)
+}
+
+/// Closes the spool, sends it with whatever an earlier run left, and reports. A server
+/// that cannot be reached is a warning, not a failure: the events wait in the spool.
+fn finish_sent(
+    spool: &mut Spool,
+    target: &Target,
+    places: &Places,
+    mut text: Vec<String>,
+    mut warnings: Vec<String>,
+    reports: Vec<Value>,
+) -> Result<Output> {
+    spool
+        .close(now_ms())
+        .map_err(|err| fail("cannot write the spool", &err))?;
+    let client = target
+        .client()
+        .map_err(|err| Failure::new("cannot reach the project server", err, None))?;
+    let sent = send::send(&places.spool(&target.slug), &client)
+        .map_err(|err| fail("cannot send the spool", &err))?;
+    text.push(format!(
+        "sent {} files to {}: {} written, {} already held",
+        sent.files, target.url, sent.accepted, sent.duplicates
+    ));
+    for refused in &sent.refused {
+        warnings.push(format!("the server refused {refused}"));
+    }
+    if let Some(why) = &sent.stopped {
+        warnings.push(format!("{} files wait in the spool: {why}", sent.waiting));
+    }
+    let mut output = Output::new(
+        text,
+        json!({
+            "sources": reports,
+            "sent": {
+                "files": sent.files,
+                "accepted": sent.accepted,
+                "duplicates": sent.duplicates,
+                "waiting": sent.waiting,
+            },
         }),
     );
     for warning in warnings {
@@ -342,6 +417,11 @@ impl Places {
 
     fn warehouse(&self) -> Warehouse {
         Warehouse::new(self.data.join("events"))
+    }
+
+    /// The events of this machine for one project, not yet acknowledged by its server.
+    fn spool(&self, slug: &str) -> PathBuf {
+        self.data.join("spool").join(slug)
     }
 
     fn views(&self) -> PathBuf {

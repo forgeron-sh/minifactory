@@ -13,6 +13,7 @@ mod error;
 pub mod query;
 pub mod scrub;
 pub mod source;
+pub mod spool;
 pub mod warehouse;
 pub mod write;
 
