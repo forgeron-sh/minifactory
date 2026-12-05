@@ -299,9 +299,9 @@ impl Project {
 
     pub async fn saves(&self, drive: DriveId) -> Result<Vec<SaveInfo>, Refusal> {
         self.read(move |connection| {
-            let rows: Vec<(u64, u64, u64, String, u64)> = connection
+            let rows: Vec<(u64, u64, u64, String, u64, String)> = connection
                 .prepare_cached(
-                    "SELECT save, files, bytes, actor, time FROM saves WHERE drive = ?1
+                    "SELECT save, files, bytes, actor, time, message FROM saves WHERE drive = ?1
                      ORDER BY save",
                 )
                 .and_then(|mut statement| {
@@ -313,19 +313,21 @@ impl Project {
                                 row.get(2)?,
                                 row.get(3)?,
                                 row.get(4)?,
+                                row.get(5)?,
                             ))
                         })?
                         .collect()
                 })
                 .map_err(sql)?;
             rows.into_iter()
-                .map(|(save, files, bytes, actor, time)| {
+                .map(|(save, files, bytes, actor, time, message)| {
                     Ok(SaveInfo {
                         save,
                         files,
                         bytes,
                         actor: role(&actor)?,
                         time,
+                        message,
                     })
                 })
                 .collect()

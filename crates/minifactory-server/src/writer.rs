@@ -54,6 +54,7 @@ pub enum Work {
         drive: DriveId,
         actor: Role,
         bundle: Bundle,
+        message: String,
     },
     Log {
         session: SessionId,
@@ -255,7 +256,8 @@ impl Writer {
                 drive,
                 actor,
                 bundle,
-            } => written.save(drive, actor, &bundle)?,
+                message,
+            } => written.save(drive, actor, &bundle, &message)?,
             Work::Log {
                 session,
                 actor,
@@ -813,6 +815,7 @@ impl State<'_> {
         drive: DriveId,
         actor: Role,
         bundle: &Bundle,
+        message: &str,
     ) -> Result<(Done, Option<(DriveId, u64)>), Refusal> {
         gate(self.caller, actor)?;
         let id = EntityId::Drive(drive);
@@ -852,8 +855,8 @@ impl State<'_> {
         let time = now();
         self.tx
             .prepare_cached(
-                "INSERT INTO saves (drive, save, files, bytes, actor, token, time, sync_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO saves (drive, save, files, bytes, actor, token, time, sync_id, message)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .and_then(|mut statement| {
                 statement.execute(params![
@@ -864,7 +867,8 @@ impl State<'_> {
                     actor.to_string(),
                     self.caller.token,
                     time,
-                    sync_id
+                    sync_id,
+                    message
                 ])
             })
             .map_err(sql)?;
@@ -880,6 +884,7 @@ impl State<'_> {
                     bytes,
                     actor,
                     time,
+                    message: message.to_owned(),
                 },
             }),
             Some((drive, save)),

@@ -243,6 +243,9 @@ pub struct SaveInfo {
     pub bytes: u64,
     pub actor: Role,
     pub time: u64,
+    /// What the saver said about it.
+    #[serde(default)]
+    pub message: String,
 }
 
 /// What an accepted save wrote, under its `syncId`.

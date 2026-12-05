@@ -1936,7 +1936,6 @@ dependencies = [
  "getrandom 0.4.3",
  "minifactory-model",
  "minifactory-protocol",
- "minifactory-store",
  "rusqlite",
  "rustls",
  "serde",

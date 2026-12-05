@@ -381,6 +381,7 @@ async fn save(
         drive,
         actor,
         bundle,
+        message: query.get("message").cloned().unwrap_or_default(),
     };
     Ok(done(project.write(caller, work).await?))
 }

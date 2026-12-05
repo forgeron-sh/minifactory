@@ -44,8 +44,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 toml.workspace = true
 
 [dev-dependencies]
-# The judge is compared with the git store on the same records.
-minifactory-store = { path = "../minifactory-store" }
 # Each test works in its own data directory, removed afterwards.
 tempfile.workspace = true
 # The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
