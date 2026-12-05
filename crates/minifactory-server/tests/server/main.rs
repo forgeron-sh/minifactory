@@ -10,5 +10,7 @@ mod http;
 mod judge;
 #[cfg(test)]
 mod tokens;
+#[cfg(all(test, feature = "warehouse"))]
+mod warehouse;
 #[cfg(test)]
 mod writer;
