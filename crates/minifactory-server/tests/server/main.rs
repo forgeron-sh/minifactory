@@ -5,6 +5,8 @@ mod backup;
 #[cfg(test)]
 mod binary;
 #[cfg(test)]
+mod checks;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod deliveries;

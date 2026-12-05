@@ -143,6 +143,9 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
         MissionEvent::Started { .. } => plain(format!("{who} started the first milestone")),
         MissionEvent::ReviewRequested { .. } => plain(format!("{who} asked for a review")),
         MissionEvent::ChangeOpened { change, .. } => plain(format!("{who} opened change {change}")),
+        MissionEvent::ChecksRecorded { run, .. } => {
+            plain(format!("{who}: checks run {} is {}", run.run, run.state()))
+        }
         MissionEvent::ChecksPassed { .. } => plain(format!("{who}: the checks passed")),
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),

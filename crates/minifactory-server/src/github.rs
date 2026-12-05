@@ -10,7 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use minifactory_model::{
-    ChangeId, ChangeText, Checks, ChecksOutcome, FailedJob, Head, Mergeability,
+    ChangeId, ChangeRuns, ChangeText, CheckJob, CheckRun, Checks, ChecksOutcome, FailedJob, Head,
+    Mergeability, RunState,
 };
 use ring::rand::SystemRandom;
 use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
@@ -340,12 +341,38 @@ struct Runs {
     check_runs: Vec<Run>,
 }
 
+/// Pages of 100 check runs read for one head.
+const MAX_PAGES: u32 = 10;
+
 #[derive(Deserialize)]
 struct Run {
     id: u64,
     name: String,
     status: String,
     conclusion: Option<String>,
+    #[serde(default)]
+    details_url: Option<String>,
+}
+
+/// The number of the workflow run a job belongs to, which its page names; a job without
+/// one is its own run.
+fn run_number(run: &Run) -> u64 {
+    run.details_url
+        .as_deref()
+        .and_then(|url| url.split("/runs/").nth(1))
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(run.id)
+}
+
+fn job_state(run: &Run) -> RunState {
+    if run.status != "completed" {
+        return RunState::Pending;
+    }
+    match run.conclusion.as_deref() {
+        Some("success" | "neutral" | "skipped") => RunState::Passed,
+        Some(_) | None => RunState::Failed,
+    }
 }
 
 fn change_id(number: u64) -> Result<ChangeId, CodeError> {
@@ -455,6 +482,48 @@ impl CodeBackend for GitHub {
             head: Head(pull.head.sha),
             outcome,
         })
+    }
+
+    fn runs(&self, repository: &str, change: &ChangeId) -> Result<ChangeRuns, CodeError> {
+        let pull = self.pull(repository, change)?;
+        // A failed job on a later page must not be missed, or a failing change would pass.
+        let mut listed = Runs {
+            check_runs: Vec::new(),
+        };
+        for page in 1..=MAX_PAGES {
+            let batch: Runs = self.call(
+                "GET",
+                &format!(
+                    "/repos/{repository}/commits/{}/check-runs?per_page=100&page={page}",
+                    pull.head.sha
+                ),
+                None,
+                "the runs of a head",
+            )?;
+            let full = batch.check_runs.len() >= 100;
+            listed.check_runs.extend(batch.check_runs);
+            if !full {
+                break;
+            }
+        }
+        let head = Head(pull.head.sha);
+        let mut runs: Vec<CheckRun> = Vec::new();
+        for job in &listed.check_runs {
+            let number = run_number(job);
+            let entry = CheckJob {
+                name: job.name.clone(),
+                state: job_state(job),
+            };
+            match runs.iter_mut().find(|run| run.run == number) {
+                Some(run) => run.jobs.push(entry),
+                None => runs.push(CheckRun {
+                    run: number,
+                    head: head.clone(),
+                    jobs: vec![entry],
+                }),
+            }
+        }
+        Ok(ChangeRuns { head, runs })
     }
 
     fn merge(&self, repository: &str, change: &ChangeId, head: &Head) -> Result<(), CodeError> {

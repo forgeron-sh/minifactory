@@ -187,6 +187,7 @@ impl Stored for MissionSnapshot {
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
                 | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::ChecksRecorded { .. }
                 | MissionEvent::ChecksPassed { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
