@@ -17,6 +17,10 @@ use minifactory_store::layout::LOCAL_DIR;
 use crate::failure::Failure;
 use crate::output::Output;
 
+mod named;
+
+pub use named::AgentFile;
+
 /// `run MIS-ID...` and `run --steward` (DEC-0110): the request for a runner of the server.
 /// Nothing runs on this machine. The server has no queue to take it yet, so the request is
 /// refused, and nothing is written.
@@ -260,20 +264,31 @@ fn program_list(key: &str, value: &toml::Value) -> Result<Vec<String>, ConfigIss
     Ok(list)
 }
 
+/// `text` as a TOML table, a syntax error naming its line.
+fn toml_table(text: &str) -> Result<toml::Table, ConfigIssue> {
+    text.parse().map_err(|err: toml::de::Error| {
+        let line = err.span().map_or_else(String::new, |span| {
+            format!("line {}: ", line_of(text, span.start))
+        });
+        ConfigIssue {
+            key: None,
+            why: format!("{line}{}", err.message()),
+            fix: None,
+        }
+    })
+}
+
 impl AgentConfig {
     /// Reads the configuration. Each key is checked by hand rather than through serde,
     /// so a failure names the key at fault, not only the line.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Self, ConfigIssue> {
-        let table: toml::Table = text.parse().map_err(|err: toml::de::Error| {
-            let line = err.span().map_or_else(String::new, |span| {
-                format!("line {}: ", line_of(text, span.start))
-            });
-            ConfigIssue {
-                key: None,
-                why: format!("{line}{}", err.message()),
-                fix: None,
-            }
-        })?;
+        Self::from_table(&toml_table(text)?)
+    }
+
+    /// The configuration a table holds: the whole file in the top-level form, or one
+    /// `[agents.<name>]` table.
+    fn from_table(table: &toml::Table) -> Result<Self, ConfigIssue> {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
@@ -478,6 +493,25 @@ pub fn config_variable(platform: Platform, vars: &ConfigVars<'_>) -> Option<&'st
     }
 }
 
+/// The names of the agents `agent.toml` declares: none when the file is missing, so a pool
+/// naming an agent is refused with that said.
+pub(crate) fn declared_agents(what: &str) -> Result<Vec<String>, Failure> {
+    let path = crate::overview::projects::path_of(CONFIG)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(Failure::new(
+                what,
+                format!("cannot read {}: {err}", path.display()),
+                Some(format!("make {} a readable file", path.display())),
+            ));
+        }
+    };
+    let file = AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))?;
+    Ok(file.names().map(str::to_owned).collect())
+}
+
 /// `path` with symbolic links resolved for the part that exists, the rest as written.
 fn resolve_existing(path: &Path) -> std::io::Result<PathBuf> {
     for ancestor in path.ancestors() {
@@ -584,7 +618,9 @@ fn read_config(path: &Path, what: &str, planted: Option<&Path>) -> Result<AgentC
             ));
         }
     };
-    AgentConfig::parse(&text).map_err(|issue| config_failure(what, path, &issue))
+    AgentFile::parse(&text)
+        .and_then(AgentFile::into_default)
+        .map_err(|issue| config_failure(what, path, &issue))
 }
 
 fn config_failure(what: &str, path: &Path, issue: &ConfigIssue) -> Failure {
@@ -702,3 +738,6 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod named_tests;
