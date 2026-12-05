@@ -62,6 +62,10 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0250 Check: `check mission` accepts a removed test that the report names under "Tests removed" with a reason |  |
 |  | MIS-0256 Instructions: version 3.2.0 and the report section "Tests removed" in the report format |  |
 |  | MIS-0257 Store: the dead local merge and its tests removed |  |
+|  | MIS-0259 Alerts: the server runs the alert rules of the project over the events it receives |  |
+|  | MIS-0260 Events: `report` writes through the spool when a server is named |  |
+|  | MIS-0261 Events: the checks run and job event types registered with their schemas |  |
+|  | MIS-0263 Show: `show RES-ID` prints the sources and the history through the generic show |  |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
 |  | MIS-0160 Self-hosting: `minifactory-server backup` of a running server, restored by copying the directory back | 0146 |
 |  | MIS-0162 Sync: the WebSocket at `/p/<slug>/sync` with bootstrap, mutate, delta broadcast and idempotent mutations, o... | 0146 |
@@ -134,6 +138,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0213 Warehouse: the views behind Cost and the review's measures, the projection and the appetite row | 0176, 0200, 0202, 0209, 0245 |
 |  | MIS-0221 View: the Bench board | 0219, 0220 |
 |  | MIS-0244 Queue: a job states its model, isolation, billing and tags, and a claim is matched on accounts and pools | 0166, 0243 |
+|  | MIS-0262 Docs: `getting-started.md` documents the ticket commands in place of the removed note commands | 0184, 0207 |
 | 10 | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166, 0244 |
 |  | MIS-0195 Product: features moved by missions, ended entries, `product show` | 0194, 0193 |
 |  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204, 0193 |
@@ -241,6 +246,8 @@ MIS-0256 bumps the instructions to 3.2.0 and updates the report format for MIS-0
 MIS-0257 removes the store's local merge (`prepare_merge`, `move_base`, `remove_merge_worktree`), dead since MIS-0158 made the server merge, and its tests, listed under "Tests removed" (MIS-0250). It needs nothing.
 
 MIS-0258 finishes what MIS-0204 left unwired: `architecture import-claude-md` proposes the `CLAUDE.md` rules as one decision, and the server counts the reviews whose verified findings name a convention (`broken`, which MIS-0205's lint ticket reads). It needs MIS-0205.
+
+Follow-ups of merged reports: MIS-0259 runs the alert rules on the server (MIS-0176), MIS-0260 sends `report` through the spool (MIS-0176, MIS-0175), MIS-0261 registers the checks event types (MIS-0176), MIS-0262 brings `getting-started.md` to the ticket commands (MIS-0240) and MIS-0263 makes `show RES-ID` carry the sources and history itself (MIS-0252). All but 0262 need nothing; 0262 needs MIS-0184 and MIS-0207.
 
 MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 
