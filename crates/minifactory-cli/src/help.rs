@@ -67,7 +67,7 @@ const READ: Circle = Circle {
             "rules",
             "What each rule of .minifactory/rules.toml would do; writes nothing",
         ),
-        ("events", "Query the local warehouse of events"),
+        ("events", "Query the project's events on its server"),
     ],
 };
 

@@ -202,7 +202,7 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
-    /// The local warehouse of events (DEC-0090), under the user's data directory.
+    /// The project's events (DEC-0090, DEC-0106), answered by its server.
     #[command(subcommand)]
     Events(EventsCommand),
     /// Show the factory's Settings, or set one key of it. Setting is a human gate.
@@ -258,7 +258,7 @@ pub enum SettingsCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum EventsCommand {
-    /// Answer a view by name, or SQL over the view `events`.
+    /// Answer a view by name, or SQL over the view `events`, on the project's server.
     Query {
         #[arg(value_name = "VIEW | SQL")]
         target: String,

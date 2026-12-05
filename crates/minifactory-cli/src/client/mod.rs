@@ -21,9 +21,10 @@ use minifactory_model::{
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
-    EndSession, EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent,
-    ExportedSave, ExportedSetting, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo,
-    Saved as WireSaved, SettingsRead, SyncId, Version, Versioned, Written,
+    EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
+    ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
+    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SettingsRead, SyncId, Version,
+    Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -142,6 +143,17 @@ impl Client {
     /// the events written, held already and refused (DEC-0106).
     pub fn events(&self, batch: &EventsBatch) -> Result<EventsAck, ClientError> {
         self.post("events", batch)
+    }
+
+    /// Runs `sql` over the project's warehouse on the server, which answers read-only and
+    /// within its time limit (DEC-0106).
+    pub fn events_query(&self, sql: &str) -> Result<EventsTable, ClientError> {
+        self.post(
+            "events/query",
+            &EventsQuery {
+                sql: sql.to_owned(),
+            },
+        )
     }
 
     /// The last `syncId` of the project. It also tells whether the server speaks this
