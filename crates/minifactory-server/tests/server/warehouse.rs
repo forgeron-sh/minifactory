@@ -128,7 +128,7 @@ fn an_invalid_event_is_refused_by_name_and_the_rest_is_stored() {
 }
 
 mod usage {
-    //! MIS-0245 milestone 2: usage records are events, and views of them are valued at read
+    //! Usage records are events, and views of them are valued at read
     //! time. Needs the `duckdb` binary on `PATH`.
 
     use minifactory_events::usage::usage_event;

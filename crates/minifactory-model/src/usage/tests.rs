@@ -1,4 +1,4 @@
-//! MIS-0245 milestone 1: the usage record, the price table and valuation.
+//! The usage record, the price table and valuation.
 
 use super::*;
 

@@ -474,8 +474,10 @@ pub fn session_cost<'a>(records: impl IntoIterator<Item = &'a UsageRecord>) -> O
         cost.cost_micros_usd = cost
             .cost_micros_usd
             .saturating_add(record.reported_cost_micros.unwrap_or(0));
-        let used = by_model.entry(record.model.as_str()).or_insert(0);
-        *used = used.saturating_add(t.output);
+        if !record.model.is_empty() {
+            let used = by_model.entry(record.model.as_str()).or_insert(0);
+            *used = used.saturating_add(t.output);
+        }
     }
     if !seen {
         return None;

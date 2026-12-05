@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use minifactory_model::SessionCost;
 use minifactory_model::event::registry::USAGE_RECORDED;
 use minifactory_model::event::time::day_of;
-use minifactory_model::usage::{PriceTable, Totals, UsageRecord, session_cost};
+use minifactory_model::usage::{Billing, PriceTable, Totals, UsageRecord, session_cost};
 
 use crate::error::ServerError;
 use crate::warehouse::Warehouse;
@@ -66,10 +66,10 @@ impl Warehouse {
             let key = match by {
                 UsageBy::Session => record.session.clone(),
                 UsageBy::Model => format!("{}/{}", record.provider, record.model),
-                UsageBy::Billing => serde_json::to_value(record.billing)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default(),
+                UsageBy::Billing => match record.billing {
+                    Billing::Subscription => "subscription".to_owned(),
+                    Billing::Metered => "metered".to_owned(),
+                },
                 UsageBy::Day => day_of(record.at_ms),
             };
             groups.entry(key).or_default().push(record);

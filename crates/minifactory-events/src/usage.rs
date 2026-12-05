@@ -26,7 +26,10 @@ pub struct Span {
 
 /// One record per model among the model requests of `events`. The speed is standard and
 /// the billing is the span's: neither is in a request's own event, and the slice that
-/// reads them from the agent overrides them (MIS-0246). `at_ms` is the latest request.
+/// reads them from the agent overrides them (MIS-0246). `at_ms` is the latest request, and
+/// a request whose time cannot be read counts at the epoch. The caller passes only the
+/// requests not yet sent: a record's event id does not hold its counts, so a later span
+/// of the same session is a new event and a resent whole session would count twice.
 pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
     let mut by_model: BTreeMap<String, UsageRecord> = BTreeMap::new();
     // A resent export carries the same ids: each request counts once.
@@ -40,7 +43,8 @@ pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
         let model = data
             .get("model")
             .and_then(Value::as_str)
-            .unwrap_or("unknown");
+            // An absent model stays absent (empty), as in the session's cost.
+            .unwrap_or("");
         let at_ms = parse_rfc3339(&event.time).unwrap_or(0);
         let record = by_model
             .entry(model.to_owned())
