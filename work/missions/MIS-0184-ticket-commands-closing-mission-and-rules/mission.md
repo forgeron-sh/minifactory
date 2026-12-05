@@ -40,6 +40,8 @@ touches = [
   "crates/minifactory-cli/src/plan.rs",
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/lib.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/instructions.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/ticket.rs",

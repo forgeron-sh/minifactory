@@ -558,8 +558,21 @@ type Strays = Vec<(String, String)>;
 
 /// Every note and question of the type given, or of all, and the refs that could not be read.
 fn gather(store: &Store, only: Option<ListedType>) -> Result<(Vec<Entry>, Strays), Failure> {
+    gather_in(store, only, false)
+}
+
+/// [`gather`], or only the tickets of the type given, or of every type.
+fn gather_in(
+    store: &Store,
+    only: Option<ListedType>,
+    tickets_only: bool,
+) -> Result<(Vec<Entry>, Strays), Failure> {
     let mut entries = Vec::new();
     let mut strays = Vec::new();
+    if tickets_only {
+        collect_tickets(store, only, &mut entries, &mut strays)?;
+        return Ok((entries, strays));
+    }
     for kind in ListedType::value_variants() {
         if only.is_some_and(|only| only != *kind) {
             continue;
@@ -652,6 +665,15 @@ impl Entry {
 }
 
 pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
+    listed(args, json, false)
+}
+
+/// `ticket list`: `notes` on the tickets alone.
+pub fn tickets(args: &NotesArgs, json: bool) -> Result<Output> {
+    listed(args, json, true)
+}
+
+fn listed(args: &NotesArgs, json: bool, tickets_only: bool) -> Result<Output> {
     let filters = Filters::parse(args)?;
     let store = crate::init::open()?;
     let touches = filters
@@ -663,7 +685,7 @@ pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
             })
         })
         .transpose()?;
-    let (mut entries, strays) = gather(&store, filters.kind)?;
+    let (mut entries, strays) = gather_in(&store, filters.kind, tickets_only)?;
     entries.retain(|entry| filters.keeps(entry, touches.as_ref()));
     sort(&mut entries);
     let rows: Vec<Row> = entries

@@ -30,7 +30,7 @@ fn the_help_lists_work_then_read_in_their_order() {
         under(&run.stdout, "Work"),
         [
             "init", "project", "login", "machine", "decision", "research", "mission", "run",
-            "replay", "answer", "settings", "note", "bench",
+            "replay", "answer", "settings", "note", "ticket", "bench",
         ]
     );
     assert_eq!(

@@ -9,13 +9,6 @@ use crate::role::HumanForm;
 use crate::stored::{Record, Stored};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
-const AGENTS: [Role; 5] = [
-    Role::Author,
-    Role::Coder,
-    Role::Reviewer,
-    Role::Fixer,
-    Role::Steward,
-];
 /// The roles the gate refuses whatever the policy says: the steward and the policy may
 /// pass it once the policy of the gate lets them (DEC-0074), and the server checks that.
 const REFUSED: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];

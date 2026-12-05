@@ -145,7 +145,7 @@ impl Driven {
         .await;
     }
 
-    async fn to_done(&mut self, project: &Project) {
+    async fn finish(&mut self, project: &Project) {
         self.start(project).await;
         let milestone = self.milestone;
         let hash = |text: &str| text.parse().unwrap();
@@ -199,7 +199,7 @@ async fn a_ticket_is_done_when_the_mission_that_closes_it_is() {
     let opened = opened();
     create(&opened.project, backlog()).await.unwrap();
     let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
-    driven.to_done(&opened.project).await;
+    driven.finish(&opened.project).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Done);
 }
 
@@ -212,7 +212,7 @@ async fn two_missions_close_one_ticket_and_the_abandoned_one_does_not_undo_the_m
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
     first.step(&opened.project, Declaration::Abandon).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
-    second.to_done(&opened.project).await;
+    second.finish(&opened.project).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Done);
 }
 
@@ -223,7 +223,7 @@ async fn a_mission_cannot_close_a_ticket_that_is_missing_done_or_wont_do() {
     assert!(refusal.to_string().contains("DEF-0001"), "{refusal}");
     create(&opened.project, backlog()).await.unwrap();
     let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
-    driven.to_done(&opened.project).await;
+    driven.finish(&opened.project).await;
     let refusal = closing(&opened.project, 2, &[def(1)]).await.err().unwrap();
     assert!(refusal.to_string().contains("done"), "{refusal}");
 
@@ -571,7 +571,7 @@ async fn a_ticket_with_a_github_issue_closes_the_issue_when_it_is_done_and_once(
     .await
     .unwrap();
     assert_eq!(closed, 0, "the ticket is only planned");
-    driven.to_done(&opened.project).await;
+    driven.finish(&opened.project).await;
     for expected in [1, 0] {
         let closed = minifactory_server::issues_flow::close_done(
             &opened.project,

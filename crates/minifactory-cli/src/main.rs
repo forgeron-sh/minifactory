@@ -43,6 +43,7 @@ mod session;
 mod settings;
 mod shown;
 mod status;
+mod ticket;
 mod time;
 mod ui;
 mod view;
@@ -67,7 +68,7 @@ use crate::actor::Actor;
 use crate::cli::{
     BenchCommand, CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand,
     FixCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ResearchCommand,
-    ReviewCommand, RulesCommand,
+    ReviewCommand, RulesCommand, TicketCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -203,7 +204,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
-            MissionCommand::New { from } => mission::new(&from),
+            MissionCommand::New { from, closes } => mission::new(&from, &closes),
             MissionCommand::Ready { id } => mission::ready(&id),
             MissionCommand::Resolve { id, resolution } => {
                 mission::resolve(&id, resolution.resolution())
@@ -298,6 +299,13 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
         },
         Command::Report(args) => report::run(&args),
+        Command::Ticket(command) => match command {
+            TicketCommand::List(args) => notes::tickets(&args.notes(), json),
+            TicketCommand::Show { id } => ticket::show(&id),
+            TicketCommand::New(args) => note::write(&args.note()),
+            TicketCommand::Accept { id } => ticket::accept(&id),
+            TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+        },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),

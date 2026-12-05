@@ -51,6 +51,10 @@ const WORK: Circle = Circle {
         ("settings", "Show the factory's Settings, or set one key"),
         ("note", "Write a note, or move its status"),
         (
+            "ticket",
+            "Write or list tickets, accept one out of triage or set it aside",
+        ),
+        (
             "bench",
             "Pose a problem for a rational decision, read a bench or drop it",
         ),
