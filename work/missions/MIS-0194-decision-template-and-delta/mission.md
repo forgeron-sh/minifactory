@@ -1,7 +1,7 @@
 +++
 id = "MIS-0194"
 title = "Decisions: the template (gain, risk, size, review_if, from) and a delta applied in the acceptance's transaction"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0068", "DEC-0069", "DEC-0089", "DEC-0066", "DEC-0010", "DEC-0076", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -26,6 +26,19 @@ touches = [
   "crates/minifactory-model/src/question/**",
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/debt/tests.rs",
+  "crates/minifactory-model/src/defect/tests.rs",
+  "crates/minifactory-model/src/flow/tests.rs",
+  "crates/minifactory-model/src/id/tests.rs",
+  "crates/minifactory-model/src/defect.rs",
+  "crates/minifactory-model/src/initiative.rs",
+  "crates/minifactory-model/src/event/**",
+  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-events/src/cli_source.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/decision.rs",
@@ -37,6 +50,16 @@ touches = [
   "crates/minifactory-cli/src/orchestrate.rs",
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/agents.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/note.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/review.rs",
+  "crates/minifactory-cli/src/search.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/status.rs",
+  "crates/minifactory-cli/src/ui.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
@@ -101,3 +124,11 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
+
+## Refreshed against main (MIS-0177 and MIS-0183 merged)
+
+- The Product is one entity of the server, `PRD-0001`, holding the identity, the terms and the features, so that a delta is applied in the same server write as the acceptance. Its entries are numbered inside it (`TRM-NNNN`, `FEAT-NNNN`), named by the draft that adds them. A new kind of entity touches the sites that match on every kind, which is why the touches list the readers of the CLI.
+- A decision keeps the form without a template for the decisions the factory writes itself (plans); a decision with a delta needs the template.
+- `returned to draft` is a decision status `draft` and an event the server alone writes.
+- CLI: the template and the delta are options of `decision propose`, and `decision redraft` rewrites a draft. The trim of DEC-0110 (MIS-0147 PR 3) may reshape the surface later; the model and the server do not depend on it.
+- Out of this slice, as before: the view (MIS-0197), `product check` (MIS-0196), the life of the Product (MIS-0195).
