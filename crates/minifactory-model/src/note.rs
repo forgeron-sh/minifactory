@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::drive::content::{PathIssue, check_path};
-use crate::id::{DriveId, EntityId, InitiativeId, MissionId, SessionId};
+use crate::id::{DeliveryId, DriveId, EntityId, MissionId, SessionId};
 use crate::progress::Timestamp;
 use crate::role::Role;
 
@@ -69,12 +69,9 @@ pub enum NoteError {
     #[error("{role} cannot write at the project scope: only a reviewer or the human does")]
     ProjectScope { role: Role },
     #[error(
-        "{role} cannot write at the scope of {initiative}: it is not the initiative of its session's mission"
+        "{role} cannot write at the scope of {delivery}: it is not the delivery of its session's mission"
     )]
-    NotItsInitiative {
-        role: Role,
-        initiative: InitiativeId,
-    },
+    NotItsDelivery { role: Role, delivery: DeliveryId },
     #[error("unknown priority {input:?}: expected urgent, high, medium or low")]
     UnknownPriority { input: String },
     #[error("unknown effort {input:?}: expected XS, S, M, L or XL")]
@@ -97,16 +94,16 @@ pub enum NoteError {
 pub enum NoteScope {
     Project,
     Mission(MissionId),
-    Initiative(InitiativeId),
+    Delivery(DeliveryId),
 }
 
-/// What an agent's session says about where it works: its mission, and the initiative that
+/// What an agent's session says about where it works: its mission, and the delivery that
 /// mission names (DEC-0046). The CLI reads both from the stored mission, so an agent cannot
-/// claim an initiative its mission does not name.
+/// claim an delivery its mission does not name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionPlace {
     pub mission: MissionId,
-    pub initiative: Option<InitiativeId>,
+    pub delivery: Option<DeliveryId>,
 }
 
 /// Who wrote a note: an agent role and its session, or the human and no session.
@@ -579,26 +576,26 @@ pub fn check_links(links: &[NoteLink]) -> Result<(), NoteError> {
 }
 
 /// Whether `author` may write at `scope`. `place` is the mission of the author's session
-/// and its initiative, which only an agent has. The human writes at any mission, at any
-/// initiative and at the project; an agent at its own mission and at its mission's
-/// initiative, and a reviewer also at the project.
+/// and its delivery, which only an agent has. The human writes at any mission, at any
+/// delivery and at the project; an agent at its own mission and at its mission's
+/// delivery, and a reviewer also at the project.
 pub fn check_scope(
     author: &NoteAuthor,
     place: Option<SessionPlace>,
     scope: &NoteScope,
 ) -> Result<(), NoteError> {
     let role = author.role;
-    // The steward's session is bound to the project and has no mission or initiative: a
+    // The steward's session is bound to the project and has no mission or delivery: a
     // place given for it changes nothing (DEC-0051).
     let place = if role == Role::Steward { None } else { place };
     match scope {
-        NoteScope::Initiative(initiative) => {
-            if role.is_human() || place.and_then(|place| place.initiative) == Some(*initiative) {
+        NoteScope::Delivery(delivery) => {
+            if role.is_human() || place.and_then(|place| place.delivery) == Some(*delivery) {
                 Ok(())
             } else {
-                Err(NoteError::NotItsInitiative {
+                Err(NoteError::NotItsDelivery {
                     role,
-                    initiative: *initiative,
+                    delivery: *delivery,
                 })
             }
         }
@@ -634,7 +631,7 @@ pub struct NoteBase {
 
 impl NoteBase {
     /// A base as its author writes it, after every check of writing. `place` is the
-    /// mission of the author's session and its initiative, or `None` for the human.
+    /// mission of the author's session and its delivery, or `None` for the human.
     pub fn new(
         title: impl Into<String>,
         body: impl Into<String>,

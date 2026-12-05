@@ -636,19 +636,19 @@ fn a_drive_with_a_zero_cap_fails_validate() {
 
 // MIS-0085: four scopes (DEC-0047), each with its lifetime, its writers and its cleaning.
 
-use crate::id::{InitiativeId, SessionId};
-use crate::initiative::InitiativeStatus;
+use crate::delivery::DeliveryStatus;
+use crate::id::{DeliveryId, SessionId};
 use crate::progress::SnapshotIssue;
 
 const SCOPES: [Scope; 4] = [
     Scope::Project,
-    Scope::Initiative,
+    Scope::Delivery,
     Scope::Mission,
     Scope::Session,
 ];
 
-fn ini(number: u32) -> InitiativeId {
-    InitiativeId::new(number)
+fn ini(number: u32) -> DeliveryId {
+    DeliveryId::new(number)
 }
 
 fn ses(number: u32) -> SessionId {
@@ -658,7 +658,7 @@ fn ses(number: u32) -> SessionId {
 /// A drive of `scope` as a human would create it: only the fields its scope takes.
 fn of_scope(scope: Scope) -> Drive {
     match scope {
-        Scope::Initiative => Drive::for_initiative(DriveId::new(1), ini(1)),
+        Scope::Delivery => Drive::for_delivery(DriveId::new(1), ini(1)),
         Scope::Session => Drive::for_session(DriveId::new(1), "work", ses(1), Role::Reviewer),
         Scope::Project => {
             let mut drive = Drive::new(DriveId::new(1), "refs", Scope::Project, Layout::Free);
@@ -670,6 +670,14 @@ fn of_scope(scope: Scope) -> Drive {
 }
 
 #[test]
+fn the_scope_initiative_is_refused_naming_delivery() {
+    // DEC-0063: `initiative` now names the strategic level, which owns no drive.
+    let error = "initiative".parse::<Scope>().unwrap_err().to_string();
+    assert!(error.contains("delivery"), "{error}");
+    assert!(error.contains("\"initiative\""), "{error}");
+}
+
+#[test]
 fn shared_reads_as_project_and_the_four_scopes_round_trip() {
     assert_eq!("shared".parse::<Scope>().unwrap(), Scope::Project);
     assert_eq!(Scope::Project.to_string(), "project");
@@ -678,11 +686,8 @@ fn shared_reads_as_project_and_the_four_scopes_round_trip() {
         assert_eq!(scope.to_string().parse::<Scope>().unwrap(), scope);
     }
     assert_eq!(
-        Lifetime::Initiative
-            .to_string()
-            .parse::<Lifetime>()
-            .unwrap(),
-        Lifetime::Initiative
+        Lifetime::Delivery.to_string().parse::<Lifetime>().unwrap(),
+        Lifetime::Delivery
     );
     // A stored `shared` reads back as `project` and is written back as `project`.
     let mut value = serde_json::to_value(of_scope(Scope::Project)).unwrap();
@@ -695,7 +700,7 @@ fn shared_reads_as_project_and_the_four_scopes_round_trip() {
 #[test]
 fn each_scope_has_its_lifetime() {
     assert_eq!(Scope::Project.lifetime(), Lifetime::Permanent);
-    assert_eq!(Scope::Initiative.lifetime(), Lifetime::Initiative);
+    assert_eq!(Scope::Delivery.lifetime(), Lifetime::Delivery);
     assert_eq!(Scope::Mission.lifetime(), Lifetime::Mission);
     assert_eq!(Scope::Session.lifetime(), Lifetime::Mission);
 }
@@ -704,7 +709,7 @@ fn each_scope_has_its_lifetime() {
 fn each_scope_has_its_default_writers() {
     assert_eq!(Scope::Project.default_writers(), [Role::Reviewer]);
     assert_eq!(
-        Scope::Initiative.default_writers(),
+        Scope::Delivery.default_writers(),
         [Role::Author, Role::Reviewer]
     );
     assert_eq!(Scope::Mission.default_writers(), Vec::<Role>::new());
@@ -713,15 +718,15 @@ fn each_scope_has_its_default_writers() {
 
 #[test]
 fn the_constructors_follow_dec_0047_and_dec_0048() {
-    let initiative = Drive::for_initiative(DriveId::new(4), ini(2));
-    assert_eq!(initiative.name, "INI-0002");
-    assert_eq!(initiative.scope, Scope::Initiative);
-    assert_eq!(initiative.lifetime, Lifetime::Initiative);
-    assert_eq!(initiative.layout, Layout::Free);
-    assert_eq!(initiative.writers, [Role::Author, Role::Reviewer]);
-    assert_eq!(initiative.initiative, Some(ini(2)));
-    assert_eq!(initiative.session, None);
-    assert_eq!(initiative.validate(), Ok(()));
+    let delivery = Drive::for_delivery(DriveId::new(4), ini(2));
+    assert_eq!(delivery.name, "DLV-0002");
+    assert_eq!(delivery.scope, Scope::Delivery);
+    assert_eq!(delivery.lifetime, Lifetime::Delivery);
+    assert_eq!(delivery.layout, Layout::Free);
+    assert_eq!(delivery.writers, [Role::Author, Role::Reviewer]);
+    assert_eq!(delivery.delivery, Some(ini(2)));
+    assert_eq!(delivery.session, None);
+    assert_eq!(delivery.validate(), Ok(()));
 
     let session = Drive::for_session(DriveId::new(5), "scratch", ses(3), Role::Coder);
     assert_eq!(session.name, "scratch");
@@ -730,7 +735,7 @@ fn the_constructors_follow_dec_0047_and_dec_0048() {
     assert_eq!(session.layout, Layout::Free);
     assert_eq!(session.writers, [Role::Coder]);
     assert_eq!(session.session, Some(ses(3)));
-    assert_eq!(session.initiative, None);
+    assert_eq!(session.delivery, None);
     assert_eq!(session.validate(), Ok(()));
 }
 
@@ -738,14 +743,14 @@ fn the_constructors_follow_dec_0047_and_dec_0048() {
 fn a_drive_that_names_neither_writes_back_as_before() {
     let text = serde_json::to_string(&mission_drive()).unwrap();
     assert!(
-        !text.contains("initiative") && !text.contains("session"),
+        !text.contains("delivery") && !text.contains("session"),
         "{text}"
     );
-    let text = serde_json::to_string(&of_scope(Scope::Initiative)).unwrap();
-    assert!(text.contains(r#""initiative":"INI-0001""#), "{text}");
+    let text = serde_json::to_string(&of_scope(Scope::Delivery)).unwrap();
+    assert!(text.contains(r#""delivery":"DLV-0001""#), "{text}");
     assert_eq!(
         serde_json::from_str::<Drive>(&text).unwrap(),
-        of_scope(Scope::Initiative)
+        of_scope(Scope::Delivery)
     );
     let text = serde_json::to_string(&of_scope(Scope::Session)).unwrap();
     assert!(text.contains(r#""session":"SES-0001""#), "{text}");
@@ -754,11 +759,11 @@ fn a_drive_that_names_neither_writes_back_as_before() {
 #[test]
 fn validate_refuses_a_binding_the_scope_does_not_match() {
     let id = DriveId::new(1);
-    let mut no_initiative = of_scope(Scope::Initiative);
-    no_initiative.initiative = None;
+    let mut no_delivery = of_scope(Scope::Delivery);
+    no_delivery.delivery = None;
     assert_eq!(
-        no_initiative.validate(),
-        Err(SnapshotIssue::DriveWithoutInitiative { drive: id })
+        no_delivery.validate(),
+        Err(SnapshotIssue::DriveWithoutDelivery { drive: id })
     );
     let mut no_session = of_scope(Scope::Session);
     no_session.session = None;
@@ -769,13 +774,13 @@ fn validate_refuses_a_binding_the_scope_does_not_match() {
     for scope in [Scope::Project, Scope::Mission] {
         let mut drive = of_scope(scope);
         assert_eq!(drive.validate(), Ok(()), "{scope}");
-        drive.initiative = Some(ini(1));
+        drive.delivery = Some(ini(1));
         assert_eq!(
             drive.validate(),
-            Err(SnapshotIssue::DriveForeignInitiative { drive: id }),
+            Err(SnapshotIssue::DriveForeignDelivery { drive: id }),
             "{scope}"
         );
-        drive.initiative = None;
+        drive.delivery = None;
         drive.session = Some(ses(1));
         assert_eq!(
             drive.validate(),
@@ -783,17 +788,17 @@ fn validate_refuses_a_binding_the_scope_does_not_match() {
             "{scope}"
         );
     }
-    let mut both = of_scope(Scope::Initiative);
+    let mut both = of_scope(Scope::Delivery);
     both.session = Some(ses(1));
     assert_eq!(
         both.validate(),
         Err(SnapshotIssue::DriveForeignSession { drive: id })
     );
     let mut both = of_scope(Scope::Session);
-    both.initiative = Some(ini(1));
+    both.delivery = Some(ini(1));
     assert_eq!(
         both.validate(),
-        Err(SnapshotIssue::DriveForeignInitiative { drive: id })
+        Err(SnapshotIssue::DriveForeignDelivery { drive: id })
     );
     for scope in SCOPES {
         assert_eq!(of_scope(scope).validate(), Ok(()), "{scope}");
@@ -817,8 +822,8 @@ fn the_human_may_save_each_scope_from_anywhere() {
 }
 
 #[test]
-fn an_initiative_drive_is_saved_by_the_author_and_by_a_reviewer_of_its_initiative() {
-    let drive = of_scope(Scope::Initiative);
+fn an_delivery_drive_is_saved_by_the_author_and_by_a_reviewer_of_its_delivery() {
+    let drive = of_scope(Scope::Delivery);
     assert!(drive.may_save_from(Role::Author, None, None));
     assert!(drive.may_save_from(Role::Author, Some(ses(1)), Some(ini(9))));
     assert!(drive.may_save_from(Role::Reviewer, Some(ses(1)), Some(ini(1))));
@@ -850,9 +855,9 @@ fn a_project_or_mission_drive_is_saved_as_may_save_says() {
     for scope in [Scope::Project, Scope::Mission] {
         let drive = of_scope(scope);
         for role in Role::ALL {
-            for (session, initiative) in [(None, None), (Some(ses(1)), Some(ini(1)))] {
+            for (session, delivery) in [(None, None), (Some(ses(1)), Some(ini(1)))] {
                 assert_eq!(
-                    drive.may_save_from(role, session, initiative),
+                    drive.may_save_from(role, session, delivery),
                     drive.may_save(role),
                     "{scope} {role}"
                 );
@@ -909,47 +914,44 @@ fn a_project_drive_is_never_cleaned() {
 }
 
 #[test]
-fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
-    let drive = of_scope(Scope::Initiative);
+fn an_delivery_drive_is_cleaned_once_its_delivery_is_over() {
+    let drive = of_scope(Scope::Delivery);
     let id = DriveId::new(1);
     assert_eq!(
         drive.may_clean(&[], BoundState::None),
-        Err(CleanRefusal::NoInitiative { drive: id })
+        Err(CleanRefusal::NoDelivery { drive: id })
     );
-    for status in [InitiativeStatus::Draft, InitiativeStatus::Active] {
-        let refused = drive.may_clean(&[], BoundState::Initiative(status));
+    for status in [DeliveryStatus::Draft, DeliveryStatus::Active] {
+        let refused = drive.may_clean(&[], BoundState::Delivery(status));
         assert_eq!(
             refused,
-            Err(CleanRefusal::InitiativeOpen {
+            Err(CleanRefusal::DeliveryOpen {
                 drive: id,
-                initiative: ini(1),
+                delivery: ini(1),
                 status
             }),
             "{status}"
         );
         let line = refused.unwrap_err().to_string();
         assert!(
-            line.contains("INI-0001") && line.contains(status.as_str()),
+            line.contains("DLV-0001") && line.contains(status.as_str()),
             "{line}"
         );
     }
-    for status in [InitiativeStatus::Done, InitiativeStatus::Abandoned] {
+    for status in [DeliveryStatus::Done, DeliveryStatus::Abandoned] {
         assert_eq!(
-            drive.may_clean(&[], BoundState::Initiative(status)),
+            drive.may_clean(&[], BoundState::Delivery(status)),
             Ok(()),
             "{status}"
         );
         assert_eq!(
-            drive.may_clean(&owner(MissionState::Done), BoundState::Initiative(status)),
+            drive.may_clean(&owner(MissionState::Done), BoundState::Delivery(status)),
             Ok(()),
             "{status}"
         );
         // A mission under way that declares the drive keeps it.
         assert_eq!(
-            drive.may_clean(
-                &owner(MissionState::Running),
-                BoundState::Initiative(status)
-            ),
+            drive.may_clean(&owner(MissionState::Running), BoundState::Delivery(status)),
             Err(CleanRefusal::Unfinished {
                 drive: id,
                 mission: MissionId::new(3),
@@ -958,9 +960,9 @@ fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
             "{status}"
         );
     }
-    // A cleaned drive is refused as cleaned, whatever its initiative.
+    // A cleaned drive is refused as cleaned, whatever its delivery.
     assert!(matches!(
-        cleaned_at(&drive, 5).may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        cleaned_at(&drive, 5).may_clean(&[], BoundState::Delivery(DeliveryStatus::Done)),
         Err(CleanRefusal::Cleaned { .. })
     ));
 }
@@ -974,9 +976,9 @@ fn a_session_drive_is_cleaned_once_its_missions_are_over() {
         drive.may_clean(&[], BoundState::None),
         Err(CleanRefusal::NoSession { drive: id })
     );
-    // An initiative's state does not stand for a session's.
+    // An delivery's state does not stand for a session's.
     assert_eq!(
-        drive.may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        drive.may_clean(&[], BoundState::Delivery(DeliveryStatus::Done)),
         Err(CleanRefusal::NoSession { drive: id })
     );
     for state in SIX_UNDER_WAY {
@@ -1016,7 +1018,7 @@ fn a_mission_drive_is_cleaned_as_before_whatever_binds_it() {
     let drive = mission_drive();
     for bound in [
         BoundState::None,
-        BoundState::Initiative(InitiativeStatus::Active),
+        BoundState::Delivery(DeliveryStatus::Active),
         BoundState::Session(MissionId::new(9), MissionState::Running),
     ] {
         assert_eq!(drive.may_clean(&owner(MissionState::Done), bound), Ok(()));

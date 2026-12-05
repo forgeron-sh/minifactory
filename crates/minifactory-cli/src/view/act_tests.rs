@@ -760,53 +760,6 @@ fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
     assert!(queued.iter().any(|item| item.id == "MIS-0004"));
 }
 
-/// MIS-0083 milestone 4, changed by MIS-0119: a draft initiative is a row of Needs you
-/// that `v` activates and `x` abandons, while a draft mission keeps `v validate`.
-#[test]
-fn a_draft_initiative_binds_activate_and_abandon_while_a_draft_mission_keeps_validate() {
-    let f = seeded();
-    f.initiative("Typed notes", vec![]);
-    let before = refs(&f);
-    let snapshot = read(&f.store, f.now).expect("reads");
-    let mut app = App::new(snapshot).with_look(Look::still());
-    for event in goto(&f, Section::Waiting, "INI-0001") {
-        app.press(event);
-    }
-    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
-    for _ in 0..2 {
-        for c in ['a', 'h', 'u', 'd', 'y'] {
-            assert!(matches!(app.press(k(c)), Flow::Continue), "{c}");
-            assert_eq!(app.mode, super::app::Mode::Browse, "{c}");
-        }
-        app.press(key(ENTER));
-    }
-    assert_eq!(refs(&f), before, "nothing is written before `y`");
-
-    // Through the loop: `v` then `y` activates it, and no mission is validated.
-    let screen = play(
-        &f,
-        with_y(cat(vec![
-            goto(&f, Section::Waiting, "INI-0001"),
-            typed("v"),
-        ])),
-    );
-    assert!(screen.contains("initiative INI-0001 active"), "{screen}");
-    assert!(!screen.contains("mission MIS-0005 ready"), "{screen}");
-    assert_eq!(
-        initiative_status(&f, 1),
-        minifactory_model::InitiativeStatus::Active
-    );
-    assert_eq!(state_of(&f, 5), MissionState::Draft);
-
-    // A draft mission selected the same way still offers `v`.
-    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
-    for event in goto(&f, Section::Waiting, "MIS-0005") {
-        app.press(event);
-    }
-    let keys = app.keys();
-    assert!(keys.contains(&('v', "validate")), "{keys:?}");
-}
-
 /// The lines of the panel titled `title` on `screen`, without its frame, or none when no
 /// panel with that title is shown. A line that did not fit is on several rows.
 pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
@@ -946,25 +899,12 @@ fn the_panel_lists_the_warnings_of_a_result_after_its_lines() {
     );
 }
 
-fn initiative_status(f: &Fixture, id: u32) -> minifactory_model::InitiativeStatus {
-    f.store
-        .read::<minifactory_model::Initiative>(minifactory_model::InitiativeId::new(id))
-        .expect("reads")
-        .expect("exists")
-        .snapshot
-        .status
-}
-
-/// The ledger and an active initiative with no mission (INI-0005), which can be finished.
-fn ledger_and_a_free_initiative() -> Fixture {
-    let f = super::ledger_tests::ledger();
-    f.initiative(
-        "Free initiative",
-        vec![minifactory_model::InitiativeEvent::Activated {
-            initiative: minifactory_model::InitiativeId::new(5),
-        }],
-    );
-    f
+#[test]
+fn the_command_line_of_the_abandon_act() {
+    let act = Act::AbandonMission {
+        id: "MIS-0005".to_owned(),
+    };
+    assert_eq!(act.command(), "minifactory mission abandon MIS-0005");
 }
 
 #[test]
@@ -1099,10 +1039,10 @@ pub(super) fn add_running(f: &Fixture) -> MissionId {
     running
 }
 
-/// The ledger, an active initiative with no mission (INI-0005) and a running mission
+/// The ledger, an active delivery with no mission (DLV-0005) and a running mission
 /// (MIS-0012).
 fn every_state_and_the_ledger() -> Fixture {
-    let f = ledger_and_a_free_initiative();
+    let f = super::ledger_tests::ledger();
     add_running(&f);
     f
 }
@@ -1126,7 +1066,7 @@ fn page_to(f: &Fixture, digit: char, id: &str) -> Vec<KeyEvent> {
 }
 
 /// Each new act: its name, the keys up to its confirmation, and the act, on a store made
-/// by [`ledger_and_a_free_initiative`] (and by [`every_state_and_the_ledger`]).
+/// by [`ledger_and_a_free_delivery`] (and by [`every_state_and_the_ledger`]).
 fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
     let case = |name, digit, id: &str, c: char, act: Act| {
         (
@@ -1136,36 +1076,13 @@ fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
         )
     };
     let id = |text: &str| text.to_owned();
-    vec![
-        case(
-            "activate",
-            '3',
-            "INI-0001",
-            'v',
-            Act::Activate { id: id("INI-0001") },
-        ),
-        case(
-            "finish",
-            '3',
-            "INI-0005",
-            'v',
-            Act::Finish { id: id("INI-0005") },
-        ),
-        case(
-            "abandon an initiative",
-            '3',
-            "INI-0001",
-            'x',
-            Act::AbandonInitiative { id: id("INI-0001") },
-        ),
-        case(
-            "abandon a mission",
-            '4',
-            "MIS-0005",
-            'x',
-            Act::AbandonMission { id: id("MIS-0005") },
-        ),
-    ]
+    vec![case(
+        "abandon a mission",
+        '4',
+        "MIS-0005",
+        'x',
+        Act::AbandonMission { id: id("MIS-0005") },
+    )]
 }
 
 #[test]
@@ -1274,67 +1191,6 @@ fn h_holds_a_ready_a_running_and_a_review_mission_with_the_state_it_came_from() 
 }
 
 #[test]
-fn an_initiatives_keys_follow_its_status_wherever_it_is_picked() {
-    let f = super::ledger_tests::ledger();
-    let table: [(&str, Keys<'_>); 4] = [
-        ("INI-0001", &[('v', "activate"), ABANDON]),
-        ("INI-0002", &[('v', "done"), ABANDON]),
-        ("INI-0003", &[]),
-        ("INI-0004", &[]),
-    ];
-    let mut seen = Vec::new();
-    for (id, expected) in table {
-        for (place, mut app) in places(&f, '3', id) {
-            assert_bound(&mut app, expected, &format!("{id} from {place}"));
-            seen.push(place);
-        }
-    }
-    for place in ["Inbox", "Home", "ticket"] {
-        assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
-    }
-}
-
-#[test]
-fn on_initiatives_v_finishes_an_active_initiative_and_d_always_deletes_a_view() {
-    let f = super::ledger_tests::ledger();
-    let snapshot = read(&f.store, f.now).expect("reads");
-    let at = |id: &str| {
-        ids_of(&snapshot, f.now, '3')
-            .iter()
-            .position(|(row, _)| row == id)
-            .expect(id)
-    };
-    let screen_of_app = |app: &App| screen_of(&super::shell_tests::render(app, 200, 40, true));
-
-    // DEC-0082: `d` is the deletion of a view on every row, never an act.
-    let mut active = app_after(&f, cat(vec![typed("3"), downs(at("INI-0002"))]));
-    assert!(screen_of_app(&active).contains("v done"));
-    assert!(screen_of_app(&active).contains("d delete"));
-    active.press(k('v'));
-    assert_eq!(
-        active.mode,
-        Mode::Confirm(Act::Finish {
-            id: "INI-0002".to_owned()
-        })
-    );
-    let screen = play(&f, cat(vec![typed("3"), downs(at("INI-0002")), typed("v")]));
-    assert!(
-        screen.contains("minifactory initiative done INI-0002  [y] run, any other key cancels"),
-        "{screen}"
-    );
-
-    // On the active one as on the draft one, `d` asks to delete a view (DEC-0061).
-    active.mode = Mode::Browse;
-    active.press(k('d'));
-    assert!(!matches!(active.mode, Mode::Confirm(_)));
-    let mut draft = app_after(&f, cat(vec![typed("3"), downs(at("INI-0001"))]));
-    assert!(screen_of_app(&draft).contains("d delete"));
-    draft.press(k('d'));
-    assert_eq!(draft.mode, Mode::Browse);
-    assert!(draft.result.is_some(), "the deletion of a view was asked");
-}
-
-#[test]
 fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() {
     use super::selector::Choice;
     let f = super::ledger_tests::ledger();
@@ -1407,7 +1263,7 @@ fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() 
 
 #[test]
 fn each_new_act_asks_first_and_any_key_but_y_cancels_it() {
-    let f = ledger_and_a_free_initiative();
+    let f = super::ledger_tests::ledger();
     let before = refs(&f);
     for (name, keys, act) in new_act_cases(&f) {
         let screen = play(&f, keys.clone());
@@ -1445,23 +1301,17 @@ fn expected_lines(make: fn() -> Fixture, name: &str) -> Vec<String> {
 }
 
 fn plain() -> Fixture {
-    ledger_and_a_free_initiative()
+    super::ledger_tests::ledger()
 }
 
 #[test]
 fn y_carries_each_new_act_out_and_the_panel_holds_every_line_of_its_output() {
-    use minifactory_model::InitiativeStatus as S;
     for make in [plain as fn() -> Fixture] {
         for (name, keys, act) in new_act_cases(&make()) {
             let f = make();
             let screen = play(&f, with_y(keys));
             // The record is in the status the command gives it.
             match name {
-                "activate" => assert_eq!(initiative_status(&f, 1), S::Active, "{screen}"),
-                "finish" => assert_eq!(initiative_status(&f, 5), S::Done, "{screen}"),
-                "abandon an initiative" => {
-                    assert_eq!(initiative_status(&f, 1), S::Abandoned, "{screen}");
-                }
                 "abandon a mission" => {
                     assert_eq!(state_of(&f, 5), MissionState::Abandoned, "{screen}");
                 }
@@ -1474,7 +1324,7 @@ fn y_carries_each_new_act_out_and_the_panel_holds_every_line_of_its_output() {
             if name == "activate" {
                 assert!(
                     rows.iter()
-                        .any(|row| row.starts_with("drive DRV-") && row.ends_with(" INI-0001")),
+                        .any(|row| row.starts_with("drive DRV-") && row.ends_with(" DLV-0001")),
                     "{rows:?}"
                 );
             }

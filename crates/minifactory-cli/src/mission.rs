@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative, InitiativeId,
-    InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
+    BoardError, Decision, Declaration, Delivery, DeliveryId, DeliveryStatus, Drive, DriveId,
+    EntityKind, Group, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
     Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
@@ -90,24 +90,27 @@ impl Created {
     }
 }
 
-/// Refuses an initiative a mission cannot join: one that does not exist, or that is
+/// Refuses an delivery a mission cannot join: one that does not exist, or that is
 /// closed. A draft or an active one is accepted.
-fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
-    let Some(entry) = store.read::<Initiative>(id)? else {
+fn check_delivery(store: &Store, id: DeliveryId) -> Result<(), Fault> {
+    let Some(entry) = store.read::<Delivery>(id)? else {
         return Err(Fault::Stop(Failure::new(
             "cannot create the mission",
             format!("it names {id}, which does not exist"),
-            Some("minifactory list initiatives".to_owned()),
+            Some("minifactory list deliveries".to_owned()),
         )));
     };
     match entry.snapshot.status {
-        InitiativeStatus::Draft | InitiativeStatus::Active => Ok(()),
-        status @ (InitiativeStatus::Done | InitiativeStatus::Abandoned) => {
+        DeliveryStatus::Draft
+        | DeliveryStatus::Planned
+        | DeliveryStatus::Active
+        | DeliveryStatus::Review => Ok(()),
+        status @ (DeliveryStatus::Done | DeliveryStatus::Abandoned) => {
             Err(Fault::Stop(Failure::new(
                 "cannot create the mission",
                 format!("it names {id}, which is {status}"),
                 Some(
-                    "name a draft or an active initiative, or none: minifactory list initiatives"
+                    "name a draft or an active delivery, or none: minifactory list deliveries"
                         .to_owned(),
                 ),
             )))
@@ -124,9 +127,9 @@ pub(crate) fn create(
     actor: minifactory_model::Role,
 ) -> Result<Created, Fault> {
     // Under the lock and before any identifier is allocated, so a refusal burns no number
-    // and `initiative done` on this clone cannot slip between the check and the write.
-    if let Some(initiative) = plan.initiative {
-        check_initiative(writer.store(), initiative)?;
+    // and `delivery done` on this clone cannot slip between the check and the write.
+    if let Some(delivery) = plan.delivery {
+        check_delivery(writer.store(), delivery)?;
     }
     let orphans = orphans(writer.store())?;
     let (mission, slots) = match resumable(plan, &orphans) {
@@ -221,7 +224,7 @@ pub fn new(path: &Path) -> Result<Output> {
             "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
-            "initiative": mission.initiative.map(|initiative| initiative.to_string()),
+            "delivery": mission.delivery.map(|delivery| delivery.to_string()),
         }),
     );
     output.warn_text(reused);

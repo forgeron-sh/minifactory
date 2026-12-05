@@ -121,7 +121,7 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
     for word in [
         "Home",
         "Inbox",
-        "Initiatives",
+        "Deliveries",
         "Decisions",
         "Knowledge",
         "Product",
@@ -464,7 +464,7 @@ fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
         for (key, page) in [
             ('1', Page::Home),
             ('2', Page::Inbox),
-            ('3', Page::Initiatives),
+            ('3', Page::Deliveries),
             ('7', Page::Missions),
         ] {
             let mut app = with_tickets(&f, stacked);
@@ -525,9 +525,9 @@ fn lt_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.focus, Focus::Sidebar);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Inbox);
-    // The order of DEC-0076: Initiatives and Decisions, then Missions, then Sessions.
+    // The order of DEC-0076: Deliveries and Decisions, then Missions, then Sessions.
     app.press(key(KeyCode::Down));
-    assert_eq!(app.page, Page::Initiatives);
+    assert_eq!(app.page, Page::Deliveries);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Decisions);
     app.press(key(KeyCode::Down));
@@ -727,23 +727,13 @@ fn read_only_binds_no_act_key_on_any_of_the_four_pages_and_the_key_line_says_so(
 }
 
 #[test]
-fn a_draft_initiative_binds_activate_and_abandon_and_a_non_blocking_question_only_the_answer() {
+fn a_non_blocking_question_binds_only_the_answer() {
     let f = seeded();
-    f.initiative("Typed notes", vec![]);
     let free = f.ask_free(
         MissionId::new(2),
         minifactory_model::SessionId::new(1),
         "Later?",
     );
-    let before = refs(&f);
-    let mut app = app_of(&f);
-    press_all(&mut app, goto(&f, Section::Waiting, "INI-0001"));
-    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
-    for c in ['h', 'u', 'd'] {
-        assert_eq!(app.press(k(c)), Flow::Continue);
-        assert!(matches!(app.mode, Mode::Browse), "{c}");
-    }
-    assert_eq!(refs(&f), before);
     // The question that blocks nothing offers the answer, as any open question does.
     let mut app = app_of(&f);
     press_all(&mut app, goto(&f, Section::Waiting, &free.to_string()));

@@ -11,7 +11,7 @@ use minifactory_model::stored::Stored;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionSnapshot, Question, Session, Snapshot, StrategicInitiative, Ticket,
+    MissionSnapshot, Question, Session, Snapshot, Ticket,
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,7 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            pub const ALL: [Kind; 17] = [$(Kind::$variant,)+];
+            pub const ALL: [Kind; 16] = [$(Kind::$variant,)+];
 
             pub const fn entity_kind(self) -> EntityKind {
                 match self {
@@ -112,9 +112,8 @@ kinds! {
     Question: Question,
     Note: Note,
     Trap: Trap,
-    Initiative: Initiative,
     Delivery: Delivery,
-    StrategicInitiative: StrategicInitiative,
+    Initiative: Initiative,
     Ticket: Ticket,
     Product: Product,
     Research: Research,

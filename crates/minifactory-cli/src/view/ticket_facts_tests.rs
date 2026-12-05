@@ -730,27 +730,15 @@ fn enter_on_the_log_of_a_session_opens_its_mission_and_esc_goes_back() {
     assert!(!screen.contains("⏎ mission"), "{screen}");
 }
 
-// Milestone 3: the initiative's Gathers tab and the question's links and rule.
+// Milestone 3: the delivery's tabs and the question's links and rule.
 
 #[test]
-fn an_initiative_has_its_overview_gathers_and_missions_in_that_order() {
+fn a_delivery_has_its_overview_and_missions_in_that_order() {
     let f = ledger();
-    let app = opened(&f, '3', "Active initiative");
+    let app = opened(&f, '3', "Active delivery");
     assert_eq!(
         app.tickets.last().expect("a ticket").tabs(),
-        ["Overview", "Gathers", "Missions"]
-    );
-}
-
-#[test]
-fn an_initiative_that_gathers_nothing_says_so() {
-    let f = ledger();
-    let mut app = opened(&f, '3', "Active initiative");
-    press_all(&mut app, tabs(1));
-    let screen = shown(&app, 170, 40);
-    assert!(
-        screen.contains("This initiative gathers no note."),
-        "{screen}"
+        ["Overview", "Missions"]
     );
 }
 
@@ -875,10 +863,10 @@ fn drive_rows(f: &Fixture, name: &str) -> (Vec<String>, String) {
 #[test]
 fn a_drive_says_what_it_is_bound_to_by_its_scope_and_never_its_lifetime() {
     let f = ledger();
-    // The project drive, the initiative drive of INI-0002 and the session drive of SES-0001.
+    // The project drive, the delivery drive of DLV-0002 and the session drive of SES-0001.
     for (name, bound) in [
         ("project drive", "bound to the project"),
-        ("INI-0002", "bound to INI-0002"),
+        ("DLV-0002", "bound to DLV-0002"),
         ("session drive", "bound to SES-0001"),
     ] {
         let (rows, screen) = drive_rows(&f, name);

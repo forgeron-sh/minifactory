@@ -3138,15 +3138,20 @@ fn a_ticket_has_the_states_of_its_one_status_line() {
 }
 
 #[test]
-fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
-    assert_eq!(
-        state_names(EntityKind::Initiative),
-        ["draft", "active", "done", "abandoned"]
-    );
-    for name in ["draft", "active", "done", "abandoned"] {
+fn a_delivery_and_an_initiative_have_the_states_of_dec_0063() {
+    let delivery = ["draft", "planned", "active", "review", "done", "abandoned"];
+    assert_eq!(state_names(EntityKind::Delivery), delivery);
+    for name in delivery {
+        assert_eq!(parse_state(EntityKind::Delivery, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Delivery, "open").is_err());
+    let initiative = [
+        "draft", "planned", "active", "review", "achieved", "dropped",
+    ];
+    assert_eq!(state_names(EntityKind::Initiative), initiative);
+    for name in initiative {
         assert_eq!(parse_state(EntityKind::Initiative, name), Ok(name));
     }
-    assert!(parse_state(EntityKind::Initiative, "open").is_err());
     // Every other kind keeps its names.
     assert_eq!(state_names(EntityKind::Decision).len(), 5);
     assert_eq!(state_names(EntityKind::Ticket).len(), 7);

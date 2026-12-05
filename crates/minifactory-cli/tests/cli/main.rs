@@ -55,8 +55,6 @@ mod help;
 #[cfg(test)]
 mod init;
 #[cfg(test)]
-mod initiatives;
-#[cfg(test)]
 mod instructions;
 #[cfg(test)]
 mod logs;

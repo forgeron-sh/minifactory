@@ -202,21 +202,17 @@ impl FromStr for NoteType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopeKind {
     Project,
-    Initiative,
+    Delivery,
     Mission,
 }
 
 impl ScopeKind {
-    pub const ALL: [ScopeKind; 3] = [
-        ScopeKind::Project,
-        ScopeKind::Initiative,
-        ScopeKind::Mission,
-    ];
+    pub const ALL: [ScopeKind; 3] = [ScopeKind::Project, ScopeKind::Delivery, ScopeKind::Mission];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             ScopeKind::Project => "project",
-            ScopeKind::Initiative => "initiative",
+            ScopeKind::Delivery => "delivery",
             ScopeKind::Mission => "mission",
         }
     }
@@ -224,7 +220,7 @@ impl ScopeKind {
     pub const fn of(scope: NoteScope) -> Self {
         match scope {
             NoteScope::Project => ScopeKind::Project,
-            NoteScope::Initiative(_) => ScopeKind::Initiative,
+            NoteScope::Delivery(_) => ScopeKind::Delivery,
             NoteScope::Mission(_) => ScopeKind::Mission,
         }
     }
@@ -238,7 +234,7 @@ impl FromStr for ScopeKind {
             .into_iter()
             .find(|kind| kind.as_str() == input)
             .ok_or_else(|| {
-                format!("{input:?} is not a scope: expected project, initiative or mission")
+                format!("{input:?} is not a scope: expected project, delivery or mission")
             })
     }
 }

@@ -26,7 +26,7 @@ pub enum Kind {
     Drive,
     Decision,
     Question,
-    Initiative,
+    Delivery,
     /// A note of any of the six types of DEC-0046.
     Note,
     /// A record DEC-0060 lists no ticket for, such as a milestone: its `show`.
@@ -42,13 +42,12 @@ impl Kind {
             Ok(EntityId::Drive(_)) => Self::Drive,
             Ok(EntityId::Decision(_)) => Self::Decision,
             Ok(EntityId::Question(_)) => Self::Question,
-            Ok(EntityId::Initiative(_)) => Self::Initiative,
+            Ok(EntityId::Delivery(_)) => Self::Delivery,
             Ok(EntityId::Note(_) | EntityId::Trap(_)) => Self::Note,
             Ok(
                 EntityId::Milestone(_)
                 | EntityId::Fix(_)
-                | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_)
+                | EntityId::Initiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)
@@ -87,7 +86,7 @@ impl Kind {
             },
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
-            Self::Initiative => &["Overview", "Gathers", "Missions"],
+            Self::Delivery => &["Overview", "Missions"],
             Self::Decision => &["Decision", "Delta"],
             Self::Question | Self::Note | Self::Other => &["Text"],
         }
@@ -101,7 +100,7 @@ impl Kind {
             Self::Drive => "Drives",
             Self::Decision => "Decisions",
             Self::Question => "Questions",
-            Self::Initiative => "Initiatives",
+            Self::Delivery => "Deliveries",
             Self::Note => "Notes",
             Self::Other => "Records",
         }
@@ -379,10 +378,10 @@ fn exists(snapshot: &Snapshot, kind: Kind, id: &str) -> bool {
             .questions
             .iter()
             .any(|question| question.id.to_string() == id),
-        Kind::Initiative => ledger
-            .initiatives
+        Kind::Delivery => ledger
+            .deliveries
             .iter()
-            .any(|initiative| initiative.id.to_string() == id),
+            .any(|delivery| delivery.id.to_string() == id),
         Kind::Note => ledger.notes.iter().any(|note| note.id == id),
         Kind::Other => true,
     }
@@ -396,7 +395,7 @@ fn state_of(snapshot: &Snapshot, kind: Kind, id: &str) -> Option<MissionState> {
         | Kind::Drive
         | Kind::Decision
         | Kind::Question
-        | Kind::Initiative
+        | Kind::Delivery
         | Kind::Note
         | Kind::Other => None,
     }
@@ -442,7 +441,7 @@ impl Ticket {
             Kind::Drive => Body::Drive(Box::new(read_drive_ticket(snapshot, &self.id))),
             Kind::Note => read_note(snapshot, &self.id),
             Kind::Question => read_question(snapshot, &self.id),
-            Kind::Decision | Kind::Initiative => Body::Nothing,
+            Kind::Decision | Kind::Delivery => Body::Nothing,
         };
         let rows = self.rows(snapshot);
         self.sel = self.sel.min(rows.saturating_sub(1));
@@ -494,7 +493,7 @@ impl Ticket {
                 .flatten()
                 .map(|card| card.id)
                 .collect(),
-            (Kind::Initiative, "Missions") => initiative_missions(snapshot, &self.id),
+            (Kind::Delivery, "Missions") => delivery_missions(snapshot, &self.id),
             // The session's mission: the one record a log has to open.
             (Kind::Session, "Log") => snapshot
                 .sessions
@@ -505,8 +504,6 @@ impl Ticket {
                 .filter(|mission| snapshot.missions.contains_key(mission))
                 .into_iter()
                 .collect(),
-            // Every record gathered: one the ledger lacks opens nothing when picked.
-            (Kind::Initiative, "Gathers") => gathered(snapshot, &self.id),
             (Kind::Note | Kind::Question, _) => match &self.body {
                 Body::Note(view) => view
                     .links
@@ -585,7 +582,7 @@ impl Ticket {
             return self.file.is_none();
         }
         match (self.kind, self.tab_name()) {
-            (Kind::Mission, "Sessions") | (Kind::Initiative, "Gathers" | "Missions") => true,
+            (Kind::Mission, "Sessions") | (Kind::Delivery, "Missions") => true,
             (Kind::Note | Kind::Question, _) => !self.picks_in_body().is_empty(),
             _ => false,
         }
@@ -686,24 +683,13 @@ pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCa
         .collect()
 }
 
-/// The records an initiative gathers, in the order of its links.
-pub fn gathered(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+/// The missions of an delivery, in identifier order.
+pub fn delivery_missions(snapshot: &Snapshot, delivery: &str) -> Vec<String> {
     snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
-        .find(|found| found.id.to_string() == initiative)
-        .map(|found| found.links.iter().map(ToString::to_string).collect())
-        .unwrap_or_default()
-}
-
-/// The missions of an initiative, in identifier order.
-pub fn initiative_missions(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
-    snapshot
-        .ledger
-        .initiatives
-        .iter()
-        .find(|found| found.id.to_string() == initiative)
+        .find(|found| found.id.to_string() == delivery)
         .map(|found| {
             missions_of(snapshot.missions.values(), found.id)
                 .into_iter()

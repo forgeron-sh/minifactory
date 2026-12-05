@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::flow::{parse_state, state_names};
-use crate::id::InitiativeId;
+use crate::id::DeliveryId;
 use crate::id::{DecisionId, TicketId};
 use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
 use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
@@ -365,15 +365,15 @@ fn code_link() -> NoteLink {
     }
 }
 
-fn ini(n: u32) -> InitiativeId {
-    InitiativeId::new(n)
+fn ini(n: u32) -> DeliveryId {
+    DeliveryId::new(n)
 }
 
-/// The place of a session on mission 7, whose mission names `initiative`.
-fn place(initiative: Option<u32>) -> SessionPlace {
+/// The place of a session on mission 7, whose mission names `delivery`.
+fn place(delivery: Option<u32>) -> SessionPlace {
     SessionPlace {
         mission: MissionId::new(7),
-        initiative: initiative.map(ini),
+        delivery: delivery.map(ini),
     }
 }
 
@@ -476,25 +476,25 @@ fn write_refuses_the_project_scope_to_author_coder_and_fixer() {
     }
 }
 
-const AT_INI: NoteScope = NoteScope::Initiative(InitiativeId::new(1));
+const AT_INI: NoteScope = NoteScope::Delivery(DeliveryId::new(1));
 
 #[test]
-fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
+fn write_accepts_each_agent_at_its_missions_delivery_and_the_human_at_any() {
     for role in AGENTS {
         let question =
             written_in(role, AT_INI, false, vec![entity_link()], place(Some(1))).unwrap();
         assert_eq!(question.mission, None);
-        assert_eq!(question.initiative, Some(ini(1)));
+        assert_eq!(question.delivery, Some(ini(1)));
         assert_eq!(question.session, Some(SessionId::new(3)));
         assert_eq!(question.role, role);
         assert!(!question.blocking);
         assert_eq!(question.scope(), AT_INI);
         assert_eq!(question.validate(), Ok(()), "{role}");
     }
-    for initiative in [1, 2] {
-        let scope = NoteScope::Initiative(ini(initiative));
+    for delivery in [1, 2] {
+        let scope = NoteScope::Delivery(ini(delivery));
         let human = written(HUMAN, scope, false, Vec::new()).unwrap();
-        assert_eq!(human.initiative, Some(ini(initiative)));
+        assert_eq!(human.delivery, Some(ini(delivery)));
         assert_eq!(human.mission, None);
         assert_eq!(human.scope(), scope);
         assert_eq!(human.validate(), Ok(()));
@@ -502,14 +502,14 @@ fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
 }
 
 #[test]
-fn write_refuses_an_agent_at_another_initiative_or_when_its_mission_names_none() {
+fn write_refuses_an_agent_at_another_delivery_or_when_its_mission_names_none() {
     for role in AGENTS {
         for own in [Some(2), None] {
             assert_eq!(
                 written_in(role, AT_INI, false, Vec::new(), place(own)),
-                Err(QuestionError::Note(NoteError::NotItsInitiative {
+                Err(QuestionError::Note(NoteError::NotItsDelivery {
                     role,
-                    initiative: ini(1)
+                    delivery: ini(1)
                 })),
                 "{role} {own:?}"
             );
@@ -518,7 +518,7 @@ fn write_refuses_an_agent_at_another_initiative_or_when_its_mission_names_none()
 }
 
 #[test]
-fn a_question_at_an_initiative_never_blocks() {
+fn a_question_at_an_delivery_never_blocks() {
     for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
         assert_eq!(
             written_in(role, AT_INI, true, Vec::new(), place(Some(1))),
@@ -533,20 +533,20 @@ fn a_question_at_an_initiative_never_blocks() {
 }
 
 #[test]
-fn a_question_at_an_initiative_is_stored_without_a_mission_and_reads_back_equal() {
+fn a_question_at_an_delivery_is_stored_without_a_mission_and_reads_back_equal() {
     let question = written_in(Role::Reviewer, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
     let json = serde_json::to_value(&question).unwrap();
-    assert_eq!(json["initiative"], "INI-0001");
+    assert_eq!(json["delivery"], "DLV-0001");
     assert!(json.get("mission").is_none());
     assert_eq!(serde_json::from_value::<Question>(json).unwrap(), question);
 }
 
 #[test]
-fn a_question_of_the_shape_before_the_initiative_field_reads_back_with_none() {
+fn a_question_of_the_shape_before_the_delivery_field_reads_back_with_none() {
     let mut json = serde_json::to_value(open()).unwrap();
-    assert!(json.get("initiative").is_none());
+    assert!(json.get("delivery").is_none());
     let question: Question = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(question.initiative, None);
+    assert_eq!(question.delivery, None);
     assert_eq!(question.scope(), NoteScope::Mission(MissionId::new(7)));
     json.as_object_mut().unwrap().remove("mission");
     let project: Question = serde_json::from_value(json).unwrap();
@@ -554,12 +554,12 @@ fn a_question_of_the_shape_before_the_initiative_field_reads_back_with_none() {
 }
 
 #[test]
-fn a_stored_question_holding_a_mission_and_an_initiative_is_invalid() {
+fn a_stored_question_holding_a_mission_and_an_delivery_is_invalid() {
     let mut question = open();
-    question.initiative = Some(ini(1));
+    question.delivery = Some(ini(1));
     let error = QuestionError::TwoScopes {
         mission: MissionId::new(7),
-        initiative: ini(1),
+        delivery: ini(1),
     };
     assert_eq!(
         question.validate(),
@@ -568,11 +568,11 @@ fn a_stored_question_holding_a_mission_and_an_initiative_is_invalid() {
             error
         })
     );
-    let mut blocking_at_an_initiative =
+    let mut blocking_at_an_delivery =
         written_in(Role::Coder, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
-    blocking_at_an_initiative.blocking = true;
+    blocking_at_an_delivery.blocking = true;
     assert!(matches!(
-        blocking_at_an_initiative.validate(),
+        blocking_at_an_delivery.validate(),
         Err(SnapshotIssue::Question {
             error: QuestionError::CannotBlock,
             ..
@@ -899,7 +899,7 @@ fn ask_by_rule_gives_an_open_non_blocking_question_at_the_project_scope() {
         assert!(!question.blocking);
         assert!(question.options.is_empty());
         assert_eq!(question.scope(), NoteScope::Project);
-        assert_eq!((question.mission, question.initiative), (None, None));
+        assert_eq!((question.mission, question.delivery), (None, None));
         assert_eq!(question.author(), author);
         assert_eq!(question.asked_at, at(ASKED));
         assert_eq!(
@@ -989,7 +989,7 @@ fn a_steward_asks_at_the_project_scope_not_blocking() {
     assert_eq!(question.role, Role::Steward);
     assert_eq!(question.session, Some(SessionId::new(3)));
     assert_eq!(question.mission, None);
-    assert_eq!(question.initiative, None);
+    assert_eq!(question.delivery, None);
     assert!(!question.blocking);
     assert_eq!(question.validate(), Ok(()));
 }
@@ -1003,15 +1003,15 @@ fn a_steward_cannot_block_at_the_project_scope() {
 }
 
 #[test]
-fn a_steward_is_refused_at_a_mission_and_at_an_initiative_naming_the_project_scope() {
+fn a_steward_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope() {
     let place = Some(SessionPlace {
         mission: MissionId::new(7),
-        initiative: Some(InitiativeId::new(1)),
+        delivery: Some(DeliveryId::new(1)),
     });
     for place in [None, place] {
         for (scope, text) in [
             (NoteScope::Mission(MissionId::new(7)), "MIS-0007"),
-            (NoteScope::Initiative(InitiativeId::new(1)), "INI-0001"),
+            (NoteScope::Delivery(DeliveryId::new(1)), "DLV-0001"),
         ] {
             for blocking in [false, true] {
                 let error = written_by(Role::Steward, place, scope, blocking).unwrap_err();

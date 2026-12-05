@@ -6,12 +6,12 @@ use minifactory_model::note::{NoteBase, NoteLink};
 use minifactory_model::plain_note::Note;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, Initiative,
-    InitiativeId, MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId,
-    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, Role, Scope, Session, SessionId,
-    Timestamp, TrapId, parse_state,
+    Decision, DecisionId, DeliveryId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NoteId,
+    NumberedId, Question, QuestionId, Role, Scope, Session, SessionId, Timestamp, TrapId,
+    parse_state,
 };
-use minifactory_model::{Delivery, StrategicInitiative};
+use minifactory_model::{Delivery, Initiative};
 use minifactory_store::{Record, RecordOf, StoreError};
 use serde_json::{Value, json};
 
@@ -41,9 +41,8 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Drive
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
@@ -188,11 +187,8 @@ pub fn list(
         }
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
-        EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Delivery => listed_rows::<Delivery>(&store, filters, |_| None)?,
-        EntityKind::StrategicInitiative => {
-            listed_rows::<StrategicInitiative>(&store, filters, |_| None)?
-        }
+        EntityKind::Initiative => listed_rows::<Delivery>(&store, filters, |_| None)?,
         EntityKind::Ticket => listed_rows::<minifactory_model::Ticket>(&store, filters, |_| None)?,
         EntityKind::Product => {
             listed_rows::<minifactory_model::product::Product>(&store, filters, |_| None)?
@@ -260,9 +256,8 @@ pub fn list(
         | EntityKind::Decision
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
@@ -296,9 +291,8 @@ pub fn list(
         | EntityKind::Question
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
@@ -319,9 +313,8 @@ pub fn list(
         | EntityKind::Question
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
@@ -425,8 +418,8 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     );
     links.extend(
         mission
-            .initiative
-            .map(|id| link::<Initiative>(store, "initiative", id)),
+            .delivery
+            .map(|id| link::<Delivery>(store, "delivery", id)),
     );
     // The notes a rule proposed the mission for, by their type (DEC-0050).
     links.extend(mission.links.iter().map(|id| match id {
@@ -441,23 +434,23 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     Ok(links)
 }
 
-/// The missions of `missions` that name the initiative, in their order: what `show` of an
-/// initiative lists, and what the view counts for its progress.
+/// The missions of `missions` that name the delivery, in their order: what `show` of an
+/// delivery lists, and what the view counts for its progress.
 pub(crate) fn missions_of<'a>(
     missions: impl IntoIterator<Item = &'a MissionSnapshot>,
-    initiative: InitiativeId,
+    delivery: DeliveryId,
 ) -> Vec<&'a MissionSnapshot> {
     missions
         .into_iter()
-        .filter(|mission| mission.mission.initiative == Some(initiative))
+        .filter(|mission| mission.mission.delivery == Some(delivery))
         .collect()
 }
 
-/// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), the notes it gathers (DEC-0051), its drives, then
+/// The missions that name an delivery, in identifier order, read from the missions (the
+/// delivery holds no list, DEC-0048), its drives, then
 /// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
-fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
+fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
     let missions = missions_of(&snapshots, snapshot.id)
         .into_iter()
@@ -465,42 +458,28 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             relation: "mission",
             row: Row::of(mission),
         });
-    // Then each drive of scope initiative that names it, in identifier order (DEC-0048).
+    // Then each drive of scope delivery that names it, in identifier order (DEC-0048).
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     let drives = snapshots
         .iter()
-        .filter(|drive| drive.scope == Scope::Initiative && drive.initiative == Some(snapshot.id))
+        .filter(|drive| drive.scope == Scope::Delivery && drive.delivery == Some(snapshot.id))
         .map(|drive| Link {
             relation: "drive",
             row: Row::of(drive),
         })
         .collect::<Vec<_>>();
-    // The notes it gathers, in the order given (DEC-0051), in any status.
-    let mut gathered = Vec::new();
-    for id in &snapshot.links {
-        if let Some(entry) = crate::notes::find(store, *id)? {
-            let (relation, row) = entry.row();
-            gathered.push(Link { relation, row });
-        }
-    }
-    // Then its live notes and open questions, in the order of `notes` (DEC-0048); one it
-    // also gathers is printed once, among the gathered.
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
     let notes = crate::notes::live_at(
         store,
-        minifactory_model::note::NoteScope::Initiative(snapshot.id),
+        minifactory_model::note::NoteScope::Delivery(snapshot.id),
     )?
     .iter()
-    .filter(|entry| !snapshot.links.iter().any(|id| id.to_string() == entry.id))
     .map(|entry| {
         let (relation, row) = entry.row();
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions
-        .chain(gathered)
-        .chain(drives)
-        .chain(notes)
-        .collect())
+    Ok(missions.chain(drives).chain(notes).collect())
 }
 
 /// A session's mission, then each drive of scope `session` that names it, in identifier
@@ -754,9 +733,8 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Question(id) => link::<Question>(store, relation, id),
         EntityId::Note(id) => link::<Note>(store, relation, id),
         EntityId::Trap(id) => link::<Trap>(store, relation, id),
-        EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
         EntityId::Delivery(id) => link::<Delivery>(store, relation, id),
-        EntityId::StrategicInitiative(id) => link::<StrategicInitiative>(store, relation, id),
+        EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
         EntityId::Ticket(id) => link::<minifactory_model::Ticket>(store, relation, id),
         EntityId::Product(id) => link::<minifactory_model::product::Product>(store, relation, id),
         EntityId::Research(id) => {
@@ -853,9 +831,8 @@ pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteVie
         | EntityId::Drive(_)
         | EntityId::Session(_)
         | EntityId::Question(_)
-        | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_)
+        | EntityId::Initiative(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
         | EntityId::Bench(_)
@@ -938,12 +915,9 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             |_, _| None,
         ),
         EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
+        EntityId::Delivery(id) => shown::<Delivery>(store, id, links_of_delivery, |_, _| None),
         EntityId::Initiative(id) => {
-            shown::<Initiative>(store, id, links_of_initiative, |_, _| None)
-        }
-        EntityId::Delivery(id) => shown::<Delivery>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
-        EntityId::StrategicInitiative(id) => {
-            shown::<StrategicInitiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+            shown::<Initiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
         }
         EntityId::Ticket(id) => note_shown::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => shown::<minifactory_model::product::Product>(
@@ -1142,9 +1116,8 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Question(id) => events_of::<Question>(store, id),
         EntityId::Note(id) => events_of::<Note>(store, id),
         EntityId::Trap(id) => events_of::<Trap>(store, id),
-        EntityId::Initiative(id) => events_of::<Initiative>(store, id),
         EntityId::Delivery(id) => events_of::<Delivery>(store, id),
-        EntityId::StrategicInitiative(id) => events_of::<StrategicInitiative>(store, id),
+        EntityId::Initiative(id) => events_of::<Initiative>(store, id),
         EntityId::Ticket(id) => events_of::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => events_of::<minifactory_model::product::Product>(store, id),
         EntityId::Research(id) => events_of::<minifactory_model::research::Research>(store, id),
@@ -1201,14 +1174,10 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<QuestionId>(store, EntityId::Question)?);
     all.extend(ids::<NoteId>(store, EntityId::Note)?);
     all.extend(ids::<TrapId>(store, EntityId::Trap)?);
-    all.extend(ids::<InitiativeId>(store, EntityId::Initiative)?);
-    all.extend(ids::<minifactory_model::DeliveryId>(
+    all.extend(ids::<DeliveryId>(store, EntityId::Delivery)?);
+    all.extend(ids::<minifactory_model::InitiativeId>(
         store,
-        EntityId::Delivery,
-    )?);
-    all.extend(ids::<minifactory_model::StrategicInitiativeId>(
-        store,
-        EntityId::StrategicInitiative,
+        EntityId::Initiative,
     )?);
     all.extend(ids::<minifactory_model::TicketId>(store, EntityId::Ticket)?);
     all.extend(ids::<minifactory_model::ProductId>(

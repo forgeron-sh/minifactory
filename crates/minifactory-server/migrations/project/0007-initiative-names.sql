@@ -1,0 +1,3 @@
+-- No data change. The schema version moves so that a project written before the
+-- initiative rename (INI was the old initiative, SIN the strategic one) is refused
+-- on open instead of read as the wrong kind. No project is kept before release 1.

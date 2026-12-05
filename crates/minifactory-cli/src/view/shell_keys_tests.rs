@@ -46,7 +46,7 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let order = [
         "Home",
         "Inbox",
-        "Initiatives",
+        "Deliveries",
         "Decisions",
         "Knowledge",
         "Product",
@@ -85,7 +85,7 @@ fn keys_1_to_0_open_the_built_pages_and_say_when_a_page_is_not_built_yet() {
     for (c, opens) in [
         ('1', Some(Page::Home)),
         ('2', Some(Page::Inbox)),
-        ('3', Some(Page::Initiatives)),
+        ('3', Some(Page::Deliveries)),
         ('4', None),
         ('5', Some(Page::Product)),
         ('6', None),
@@ -281,7 +281,7 @@ fn walk_read_only(f: &Fixture, walked: &mut Vec<(Record, &'static str, char)>) {
     let mut ids: Vec<String> = snapshot.missions.keys().cloned().collect();
     ids.extend(ledger.decisions.iter().map(|d| d.id.to_string()));
     ids.extend(ledger.questions.iter().map(|q| q.id.to_string()));
-    ids.extend(ledger.initiatives.iter().map(|i| i.id.to_string()));
+    ids.extend(ledger.deliveries.iter().map(|i| i.id.to_string()));
     ids.extend(ledger.notes.iter().map(|n| n.id.clone()));
     for id in &ids {
         let mut app = App::new(read(&f.store, f.now).expect("reads"))

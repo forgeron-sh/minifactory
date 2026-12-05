@@ -7,7 +7,7 @@ use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::plain_note::Note;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
+    Decision, Delivery, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot,
     MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::{StoreError, Stored};
@@ -124,26 +124,14 @@ impl Shown for Decision {
     }
 }
 
-impl Shown for Initiative {
+impl Shown for Delivery {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.status.as_str())
     }
-    /// The goal: an initiative has no other text.
-    fn body(&self) -> Option<&str> {
-        Some(&self.goal)
-    }
-}
-
-impl Shown for minifactory_model::Delivery {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
+    /// The goal: a delivery has no other text.
     fn body(&self) -> Option<&str> {
         Some(&self.goal)
     }
@@ -161,7 +149,7 @@ impl Shown for minifactory_model::Ticket {
     }
 }
 
-impl Shown for minifactory_model::StrategicInitiative {
+impl Shown for minifactory_model::Initiative {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
@@ -247,9 +235,8 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Question => "questions",
         EntityKind::Note => "notes",
         EntityKind::Trap => "traps",
-        EntityKind::Initiative => "initiatives",
         EntityKind::Delivery => "deliveries",
-        EntityKind::StrategicInitiative => "strategic-initiatives",
+        EntityKind::Initiative => "initiatives",
         EntityKind::Ticket => "tickets",
         EntityKind::Product => "products",
         EntityKind::Research => "research",
@@ -526,7 +513,7 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     // says where the question is asked.
     let mission = match question.scope() {
         NoteScope::Mission(mission) => json!(mission.to_string()),
-        NoteScope::Project | NoteScope::Initiative(_) => Value::Null,
+        NoteScope::Project | NoteScope::Delivery(_) => Value::Null,
     };
     fields.insert("mission".to_owned(), mission);
     fields.insert(
@@ -666,9 +653,8 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
