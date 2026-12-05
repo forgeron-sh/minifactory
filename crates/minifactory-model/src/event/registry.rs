@@ -36,6 +36,12 @@ macro_rules! recorded {
 pub const ALERT_FIRED: &str = "dev.minifactory.events.alert.fired.v1";
 pub const ALERT_RESOLVED: &str = "dev.minifactory.events.alert.resolved.v1";
 
+/// The types of the `transcript` and `git` sources (DEC-0090).
+pub const TRANSCRIPT_MESSAGE: &str = "dev.minifactory.transcript.message.v1";
+pub const GIT_COMMIT: &str = "dev.minifactory.git.commit.v1";
+pub const GIT_MERGE: &str = "dev.minifactory.git.merge.v1";
+pub const GIT_REVERT: &str = "dev.minifactory.git.revert.v1";
+
 pub const REGISTRY: &[RegisteredType] = &[
     recorded!("mission"),
     recorded!("milestone"),
@@ -53,6 +59,26 @@ pub const REGISTRY: &[RegisteredType] = &[
     recorded!("initiative"),
     recorded!("delivery"),
     recorded!("strategic_initiative"),
+    RegisteredType {
+        name: TRANSCRIPT_MESSAGE,
+        schema: include_str!("../../schemas/dev.minifactory.transcript.message.v1.json"),
+        content: &["text"],
+    },
+    RegisteredType {
+        name: GIT_COMMIT,
+        schema: include_str!("../../schemas/dev.minifactory.git.commit.v1.json"),
+        content: &["summary"],
+    },
+    RegisteredType {
+        name: GIT_MERGE,
+        schema: include_str!("../../schemas/dev.minifactory.git.merge.v1.json"),
+        content: &["summary"],
+    },
+    RegisteredType {
+        name: GIT_REVERT,
+        schema: include_str!("../../schemas/dev.minifactory.git.revert.v1.json"),
+        content: &["summary"],
+    },
     RegisteredType {
         name: ALERT_FIRED,
         schema: include_str!("../../schemas/dev.minifactory.events.alert.fired.v1.json"),
