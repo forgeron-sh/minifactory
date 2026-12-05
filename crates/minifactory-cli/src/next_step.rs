@@ -177,8 +177,9 @@ mod tests {
         }
     }
 
+    /// The server does the merge, so no session starts.
     #[test]
-    fn a_done_mission_is_the_servers_to_merge_and_no_session_starts() {
+    fn a_done_mission_merges() {
         for round in [0, 2] {
             let stop = stopped(next_step(&snapshot(MissionState::Done, round), None));
             assert_eq!(stop.reason, "the server merges the change");
@@ -306,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn a_done_mission_after_a_review_starts_nothing() {
+    fn a_done_mission_after_a_review_merges() {
         for round in [0, 3] {
             let stop = stopped(next_step(
                 &snapshot(MissionState::Done, round),
