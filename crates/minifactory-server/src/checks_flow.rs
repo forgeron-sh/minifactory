@@ -1,0 +1,314 @@
+//! The server's part of the flow that reads the checks (DEC-0064, DEC-0085): a mission in
+//! `checks` has a change, and the runs of the host's checks at that change's head, and
+//! nowhere else, are recorded on the mission. When every run at the head passed, the
+//! mission moves to `in review`; a pending run waits. A failed run is only recorded here:
+//! the fix round it opens is MIS-0157's.
+//!
+//! The runs reach the server by webhook, or by a poll for a server the host cannot reach
+//! (DEC-0104). Either way the host is asked for the runs at the head, so a notice only
+//! says where to look.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use minifactory_model::{
+    Change, ChangeId, ChangeRuns, CheckRun, EntityId, Group, Head, MissionEvent, MissionId,
+    MissionState, Role, RunState,
+};
+use minifactory_protocol::{
+    Command, Entity, Event, GroupWrite, Kind, Logged, Recorded, TokenKind, Version, Versioned,
+};
+use ring::hmac;
+use serde_json::Value;
+use tokio::task::JoinHandle;
+
+use crate::change_flow::FlowError;
+use crate::code::{CodeBackend, CodeError};
+use crate::project::Project;
+use crate::writer::{Caller, Done, FLOW_TOKEN, Work};
+
+/// What the server needs to read checks, beside the host's own credentials.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChecksSettings {
+    /// The webhook's shared secret. Without one the webhook route answers 404.
+    pub secret: Option<String>,
+    /// How often to read the checks of every change in `checks`, if the host cannot
+    /// reach this server.
+    pub poll: Option<Duration>,
+    /// Per project, the names of the jobs that gate it: none means every job does.
+    pub gates: std::collections::HashMap<String, Vec<String>>,
+}
+
+/// Whether `header` is the host's signature of `body` under `secret`, in constant time.
+pub fn signed(secret: &str, body: &[u8], header: &str) -> bool {
+    let Some(hex) = header.strip_prefix("sha256=") else {
+        return false;
+    };
+    let Some(expected) = unhex(hex) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    hmac::verify(&key, body, &expected).is_ok()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok())
+        .collect()
+}
+
+/// Where a webhook says to look: the changes it names and the head it saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub changes: Vec<u64>,
+    pub head: Option<Head>,
+}
+
+/// Reads a `check_run`, `check_suite` or `pull_request` delivery; any other event, or
+/// one about no change, says nothing.
+pub fn notice(event: &str, body: &[u8]) -> Option<Notice> {
+    let payload: Value = serde_json::from_slice(body).ok()?;
+    let numbers = |value: &Value| -> Vec<u64> {
+        value
+            .get("pull_requests")
+            .and_then(Value::as_array)
+            .map(|pulls| {
+                pulls
+                    .iter()
+                    .filter_map(|pull| pull.get("number").and_then(Value::as_u64))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (changes, head) = match event {
+        "check_run" | "check_suite" => {
+            let subject = payload.get(event)?;
+            (
+                numbers(subject),
+                subject.get("head_sha").and_then(Value::as_str),
+            )
+        }
+        "pull_request" => {
+            let pull = payload.get("pull_request")?;
+            (
+                vec![pull.get("number").and_then(Value::as_u64)?],
+                pull.pointer("/head/sha").and_then(Value::as_str),
+            )
+        }
+        _ => return None,
+    };
+    (!changes.is_empty()).then(|| Notice {
+        changes,
+        head: head.map(|sha| Head(sha.to_owned())),
+    })
+}
+
+/// What a look at one mission's checks came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// The mission is not in `checks`, or has no change.
+    NotWaiting,
+    /// The notice was about a head that is no longer the change's.
+    OtherHead,
+    Pending,
+    Failed,
+    Passed,
+}
+
+fn change_of(history: &[Logged]) -> Option<ChangeId> {
+    // The latest one: a change opened after another is the one the checks belong to.
+    history.iter().rev().find_map(|logged| {
+        if let Recorded::Event(Event::Mission(MissionEvent::ChangeOpened { change, .. })) =
+            &logged.record
+        {
+            Some(change.clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// The last record of `run` at `head`, so an unchanged run is not recorded again.
+fn last_recorded<'a>(history: &'a [Logged], run: &CheckRun) -> Option<&'a CheckRun> {
+    history.iter().rev().find_map(|logged| {
+        if let Recorded::Event(Event::Mission(MissionEvent::ChecksRecorded { run: seen, .. })) =
+            &logged.record
+            && seen.run == run.run
+            && seen.head == run.head
+        {
+            Some(seen)
+        } else {
+            None
+        }
+    })
+}
+
+async fn blocking<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, CodeError> + Send + 'static,
+) -> Result<T, FlowError> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|err| FlowError::Join(err.to_string()))?
+        .map_err(FlowError::Code)
+}
+
+/// Reads the runs at `mission`'s change's head, records those that changed, and moves the
+/// mission to review when they all passed. `seen` is the head a webhook named: runs the
+/// host reports for another head than the change's now are not the change's.
+pub async fn refresh(
+    project: &Project,
+    backend: &Arc<dyn CodeBackend>,
+    repository: &str,
+    gate: &[String],
+    mission: MissionId,
+    seen: Option<&Head>,
+) -> Result<Seen, FlowError> {
+    let id = EntityId::Mission(mission);
+    let Some(Versioned {
+        sequence,
+        entity: Entity::Mission(snapshot),
+    }) = project.entity(id).await?
+    else {
+        return Ok(Seen::NotWaiting);
+    };
+    let history = project.history(id).await?;
+    let (MissionState::Checks, Some(change)) = (snapshot.state, change_of(&history)) else {
+        return Ok(Seen::NotWaiting);
+    };
+    let repository_owned = repository.to_owned();
+    let backend_call = Arc::clone(backend);
+    let ChangeRuns { head, runs } =
+        blocking(move || backend_call.runs(&repository_owned, &change)).await?;
+    if seen.is_some_and(|seen| *seen != head) {
+        return Ok(Seen::OtherHead);
+    }
+    // Checked again here, whatever the backend lists: a run at another head says nothing.
+    let runs: Vec<CheckRun> = runs
+        .into_iter()
+        .filter(|run| run.head == head)
+        .filter_map(|mut run| {
+            if !gate.is_empty() {
+                run.jobs.retain(|job| gate.contains(&job.name));
+            }
+            (!run.jobs.is_empty()).then_some(run)
+        })
+        .collect();
+    let mut changes: Vec<Change> = runs
+        .iter()
+        .filter(|run| last_recorded(&history, run) != Some(*run))
+        .map(|run| {
+            Change::Mission(MissionEvent::ChecksRecorded {
+                mission,
+                run: run.clone(),
+            })
+        })
+        .collect();
+    let seen_state = if runs.iter().any(|run| run.state() == RunState::Failed) {
+        Seen::Failed
+    } else if runs.is_empty() || runs.iter().any(|run| run.state() == RunState::Pending) {
+        Seen::Pending
+    } else {
+        Seen::Passed
+    };
+    if seen_state == Seen::Passed {
+        changes.push(Change::Mission(MissionEvent::ChecksPassed { mission }));
+    }
+    if changes.is_empty() {
+        return Ok(seen_state);
+    }
+    // A flow step is written on its mission's board, as the server speaking for the
+    // coder whose step it follows; the token id says who really wrote.
+    let write = GroupWrite {
+        actor: Role::Coder,
+        mission,
+        changes: Group::new(changes),
+        read: vec![Version { id, sequence }],
+    };
+    match project
+        .write(
+            Caller::new(FLOW_TOKEN, TokenKind::Runner),
+            Work::Command(Command::Group(write)),
+        )
+        .await?
+    {
+        Done::Written(_)
+        | Done::Replayed(_)
+        | Done::Allocated(_)
+        | Done::Saved(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. } => Ok(seen_state),
+    }
+}
+
+/// The missions in `checks` whose change is one of `numbers`, or every one without them.
+async fn waiting(project: &Project, numbers: Option<&[u64]>) -> Result<Vec<MissionId>, FlowError> {
+    let mut found = Vec::new();
+    for versioned in project.entities(Kind::Mission).await? {
+        let Entity::Mission(snapshot) = versioned.entity else {
+            // Any other kind is no mission waiting for checks.
+            continue;
+        };
+        if snapshot.state != MissionState::Checks {
+            continue;
+        }
+        let mission = snapshot.mission.id;
+        if let Some(numbers) = numbers {
+            let history = project.history(EntityId::Mission(mission)).await?;
+            let named = change_of(&history)
+                .is_some_and(|change| numbers.iter().any(|n| n.to_string() == change.as_str()));
+            if !named {
+                continue;
+            }
+        }
+        found.push(mission);
+    }
+    Ok(found)
+}
+
+/// Reads the checks of the missions a notice names, or of every mission in `checks`.
+pub async fn refresh_waiting(
+    project: &Project,
+    backend: &Arc<dyn CodeBackend>,
+    repository: &str,
+    gate: &[String],
+    notice: Option<&Notice>,
+) -> Result<usize, FlowError> {
+    let numbers = notice.map(|notice| notice.changes.as_slice());
+    let head = notice.and_then(|notice| notice.head.as_ref());
+    let missions = waiting(project, numbers).await?;
+    // One mission's failure must not hide the others' checks from this delivery.
+    let mut first_failure = None;
+    for mission in &missions {
+        if let Err(err) = refresh(project, backend, repository, gate, *mission, head).await {
+            first_failure.get_or_insert(err);
+        }
+    }
+    match first_failure {
+        Some(err) => Err(err),
+        None => Ok(missions.len()),
+    }
+}
+
+/// Reads every change's checks at `every` interval. A failure is said once on stderr and
+/// the next tick tries again: a host that is down must not stop the project.
+pub fn poll(
+    project: Arc<Project>,
+    backend: Arc<dyn CodeBackend>,
+    repository: String,
+    gate: Vec<String>,
+    every: Duration,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(every);
+        loop {
+            ticks.tick().await;
+            if let Err(err) = refresh_waiting(&project, &backend, &repository, &gate, None).await {
+                eprintln!("checks: {err}");
+            }
+        }
+    })
+}

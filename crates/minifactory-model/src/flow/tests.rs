@@ -3213,6 +3213,45 @@ fn an_opened_change_puts_the_mission_in_checks_and_passing_checks_in_review() {
 }
 
 #[test]
+fn a_recorded_run_keeps_the_mission_in_checks_and_is_refused_anywhere_else() {
+    use crate::change::{CheckJob, CheckRun, Head, RunState};
+    let id = mission();
+    let run = CheckRun {
+        run: 3,
+        head: Head("abc".to_owned()),
+        jobs: vec![CheckJob {
+            name: "check".to_owned(),
+            state: RunState::Failed,
+        }],
+    };
+    assert_eq!(run.state(), RunState::Failed);
+    let recorded = MissionEvent::ChecksRecorded {
+        mission: id,
+        run: run.clone(),
+    };
+    let mut events = event_path();
+    assert!(
+        snapshot_after(&[events.clone(), vec![recorded.clone()]].concat()).is_err(),
+        "a mission in review has no run to record"
+    );
+    events.push(MissionEvent::ChangeOpened {
+        mission: id,
+        change: change_id(),
+    });
+    events.push(recorded);
+    assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Checks);
+    let empty = CheckRun {
+        jobs: Vec::new(),
+        ..run
+    };
+    assert_eq!(
+        empty.state(),
+        RunState::Pending,
+        "a run with no job has not passed"
+    );
+}
+
+#[test]
 fn a_valid_review_may_go_through_a_human_who_approves() {
     let id = mission();
     let mut events = event_path();

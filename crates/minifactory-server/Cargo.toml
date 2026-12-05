@@ -55,6 +55,8 @@ base64 = "0.22"
 minifactory-events = { path = "../minifactory-events" }
 
 [dev-dependencies]
+# The poll's clock is driven by the test instead of waited for.
+tokio = { version = "1", features = ["test-util"] }
 # Each test works in its own data directory, removed afterwards.
 tempfile.workspace = true
 # A blocking WebSocket client for the sync tests; the CLI will use the same one. MIT or

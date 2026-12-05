@@ -100,6 +100,67 @@ pub struct Checks {
     pub outcome: ChecksOutcome,
 }
 
+/// How one job, or a whole run, stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Pending,
+    Passed,
+    Failed,
+}
+
+impl RunState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            RunState::Pending => "pending",
+            RunState::Passed => "passed",
+            RunState::Failed => "failed",
+        }
+    }
+}
+
+impl fmt::Display for RunState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckJob {
+    pub name: String,
+    pub state: RunState,
+}
+
+/// One run of the host's checks at a head, by the host's number for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckRun {
+    pub run: u64,
+    pub head: Head,
+    pub jobs: Vec<CheckJob>,
+}
+
+impl CheckRun {
+    /// A failed job fails the run even while others run; a run with no job has not
+    /// started, so it cannot pass.
+    pub fn state(&self) -> RunState {
+        if self.jobs.iter().any(|job| job.state == RunState::Failed) {
+            RunState::Failed
+        } else if self.jobs.is_empty() || self.jobs.iter().any(|job| job.state == RunState::Pending)
+        {
+            RunState::Pending
+        } else {
+            RunState::Passed
+        }
+    }
+}
+
+/// The runs at a change's head now. A run at an older head is not among them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeRuns {
+    pub head: Head,
+    pub runs: Vec<CheckRun>,
+}
+
 /// Whether the change merges into its base as it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

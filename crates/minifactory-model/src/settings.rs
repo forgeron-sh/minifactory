@@ -1,0 +1,318 @@
+//! The factory's Settings (DEC-0074): one record shared by everyone on the project,
+//! changed by the human only, whose changes are events. The defaults are what the flow
+//! does without a record.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::entity::ModelName;
+use crate::gate::{Gate, Policy};
+use crate::progress::{MAX_FIX_ROUNDS, Timestamp};
+use crate::role::Role;
+
+/// The roles whose model and effort Settings holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum AgentRole {
+    Author,
+    Coder,
+    Reviewer,
+    Fixer,
+    Product,
+    Bench,
+    Steward,
+    Inspection,
+}
+
+impl AgentRole {
+    pub const ALL: [AgentRole; 8] = [
+        AgentRole::Author,
+        AgentRole::Coder,
+        AgentRole::Reviewer,
+        AgentRole::Fixer,
+        AgentRole::Product,
+        AgentRole::Bench,
+        AgentRole::Steward,
+        AgentRole::Inspection,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            AgentRole::Author => "author",
+            AgentRole::Coder => "coder",
+            AgentRole::Reviewer => "reviewer",
+            AgentRole::Fixer => "fixer",
+            AgentRole::Product => "product",
+            AgentRole::Bench => "bench",
+            AgentRole::Steward => "steward",
+            AgentRole::Inspection => "inspection",
+        }
+    }
+}
+
+impl fmt::Display for AgentRole {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("unknown agent role {0:?}")]
+pub struct AgentRoleError(String);
+
+impl FromStr for AgentRole {
+    type Err = AgentRoleError;
+
+    fn from_str(input: &str) -> Result<Self, AgentRoleError> {
+        AgentRole::ALL
+            .into_iter()
+            .find(|role| role.as_str() == input)
+            .ok_or_else(|| AgentRoleError(input.to_owned()))
+    }
+}
+
+impl TryFrom<String> for AgentRole {
+    type Error = AgentRoleError;
+
+    fn try_from(text: String) -> Result<Self, AgentRoleError> {
+        text.parse()
+    }
+}
+
+impl From<AgentRole> for String {
+    fn from(role: AgentRole) -> Self {
+        role.as_str().to_owned()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMethod {
+    /// Merge commits, which the repository uses.
+    #[default]
+    Merge,
+    Squash,
+    Rebase,
+}
+
+/// What one role runs with. Absent means the machine's own choice (`agent.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AgentSetting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
+}
+
+/// The flow's numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flow {
+    /// Fix rounds before the human (DEC-0021), from 0 to `MAX_FIX_ROUNDS`.
+    pub fix_rounds: u8,
+    pub merge_method: MergeMethod,
+    /// The workflow whose runs gate a merge (DEC-0064); none until the project names one.
+    pub gating_workflow: Option<String>,
+    pub pull_request_label: String,
+    pub sessions_at_once: u16,
+    /// The steward runs every this many missions.
+    pub steward_every: u32,
+    /// The inspection runs every this many missions (DEC-0091).
+    pub inspection_every: u32,
+    /// The monthly budget in cents; none is unlimited.
+    pub monthly_budget: Option<u64>,
+    /// The share of the budget, in percent, at which Cost warns.
+    pub budget_warning: u8,
+    /// Days a transcript is kept (DEC-0090).
+    pub transcript_days: u32,
+}
+
+impl Default for Flow {
+    fn default() -> Self {
+        Self {
+            fix_rounds: MAX_FIX_ROUNDS,
+            merge_method: MergeMethod::default(),
+            gating_workflow: None,
+            pull_request_label: "minifactory".to_owned(),
+            sessions_at_once: 1,
+            steward_every: 10,
+            inspection_every: 50,
+            monthly_budget: None,
+            budget_warning: 80,
+            transcript_days: 90,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub agents: BTreeMap<AgentRole, AgentSetting>,
+    #[serde(default)]
+    pub flow: Flow,
+    #[serde(default)]
+    pub gates: BTreeMap<Gate, Policy>,
+}
+
+/// One thing Settings holds, set to a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum Setting {
+    Model(AgentRole, ModelName),
+    Effort(AgentRole, Effort),
+    FixRounds(u8),
+    MergeMethod(MergeMethod),
+    GatingWorkflow(Option<String>),
+    PullRequestLabel(String),
+    SessionsAtOnce(u16),
+    StewardEvery(u32),
+    InspectionEvery(u32),
+    MonthlyBudget(Option<u64>),
+    BudgetWarning(u8),
+    TranscriptDays(u32),
+    Gate(Gate, Policy),
+}
+
+/// An event on the Settings record: who changed what, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsEvent {
+    Changed {
+        by: Role,
+        at: Timestamp,
+        setting: Setting,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum SettingsRefusal {
+    #[error("{by} cannot change a setting: Settings are the human's (DEC-0074)")]
+    NotHuman { by: Role },
+    #[error("gate {gate} is fixed: it stays `human` whatever is written (DEC-0074)")]
+    FixedGate { gate: Gate },
+    #[error("{field} is out of range: {reason}")]
+    OutOfRange {
+        field: &'static str,
+        reason: &'static str,
+    },
+}
+
+impl Settings {
+    /// The policy of a gate as the flow applies it: a fixed gate is `human` whatever the
+    /// record holds, so a hand-edited record cannot loosen it.
+    pub fn policy(&self, gate: Gate) -> Policy {
+        if gate.is_fixed() {
+            return Policy::Human;
+        }
+        self.gates.get(&gate).copied().unwrap_or(Policy::Human)
+    }
+
+    pub fn agent(&self, role: AgentRole) -> AgentSetting {
+        self.agents.get(&role).cloned().unwrap_or_default()
+    }
+
+    /// The settings after one more event, or why it is refused.
+    pub fn apply(&self, event: &SettingsEvent) -> Result<Settings, SettingsRefusal> {
+        let SettingsEvent::Changed { by, setting, .. } = event;
+        if !by.is_human() {
+            return Err(SettingsRefusal::NotHuman { by: *by });
+        }
+        let mut next = self.clone();
+        match setting {
+            Setting::Model(role, model) => {
+                next.agents.entry(*role).or_default().model = Some(model.clone());
+            }
+            Setting::Effort(role, effort) => {
+                next.agents.entry(*role).or_default().effort = Some(*effort);
+            }
+            Setting::FixRounds(rounds) => {
+                if *rounds > MAX_FIX_ROUNDS {
+                    return Err(SettingsRefusal::OutOfRange {
+                        field: "fix rounds",
+                        reason: "at most the model's last round",
+                    });
+                }
+                next.flow.fix_rounds = *rounds;
+            }
+            Setting::MergeMethod(method) => next.flow.merge_method = *method,
+            Setting::GatingWorkflow(workflow) => {
+                if let Some(workflow) = workflow {
+                    nonblank("gating workflow", workflow)?;
+                }
+                next.flow.gating_workflow.clone_from(workflow);
+            }
+            Setting::PullRequestLabel(label) => {
+                nonblank("pull request label", label)?;
+                next.flow.pull_request_label.clone_from(label);
+            }
+            Setting::SessionsAtOnce(count) => {
+                positive("sessions at once", u64::from(*count))?;
+                next.flow.sessions_at_once = *count;
+            }
+            Setting::StewardEvery(missions) => {
+                positive("steward interval", u64::from(*missions))?;
+                next.flow.steward_every = *missions;
+            }
+            Setting::InspectionEvery(missions) => {
+                positive("inspection interval", u64::from(*missions))?;
+                next.flow.inspection_every = *missions;
+            }
+            Setting::MonthlyBudget(cents) => next.flow.monthly_budget = *cents,
+            Setting::BudgetWarning(percent) => {
+                if !(1..=100).contains(percent) {
+                    return Err(SettingsRefusal::OutOfRange {
+                        field: "budget warning",
+                        reason: "a percent from 1 to 100",
+                    });
+                }
+                next.flow.budget_warning = *percent;
+            }
+            Setting::TranscriptDays(days) => {
+                positive("transcript retention", u64::from(*days))?;
+                next.flow.transcript_days = *days;
+            }
+            Setting::Gate(gate, policy) => {
+                if gate.is_fixed() && *policy != Policy::Human {
+                    return Err(SettingsRefusal::FixedGate { gate: *gate });
+                }
+                next.gates.insert(*gate, *policy);
+            }
+        }
+        Ok(next)
+    }
+}
+
+fn nonblank(field: &'static str, text: &str) -> Result<(), SettingsRefusal> {
+    if text.trim().is_empty() || text.chars().any(char::is_control) {
+        return Err(SettingsRefusal::OutOfRange {
+            field,
+            reason: "a non-empty line of text",
+        });
+    }
+    Ok(())
+}
+
+fn positive(field: &'static str, value: u64) -> Result<(), SettingsRefusal> {
+    if value == 0 {
+        return Err(SettingsRefusal::OutOfRange {
+            field,
+            reason: "at least 1",
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

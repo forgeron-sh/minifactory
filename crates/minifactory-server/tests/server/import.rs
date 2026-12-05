@@ -12,6 +12,9 @@ use minifactory_server::{Caller, Done, Import, Project, Server, Work};
 
 use crate::common::*;
 
+/// The version of a project's schema: the number of its migrations.
+const SCHEMA: u32 = 5;
+
 fn started() -> (tempfile::TempDir, Arc<Project>) {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -28,7 +31,7 @@ fn owner() -> Caller {
 
 fn manifest(events: u64, entities: u64) -> ExportManifest {
     ExportManifest {
-        schema: 4,
+        schema: SCHEMA,
         last_sync_id: 1,
         counters: [("DEC".to_owned(), 1)].into(),
         events,
@@ -161,7 +164,10 @@ async fn an_import_of_another_schema_version_names_both_and_writes_nothing() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("99") && refused.contains('4'), "{refused}");
+    assert!(
+        refused.contains("99") && refused.contains(&SCHEMA.to_string()),
+        "{refused}"
+    );
     // Not importing: a normal write still goes.
     let write = Work::Command(Command::Create(Create {
         actor: HUMAN,

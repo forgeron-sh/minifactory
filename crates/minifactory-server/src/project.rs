@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, Kind,
-    Logged, Recorded, Refusal, SaveInfo, Versioned,
+    Logged, Recorded, Refusal, SaveInfo, SettingsRead, Versioned,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -374,6 +374,25 @@ impl Project {
                     saves,
                 },
                 entities,
+            })
+        })
+        .await
+    }
+
+    /// The factory's Settings: the fold of every change, and how many there are.
+    pub async fn settings(&self) -> Result<SettingsRead, Refusal> {
+        self.read(|connection| {
+            let rows: Vec<String> = connection
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            Ok(SettingsRead {
+                sequence: u64::try_from(rows.len()).unwrap_or(u64::MAX),
+                settings: crate::judge::fold_settings(&rows)?,
             })
         })
         .await
