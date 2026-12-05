@@ -114,7 +114,7 @@ fn the_card_starts_with_a_breadcrumb_the_title_and_a_rule() {
     }
 }
 
-/// A mission with every property set, and its initiative and drive.
+/// A mission with every property set, and its delivery and drive.
 pub(super) fn full_mission(f: &super::tests::Fixture) {
     let human = crate::drive::role_of(crate::actor::Actor::Human);
     let id = f
@@ -124,7 +124,7 @@ pub(super) fn full_mission(f: &super::tests::Fixture) {
     let mut definition = Mission::new(id, "Fully described").with_body("Body.\n");
     definition.difficulty = Some(Difficulty::High);
     definition.model = Some(ModelName::try_from("sonnet".to_owned()).expect("a model"));
-    definition.initiative = Some("INI-0002".parse().expect("id"));
+    definition.delivery = Some("DLV-0002".parse().expect("id"));
     f.store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), human)
         .expect("mission");
@@ -180,7 +180,7 @@ fn a_mission_ticket_has_its_seven_properties_in_order_and_none_where_a_value_is_
         "high",
         "sonnet",
         "round 0",
-        "INI-0002  Active initiative",
+        "DLV-0002  Active delivery",
         &format!("minifactory/{id}"),
         "none",
     ] {
@@ -197,7 +197,7 @@ fn a_mission_ticket_has_its_seven_properties_in_order_and_none_where_a_value_is_
     let app = opened(&f, '4', "MIS-0005");
     let screen = screen_of(&render(&app, 170, 40, false));
     let nones = screen.lines().filter(|row| row.contains("  none")).count();
-    // Difficulty, model, initiative and drive, and the Touches and Decided cards: no lane
+    // Difficulty, model, delivery and drive, and the Touches and Decided cards: no lane
     // since DEC-0085.
     assert_eq!(nones, 6, "{screen}");
 }

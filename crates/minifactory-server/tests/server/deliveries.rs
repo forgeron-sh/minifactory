@@ -1,10 +1,10 @@
-//! MIS-0177: the server judges deliveries and strategic initiatives with the model's
-//! gates: any role writes a draft, only the human moves it on, and an agent records a
-//! reading of a measure.
+//! MIS-0177: the server judges deliveries and initiatives with the model's gates: any
+//! role writes a draft, only the human moves it on, and an agent records a reading of a
+//! measure.
 
 use minifactory_model::{
-    DecisionId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, EntityId, HumanForm, Origin,
-    Role, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, Timestamp,
+    DecisionId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, EntityId, HumanForm,
+    Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Origin, Role, Timestamp,
 };
 use minifactory_protocol::{Definition, Entity, Event};
 use minifactory_server::judge;
@@ -22,8 +22,8 @@ fn dlv() -> DeliveryId {
     DeliveryId::new(1)
 }
 
-fn sin() -> StrategicInitiativeId {
-    StrategicInitiativeId::new(1)
+fn sin() -> InitiativeId {
+    InitiativeId::new(1)
 }
 
 fn delivery() -> Definition {
@@ -32,8 +32,8 @@ fn delivery() -> Definition {
 
 fn initiative() -> Definition {
     let at = Timestamp::from_unix_seconds;
-    Definition::StrategicInitiative(
-        StrategicInitiative::new(sin(), "Title", "Why", "Minutes", 5, (at(1), at(2))).unwrap(),
+    Definition::Initiative(
+        Initiative::new(sin(), "Title", "Why", "Minutes", 5, (at(1), at(2))).unwrap(),
     )
 }
 
@@ -54,18 +54,18 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         .map(Event::Delivery)
         .collect(),
         Definition::Research(_) | Definition::Bench(_) => Vec::new(),
-        Definition::StrategicInitiative(_) => vec![
-            StrategicEvent::Planned {
+        Definition::Initiative(_) => vec![
+            InitiativeEvent::Planned {
                 initiative: sin(),
                 decision,
             },
-            StrategicEvent::Activated { initiative: sin() },
-            StrategicEvent::ReviewRequested { initiative: sin() },
-            StrategicEvent::Achieved { initiative: sin() },
-            StrategicEvent::Dropped { initiative: sin() },
+            InitiativeEvent::Activated { initiative: sin() },
+            InitiativeEvent::ReviewRequested { initiative: sin() },
+            InitiativeEvent::Achieved { initiative: sin() },
+            InitiativeEvent::Dropped { initiative: sin() },
         ]
         .into_iter()
-        .map(Event::StrategicInitiative)
+        .map(Event::Initiative)
         .collect(),
         Definition::Mission(_)
         | Definition::Milestone(_)
@@ -76,7 +76,6 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         | Definition::Question(_)
         | Definition::Note(_)
         | Definition::Trap(_)
-        | Definition::Initiative(_)
         | Definition::Ticket(_)
         | Definition::Product(_)
         | Definition::Architecture(_) => Vec::new(),
@@ -153,7 +152,7 @@ fn a_delivery_goes_through_its_life_cycle_for_the_human() {
 fn an_agent_records_a_reading_of_an_active_initiative_and_the_history_grows() {
     let mut entity = judge::create(&initiative(), HUMAN).unwrap();
     let reading = |value| {
-        Event::StrategicInitiative(StrategicEvent::Measured {
+        Event::Initiative(InitiativeEvent::Measured {
             initiative: sin(),
             value,
             at: Timestamp::from_unix_seconds(1),
@@ -161,20 +160,34 @@ fn an_agent_records_a_reading_of_an_active_initiative_and_the_history_grows() {
     };
     assert!(judge::append(&entity, &reading(9), Role::Coder).is_err());
     for event in [
-        StrategicEvent::Planned {
+        InitiativeEvent::Planned {
             initiative: sin(),
             decision: DecisionId::new(3),
         },
-        StrategicEvent::Activated { initiative: sin() },
+        InitiativeEvent::Activated { initiative: sin() },
     ] {
-        entity = judge::append(&entity, &Event::StrategicInitiative(event), HUMAN).unwrap();
+        entity = judge::append(&entity, &Event::Initiative(event), HUMAN).unwrap();
     }
     entity = judge::append(&entity, &reading(9), Role::Coder).unwrap();
     entity = judge::append(&entity, &reading(7), Role::Steward).unwrap();
-    let Entity::StrategicInitiative(snapshot) = entity else {
+    let Entity::Initiative(snapshot) = entity else {
         panic!("not a strategic initiative");
     };
-    assert_eq!(snapshot.status, StrategicStatus::Active);
+    assert_eq!(snapshot.status, InitiativeStatus::Active);
     assert_eq!(snapshot.current(), Some(7));
     assert_eq!(snapshot.history.len(), 2);
+}
+
+#[test]
+fn a_drive_of_scope_delivery_is_created_and_reads_back_with_its_delivery() {
+    let drive = minifactory_model::Drive::for_delivery(minifactory_model::DriveId::new(1), dlv());
+    let entity = judge::create(&Definition::Drive(drive.clone()), HUMAN).unwrap();
+    let Entity::Drive(read) = entity else {
+        panic!("not a drive");
+    };
+    assert_eq!(read.scope, minifactory_model::Scope::Delivery);
+    assert_eq!(read.delivery, Some(dlv()));
+    assert_eq!(read, drive);
+    let text = serde_json::to_string(&read).unwrap();
+    assert!(text.contains("\"scope\":\"delivery\""), "{text}");
 }

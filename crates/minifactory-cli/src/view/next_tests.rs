@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use minifactory_model::{Declaration, InitiativeEvent, MilestoneEvent, MissionId, SessionId};
+use minifactory_model::{Declaration, MilestoneEvent, MissionId, SessionId};
 use minifactory_store::Record;
 
 use crossterm::event::KeyCode;
@@ -21,11 +21,11 @@ use crate::actor::Actor;
 /// `acting()` and one record of each kind of the next set that it lacks:
 ///
 /// In the set: MIS-0005 draft, MIS-0007 problem, MIS-0003 held with a recorded `next` that
-/// is not the release command, DEC-0001 proposed, INI-0001 draft, QST-0001 blocking,
-/// QST-0002 not blocking, MIS-0009 an orphan.
+/// is not the release command, DEC-0001 proposed, QST-0001 blocking, QST-0002 not
+/// blocking, MIS-0009 an orphan.
 ///
 /// Outside it: MIS-0006 ready, MIS-0001 running with a session (not an orphan), MIS-0004
-/// done, DEC-0002 accepted, INI-0002 active, QST-0003 answered,
+/// done, DEC-0002 accepted, DLV-0001 draft, DLV-0002 active, QST-0003 answered,
 /// SES-0001, a session.
 pub(super) fn next_set() -> Fixture {
     let f = acting();
@@ -40,22 +40,14 @@ pub(super) fn next_set() -> Fixture {
         ],
     );
     assert_eq!(orphan, MissionId::new(9));
-    f.initiative("Draft goal", vec![]);
-    let active = f.initiative("Active goal", vec![]);
+    f.delivery("Draft goal", vec![]);
+    f.delivery(
+        "Active goal",
+        vec![minifactory_model::DeliveryEvent::Activated {
+            delivery: minifactory_model::DeliveryId::new(2),
+        }],
+    );
     let human = crate::drive::role_of(Actor::Human);
-    f.store
-        .append::<minifactory_model::Initiative>(
-            active,
-            f.store
-                .read::<minifactory_model::Initiative>(active)
-                .expect("reads")
-                .expect("exists")
-                .head
-                .into(),
-            &Record::Event(InitiativeEvent::Activated { initiative: active }),
-            human,
-        )
-        .expect("activated");
     let session = SessionId::new(1);
     f.ask_free(MissionId::new(1), session, "Later?");
     f.ask_free(MissionId::new(1), session, "Answered later?");
@@ -92,11 +84,11 @@ fn status_next(f: &Fixture) -> BTreeMap<String, String> {
     by_id
 }
 
-const IN_THE_SET: [&str; 8] = [
-    "MIS-0005", "MIS-0007", "MIS-0003", "DEC-0001", "INI-0001", "QST-0001", "QST-0002", "MIS-0009",
+const IN_THE_SET: [&str; 7] = [
+    "MIS-0005", "MIS-0007", "MIS-0003", "DEC-0001", "QST-0001", "QST-0002", "MIS-0009",
 ];
-const OUTSIDE: [&str; 7] = [
-    "MIS-0006", "MIS-0001", "MIS-0004", "DEC-0002", "INI-0002", "QST-0003", "SES-0001",
+const OUTSIDE: [&str; 8] = [
+    "MIS-0006", "MIS-0001", "MIS-0004", "DEC-0002", "DLV-0001", "DLV-0002", "QST-0003", "SES-0001",
 ];
 
 #[test]
@@ -260,14 +252,9 @@ fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected
 fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() {
     let f = next_set();
     let said = status_next(&f);
-    // Missions as a list, Decisions and Initiatives. The questions and notes have no list
+    // Missions as a list, Decisions and Deliveries. The questions and notes have no list
     // since DEC-0076: on the Inbox every row shows its command.
-    let cases = [
-        ('4', "MIS-0005"),
-        ('4', "MIS-0003"),
-        ('8', "DEC-0001"),
-        ('3', "INI-0001"),
-    ];
+    let cases = [('4', "MIS-0005"), ('4', "MIS-0003"), ('8', "DEC-0001")];
     for (digit, id) in cases {
         let mut app = app_of(&f);
         if digit == '4' {
@@ -285,7 +272,7 @@ fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() 
         assert!(shown[0].contains(id), "{id}: {}", shown[0]);
     }
     // Outside the set: an arrow nowhere.
-    for (digit, id) in [('4', "MIS-0006"), ('8', "DEC-0002"), ('3', "INI-0002")] {
+    for (digit, id) in [('4', "MIS-0006"), ('8', "DEC-0002"), ('3', "DLV-0002")] {
         let mut app = app_of(&f);
         if digit == '4' {
             press_all(&mut app, shell_keys("4t"));
@@ -341,7 +328,6 @@ fn the_ticket_of_each_record_in_the_next_set_ends_its_properties_with_the_comman
         ('2', "MIS-0009"),
         ('2', "DEC-0001"),
         ('2', "QST-0001"),
-        ('2', "INI-0001"),
     ] {
         let mut app = app_of(&f);
         select(&mut app, digit, id);

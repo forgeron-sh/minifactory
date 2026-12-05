@@ -10,14 +10,14 @@ use super::model::{Snapshot, read};
 use super::pages::{missions, sessions};
 use super::tests::Fixture;
 use super::views::{
-    Field, Filter, View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives,
+    Field, Filter, View, ViewPage, defaults, filter_decisions, filter_deliveries, filter_drives,
     filter_missions, filter_sessions,
 };
-use crate::view::ledger::{decisions, drives, initiatives};
+use crate::view::ledger::{decisions, deliveries, drives};
 
 /// DEC-0061's second table: the default views of each page, in order.
 const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
-    (ViewPage::Initiatives, &["All", "Active", "Planned", "Done"]),
+    (ViewPage::Deliveries, &["All", "Active", "Planned", "Done"]),
     (
         ViewPage::Missions,
         &["All", "Active", "Backlog", "Needs you", "Done"],
@@ -104,7 +104,7 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
     type Fields = &'static [(&'static str, &'static [&'static str])];
     let table: [(ViewPage, Fields); 5] = [
         (
-            ViewPage::Initiatives,
+            ViewPage::Deliveries,
             &[("state", &["draft", "active", "done", "abandoned"])],
         ),
         (
@@ -136,7 +136,7 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
         (
             ViewPage::Drives,
             &[
-                ("scope", &["project", "initiative", "mission", "session"]),
+                ("scope", &["project", "delivery", "mission", "session"]),
                 ("state", &["active", "cleaned"]),
             ],
         ),
@@ -293,7 +293,7 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
     let (f, snapshot) = world();
     let kept = |ids: Vec<String>| -> BTreeSet<String> { ids.into_iter().collect() };
 
-    let rows = || initiatives(&snapshot);
+    let rows = || deliveries(&snapshot);
     let by_status = |status: &str| -> BTreeSet<String> {
         rows()
             .into_iter()
@@ -302,9 +302,9 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
             .collect()
     };
     for (name, status) in [("Active", "active"), ("Planned", "draft"), ("Done", "done")] {
-        let view = view_of(ViewPage::Initiatives, name);
+        let view = view_of(ViewPage::Deliveries, name);
         let found = kept(
-            filter_initiatives(rows(), &view)
+            filter_deliveries(rows(), &view)
                 .into_iter()
                 .map(|r| r.id)
                 .collect(),
@@ -312,8 +312,8 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
         assert_eq!(found, by_status(status), "{name}");
         assert_eq!(found.len(), 1, "{name}");
     }
-    let all = view_of(ViewPage::Initiatives, "All");
-    assert_eq!(filter_initiatives(rows(), &all).len(), rows().len());
+    let all = view_of(ViewPage::Deliveries, "All");
+    assert_eq!(filter_deliveries(rows(), &all).len(), rows().len());
 
     let drive_rows = || drives(&snapshot, f.now);
     let view = |name: &str| view_of(ViewPage::Drives, name);

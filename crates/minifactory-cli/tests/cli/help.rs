@@ -29,20 +29,8 @@ fn the_help_lists_work_then_read_in_their_order() {
     assert_eq!(
         under(&run.stdout, "Work"),
         [
-            "init",
-            "project",
-            "login",
-            "machine",
-            "decision",
-            "initiative",
-            "research",
-            "mission",
-            "run",
-            "replay",
-            "answer",
-            "settings",
-            "note",
-            "bench",
+            "init", "project", "login", "machine", "decision", "research", "mission", "run",
+            "replay", "answer", "settings", "note", "bench",
         ]
     );
     assert_eq!(

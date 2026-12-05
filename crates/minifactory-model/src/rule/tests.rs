@@ -166,7 +166,7 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
     let rule = ok(&[
         ("types", "[\"defect\"]"),
         ("status", "[\"open\", \"done\"]"),
-        ("scope", "[\"project\", \"initiative\", \"mission\"]"),
+        ("scope", "[\"project\", \"delivery\", \"mission\"]"),
         ("severity", "[\"critical\", \"high\"]"),
         ("effort", "[\"XS\"]"),
         ("evidence", "[\"reproduced\", \"read only\"]"),
@@ -184,11 +184,7 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
     assert_eq!(rule.status, ["open", "done"]);
     assert_eq!(
         rule.scope,
-        [
-            ScopeKind::Project,
-            ScopeKind::Initiative,
-            ScopeKind::Mission
-        ]
+        [ScopeKind::Project, ScopeKind::Delivery, ScopeKind::Mission]
     );
     assert_eq!(rule.severity, [Severity::Critical, Severity::High]);
     assert_eq!(rule.effort, [Effort::Xs]);
@@ -1205,13 +1201,13 @@ fn a_note_of_an_unlisted_status_is_not_counted() {
 #[test]
 fn a_note_of_an_unlisted_scope_kind_is_not_counted() {
     let mut r = rule();
-    r.scope = vec![ScopeKind::Project, ScopeKind::Initiative];
+    r.scope = vec![ScopeKind::Project, ScopeKind::Delivery];
     let mut mission = note(2);
     mission.scope = scope_of(1);
-    let mut initiative = note(3);
-    initiative.scope = NoteScope::Initiative(crate::id::InitiativeId::new(1));
+    let mut delivery = note(3);
+    delivery.scope = NoteScope::Delivery(crate::id::DeliveryId::new(1));
     assert_eq!(
-        counted(r, &facts(vec![note(1), mission, initiative])),
+        counted(r, &facts(vec![note(1), mission, delivery])),
         debts(&[1, 3])
     );
 }
@@ -1776,7 +1772,7 @@ fn a_proposal_builds_a_mission_with_the_rules_fields_and_the_notes_as_links() {
     assert_eq!(mission.rule, Some(name("r")));
     assert_eq!(mission.links, debts(&[1, 2]));
     assert_eq!(mission.milestones, milestones);
-    assert_eq!((mission.drive, mission.initiative), (None, None));
+    assert_eq!((mission.drive, mission.delivery), (None, None));
     assert!(mission.decided.is_empty() && mission.drives.is_empty());
 }
 
