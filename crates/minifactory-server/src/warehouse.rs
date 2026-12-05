@@ -23,6 +23,7 @@ use minifactory_protocol::EventsAck;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::alerts::{AlertRun, Alerts};
 use crate::error::ServerError;
 
 pub(crate) const DIR: &str = "warehouse";
@@ -45,6 +46,7 @@ pub struct Warehouse {
     // of the project's warehouse, apart from the state's writer: telemetry never delays a
     // mission's write.
     inner: std::sync::Arc<Mutex<Inner>>,
+    alerts: std::sync::Arc<Alerts>,
 }
 
 struct Inner {
@@ -75,13 +77,31 @@ impl Warehouse {
         let raw = files.raw();
         std::fs::create_dir_all(&raw).map_err(ServerError::io(&raw))?;
         let writer = Writer::for_process(&files, WRITER)?;
+        let alerts = std::sync::Arc::new(Alerts::new(project, files.clone()));
         Ok(Self {
             files,
+            alerts,
             inner: std::sync::Arc::new(Mutex::new(Inner {
                 writer,
                 known: None,
             })),
         })
+    }
+
+    /// Evaluates the project's alert rules now, and says what it did (MIS-0259).
+    pub fn evaluate_alerts(&self, now_ms: i64) -> Result<AlertRun, ServerError> {
+        self.alerts.run(now_ms)
+    }
+
+    /// Evaluates the alert rules on a thread of its own, so that the batch just appended
+    /// does not wait for them.
+    pub fn evaluate_later(&self, now_ms: i64) {
+        self.alerts.run_later(now_ms);
+    }
+
+    /// Waits until no evaluation runs, up to `limit`, and says whether none does.
+    pub fn wait_for_alerts(&self, limit: Duration) -> bool {
+        self.alerts.wait(limit)
     }
 
     pub fn files(&self) -> &Files {

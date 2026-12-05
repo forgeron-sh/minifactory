@@ -108,6 +108,17 @@ fn every_registered_type_has_a_schema_and_a_version() {
 }
 
 #[test]
+fn the_checks_run_and_job_types_are_registered() {
+    for name in [registry::CHECKS_RUN, registry::CHECKS_JOB] {
+        assert!(registered(name).is_some(), "{name}");
+    }
+    let mut value = valid();
+    value["source"] = json!("minifactory://server/host");
+    value["type"] = json!(registry::CHECKS_RUN);
+    assert_eq!(parse(value).validate(), Ok(()));
+}
+
+#[test]
 fn every_entity_kind_has_its_recorded_type() {
     for kind in EntityKind::ALL {
         assert!(

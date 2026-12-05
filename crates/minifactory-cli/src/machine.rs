@@ -5,10 +5,13 @@
 //! The file sits beside `agent.toml` in the user's configuration directory (DEC-0013),
 //! never in a repository, and holds no secret.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
 use anyhow::Result;
+use minifactory_model::usage::Billing;
+use minifactory_model::{Catalog, ModelResolution};
 use serde::Serialize;
 use serde_json::json;
 use toml::{Table, Value};
@@ -73,6 +76,37 @@ pub enum PoolKind {
     Local,
 }
 
+/// What a pool's sessions run in (DEC-0111). A `cloud` pool would be isolated by nature and
+/// takes none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Isolation {
+    Worktree,
+    Container,
+}
+
+impl Isolation {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Worktree => "worktree",
+            Self::Container => "container",
+        }
+    }
+}
+
+/// One way of being allowed to use a provider (DEC-0111). It holds no secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Account {
+    pub name: String,
+    pub provider: String,
+    pub billing: Billing,
+    /// Sessions at once the account tolerates across all its pools; none when unlimited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slots: Option<u32>,
+    /// Made up for a pool that names none, because the file declares no account.
+    pub implicit: bool,
+}
+
 /// A project of the machine, with the weight of its queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MachineProject {
@@ -90,9 +124,14 @@ pub struct Pool {
     pub kind: PoolKind,
     /// A name of `agent.toml`.
     pub agent: String,
+    /// A name of `accounts`.
+    pub account: String,
     pub models: Vec<String>,
     pub slots: u32,
+    pub isolation: Isolation,
     pub builds: bool,
+    /// Free words a job may require; the factory does not interpret them.
+    pub tags: Vec<String>,
 }
 
 /// What `machine.toml` holds.
@@ -101,6 +140,8 @@ pub struct Machine {
     pub name: String,
     #[serde(rename = "project")]
     pub projects: Vec<MachineProject>,
+    #[serde(rename = "account")]
+    pub accounts: Vec<Account>,
     #[serde(rename = "pool")]
     pub pools: Vec<Pool>,
 }
@@ -183,12 +224,28 @@ fn kind(table: &Table, path: &str) -> Result<PoolKind, Issue> {
     }
 }
 
-fn pool(table: &Table, index: usize, agents: &[&str]) -> Result<Pool, Issue> {
+fn pool(
+    table: &Table,
+    index: usize,
+    agents: &[&str],
+    accounts: &[Account],
+    declared: bool,
+) -> Result<Pool, Issue> {
     let path = format!("pool[{index}].");
     only_known(
         table,
         &path,
-        &["name", "kind", "agent", "models", "slots", "builds"],
+        &[
+            "name",
+            "kind",
+            "agent",
+            "account",
+            "models",
+            "slots",
+            "isolation",
+            "builds",
+            "tags",
+        ],
     )?;
     let name = text(table, &path, "name")?;
     let kind = kind(table, &path)?;
@@ -220,14 +277,99 @@ fn pool(table: &Table, index: usize, agents: &[&str]) -> Result<Pool, Issue> {
         Some(Value::Boolean(flag)) => *flag,
         Some(other) => return Err(Issue::key(format!("{path}builds"), other, "true or false")),
     };
+    let account = match (table.get("account"), declared) {
+        (None, false) => name.clone(),
+        (None, true) => {
+            return Err(Issue::missing(
+                format!("{path}account"),
+                format!("one of the accounts declared: {}", account_names(accounts)),
+            ));
+        }
+        (Some(Value::String(named)), true) if accounts.iter().any(|a| &a.name == named) => {
+            named.clone()
+        }
+        (Some(other), _) => {
+            let expected = if declared {
+                format!("one of the accounts declared: {}", account_names(accounts))
+            } else {
+                "an account declared by [[account]], and the file declares none".to_owned()
+            };
+            return Err(Issue::key(format!("{path}account"), other, expected));
+        }
+    };
+    let isolation = match table.get("isolation") {
+        None => Isolation::Worktree,
+        Some(Value::String(word)) if word == "worktree" => Isolation::Worktree,
+        Some(Value::String(word)) if word == "container" => Isolation::Container,
+        Some(other) => {
+            return Err(Issue::key(
+                format!("{path}isolation"),
+                other,
+                "worktree or container",
+            ));
+        }
+    };
+    let tags = names_of(table, "tags", &path)?.unwrap_or_default();
     Ok(Pool {
         name,
         kind,
         agent,
+        account,
         models,
         slots,
+        isolation,
         builds,
+        tags,
     })
+}
+
+fn account_names(accounts: &[Account]) -> String {
+    accounts
+        .iter()
+        .map(|account| account.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn account(table: &Table, index: usize) -> Result<Account, Issue> {
+    let path = format!("account[{index}].");
+    only_known(table, &path, &["name", "provider", "billing", "slots"])?;
+    let name = text(table, &path, "name")?;
+    let provider = text(table, &path, "provider")?;
+    let billing = match table.get("billing") {
+        None => return Err(Issue::missing(format!("{path}billing"), billing_form())),
+        Some(Value::String(word)) if word == "subscription" => Billing::Subscription,
+        Some(Value::String(word)) if word == "metered" => Billing::Metered,
+        Some(other) => return Err(Issue::key(format!("{path}billing"), other, billing_form())),
+    };
+    let slots = match table.get("slots") {
+        None => None,
+        Some(other) => match other {
+            Value::Integer(count) if (1..=MAX_SLOTS).contains(count) => Some(
+                u32::try_from(*count)
+                    .map_err(|_| Issue::key(format!("{path}slots"), other, slots_form()))?,
+            ),
+            _ => return Err(Issue::key(format!("{path}slots"), other, slots_form())),
+        },
+    };
+    Ok(Account {
+        name,
+        provider,
+        billing,
+        slots,
+        implicit: false,
+    })
+}
+
+fn billing_form() -> &'static str {
+    "subscription or metered"
+}
+
+const fn billing_word(billing: Billing) -> &'static str {
+    match billing {
+        Billing::Subscription => "subscription",
+        Billing::Metered => "metered",
+    }
 }
 
 fn slots_form() -> String {
@@ -289,12 +431,30 @@ impl Machine {
         let table: Table = text
             .parse()
             .map_err(|err: toml::de::Error| Issue::Toml(one_line(err.message())))?;
-        only_known(&table, "", &["name", "project", "pool"])?;
+        only_known(&table, "", &["name", "project", "account", "pool"])?;
         let name = self::text(&table, "", "name")?;
-        let pools = list_of_tables(&table, "pool", "pool")?
+        let mut accounts = match table.get("account") {
+            None => Vec::new(),
+            Some(_) => list_of_tables(&table, "account", "account")?
+                .into_iter()
+                .enumerate()
+                .map(|(index, body)| account(body, index))
+                .collect::<Result<Vec<_>, _>>()?,
+        };
+        for (index, account) in accounts.iter().enumerate() {
+            if accounts.iter().take(index).any(|o| o.name == account.name) {
+                return Err(Issue::key(
+                    format!("account[{index}].name"),
+                    &Value::String(account.name.clone()),
+                    "a name no other account has",
+                ));
+            }
+        }
+        let declared = !accounts.is_empty();
+        let mut pools = list_of_tables(&table, "pool", "pool")?
             .into_iter()
             .enumerate()
-            .map(|(index, body)| pool(body, index, agents))
+            .map(|(index, body)| pool(body, index, agents, &accounts, declared))
             .collect::<Result<Vec<_>, _>>()?;
         for (index, pool) in pools.iter().enumerate() {
             let earlier = pools.iter().take(index);
@@ -306,6 +466,19 @@ impl Machine {
                 ));
             }
         }
+        if !declared {
+            // A subscription is never guessed, so each pool pays as metered use.
+            accounts = pools
+                .iter_mut()
+                .map(|pool| Account {
+                    name: pool.name.clone(),
+                    provider: "unknown".to_owned(),
+                    billing: Billing::Metered,
+                    slots: None,
+                    implicit: true,
+                })
+                .collect();
+        }
         let projects = list_of_tables(&table, "project", "project")?
             .into_iter()
             .enumerate()
@@ -314,6 +487,7 @@ impl Machine {
         Ok(Self {
             name,
             projects,
+            accounts,
             pools,
         })
     }
@@ -336,22 +510,47 @@ impl Machine {
                 out.push_str(&format!("pools = {}\n", list(pools)));
             }
         }
+        for account in self.accounts.iter().filter(|account| !account.implicit) {
+            out.push_str(&format!(
+                "\n[[account]]\nname = {}\nprovider = {}\nbilling = \"{}\"\n",
+                quoted(&account.name),
+                quoted(&account.provider),
+                billing_word(account.billing)
+            ));
+            if let Some(slots) = account.slots {
+                out.push_str(&format!("slots = {slots}\n"));
+            }
+        }
+        let declared = self.accounts.iter().any(|account| !account.implicit);
         for pool in &self.pools {
             let PoolKind::Local = pool.kind;
             out.push_str(&format!(
-                "\n[[pool]]\nname = {}\nkind = \"local\"\nagent = {}\nmodels = {}\nslots = {}\nbuilds = {}\n",
+                "\n[[pool]]\nname = {}\nkind = \"local\"\nagent = {}\n",
                 quoted(&pool.name),
                 quoted(&pool.agent),
+            ));
+            if declared {
+                out.push_str(&format!("account = {}\n", quoted(&pool.account)));
+            }
+            out.push_str(&format!(
+                "models = {}\nslots = {}\nisolation = \"{}\"\nbuilds = {}\n",
                 list(&pool.models),
                 pool.slots,
+                pool.isolation.word(),
                 pool.builds
             ));
+            if !pool.tags.is_empty() {
+                out.push_str(&format!("tags = {}\n", list(&pool.tags)));
+            }
         }
         out
     }
 
-    /// What `machine show` prints, one line for each project and pool.
-    pub fn show_lines(&self) -> Vec<String> {
+    /// What `machine show` prints, one line for each project, account and pool, then a
+    /// warning for each model the catalog does not know. `used` is the sessions running on
+    /// each account, by name: a machine file alone cannot tell, so callers without a runner
+    /// pass none.
+    pub fn show_lines(&self, catalog: &Catalog, used: &BTreeMap<String, u32>) -> Vec<String> {
         let mut lines = vec![format!("machine {}", self.name)];
         for project in &self.projects {
             let pools = project
@@ -363,16 +562,53 @@ impl Machine {
                 project.url, project.priority
             ));
         }
+        if self.accounts.iter().all(|account| account.implicit) {
+            lines.push(
+                "no [[account]] declared: each pool has an account of its own, metered".to_owned(),
+            );
+        }
+        for account in &self.accounts {
+            let running = used.get(&account.name).copied().unwrap_or(0);
+            let limit = account.slots.map_or_else(
+                || "no slot limit".to_owned(),
+                |slots| {
+                    format!(
+                        "{slots} slots, {running} used, {} free",
+                        slots.saturating_sub(running)
+                    )
+                },
+            );
+            lines.push(format!(
+                "account {} {}, {}, {limit}",
+                account.name,
+                account.provider,
+                billing_word(account.billing)
+            ));
+        }
         for pool in &self.pools {
             let PoolKind::Local = pool.kind;
             let builds = if pool.builds { ", builds" } else { "" };
+            let tags = if pool.tags.is_empty() {
+                String::new()
+            } else {
+                format!(", tags {}", pool.tags.join(", "))
+            };
             lines.push(format!(
-                "pool {} local, agent {}, models {}, {} slots{builds}",
+                "pool {} local, agent {}, account {}, models {}, {} slots, isolation {}{builds}{tags}",
                 pool.name,
                 pool.agent,
+                pool.account,
                 pool.models.join(", "),
-                pool.slots
+                pool.slots,
+                pool.isolation.word()
             ));
+        }
+        for pool in &self.pools {
+            for model in &pool.models {
+                if let ModelResolution::Unknown { warning } = catalog.resolve(model) {
+                    lines.push(format!("warning pool {}: {warning}", pool.name));
+                }
+            }
         }
         lines
     }
@@ -441,6 +677,26 @@ pub fn ask(
             file.push_str(&format!("pools = {}\n", names(&pools)));
         }
     }
+    let mut accounts = false;
+    loop {
+        let name = answer(input, out, "account name (empty to finish)")?;
+        if name.is_empty() {
+            break;
+        }
+        accounts = true;
+        let provider = answer(input, out, "provider")?;
+        let billing = answer(input, out, "billing (subscription or metered)")?;
+        let slots = answer(input, out, "slots across its pools (empty for no limit)")?;
+        file.push_str(&format!(
+            "\n[[account]]\nname = {}\nprovider = {}\nbilling = {}\n",
+            quoted(&name),
+            quoted(&provider),
+            quoted(&billing)
+        ));
+        if !slots.is_empty() {
+            file.push_str(&format!("slots = {}\n", number("account slots", &slots)?));
+        }
+    }
     loop {
         let name = answer(input, out, "pool name (empty to finish)")?;
         if name.is_empty() {
@@ -451,6 +707,17 @@ pub fn ask(
         let models = answer(input, out, "models, comma separated")?;
         let slots = number("slots", &answer(input, out, "slots")?)?;
         let builds = answer(input, out, "builds the project (y/n)")?;
+        let account = if accounts {
+            answer(input, out, "account")?
+        } else {
+            String::new()
+        };
+        let isolation = answer(
+            input,
+            out,
+            "isolation (worktree or container, empty for worktree)",
+        )?;
+        let tags = answer(input, out, "tags, comma separated (empty for none)")?;
         file.push_str(&format!(
             "\n[[pool]]\nname = {}\nkind = {}\nagent = {}\nmodels = {}\nslots = {slots}\nbuilds = {}\n",
             quoted(&name),
@@ -459,6 +726,15 @@ pub fn ask(
             names(&models),
             builds.eq_ignore_ascii_case("y") || builds.eq_ignore_ascii_case("yes"),
         ));
+        if accounts {
+            file.push_str(&format!("account = {}\n", quoted(&account)));
+        }
+        if !isolation.is_empty() {
+            file.push_str(&format!("isolation = {}\n", quoted(&isolation)));
+        }
+        if !tags.is_empty() {
+            file.push_str(&format!("tags = {}\n", names(&tags)));
+        }
     }
     Machine::parse(&file, agents)
 }
@@ -513,8 +789,9 @@ pub fn show() -> Result<Output> {
     let machine = Machine::parse(&text, &agents).map_err(|issue| {
         Failure::new(&what, issue, Some(format!("fix it in {}", path.display())))
     })?;
+    let catalog = Catalog::bundled().map_err(|err| Failure::new(&what, err, None))?;
     Ok(Output::new(
-        machine.show_lines(),
+        machine.show_lines(&catalog, &BTreeMap::new()),
         json!({ "machine": machine }),
     ))
 }
