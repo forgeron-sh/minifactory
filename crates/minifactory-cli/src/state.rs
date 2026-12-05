@@ -24,7 +24,7 @@ use crate::client::{Client, ClientError, Outcome, Sync};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
 pub use minifactory_store::{
-    MissionWorktree, Prepared, PreparedMerge, Removal, StoreError, fit_folder,
+    MissionWorktree, Removal, StoreError, fit_folder,
 };
 
 impl From<ClientError> for StoreError {
