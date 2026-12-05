@@ -4,6 +4,7 @@
 mod actor;
 mod agents;
 mod check;
+mod checkpoints;
 mod checks;
 mod cli;
 mod decision;

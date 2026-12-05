@@ -91,6 +91,22 @@ impl Output {
         }
     }
 
+    /// Adds the checkpoints of `rules check` after what it already says, as lines and as
+    /// a `checkpoints` key of the JSON value. With none, the output is unchanged.
+    pub fn add_checkpoints(&mut self, found: Vec<(String, Value)>) {
+        if found.is_empty() {
+            return;
+        }
+        let mut values = Vec::new();
+        for (line, value) in found {
+            self.text.push(line);
+            values.push(value);
+        }
+        if let Value::Object(map) = &mut self.json {
+            map.insert("checkpoints".to_owned(), Value::Array(values));
+        }
+    }
+
     /// Adds a line to the plain form and one to the human form, which must already exist.
     pub fn push_both(&mut self, plain: String, human: String) {
         self.text.push(plain);
