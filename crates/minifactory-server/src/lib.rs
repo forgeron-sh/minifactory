@@ -8,8 +8,10 @@ pub mod blobs;
 mod db;
 pub mod error;
 pub mod project;
+pub mod server;
 pub mod writer;
 
 pub use error::ServerError;
 pub use project::Project;
+pub use server::{Server, Token};
 pub use writer::{Caller, Done, Work};
