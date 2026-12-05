@@ -24,4 +24,4 @@ The mission has the client return a `Store` beside the code `Store` from `init::
 
 ## Dependencies
 
-Each with its reason in `Cargo.toml`: ureq (the client's blocking HTTP, with rustls for https), thiserror (the client's typed errors), minifactory-protocol (the contract), and for tests minifactory-server and tokio (the server started in the test process).
+Each with its reason in `Cargo.toml`: ureq and rustls (the client's blocking HTTP, https on the ring provider, since aws-lc-rs needs a C toolchain the Windows check lacks), thiserror (the client's typed errors), minifactory-protocol (the contract), and for tests minifactory-server and tokio (the server started in the test process).

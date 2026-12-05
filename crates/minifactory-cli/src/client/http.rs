@@ -22,8 +22,21 @@ pub struct Http {
     authorization: String,
 }
 
+/// Makes ring the process's TLS provider. Another part of the process may have installed
+/// it first, which is as good.
+#[expect(
+    deprecated,
+    reason = "ring builds without a C toolchain and keeps the licence set of deny.toml; the client needs no post-quantum key exchange yet"
+)]
+fn install_ring() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
+}
+
 impl Http {
     pub fn new(url: &str, token: &str) -> Result<Self, ClientError> {
+        install_ring();
         let url = url.trim_end_matches('/').to_owned();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err(ClientError::bad(format!(

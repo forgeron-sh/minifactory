@@ -31,7 +31,12 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The client's HTTP (DEC-0108): blocking, with rustls for https servers. MIT or Apache-2.0.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Without its default provider, aws-lc-rs, which needs a C toolchain the Windows check
+# does not have: the ring provider below is installed instead, as the server does.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# The TLS provider of the client: ring builds without cmake. ISC and Apache-2.0 for ring,
+# MIT or Apache-2.0 for rustls.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The client's typed errors, as the code rules ask of libraries.
 thiserror.workspace = true
 # Reads the plan `mission new --from` takes: TOML, as the missions of this repository are.
