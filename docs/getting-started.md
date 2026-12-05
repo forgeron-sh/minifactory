@@ -349,3 +349,7 @@ A Minifactory server serves MCP at `/p/<slug>/mcp`, one tool per command and que
 ```
 claude mcp add --transport http minifactory https://<server>/p/<slug>/mcp --header "Authorization: Bearer <token>"
 ```
+
+## Setting up a machine
+
+`minifactory machine setup` asks for the machine's name, the projects it serves with a priority from 1 to 100 each, and its pools of runners, then writes `machine.toml` beside `agent.toml` in the configuration directory. `minifactory machine show` prints the file after checking it. A pool names an agent of `agent.toml`, written as the top-level keys (the agent `default`) or as `[agents.<name>]` tables. Only `kind = "local"` is accepted: `cloud` is refused for good after the spike in `work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md`, and `container` is not built yet. The runner that claims jobs from this file comes with `runner start`.

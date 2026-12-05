@@ -71,7 +71,10 @@ fn a_machine_written_is_read_back_the_same() {
 
 #[test]
 fn a_cloud_pool_is_refused_by_name_with_the_spike_report() {
-    let message = refused(&changed("kind = \"local\"\nagent = \"default\"", "kind = \"cloud\"\nagent = \"default\""));
+    let message = refused(&changed(
+        "kind = \"local\"\nagent = \"default\"",
+        "kind = \"cloud\"\nagent = \"default\"",
+    ));
     one_line(&message);
     assert!(message.contains("pool[0].kind"), "{message}");
     assert!(message.contains("\"cloud\""), "{message}");
@@ -83,7 +86,10 @@ fn a_cloud_pool_is_refused_by_name_with_the_spike_report() {
 
 #[test]
 fn a_container_pool_is_refused_by_name() {
-    let message = refused(&changed("kind = \"local\"\nagent = \"codex\"", "kind = \"container\"\nagent = \"codex\""));
+    let message = refused(&changed(
+        "kind = \"local\"\nagent = \"codex\"",
+        "kind = \"container\"\nagent = \"codex\"",
+    ));
     one_line(&message);
     assert!(message.contains("pool[1].kind"), "{message}");
     assert!(message.contains("\"container\""), "{message}");
@@ -92,7 +98,10 @@ fn a_container_pool_is_refused_by_name() {
 
 #[test]
 fn an_unknown_kind_is_refused_with_the_known_ones() {
-    let message = refused(&changed("kind = \"local\"\nagent = \"codex\"", "kind = \"vm\"\nagent = \"codex\""));
+    let message = refused(&changed(
+        "kind = \"local\"\nagent = \"codex\"",
+        "kind = \"vm\"\nagent = \"codex\"",
+    ));
     one_line(&message);
     assert!(message.contains("\"vm\""), "{message}");
 }
@@ -132,7 +141,10 @@ fn a_pool_naming_an_agent_absent_from_agent_toml_is_refused() {
 
 #[test]
 fn a_project_naming_an_unknown_pool_is_refused() {
-    let message = refused(&changed("pools = [\"codex-local\"]", "pools = [\"nowhere\"]"));
+    let message = refused(&changed(
+        "pools = [\"codex-local\"]",
+        "pools = [\"nowhere\"]",
+    ));
     one_line(&message);
     assert!(message.contains("project[1].pools"), "{message}");
     assert!(message.contains("\"nowhere\""), "{message}");
@@ -144,10 +156,22 @@ fn slots_models_and_names_are_held_to_their_form() {
     for (from, to, key) in [
         ("slots = 3", "slots = 0", "pool[0].slots"),
         ("slots = 3", "slots = 5000", "pool[0].slots"),
-        ("models = [\"opus\", \"sonnet\"]", "models = []", "pool[0].models"),
-        ("models = [\"opus\", \"sonnet\"]", "models = [3]", "pool[0].models"),
+        (
+            "models = [\"opus\", \"sonnet\"]",
+            "models = []",
+            "pool[0].models",
+        ),
+        (
+            "models = [\"opus\", \"sonnet\"]",
+            "models = [3]",
+            "pool[0].models",
+        ),
         ("name = \"laptop\"", "name = \"\"", "name"),
-        ("url = \"https://factory.example.org/p/app\"", "url = \"ftp://x\"", "project[0].url"),
+        (
+            "url = \"https://factory.example.org/p/app\"",
+            "url = \"ftp://x\"",
+            "project[0].url",
+        ),
         ("builds = true", "builds = \"yes\"", "pool[0].builds"),
     ] {
         let message = refused(&changed(from, to));
@@ -158,16 +182,19 @@ fn slots_models_and_names_are_held_to_their_form() {
 
 #[test]
 fn two_pools_cannot_share_a_name() {
-    let message = refused(&changed("name = \"codex-local\"\nkind", "name = \"claude-local\"\nkind"));
+    let message = refused(&changed(
+        "name = \"codex-local\"\nkind",
+        "name = \"claude-local\"\nkind",
+    ));
     one_line(&message);
     assert!(message.contains("pool[1].name"), "{message}");
 }
 
 #[test]
 fn a_machine_needs_a_project_and_a_pool() {
-    assert!(refused("name = \"m\"").contains("project"));
-    let only_project = "name = \"m\"\n[[project]]\nurl = \"http://h\"\npriority = 1\n";
-    assert!(refused(only_project).contains("pool"));
+    assert!(refused("name = \"m\"").contains("pool"));
+    let only_pool = "name = \"m\"\n[[pool]]\nname = \"p\"\nkind = \"local\"\nagent = \"default\"\nmodels = [\"a\"]\nslots = 1\n";
+    assert!(refused(only_pool).contains("project"));
 }
 
 #[test]
@@ -202,12 +229,14 @@ fn setup_builds_the_machine_from_answers() {
 
 #[test]
 fn setup_refuses_a_cloud_pool_as_the_file_does() {
-    let message = answers(
-        "laptop\nhttps://h/p/a\n5\n\n\ncloud-pool\ncloud\ndefault\nopus\n2\nn\n\n",
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(message.contains("SPK-DEC-0103-cloud-runners.md"), "{message}");
+    let message =
+        answers("laptop\nhttps://h/p/a\n5\n\n\ncloud-pool\ncloud\ndefault\nopus\n2\nn\n\n")
+            .unwrap_err()
+            .to_string();
+    assert!(
+        message.contains("SPK-DEC-0103-cloud-runners.md"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -221,7 +250,15 @@ fn show_prints_each_project_and_pool_on_one_line() {
     let machine = Machine::parse(GOOD, &AGENTS).unwrap();
     let lines = machine.show_lines();
     assert_eq!(lines[0], "machine laptop");
-    assert!(lines.iter().any(|l| l.contains("priority 10") && l.contains("factory.example.org")));
-    assert!(lines.iter().any(|l| l.contains("claude-local") && l.contains("3 slots") && l.contains("builds")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("priority 10") && l.contains("factory.example.org"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("claude-local") && l.contains("3 slots") && l.contains("builds"))
+    );
     assert!(lines.iter().any(|l| l.contains("pools codex-local")));
 }

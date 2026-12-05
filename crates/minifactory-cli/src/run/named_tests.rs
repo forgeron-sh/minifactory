@@ -21,7 +21,10 @@ prompt = "You are the {role} of {mission}."
 fn the_top_level_form_is_the_agent_named_default() {
     let file = AgentFile::parse(TOP_LEVEL).unwrap();
     assert_eq!(file.names().collect::<Vec<_>>(), vec![DEFAULT_AGENT]);
-    assert_eq!(file.get(DEFAULT_AGENT).unwrap().command, ["agent", "--print"]);
+    assert_eq!(
+        file.get(DEFAULT_AGENT).unwrap().command,
+        ["agent", "--print"]
+    );
 }
 
 #[test]
@@ -46,9 +49,7 @@ fn both_forms_can_live_in_one_file() {
 
 #[test]
 fn an_agent_named_default_beside_the_top_level_form_is_refused() {
-    let text = format!(
-        "{TOP_LEVEL}\n[agents.default]\ncommand = [\"x\"]\nprompt = \"p\"\n"
-    );
+    let text = format!("{TOP_LEVEL}\n[agents.default]\ncommand = [\"x\"]\nprompt = \"p\"\n");
     let issue = AgentFile::parse(&text).unwrap_err();
     assert_eq!(issue.key.as_deref(), Some("agents.default"));
 }

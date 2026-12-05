@@ -20,6 +20,7 @@ mod initiative;
 mod instructions;
 mod live;
 mod logs;
+mod machine;
 mod merge;
 mod milestone;
 mod mission;
@@ -149,6 +150,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::ProjectCommand::Add { url } => project::add(&url),
         },
         Command::Login { url } => project::login(&url),
+        Command::Machine { command } => match command {
+            cli::MachineCommand::Setup { force } => machine::setup(force),
+            cli::MachineCommand::Show => machine::show(),
+        },
         Command::List {
             kind,
             state,
