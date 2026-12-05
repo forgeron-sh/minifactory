@@ -1,7 +1,7 @@
 //! The strategic initiative of DEC-0063: why something is worth doing, a measure, a
 //! target, what the measure reads now and has read, and the period it is aimed at. Its
 //! moves are the human's (DEC-0010); an agent only records a reading of the measure.
-//! Its id is provisionally `SIN`, since `INI` still names the old delivery.
+//! Its id is `INI`; what DEC-0048 called an initiative is the delivery (`DLV`).
 
 use std::fmt;
 
