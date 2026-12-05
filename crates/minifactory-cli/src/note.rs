@@ -521,6 +521,10 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Trap(id) => present::<Trap>(store, id),
         EntityId::Alert(id) => present::<Alert>(store, id),
         EntityId::Initiative(id) => present::<Initiative>(store, id),
+        EntityId::Delivery(id) => present::<minifactory_model::Delivery>(store, id),
+        EntityId::StrategicInitiative(id) => {
+            present::<minifactory_model::StrategicInitiative>(store, id)
+        }
     }
 }
 
@@ -837,7 +841,9 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Drive(_)
         | EntityId::Session(_)
         | EntityId::Question(_)
-        | EntityId::Initiative(_) => Err(Failure::new(
+        | EntityId::Initiative(_)
+        | EntityId::Delivery(_)
+        | EntityId::StrategicInitiative(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
             Some("minifactory note --help".to_owned()),
@@ -886,7 +892,9 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
         | EntityId::Drive(_)
         | EntityId::Session(_)
         | EntityId::Question(_)
-        | EntityId::Initiative(_) => Err(Failure::new(
+        | EntityId::Initiative(_)
+        | EntityId::Delivery(_)
+        | EntityId::StrategicInitiative(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
             None,
@@ -912,7 +920,9 @@ pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<
         | EntityId::Note(_)
         | EntityId::Trap(_)
         | EntityId::Alert(_)
-        | EntityId::Initiative(_) => Err(Failure::new(
+        | EntityId::Initiative(_)
+        | EntityId::Delivery(_)
+        | EntityId::StrategicInitiative(_) => Err(Failure::new(
             format!("cannot fix {id}"),
             "only a debt or a defect has the status fixed",
             Some(format!("minifactory show {id}")),

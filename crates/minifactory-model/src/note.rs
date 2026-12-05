@@ -42,6 +42,8 @@ pub enum NoteError {
         "the body is {bytes} bytes, over the {MAX_BODY_BYTES} allowed: put the rest in a drive and link it"
     )]
     BodyTooLong { bytes: usize },
+    #[error("the period must end after it starts")]
+    EmptyPeriod,
     #[error("the body holds a control character other than a line break or a tab")]
     BodyControl,
     #[error("{role} is an agent role: it writes from a session")]

@@ -17,6 +17,7 @@ use minifactory_model::{
     FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
     MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Session, SessionId, TrapId,
 };
+use minifactory_model::{Delivery, DeliveryId, StrategicInitiative, StrategicInitiativeId};
 
 use crate::layout::{self, Named};
 use crate::read::{Entry, Holds, Stray, StrayReason};
@@ -716,6 +717,10 @@ impl Store {
             Named::Entity(EntityId::Trap(id)) => self.mismatch::<Trap>(id),
             Named::Entity(EntityId::Alert(id)) => self.mismatch::<Alert>(id),
             Named::Entity(EntityId::Initiative(id)) => self.mismatch::<Initiative>(id),
+            Named::Entity(EntityId::Delivery(id)) => self.mismatch::<Delivery>(id),
+            Named::Entity(EntityId::StrategicInitiative(id)) => {
+                self.mismatch::<StrategicInitiative>(id)
+            }
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -730,6 +735,10 @@ impl Store {
             Named::Counter(EntityKind::Trap) => self.counter_moved_back::<TrapId>(),
             Named::Counter(EntityKind::Alert) => self.counter_moved_back::<AlertId>(),
             Named::Counter(EntityKind::Initiative) => self.counter_moved_back::<InitiativeId>(),
+            Named::Counter(EntityKind::Delivery) => self.counter_moved_back::<DeliveryId>(),
+            Named::Counter(EntityKind::StrategicInitiative) => {
+                self.counter_moved_back::<StrategicInitiativeId>()
+            }
             Named::Content(_) => Ok(None),
         }
     }
@@ -772,7 +781,9 @@ impl Store {
             | EntityId::Note(_)
             | EntityId::Trap(_)
             | EntityId::Alert(_)
-            | EntityId::Initiative(_) => None,
+            | EntityId::Initiative(_)
+            | EntityId::Delivery(_)
+            | EntityId::StrategicInitiative(_) => None,
         })
     }
 
