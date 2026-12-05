@@ -34,9 +34,12 @@ fn the_help_lists_work_then_read_in_their_order() {
             "login",
             "decision",
             "initiative",
+            "research",
             "mission",
             "run",
+            "replay",
             "answer",
+            "settings",
             "note",
         ]
     );

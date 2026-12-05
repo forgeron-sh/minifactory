@@ -304,3 +304,17 @@ pub struct EventsAck {
     /// One line per event the envelope's validation refused.
     pub refused: Vec<String>,
 }
+
+/// A query over the project's warehouse (DEC-0106): SQL that reads the view `events`. The
+/// server runs it on a read-only connection with a time limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventsQuery {
+    pub sql: String,
+}
+
+/// The rows a query returned: its columns in order and each row as JSON values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventsTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+}

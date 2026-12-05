@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use minifactory_cli::client::{Client, Outcome, Sync, SyncConfig, cache_path};
+use minifactory_cli::client::{Changes, Client, Outcome, Sync, SyncConfig, cache_path};
 use minifactory_model::stored::Record;
 use minifactory_model::{Decision, DecisionEvent, DecisionId, EntityId, HumanForm, Role};
 use minifactory_protocol::{
@@ -419,4 +419,122 @@ fn a_store_with_a_sync_writes_events_through_the_cache_and_returns_the_confirmed
     );
     assert!(refused.is_err());
     assert!(!shown(sync, id).pending);
+}
+
+// MIS-0150 milestone 1: the cache tells its subscribers what each applied message changed.
+
+#[test]
+fn a_bootstrap_changes_everything_and_a_delta_names_the_entities_it_changed() {
+    let fixture = Fixture::new();
+    let id = fixture.decision();
+    let sync = fixture.sync();
+    assert!(
+        sync.take_changes().is_all(),
+        "a snapshot may change any entity"
+    );
+    assert!(sync.take_changes().is_empty(), "taken once");
+
+    fixture
+        .client()
+        .append::<Decision>(
+            id,
+            Some(fixture.client().head(id).unwrap().unwrap()),
+            &Record::Event(DecisionEvent::Accepted { decision: id }),
+            HUMAN,
+        )
+        .unwrap();
+    let mut seen = Changes::default();
+    until("the delta is told", || {
+        seen.merge(sync.take_changes());
+        !seen.is_empty()
+    });
+    assert!(!seen.is_all());
+    assert_eq!(
+        seen.ids().copied().collect::<Vec<_>>(),
+        vec![EntityId::Decision(id)]
+    );
+}
+
+#[test]
+fn a_refused_write_is_told_with_its_entity_and_the_servers_message() {
+    let fixture = Fixture::new();
+    let id = fixture.decision();
+    let sync = fixture.sync();
+    fixture
+        .client()
+        .append::<Decision>(
+            id,
+            Some(fixture.client().head(id).unwrap().unwrap()),
+            &Record::Event(DecisionEvent::Accepted { decision: id }),
+            HUMAN,
+        )
+        .unwrap();
+    until("the cache sees the move", || {
+        shown(&sync, id).versioned.sequence == 2
+    });
+    sync.take_changes();
+
+    let write = sync.write(accept(id, 1)).unwrap();
+    let Outcome::Refused(refusal) = write.wait(LONG) else {
+        unreachable!("the server refuses a write on a moved entity");
+    };
+    let mut seen = Changes::default();
+    until("the refusal is told", || {
+        seen.merge(sync.take_changes());
+        seen.ids().any(|seen| *seen == EntityId::Decision(id))
+    });
+    assert_eq!(sync.take_refused(), vec![refusal.to_string()]);
+    assert!(sync.take_refused().is_empty(), "taken once");
+}
+
+#[test]
+fn the_entities_with_a_write_the_server_has_not_answered_are_named() {
+    let fixture = Fixture::new();
+    let id = fixture.decision();
+    let sync = fixture.sync();
+    assert!(sync.pending_ids().unwrap().is_empty());
+    fixture.proxy.set_hold(true);
+    let write = sync.write(accept(id, 1)).unwrap();
+    assert_eq!(
+        sync.pending_ids().unwrap().into_iter().collect::<Vec<_>>(),
+        vec![EntityId::Decision(id)]
+    );
+    fixture.proxy.set_hold(false);
+    assert_eq!(write.wait(LONG), Outcome::Confirmed);
+    assert!(sync.pending_ids().unwrap().is_empty());
+}
+
+#[test]
+fn the_time_of_the_last_applied_message_is_kept_across_a_cut() {
+    let fixture = Fixture::new();
+    let sync = fixture.sync();
+    let at = sync.last_delta().expect("the bootstrap was applied");
+    fixture.proxy.set_down(true);
+    until("the thread notices", || !sync.is_connected());
+    assert_eq!(sync.last_delta(), Some(at));
+}
+
+#[test]
+fn widening_the_groups_bootstraps_again_and_is_kept_for_a_reconnection() {
+    let fixture = Fixture::new();
+    let sync = fixture.sync();
+    assert_eq!(sync.groups(), vec![SyncGroup::Project]);
+    sync.take_changes();
+    let wider = vec![
+        SyncGroup::Project,
+        SyncGroup::Mission {
+            mission: "MIS-0001".parse().unwrap(),
+        },
+    ];
+    sync.set_groups(wider.clone()).unwrap();
+    assert_eq!(sync.groups(), wider);
+    let mut seen = Changes::default();
+    until("the new bootstrap is applied", || {
+        seen.merge(sync.take_changes());
+        seen.is_all()
+    });
+    fixture.proxy.cut();
+    until("the thread notices", || !sync.is_synced());
+    until("the thread is back", || sync.is_synced());
+    assert_eq!(sync.groups(), wider);
 }

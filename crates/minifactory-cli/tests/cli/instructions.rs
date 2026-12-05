@@ -150,3 +150,15 @@ fn the_coder_and_the_reviewer_name_the_tests_removed_section() {
         assert!(text.contains("Tests removed"), "{name}");
     }
 }
+
+/// MIS-0241: the coder's last step pushes the branch, and nothing is merged or checked
+/// locally any more.
+#[test]
+fn the_coder_ends_with_the_push_of_its_last_done_and_merges_nothing() {
+    assert!(
+        CODER.contains("the last `minifactory milestone done` pushes"),
+        "push"
+    );
+    assert!(CODER.contains("no local merge"), "no merge");
+    assert!(!CODER.contains("You never push"), "old rule");
+}

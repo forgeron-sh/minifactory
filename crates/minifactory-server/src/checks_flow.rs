@@ -122,7 +122,7 @@ pub enum Seen {
     Passed,
 }
 
-fn change_of(history: &[Logged]) -> Option<ChangeId> {
+pub(crate) fn change_of(history: &[Logged]) -> Option<ChangeId> {
     // The latest one: a change opened after another is the one the checks belong to.
     history.iter().rev().find_map(|logged| {
         if let Recorded::Event(Event::Mission(MissionEvent::ChangeOpened { change, .. })) =
@@ -167,6 +167,7 @@ fn judged_heads(history: &[Logged]) -> Vec<Head> {
                 | MissionEvent::ChangeOpened { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Merged { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Resolved { .. }
                 | MissionEvent::Held { .. }
@@ -180,7 +181,7 @@ fn judged_heads(history: &[Logged]) -> Vec<Head> {
     judged
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, CodeError> + Send + 'static,
 ) -> Result<T, FlowError> {
     tokio::task::spawn_blocking(call)
@@ -236,13 +237,16 @@ pub async fn refresh(
             (!run.jobs.is_empty()).then_some(run)
         })
         .collect();
-    let mut changes: Vec<Change> = runs
+    let changed: Vec<&CheckRun> = runs
         .iter()
         .filter(|run| last_recorded(&history, run) != Some(*run))
+        .collect();
+    let mut changes: Vec<Change> = changed
+        .iter()
         .map(|run| {
             Change::Mission(MissionEvent::ChecksRecorded {
                 mission,
-                run: run.clone(),
+                run: (*run).clone(),
             })
         })
         .collect();
@@ -286,15 +290,19 @@ pub async fn refresh(
         changes: Group::new(changes),
         read: vec![Version { id, sequence }],
     };
-    match project
+    let done = project
         .write(
             Caller::new(FLOW_TOKEN, TokenKind::Runner),
             Work::Command(Command::Group(write)),
         )
-        .await?
-    {
-        Done::Written(_)
-        | Done::Replayed(_)
+        .await?;
+    match done {
+        Done::Written(_) => {
+            let events = events_of(mission, changed.iter().map(|run| (*run).clone()).collect());
+            warehoused(project, events).await;
+        }
+        // A replay was recorded, and warehoused, by the write it repeats.
+        Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
         | Done::Logged { .. }
@@ -350,7 +358,7 @@ async fn failed_jobs(
 }
 
 /// The mission's board as the writer reads it: its milestones and every fix item of it.
-async fn board_of(
+pub(crate) async fn board_of(
     project: &Project,
     snapshot: &minifactory_model::MissionSnapshot,
 ) -> Result<Board, FlowError> {
@@ -376,7 +384,7 @@ async fn board_of(
         .map_err(|err| FlowError::Refused(Refusal::model(err.to_string())))
 }
 
-async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> {
+pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> {
     let done = project
         .write(
             Caller::new(FLOW_TOKEN, TokenKind::Runner),
@@ -420,6 +428,72 @@ async fn rewrite_text(
     let change = change.clone();
     let backend = Arc::clone(backend);
     blocking(move || backend.update_change(&repository, &change, &text)).await
+}
+
+/// The source of the events of the host's checks (DEC-0106): not a `minifactory://`
+/// source, so its types need no entry in the registry of the events the CLI writes.
+const CHECKS_SOURCE: &str = "checks://server";
+const RUN_EVENT: &str = "dev.minifactory.checks.run.v1";
+const JOB_EVENT: &str = "dev.minifactory.checks.job.v1";
+
+/// One event for each run and one for each of its jobs, as the warehouse sees them. A run
+/// is recorded on the mission once per change of its state, and so are these.
+fn events_of(mission: MissionId, runs: Vec<CheckRun>) -> Vec<minifactory_events::Event> {
+    let now = now_ms();
+    let time = minifactory_model::event::time::format_rfc3339(now);
+    let mut events = Vec::new();
+    for run in runs {
+        let mut push = |kind: &str, data: Value| {
+            // A failed random source loses telemetry, never the flow.
+            if let Ok(id) = minifactory_events::new_id(now) {
+                let mut event = minifactory_events::Event::new(id, CHECKS_SOURCE, kind, &time);
+                event.mission = Some(mission.to_string());
+                event.data = Some(data);
+                events.push(event);
+            }
+        };
+        push(
+            RUN_EVENT,
+            serde_json::json!({
+                "run": run.run,
+                "head": run.head.0,
+                "state": run.state().as_str(),
+                "jobs": run.jobs.len(),
+            }),
+        );
+        for job in &run.jobs {
+            push(
+                JOB_EVENT,
+                serde_json::json!({
+                    "run": run.run,
+                    "head": run.head.0,
+                    "job": job.name,
+                    "state": job.state.as_str(),
+                }),
+            );
+        }
+    }
+    events
+}
+
+/// Appends `events` to the project's warehouse. A failure is said once on stderr: the run
+/// is recorded on the mission already, and telemetry never holds a mission back.
+async fn warehoused(project: &Project, events: Vec<minifactory_events::Event>) {
+    let warehouse = project.warehouse().clone();
+    let done = tokio::task::spawn_blocking(move || warehouse.append_batch(&events, now_ms())).await;
+    match done {
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => eprintln!("checks: cannot warehouse the runs: {err}"),
+        Err(err) => eprintln!("checks: cannot warehouse the runs: {err}"),
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 /// The missions in `checks` whose change is one of `numbers`, or every one without them.

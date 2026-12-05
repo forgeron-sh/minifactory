@@ -2,8 +2,10 @@
 //! record's title, tabs, and a card of its properties on the right.
 
 use crate::state::DriveSave;
+use minifactory_model::knowledge::Draft;
+use minifactory_model::product::{Content, EntryId, Product};
 use minifactory_model::{
-    Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
+    Decision, Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
 };
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -1885,6 +1887,121 @@ fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, p
     }
 }
 
+/// The Decision tab: what is decided, what it gains and risks, its size and when it would
+/// be wrong, before the prose (DEC-0068).
+fn decision_lines(decision: &Decision, width: u16) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut section = |title: &str, text: &str| {
+        if !lines.is_empty() {
+            lines.push(Vec::new());
+        }
+        lines.push(heading(title));
+        lines.extend(wrapped(text, width, Tone::Fg));
+    };
+    if let Some(template) = &decision.template {
+        section("Decided", &template.decided);
+        section("Gain", &template.gain);
+        section("Risk", &template.risk);
+        let size = if template.size_means.is_empty() {
+            template.size.as_str().to_owned()
+        } else {
+            format!("{}  {}", template.size.as_str(), template.size_means)
+        };
+        section("Size", &size);
+        section("Review if", &template.review_if);
+        section("From", &template.from);
+    }
+    if let Some(record) = decision.authorizes {
+        section("Authorizes", &record.entity().to_string());
+    }
+    if let Some(reason) = &decision.returned {
+        section("Returned to draft", reason);
+    }
+    let body = decision.body.trim();
+    if body.is_empty() && decision.template.is_none() {
+        lines.push(text_line("No text.", Tone::Dim));
+    } else if !body.is_empty() {
+        section("Text", &decision.body);
+    }
+    lines
+}
+
+/// The Delta tab: the drafts of the decision grouped by the page of the Product they land
+/// on, each with its mark and the version it was written on.
+fn delta_lines(decision: &Decision, product: Option<&Product>, width: u16) -> Vec<Line> {
+    if decision.delta.is_empty() {
+        return vec![text_line("No delta.", Tone::Dim)];
+    }
+    let page_of = |id: EntryId| match id {
+        EntryId::Identity => 0,
+        EntryId::Term(_) => 1,
+        EntryId::Feature(_) => 2,
+    };
+    let name_of = |id: EntryId| match id {
+        EntryId::Identity => String::new(),
+        EntryId::Term(_) => product
+            .and_then(|product| product.term(id))
+            .map(|entry| entry.content.name.clone())
+            .unwrap_or_default(),
+        EntryId::Feature(_) => product
+            .and_then(|product| product.feature(id))
+            .map(|entry| entry.content.name.clone())
+            .unwrap_or_default(),
+    };
+    let mut lines = Vec::new();
+    for (page, title) in ["Identity", "Glossary", "Features"].into_iter().enumerate() {
+        let mut group = Vec::new();
+        for draft in &decision.delta {
+            let (mark, tone, id, name, on) = match draft {
+                Draft::Add { content, .. } => {
+                    let id = content.id();
+                    let name = match content {
+                        Content::Identity(_) => String::new(),
+                        Content::Term(term) => term.name.clone(),
+                        Content::Feature(feature) => feature.name.clone(),
+                    };
+                    ("+", Tone::Green, id, name, None)
+                }
+                Draft::Change {
+                    id,
+                    based_on,
+                    content,
+                    ..
+                } => {
+                    let name = match content {
+                        Content::Identity(_) => String::new(),
+                        Content::Term(term) => term.name.clone(),
+                        Content::Feature(feature) => feature.name.clone(),
+                    };
+                    ("~", Tone::Accent, *id, name, Some(*based_on))
+                }
+                Draft::End { id, based_on } => ("-", Tone::Red, *id, name_of(*id), Some(*based_on)),
+            };
+            if page_of(id) != page {
+                continue;
+            }
+            let mut text = format!("{mark} {id}");
+            if !name.is_empty() {
+                text.push(' ');
+                text.push_str(&name);
+            }
+            if let Some(version) = on {
+                text.push_str(&format!("  (on v{version})"));
+            }
+            group.push(vec![(clip(&text, usize::from(width)), tone, false)]);
+        }
+        if group.is_empty() {
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(Vec::new());
+        }
+        lines.push(heading(title));
+        lines.extend(group);
+    }
+    lines
+}
+
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
     if head.gone {
         put(
@@ -1958,17 +2075,19 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 pal,
             );
         }
-        (_, Kind::Decision, _) => {
-            let text = snapshot
+        (_, Kind::Decision, tab) => {
+            let Some(decision) = snapshot
                 .ledger
                 .decisions
                 .iter()
                 .find(|decision| decision.id.to_string() == ticket.id)
-                .map_or("", |decision| decision.body.as_str());
-            let lines = if text.trim().is_empty() {
-                vec![text_line("No text.", Tone::Dim)]
+            else {
+                return;
+            };
+            let lines = if tab == "Delta" {
+                delta_lines(decision, snapshot.ledger.product.as_ref(), main.width)
             } else {
-                wrapped(text, main.width, Tone::Fg)
+                decision_lines(decision, main.width)
             };
             draw_lines(frame, main, &lines, ticket, pal);
         }

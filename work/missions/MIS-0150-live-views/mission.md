@@ -1,7 +1,7 @@
 +++
 id = "MIS-0150"
 title = "View: the bare `minifactory` view and its project list read a server project from the cache and redraw on each delta, with pending actions shown as pending"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0030", "DEC-0082"]
@@ -11,6 +11,8 @@ context = [
   "work/decisions/DEC-0030-the-overview-of-several-projects.md",
   "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/overview/model.rs",
+  "crates/minifactory-cli/src/client/sync.rs",
+  "crates/minifactory-cli/src/state.rs",
 ]
 touches = [
   "crates/minifactory-cli/src/view.rs",
@@ -19,6 +21,8 @@ touches = [
   "crates/minifactory-cli/src/overview/**",
   "crates/minifactory-cli/src/client.rs",
   "crates/minifactory-cli/src/client/**",
+  "crates/minifactory-cli/src/state.rs",
+  "crates/minifactory-cli/src/events.rs",
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
@@ -55,12 +59,12 @@ The view reads the store again after a pause to see changes. After this mission,
 - [ ] An action the server refuses returns the screen to its previous state and shows the server's message, shown by a view test.
 - [ ] With the connection cut, the status line shows the time of the last delta, and it disappears when the connection returns, shown by a view test.
 - [ ] The overview lists every project added, each line read from its cache, shown by an overview test.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
+- [ ] `cargo fmt` and `cargo test -p minifactory-cli` pass; clippy and the workspace run are left to CI; the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 
-- Read the report of MIS-0164 (with MIS-0162 and MIS-0163) first, once merged: it says what the mission before this one built and measured. It is not in `context` because it does not exist when this mission is written.
+- Read the report of MIS-0164 (merged, PR 153) first: `client::Sync` is opt-in per process and this view is its first long-lived user. `state.rs` (the store's reads route to the cache when a sync is attached) and `events.rs` (an accessor for the data directory) join the touches for that reason.
 - Why `view.rs` and `overview/model.rs`: they hold the read loop that this mission replaces for server projects; the drawing code is reused unchanged.
 - The factory prototype is the reference for any new sign (DEC-0082); the pending sign reuses an existing icon if `view/icons.rs` has one for "in progress", and says which in the report.
 - Tests made false: none expected, since git-refs projects keep their read loop. Searches run: `git grep -n "fn poll\|refresh" crates/minifactory-cli/src/view*` to find the read loop; list the hits in the report.

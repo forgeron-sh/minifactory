@@ -12,6 +12,7 @@ mod factory_draw;
 mod forge;
 pub(crate) mod icons;
 pub(crate) mod ledger;
+pub(crate) mod live;
 pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;
@@ -53,6 +54,8 @@ mod place_tests;
 #[cfg(test)]
 mod preferences_tests;
 #[cfg(test)]
+mod product_tests;
+#[cfg(test)]
 pub(crate) mod project_tests;
 #[cfg(test)]
 mod saved_tests;
@@ -81,6 +84,7 @@ mod ticket_tests;
 #[cfg(test)]
 mod views_tests;
 
+use std::collections::BTreeSet;
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
@@ -91,6 +95,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifier
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use minifactory_cli::client::Changes;
 use minifactory_model::Timestamp;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
@@ -102,6 +107,7 @@ use crate::session::{Raised, Watch};
 use self::act::{Act, result_lines};
 use self::app::{App, Flow};
 use self::draw::draw;
+use self::live::{LIVE_SLICE, Link, shows};
 use self::model::Snapshot;
 use self::saved::SavedViews;
 use self::selector::{Choice, ProjectList, Switcher};
@@ -297,6 +303,27 @@ pub trait World {
     fn context(&self) -> Context {
         Context::default()
     }
+    /// Whether the world tells what changed instead of being read on a timer: the loop
+    /// then waits in short slices and reads again only for a change the screen shows.
+    fn live(&self) -> bool {
+        false
+    }
+    /// What changed since the last call, for a live world.
+    fn changes(&mut self) -> Changes {
+        Changes::default()
+    }
+    /// The entities with an action the server has not confirmed.
+    fn pending(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+    /// Whether the server is reached.
+    fn link(&self) -> Link {
+        Link::Online
+    }
+    /// The server's messages refusing an action since the last call.
+    fn refused(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// What the project selector lists.
     fn projects(&mut self, _now: Timestamp) -> ProjectList {
         ProjectList::default()
@@ -441,6 +468,8 @@ pub fn event_loop_on<B: Backend>(
     read_only: bool,
     clock: &impl Clock,
 ) -> Result<Exit> {
+    // What was applied before this reading is in it.
+    world.changes();
     let snapshot = world.read(crate::write::now())?;
     let saved = world.saved_views(&snapshot);
     let settings = world.settings(&snapshot);
@@ -450,6 +479,8 @@ pub fn event_loop_on<B: Backend>(
         .with_settings(settings)
         .with_depth(world.depth());
     let mut app = if read_only { app.read_only() } else { app };
+    app.pending = world.pending();
+    app.link = world.link();
     let started = clock.now();
     let mut last = started;
     loop {
@@ -465,7 +496,12 @@ pub fn event_loop_on<B: Backend>(
         // The wait ends at the next frame or at the next reading, whichever is first. A frame
         // is drawn from the last reading and never reads the store: only a wait that ran
         // out for the reading is a `Timeout`.
-        let until_read = REFRESH.saturating_sub(clock.now().saturating_sub(last));
+        let live = world.live();
+        let until_read = if live {
+            LIVE_SLICE
+        } else {
+            REFRESH.saturating_sub(clock.now().saturating_sub(last))
+        };
         let next = input.paced(app.frame_interval(), until_read)?;
         if let Some(code) = world.raised().exit_code() {
             return Ok(Exit::Signal(code));
@@ -473,7 +509,18 @@ pub fn event_loop_on<B: Backend>(
         if matches!(next, Next::Hangup) {
             return Ok(Exit::Hangup);
         }
-        let mut reread = matches!(next, Next::Timeout);
+        let mut reread = matches!(next, Next::Timeout) && !live;
+        if live {
+            // A delta is read here, within a slice of its arrival. What no page shows
+            // costs nothing.
+            let refused = world.refused();
+            if !refused.is_empty() {
+                app.finish(refused.join("; "));
+                reread = true;
+            }
+            reread |= shows(&world.changes());
+            app.link = world.link();
+        }
         if let Next::Key(key) = next {
             // Raw mode turns Ctrl-C into a key. It ends the loop in every mode, and says
             // so, so a caller that asks before quitting can tell it from `q`.
@@ -498,8 +545,16 @@ pub fn event_loop_on<B: Backend>(
                 Flow::Continue => {}
             }
         }
-        if reread || clock.now().saturating_sub(last) >= REFRESH {
-            app.refresh(world.read(crate::write::now())?);
+        if reread || (!live && clock.now().saturating_sub(last) >= REFRESH) {
+            match world.read(crate::write::now()) {
+                Ok(snapshot) => app.refresh(snapshot),
+                // The history of an entity is asked of the server, not the cache: with the
+                // connection gone the screen keeps what it shows and says why, instead of
+                // ending.
+                Err(failure) if live => app.finish(failure.to_string()),
+                Err(failure) => return Err(failure.into()),
+            }
+            app.pending = world.pending();
             last = clock.now();
         }
     }
@@ -530,6 +585,7 @@ impl<'a> Live<'a> {
     /// `projects.toml` is the one `run` reads.
     fn snapshot(&self, now: Timestamp) -> Result<Snapshot, Failure> {
         let store = self.switcher.store();
+        live::widen(store);
         let mut snapshot = model::read(store, now)?;
         let agent = self
             .switcher
@@ -568,6 +624,26 @@ impl World for Live<'_> {
         (self.raised)()
     }
 
+    fn live(&self) -> bool {
+        self.switcher.store().is_live()
+    }
+
+    fn changes(&mut self) -> Changes {
+        live::changes_of(self.switcher.store())
+    }
+
+    fn pending(&self) -> BTreeSet<String> {
+        live::pending_of(self.switcher.store())
+    }
+
+    fn link(&self) -> Link {
+        live::link_of(self.switcher.store())
+    }
+
+    fn refused(&mut self) -> Vec<String> {
+        live::refused_of(self.switcher.store())
+    }
+
     fn context(&self) -> Context {
         Context {
             selector: true,
@@ -602,6 +678,33 @@ impl World for Live<'_> {
     }
 }
 
+/// The store with a sync thread of its own, so the view reads the cache and learns of a
+/// change from its delta. A project that cannot sync (no data directory, a server that
+/// does not answer) keeps the store as it is, read on a timer, as before.
+pub(crate) fn live_store(store: crate::state::Store) -> crate::state::Store {
+    let Ok(places) = crate::events::Places::from_env() else {
+        return store;
+    };
+    let groups = live::groups_of(
+        store
+            .list::<minifactory_model::MissionId>()
+            .map(|listing| listing.ids)
+            .unwrap_or_default(),
+    );
+    let Ok(synced) =
+        crate::state::Store::open(store.workdir().unwrap_or_else(|| store.common_dir()))
+            .and_then(|again| again.synced(places.data(), groups))
+    else {
+        return store;
+    };
+    // The first reading shows the cache as it is; a server that is slow to answer must not
+    // keep the screen from opening.
+    if let Some(sync) = synced.sync() {
+        sync.wait_synced(std::time::Duration::from_secs(5));
+    }
+    synced
+}
+
 pub fn run(read_only: bool) -> Result<Output> {
     if !io::stdout().is_terminal() {
         return Err(Failure::new(
@@ -611,7 +714,7 @@ pub fn run(read_only: bool) -> Result<Output> {
         )
         .into());
     }
-    let store = crate::init::open_project()?;
+    let store = live_store(crate::init::open_project()?);
     // Read once: a marker that is mistyped is refused here, as it is by every command.
     let actor = crate::actor::Actor::from_env()?;
     // Held from before the screen is taken to after it is given back: a TERM or HUP in

@@ -113,6 +113,20 @@ pub enum Command {
         )]
         words: Vec<String>,
     },
+    /// Ask for a frozen case of the replay set to run under an instructions version and a
+    /// model, in a worktree of a runner and without touching the store (DEC-0088). The case
+    /// is checked here; nothing runs on this machine.
+    Replay {
+        /// The case file: its base commit, mission and reference outcome.
+        #[arg(value_name = "CASE")]
+        case: std::path::PathBuf,
+        /// The version of the instructions set to run under.
+        #[arg(long, value_name = "VERSION")]
+        instructions: String,
+        /// The model to run under, as agent.toml names it.
+        #[arg(long, value_name = "NAME")]
+        model: String,
+    },
     /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
@@ -164,6 +178,9 @@ pub enum Command {
     /// Create an initiative, or activate, finish or abandon one (DEC-0048).
     #[command(subcommand)]
     Initiative(InitiativeCommand),
+    /// Write research, or list and show it with how stale it is (DEC-0071).
+    #[command(subcommand)]
+    Research(ResearchCommand),
     /// Create a mission from a plan, or pass one of its human gates.
     #[command(subcommand)]
     Mission(MissionCommand),
@@ -188,9 +205,12 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
-    /// The local warehouse of events (DEC-0090), under the user's data directory.
+    /// The project's events (DEC-0090, DEC-0106), answered by its server.
     #[command(subcommand)]
     Events(EventsCommand),
+    /// Show the factory's Settings, or set one key of it. Setting is a human gate.
+    #[command(subcommand)]
+    Settings(SettingsCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
     /// run it at any time. It never fails the session: when the report cannot be written,
     /// it prints why and exits 0.
@@ -221,8 +241,27 @@ pub struct ReportArgs {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum SettingsCommand {
+    /// Every key of the Settings with its value, one per line.
+    Show,
+    /// Change one key. The server refuses a fixed gate that is not `human`, and a value out
+    /// of range. A human gate.
+    Set {
+        /// model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow,
+        /// pull-request-label, sessions-at-once, steward-every, inspection-every,
+        /// monthly-budget, budget-warning, transcript-days or gate.<gate>.
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// The value; `none` clears gating-workflow and monthly-budget, and a gate takes
+        /// `human`, `auto` or `veto 1d`.
+        #[arg(value_name = "VALUE", num_args = 1.., required = true, allow_hyphen_values = true)]
+        value: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum EventsCommand {
-    /// Answer a view by name, or SQL over the view `events`.
+    /// Answer a view by name, or SQL over the view `events`, on the project's server.
     Query {
         #[arg(value_name = "VIEW | SQL")]
         target: String,
@@ -289,6 +328,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => words.is_empty() && !check,
@@ -313,6 +353,10 @@ impl Command {
                 | InitiativeCommand::Done { .. }
                 | InitiativeCommand::Abandon { .. } => true,
                 InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
+            },
+            Command::Research(command) => match command {
+                ResearchCommand::New { .. } => true,
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -355,6 +399,10 @@ impl Command {
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } => false,
             },
+            Command::Settings(command) => match command {
+                SettingsCommand::Set { .. } => true,
+                SettingsCommand::Show => false,
+            },
             Command::Report(_) => false,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
@@ -387,6 +435,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => *check || !words.is_empty(),
@@ -412,6 +461,10 @@ impl Command {
                 InitiativeCommand::Activate { .. }
                 | InitiativeCommand::Done { .. }
                 | InitiativeCommand::Abandon { .. } => false,
+            },
+            Command::Research(command) => match command {
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => true,
+                ResearchCommand::New { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -452,6 +505,10 @@ impl Command {
             },
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } => true,
+            },
+            Command::Settings(command) => match command {
+                SettingsCommand::Show => true,
+                SettingsCommand::Set { .. } => false,
             },
             // Friction is the steward's to report too.
             Command::Report(_) => true,
@@ -877,7 +934,7 @@ pub struct TemplateArgs {
     pub origin: Option<String>,
 }
 
-/// The drafts of a delta on the Product (DEC-0068), applied in this order: adds, changes,
+/// The drafts of a delta on the Product or the Architecture (DEC-0068, DEC-0070), applied in this order: adds, changes,
 /// ends.
 #[derive(Debug, Args)]
 pub struct DeltaArgs {
@@ -908,7 +965,7 @@ pub enum DecisionCommand {
     ///
     /// With a template (`--kind` and the options after it, all required together) it says
     /// what it gains, what it risks and how big it is (DEC-0068); `--add`, `--change` and
-    /// `--end` draft the delta it applies to the Product when accepted.
+    /// `--end` draft the delta it applies to the Product or the Architecture when accepted.
     Propose {
         #[arg(long, allow_hyphen_values = true)]
         title: String,
@@ -944,6 +1001,41 @@ pub enum DecisionCommand {
         /// The accepted decision that replaces it.
         #[arg(long, value_name = "DEC-ID")]
         by: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ResearchCommand {
+    /// Write a finding with the sources it rests on, as the caller: human or agent.
+    New {
+        /// benchmark, survey, study or watch: it sets how long the finding is trusted.
+        #[arg(long, value_name = "KIND")]
+        kind: String,
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// What was found, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        finding: String,
+        /// A page or document outside the repository, given once for each.
+        #[arg(long = "web", value_name = "URL", allow_hyphen_values = true)]
+        web: Vec<String>,
+        /// A file or directory of the repository, given once for each.
+        #[arg(long = "path", value_name = "PATH", allow_hyphen_values = true)]
+        paths: Vec<String>,
+        /// Another entity of the project, such as other research, given once for each.
+        #[arg(long = "entry", value_name = "ID", allow_hyphen_values = true)]
+        entries: Vec<String>,
+    },
+    /// One entry: its finding, its sources and the findings a recheck replaced.
+    Show {
+        #[arg(value_name = "RES-ID")]
+        id: String,
+    },
+    /// The entries, with their kind, their age and whether they are stale and why.
+    List {
+        /// Only the stale ones.
+        #[arg(long)]
+        stale: bool,
     },
 }
 

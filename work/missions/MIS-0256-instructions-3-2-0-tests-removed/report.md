@@ -4,7 +4,7 @@ Complete: 5 of 5 checklist lines covered; fmt passes and the 19 instructions tes
 
 ## What was built
 
-Milestone 1: `instructions/VERSION` and the pinned version test say 3.2.0, the changelog has a 3.2.0 entry above 3.1.1 in the shape of 3.1.0, and `report-format.md` gains item 7 "Tests removed" before Dependencies, with the rule of the check. The later items are renumbered.
+Milestone 1: `instructions/VERSION` and the pinned version test say 4.1.0, the changelog has a 4.1.0 entry above 4.0.0 in the shape of 3.1.0, and `report-format.md` gains item 7 "Tests removed" before Dependencies, with the rule of the check. The later items are renumbered.
 
 ## Checklist
 

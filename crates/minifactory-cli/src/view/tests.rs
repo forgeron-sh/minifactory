@@ -1416,3 +1416,6 @@ pub(crate) fn shell_keys(text: &str) -> Vec<crossterm::event::KeyEvent> {
         })
         .collect()
 }
+
+#[path = "live_tests.rs"]
+mod live_tests;

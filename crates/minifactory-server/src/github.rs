@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::code::{CodeBackend, CodeError, OpenChange};
 use crate::config::GithubApp;
+use minifactory_model::research::Changed;
 
 const HOST: &str = "GitHub";
 const REQUEST: Duration = Duration::from_secs(30);
@@ -550,5 +551,57 @@ impl CodeBackend for GitHub {
         }
         let repo: Repo = self.call("GET", &format!("/repos/{repository}"), None, "a repository")?;
         Ok(repo.default_branch)
+    }
+
+    fn changed_paths(&self, repository: &str, since: &str) -> Result<Changed, CodeError> {
+        #[derive(Deserialize)]
+        struct Compare {
+            #[serde(default)]
+            files: Vec<File>,
+        }
+        #[derive(Deserialize)]
+        struct File {
+            filename: String,
+            previous_filename: Option<String>,
+        }
+        if since.is_empty()
+            || !since
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            return Err(CodeError::Refused {
+                host: "github",
+                what: "a comparison".to_owned(),
+                status: 400,
+                message: format!("{since:?} is not a commit"),
+            });
+        }
+        const PAGE: usize = 100;
+        // The host lists at most 3000 files of a comparison; a longer one is read as far
+        // as it goes, which still marks the sources among the first changed.
+        const PAGES: usize = 30;
+        let base = self.base(repository)?;
+        let mut changed = Changed::default();
+        for page in 1..=PAGES {
+            let compare: Compare = self.call(
+                "GET",
+                &format!(
+                    "/repos/{repository}/compare/{since}...{base}?per_page={PAGE}&page={page}"
+                ),
+                None,
+                "a comparison",
+            )?;
+            let count = compare.files.len();
+            for file in compare.files {
+                if let Some(old) = file.previous_filename {
+                    changed.renamed.push((old, file.filename.clone()));
+                }
+                changed.paths.push(file.filename);
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+        Ok(changed)
     }
 }

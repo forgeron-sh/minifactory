@@ -108,3 +108,19 @@ fn accepting_applies_the_delta_and_a_stale_draft_returns_to_draft() {
     assert_eq!(redraft.code, 0, "{}", redraft.stderr);
     assert_eq!(repo.run(&["decision", "accept", "DEC-0003"]).code, 0);
 }
+
+const LIBRARY: &str = r#"{"entry":"library","id":"LIB-0001","name":"serde","ring":"adopt","reason":"every record is serialized"}"#;
+
+#[test]
+fn an_architecture_entry_is_drafted_by_its_tag_and_applied_on_acceptance() {
+    let repo = Repo::new();
+    let mut args = template(&["--add", LIBRARY]);
+    let at = args.iter().position(|arg| *arg == "product").unwrap();
+    args[at] = "architecture";
+    let run = repo.run(&args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(repo.run(&["decision", "accept", "DEC-0001"]).code, 0);
+    let shown = repo.run(&["show", "ARC-0001", "--json"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(shown.stdout.contains("LIB-0001"), "{}", shown.stdout);
+}

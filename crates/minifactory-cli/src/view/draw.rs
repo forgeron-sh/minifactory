@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow};
+use super::ledger::{DecisionRow, DriveRow, InitiativeRow, ProductRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, Line, MissionCard, MissionColumn, Page, SLOTS, SessionCard, SessionColumn,
@@ -19,7 +19,7 @@ use super::pages::{
 };
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
-use super::views_draw::{draw_editor, draw_tabs, has_tabs};
+use super::views_draw::{draw_editor, draw_product_tabs, draw_tabs, has_tabs};
 use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
 
 /// The smallest terminal the shell draws in.
@@ -647,6 +647,12 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         Page::Decisions => {
             topbar(frame, win, "Decisions", None, pal);
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
+            draw_list(frame, win, app, &rows, pal);
+        }
+        Page::Product => {
+            topbar(frame, win, "Product", None, pal);
+            draw_product_tabs(frame, win, app, pal);
+            let rows: Vec<ListRow> = app.product_shown().iter().map(product_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Settings => super::factory_draw::draw_settings(frame, win, app, pal),
@@ -1519,7 +1525,31 @@ fn decision_row(row: &DecisionRow) -> ListRow {
         glyph_tone: tone,
         id: row.id.clone(),
         title: row.title.clone(),
-        pills: vec![(Icon::Dot.into(), tone, row.status.as_str().to_owned())],
+        pills: {
+            let mut pills = vec![(Icon::Dot.into(), tone, row.status.as_str().to_owned())];
+            for (text, tone) in [row.kind, row.size]
+                .into_iter()
+                .flatten()
+                .map(|text| (text.to_owned(), Tone::Dim))
+            {
+                pills.push((Icon::Dot.into(), tone, text));
+            }
+            pills
+        },
+        age: row.authorizes.clone(),
+    }
+}
+
+fn product_row(row: &ProductRow) -> ListRow {
+    ListRow {
+        glyph: Icon::File.into(),
+        glyph_tone: Tone::Dim,
+        id: row.id.clone(),
+        title: row.title.clone(),
+        pills: row
+            .status
+            .map(|status| vec![(Icon::Dot.into(), Tone::Accent, status.to_owned())])
+            .unwrap_or_default(),
         age: String::new(),
     }
 }
@@ -1584,8 +1614,19 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
                     usize::from(x.saturating_sub(title_x + 21)),
                 )
             });
+        // A record with an action the server has not confirmed says so, in the place of
+        // the pills' last cell: the sign of a running mission and the word.
+        let held: Vec<(Mark, Tone, String)>;
         let pills = if next.is_some() {
             &[][..]
+        } else if app.pending.contains(&row.id) {
+            held = row
+                .pills
+                .iter()
+                .cloned()
+                .chain([(Icon::Running.into(), Tone::Yellow, "pending".to_owned())])
+                .collect();
+            &held[..]
         } else {
             &row.pills[..]
         };
@@ -1756,6 +1797,19 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     }
     let mut x = nw + 2;
     let mut notes = Vec::new();
+    if let super::live::Link::Offline { last_delta } = app.link {
+        notes.push(match last_delta {
+            Some(at) => format!("offline, last update {}", crate::time::utc(at)),
+            None => "offline, nothing received yet".to_owned(),
+        });
+    }
+    if !app.pending.is_empty() {
+        notes.push(format!(
+            "{} {} pending: not confirmed by the server yet",
+            Icon::Running.glyph(app.look.icons),
+            app.pending.len()
+        ));
+    }
     if let Some(name) = &app.viewing {
         notes.push(format!("{name}  read-only"));
     } else if app.read_only {

@@ -23,9 +23,7 @@ pub use crate::client::{BoardRead, Entry, Head, Logged};
 use crate::client::{Client, ClientError, Outcome, Sync};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
-pub use minifactory_store::{
-    MissionWorktree, Prepared, PreparedMerge, Removal, StoreError, fit_folder,
-};
+pub use minifactory_store::{MissionWorktree, Removal, StoreError, fit_folder};
 
 impl From<ClientError> for StoreError {
     fn from(err: ClientError) -> Self {
@@ -129,6 +127,9 @@ pub struct Store {
     /// cache as pending and wait for the server's answer. A short command has none, since
     /// a connection and a bootstrap would cost more than the one request it replaces.
     sync: Option<Sync>,
+    /// A long-lived view: reads come from the sync cache, and a write returns once it is
+    /// pending there, its answer told by the sync thread.
+    live: bool,
 }
 
 impl Deref for Store {
@@ -162,6 +163,7 @@ impl Store {
             code,
             client,
             sync: None,
+            live: false,
         })
     }
 
@@ -173,6 +175,7 @@ impl Store {
             code,
             client,
             sync: None,
+            live: false,
         })
     }
 
@@ -183,6 +186,7 @@ impl Store {
             code,
             client: Ok(client),
             sync: None,
+            live: false,
         }
     }
 
@@ -198,6 +202,45 @@ impl Store {
     pub fn with_sync(mut self, sync: Sync) -> Self {
         self.sync = Some(sync);
         self
+    }
+
+    /// The same repository for a view that stays open: reads of entities are answered by
+    /// the cache of `sync` and writes are not waited for, so the screen shows them pending
+    /// until their delta (DEC-0105). What the cache does not hold (drives, logs, settings)
+    /// is still asked of the server.
+    #[must_use]
+    pub fn live(mut self, sync: Sync) -> Self {
+        self.sync = Some(sync);
+        self.live = true;
+        self
+    }
+
+    /// Whether this store reads the cache of a view that stays open.
+    pub fn is_live(&self) -> bool {
+        self.live && self.sync.is_some()
+    }
+
+    /// The same repository on a sync thread of its own, its cache under `data`, for the
+    /// groups `groups`.
+    pub fn synced(
+        self,
+        data: &Path,
+        groups: Vec<minifactory_protocol::SyncGroup>,
+    ) -> Result<Self, StoreError> {
+        let recorded = self
+            .code
+            .config_value(SERVER_KEY)?
+            .ok_or_else(|| StoreError::Server {
+                message: "this repository is not a project of a server".to_owned(),
+            })?;
+        let server = |message: String| StoreError::Server { message };
+        let url = ProjectUrl::parse(&recorded).map_err(|err| server(err.to_string()))?;
+        let token = connection::token_for(&url.server).map_err(|err| server(err.to_string()))?;
+        let cache = crate::client::cache_path(data, &url.server, &url.project);
+        let config =
+            crate::client::SyncConfig::new(&url.server, &url.project, &token, cache, groups);
+        let sync = Sync::start(config).map_err(|err| server(err.to_string()))?;
+        Ok(self.live(sync))
     }
 
     /// The sync thread, if this process runs one.
@@ -217,11 +260,33 @@ impl Store {
         Ok(self.client()?.allocate::<I>()?)
     }
 
+    /// The sync thread when reads are the cache's.
+    fn cache(&self) -> Option<&Sync> {
+        self.sync.as_ref().filter(|_| self.live)
+    }
+
     pub fn read<S: Stored>(&self, id: S::Id) -> Result<Option<Entry<S>>, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached::<S>(sync, id)?);
+        }
         Ok(self.client()?.read::<S>(id)?)
     }
 
     pub fn head<I: NumberedId>(&self, id: I) -> Result<Option<Head>, StoreError> {
+        if let Some(sync) = self.cache() {
+            let found = sync
+                .read(
+                    id.to_string()
+                        .parse()
+                        .map_err(|err: minifactory_model::IdError| StoreError::Server {
+                            message: err.to_string(),
+                        })?,
+                )
+                .map_err(|err| StoreError::Server {
+                    message: err.to_string(),
+                })?;
+            return Ok(found.map(|held| Head::new(held.versioned.sequence)));
+        }
         Ok(self.client()?.head(id)?)
     }
 
@@ -245,6 +310,23 @@ impl Store {
     }
 
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
+        if let Some(sync) = self.cache() {
+            let all = sync.entities().map_err(|err| StoreError::Server {
+                message: err.to_string(),
+            })?;
+            let mut ids = Vec::new();
+            for held in all
+                .iter()
+                .filter(|held| held.versioned.entity.id().kind() == I::KIND)
+            {
+                ids.push(held.versioned.entity.id().to_string().parse().map_err(
+                    |err: minifactory_model::IdError| StoreError::Server {
+                        message: err.to_string(),
+                    },
+                )?);
+            }
+            return Ok(Listing { ids });
+        }
         Ok(Listing {
             ids: self.client()?.list::<I>()?,
         })
@@ -252,6 +334,9 @@ impl Store {
 
     /// Every entity of `S`'s kind, in one request.
     pub fn read_all<S: Stored>(&self) -> Result<Vec<Entry<S>>, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached_all::<S>(sync)?);
+        }
         Ok(self.client()?.read_all::<S>()?)
     }
 
@@ -261,6 +346,9 @@ impl Store {
     }
 
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached_board(sync, mission)?);
+        }
         Ok(self.client()?.read_board(mission)?)
     }
 
@@ -289,6 +377,10 @@ impl Store {
         let write = sync.write(command).map_err(|err| StoreError::Server {
             message: err.to_string(),
         })?;
+        if self.live {
+            // The screen shows the write pending and learns its fate from the sync thread.
+            return Ok(Head::new(written));
+        }
         match write.wait(CONFIRMATION) {
             Outcome::Confirmed => Ok(Head::new(written)),
             Outcome::Refused(refusal) => Err(ClientError::Refused(refusal).into()),
