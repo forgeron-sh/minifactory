@@ -1,7 +1,7 @@
 +++
 id = "MIS-0238"
 title = "Deliveries: `minifactory delivery` and `minifactory initiative` commands on the client, and the steward proposing draft deliveries"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0010", "DEC-0051", "DEC-0109", "DEC-0110"]
@@ -26,6 +26,9 @@ touches = [
   "crates/minifactory-model/src/rule/**",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/instructions.rs",
+  "crates/minifactory-cli/instructions/steward.md",
   "crates/minifactory-cli/tests/**",
   "Cargo.lock",
 ]
