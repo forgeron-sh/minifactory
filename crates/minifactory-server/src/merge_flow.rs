@@ -100,9 +100,9 @@ pub async fn merge_for(
     project: &Project,
     backend: &Arc<dyn CodeBackend>,
     repository: &str,
-    gate: &[String],
     mission: MissionId,
 ) -> Result<Merging, FlowError> {
+    let gate = crate::checks_flow::gating_jobs(project).await?;
     let id = EntityId::Mission(mission);
     let Some(Versioned {
         sequence,
@@ -128,7 +128,7 @@ pub async fn merge_for(
     if reviewed_head(&history) != Some(&runs.head) {
         return Ok(Merging::HeadMoved);
     }
-    if !minifactory_model::review::checks_passed(&runs, gate) {
+    if !minifactory_model::review::checks_passed(&runs, &gate) {
         return Ok(Merging::ChecksNotGreen);
     }
     let mergeability = {
@@ -222,7 +222,6 @@ pub fn watch(
     project: Arc<Project>,
     backend: Arc<dyn CodeBackend>,
     repository: String,
-    gate: Vec<String>,
     every: Option<std::time::Duration>,
 ) -> JoinHandle<()> {
     let mut announced = project.subscribe();
@@ -231,8 +230,7 @@ pub fn watch(
             match done_missions(&project).await {
                 Ok(missions) => {
                     for mission in missions {
-                        if let Err(err) =
-                            merge_for(&project, &backend, &repository, &gate, mission).await
+                        if let Err(err) = merge_for(&project, &backend, &repository, mission).await
                         {
                             eprintln!("merge of {mission}: {err}");
                         }

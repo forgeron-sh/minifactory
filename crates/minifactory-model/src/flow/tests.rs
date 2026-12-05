@@ -3186,7 +3186,10 @@ fn an_opened_change_puts_the_mission_in_checks_and_passing_checks_in_review() {
         change: change_id(),
     });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Checks);
-    events.push(MissionEvent::ChecksPassed { mission: id });
+    events.push(MissionEvent::ChecksPassed {
+        mission: id,
+        route: None,
+    });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Review);
 }
 
@@ -3259,7 +3262,13 @@ fn checks_and_human_accept_neither_a_verdict_nor_each_others_events() {
         (&checks, verdict.clone()),
         (&checks, MissionEvent::HumanApproved { mission: id }),
         (&human, verdict),
-        (&human, MissionEvent::ChecksPassed { mission: id }),
+        (
+            &human,
+            MissionEvent::ChecksPassed {
+                mission: id,
+                route: None,
+            },
+        ),
     ] {
         let mut events = path.clone();
         events.push(refused);
@@ -3456,6 +3465,7 @@ fn a_fixed_round_of_a_mission_with_a_change_is_checked_again_after_a_review_roun
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
@@ -3594,7 +3604,10 @@ fn gated_in_review() -> Board {
         &board,
         vec![
             change_opened(),
-            Change::Mission(MissionEvent::ChecksPassed { mission: mission() }),
+            Change::Mission(MissionEvent::ChecksPassed {
+                mission: mission(),
+                route: None,
+            }),
         ],
     )
     .unwrap()
@@ -3641,6 +3654,7 @@ fn a_mission_with_no_human_gate_goes_from_a_valid_review_to_done() {
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
@@ -3659,6 +3673,7 @@ fn a_merge_is_only_of_a_done_mission_and_leaves_it_done() {
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();

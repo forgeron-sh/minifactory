@@ -491,13 +491,7 @@ async fn github_webhook(
     let Some(repository) = repository else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    let gate = server
-        .checks()
-        .gates
-        .get(&slug)
-        .cloned()
-        .unwrap_or_default();
-    checks_flow::refresh_waiting(&project, &backend, &repository, &gate, Some(&notice))
+    checks_flow::refresh_waiting(&project, &backend, &repository, Some(&notice))
         .await
         .map_err(|err| Refusal::internal(err.to_string()))?;
     Ok(StatusCode::ACCEPTED)

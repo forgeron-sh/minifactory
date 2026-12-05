@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::change::{ChangeId, CheckRun};
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
+use crate::gate::ReviewRoute;
 use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, QuestionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
@@ -240,8 +241,14 @@ pub enum MissionEvent {
     /// A run of the host's checks, at the change's head, as the server saw it. The mission
     /// stays in `checks`: only the runs' sum moves it.
     ChecksRecorded { mission: MissionId, run: CheckRun },
-    /// The host's checks passed at the change's head: the reviewer may start.
-    ChecksPassed { mission: MissionId },
+    /// The host's checks passed at the change's head: the reviewer may start. `route` is
+    /// where a valid review will send the mission under the policies of that moment
+    /// (DEC-0074); a record that has none follows the mission's own `human_gate`.
+    ChecksPassed {
+        mission: MissionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        route: Option<ReviewRoute>,
+    },
     /// A run of the host's checks failed at the change's head. It opens a round of fix like
     /// a `not valid` verdict does, with one item per failure, listed in `fixes`; after the
     /// last round it opens none, and the mission goes to problem with the failures kept in
@@ -366,7 +373,7 @@ impl MissionEvent {
             | MissionEvent::ReviewRequested { mission }
             | MissionEvent::ChangeOpened { mission, .. }
             | MissionEvent::ChecksRecorded { mission, .. }
-            | MissionEvent::ChecksPassed { mission }
+            | MissionEvent::ChecksPassed { mission, .. }
             | MissionEvent::ChecksFailed { mission, .. }
             | MissionEvent::HumanRequested { mission }
             | MissionEvent::HumanApproved { mission }
@@ -443,6 +450,9 @@ pub struct MissionSnapshot {
     /// before changes reads back with false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub change_open: bool,
+    /// Where a valid review sends the mission, as the last passing checks settled it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<ReviewRoute>,
 }
 
 const fn is_false(value: &bool) -> bool {
@@ -464,6 +474,7 @@ impl MissionSnapshot {
             merge_rounds: 0,
             merge_fix: None,
             change_open: false,
+            route: None,
         }
     }
 }
@@ -487,6 +498,7 @@ impl Snapshot for MissionSnapshot {
         let mut merge_rounds = self.merge_rounds;
         let mut merge_fix = self.merge_fix;
         let mut change_open = self.change_open;
+        let mut route = self.route;
         let (state, round, held) = match (self.state, event) {
             (MissionState::Draft, MissionEvent::Validated { .. }) => {
                 (MissionState::Ready, self.round, None)
@@ -519,7 +531,8 @@ impl Snapshot for MissionSnapshot {
             (MissionState::Checks, MissionEvent::ChecksRecorded { .. }) => {
                 (MissionState::Checks, self.round, None)
             }
-            (MissionState::Checks, MissionEvent::ChecksPassed { .. }) => {
+            (MissionState::Checks, MissionEvent::ChecksPassed { route: settled, .. }) => {
+                route = *settled;
                 (MissionState::Review, self.round, None)
             }
             (MissionState::Review, MissionEvent::HumanRequested { .. }) => {
@@ -572,7 +585,11 @@ impl Snapshot for MissionSnapshot {
             }
             // A mission that asks for a human waits for one after a valid review (DEC-0064).
             (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
-                Verdict::Valid if self.mission.human_gate => {
+                Verdict::Valid
+                    if self
+                        .route
+                        .map_or(self.mission.human_gate, |route| route != ReviewRoute::Merge) =>
+                {
                     (MissionState::Human, self.round, None)
                 }
                 Verdict::Valid => (MissionState::Done, self.round, None),
@@ -826,6 +843,7 @@ impl Snapshot for MissionSnapshot {
             merge_rounds,
             merge_fix,
             change_open,
+            route,
         })
     }
 

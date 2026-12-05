@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use minifactory_model::{
     Board, Change, ChangeId, ChangeRuns, ChangeText, CheckJob, CheckRun, Checks, ChecksOutcome,
-    Declaration, EntityId, FailedJob, FixEvent, Group, Head, Mergeability, MissionEvent,
-    MissionState,
+    Declaration, EntityId, FailedJob, FixEvent, Group, Head, HumanForm, Mergeability, MissionEvent,
+    MissionState, Role, Setting,
 };
-use minifactory_protocol::{Command, Entity, Event, GroupWrite, Kind, Recorded, Version};
+use minifactory_protocol::{
+    ChangeSettings, Command, Entity, Event, GroupWrite, Kind, Recorded, Version,
+};
 use minifactory_server::Project;
 use minifactory_server::Server;
 use minifactory_server::Work;
@@ -136,7 +138,7 @@ async fn look(
     backend: &Arc<dyn CodeBackend>,
     seen: Option<&Head>,
 ) -> Result<Seen, minifactory_server::change_flow::FlowError> {
-    checks_flow::refresh(project, backend, "acme/app", &[], mis(1), seen).await
+    checks_flow::refresh(project, backend, "acme/app", mis(1), seen).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -207,9 +209,13 @@ async fn only_the_gating_jobs_decide_and_an_unchanged_run_is_recorded_once() {
         HEAD,
         vec![run(2, HEAD, &[("check", Passed), ("lint", Failed)])],
     );
-    let gate = ["check".to_owned()];
+    let work = Work::Command(Command::ChangeSettings(ChangeSettings {
+        actor: Role::Human(HumanForm::Terminal),
+        setting: Setting::GatingWorkflow(Some("check".to_owned())),
+    }));
+    opened.project.write(human(), work).await.unwrap();
 
-    let first = checks_flow::refresh(&opened.project, &backend, "acme/app", &gate, mis(1), None)
+    let first = checks_flow::refresh(&opened.project, &backend, "acme/app", mis(1), None)
         .await
         .unwrap();
     assert_eq!(first, Seen::Passed);
@@ -226,7 +232,6 @@ async fn with_a_poll_and_no_webhook_a_passing_run_is_seen_within_one_interval() 
         Arc::clone(&opened.project),
         backend,
         "acme/app".to_owned(),
-        Vec::new(),
         every,
     );
     tokio::time::advance(every).await;

@@ -43,10 +43,18 @@ fn settings() -> Settings {
     settings
 }
 
+fn assumed_at(write: &Due) -> QuestionEvent {
+    match write {
+        Due::AssumeQuestion { at, .. } => assumed(*at),
+        Due::PassGate { .. } => unreachable!("no gate is open"),
+    }
+}
+
 fn ids(due: &[Due]) -> Vec<QuestionId> {
     due.iter()
         .map(|due| match due {
             Due::AssumeQuestion { question, .. } => *question,
+            Due::PassGate { .. } => unreachable!("no gate is open"),
         })
         .collect()
 }
@@ -103,7 +111,7 @@ fn applied_writes_are_not_due_again() {
         assert_eq!(write.actor(), Role::Policy);
         questions = questions
             .iter()
-            .map(|question| question.apply(&write.question_event()).unwrap())
+            .map(|question| question.apply(&assumed_at(write)).unwrap())
             .collect();
     }
     assert!(due(&questions, &settings(), at(NOW + 1)).is_empty());

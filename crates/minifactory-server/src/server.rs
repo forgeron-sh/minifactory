@@ -57,9 +57,7 @@ listen = "127.0.0.1:8080"
 # Seconds between reads of the checks, for a server GitHub cannot reach.
 # poll = 30
 
-# The jobs that gate a project's changes; without this section every job does.
-# [projects.<slug>]
-# gate = ["check"]
+# What a project's changes are gated on is a Setting of the project (`gating_workflow`).
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -478,7 +476,6 @@ impl Server {
                     Arc::clone(&project),
                     Arc::clone(backend),
                     repository.clone(),
-                    self.checks.gates.get(slug).cloned().unwrap_or_default(),
                     every,
                 );
             }
@@ -486,7 +483,6 @@ impl Server {
                 Arc::clone(&project),
                 Arc::clone(backend),
                 repository.clone(),
-                self.checks.gates.get(slug).cloned().unwrap_or_default(),
                 self.checks.poll,
             );
             change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);

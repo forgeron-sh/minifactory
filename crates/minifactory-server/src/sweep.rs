@@ -8,9 +8,14 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use minifactory_model::sweep::{Due, due};
-use minifactory_model::{EntityId, Question, Timestamp};
-use minifactory_protocol::{Append, Command, Entity, Event, Kind, Refusal, TokenKind};
+use minifactory_model::sweep::{Due, Open, assumed, due, gates_due};
+use minifactory_model::{
+    Change, DeliveryEvent, DeliveryStatus, EntityId, Gate, Group, MissionEvent, MissionId,
+    MissionSnapshot, MissionState, Question, ReviewRoute, Role, Timestamp,
+};
+use minifactory_protocol::{
+    Append, Command, Entity, Event, GroupWrite, Kind, Refusal, TokenKind, Version,
+};
 use tokio::task::JoinHandle;
 
 use crate::project::Project;
@@ -30,6 +35,126 @@ pub fn system_now() -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
+/// The gate a mission waits at in `human`: the one its valid review was routed through,
+/// and the human gate before the merge for a mission routed before routes existed.
+fn human_gate_of(snapshot: &MissionSnapshot) -> Gate {
+    match snapshot.route {
+        Some(ReviewRoute::Human(gate)) => gate,
+        Some(ReviewRoute::Merge) | None => Gate::HumanBeforeMerge,
+    }
+}
+
+/// The time the record began to wait: the last thing written to it.
+async fn waiting_since(project: &Project, id: EntityId) -> Result<Timestamp, Refusal> {
+    let history = project.history(id).await?;
+    Ok(Timestamp::from_unix_seconds(
+        history.last().map_or(0, |logged| logged.time),
+    ))
+}
+
+/// What waits at a gate whose policy may let it through (DEC-0074).
+async fn open_gates(project: &Project) -> Result<Vec<(Open, u64)>, Refusal> {
+    let mut open = Vec::new();
+    for item in project.entities(Kind::Mission).await? {
+        let Entity::Mission(snapshot) = item.entity else {
+            continue;
+        };
+        let gate = match snapshot.state {
+            MissionState::Draft => Gate::ValidateMission,
+            MissionState::Human => human_gate_of(&snapshot),
+            MissionState::Ready
+            | MissionState::Running
+            | MissionState::Checks
+            | MissionState::Review
+            | MissionState::Done
+            | MissionState::Problem
+            | MissionState::Abandoned
+            | MissionState::Held => continue,
+        };
+        let target = EntityId::Mission(snapshot.mission.id);
+        let opened = waiting_since(project, target).await?;
+        open.push((
+            Open {
+                gate,
+                target,
+                opened,
+            },
+            item.sequence,
+        ));
+    }
+    for item in project.entities(Kind::Delivery).await? {
+        let Entity::Delivery(delivery) = item.entity else {
+            continue;
+        };
+        if delivery.status != DeliveryStatus::Planned {
+            continue;
+        }
+        let target = EntityId::Delivery(delivery.id);
+        let opened = waiting_since(project, target).await?;
+        open.push((
+            Open {
+                gate: Gate::StartDelivery,
+                target,
+                opened,
+            },
+            item.sequence,
+        ));
+    }
+    Ok(open)
+}
+
+/// The write that passes `target`'s gate, as the policy.
+fn passage(gate: Gate, target: EntityId, sequence: u64, actor: Role) -> Option<Work> {
+    match (gate, target) {
+        (Gate::ValidateMission, EntityId::Mission(mission)) => Some(flow_group(
+            mission,
+            sequence,
+            actor,
+            MissionEvent::Validated { mission },
+        )),
+        (Gate::HumanBeforeMerge | Gate::MergeOnValidReview, EntityId::Mission(mission)) => {
+            Some(flow_group(
+                mission,
+                sequence,
+                actor,
+                MissionEvent::HumanApproved { mission },
+            ))
+        }
+        (Gate::StartDelivery, EntityId::Delivery(delivery)) => {
+            Some(Work::Command(Command::Append(Append {
+                actor,
+                id: target,
+                sequence,
+                event: Event::Delivery(DeliveryEvent::Activated { delivery }),
+            })))
+        }
+        // The other gates pass a record that has no waiting state yet, or are fixed.
+        (
+            Gate::AcceptDecision
+            | Gate::AcceptRisk
+            | Gate::TriageTicket
+            | Gate::FreezeRelease
+            | Gate::CutRelease
+            | Gate::StartTrial
+            | Gate::ValidateMission
+            | Gate::HumanBeforeMerge
+            | Gate::MergeOnValidReview
+            | Gate::StartDelivery,
+            _,
+        ) => None,
+    }
+}
+
+fn flow_group(mission: MissionId, sequence: u64, actor: Role, event: MissionEvent) -> Work {
+    let id = EntityId::Mission(mission);
+    Work::Command(Command::Group(GroupWrite {
+        actor,
+        mission,
+        changes: Group::new(vec![Change::Mission(event)]),
+        read: vec![Version { id, sequence }],
+    }))
+}
+
 /// Writes what has come due on `project` at `now`, and says how many writes it made. A
 /// write that fails does not hide the others: the first failure is returned once they have
 /// all been tried, and the next sweep tries again.
@@ -44,19 +169,39 @@ pub async fn sweep(project: &Project, now: Timestamp) -> Result<usize, Refusal> 
             questions.push(question);
         }
     }
+    let waiting = open_gates(project).await?;
+    let open: Vec<Open> = waiting.iter().map(|(open, _)| *open).collect();
+    let mut writes: Vec<Work> = Vec::new();
+    for write in due(&questions as &[Question], &settings, now) {
+        if let Due::AssumeQuestion { question, at } = write {
+            let Some(sequence) = sequences.get(&question).copied() else {
+                continue;
+            };
+            writes.push(Work::Command(Command::Append(Append {
+                actor: write.actor(),
+                id: EntityId::Question(question),
+                sequence,
+                event: Event::Question(assumed(at)),
+            })));
+        }
+    }
+    for write in gates_due(&open, &settings, now) {
+        if let Due::PassGate { gate, target, .. } = write {
+            let Some(sequence) = waiting
+                .iter()
+                .find(|(open, _)| open.target == target)
+                .map(|(_, sequence)| *sequence)
+            else {
+                continue;
+            };
+            if let Some(work) = passage(gate, target, sequence, write.actor()) {
+                writes.push(work);
+            }
+        }
+    }
     let mut written = 0;
     let mut first_failure = None;
-    for write in due(&questions as &[Question], &settings, now) {
-        let Due::AssumeQuestion { question, .. } = write;
-        let Some(sequence) = sequences.get(&question).copied() else {
-            continue;
-        };
-        let work = Work::Command(Command::Append(Append {
-            actor: write.actor(),
-            id: EntityId::Question(question),
-            sequence,
-            event: Event::Question(write.question_event()),
-        }));
+    for work in writes {
         match project
             .write(Caller::new(FLOW_TOKEN, TokenKind::Runner), work)
             .await
