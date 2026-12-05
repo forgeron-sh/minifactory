@@ -1,7 +1,7 @@
 +++
 id = "MIS-0261"
 title = "Events: `dev.minifactory.checks.run.v1` and `job.v1` registered with their schemas and validated"
-status = "draft"
+status = "ready"
 difficulty = "low"
 model = "sonnet"
 decided = [
@@ -16,6 +16,7 @@ context = [
 touches = [
   "crates/minifactory-model/src/event.rs",
   "crates/minifactory-model/src/event/**",
+  "crates/minifactory-model/schemas/**",
   "crates/minifactory-server/src/checks_flow.rs",
   "crates/minifactory-server/tests/**",
 ]

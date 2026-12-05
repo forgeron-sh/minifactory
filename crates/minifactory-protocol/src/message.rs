@@ -136,13 +136,16 @@ pub enum Command {
     CleanDrive(CleanDrive),
 }
 
-/// Who holds a token (DEC-0104). Jobs come with MIS-0151.
+/// Who holds a token (DEC-0104).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TokenKind {
     Owner,
     Human,
     Runner,
+    /// Minted by a claim for one job (DEC-0102): it writes for that job's mission and
+    /// session and nothing else.
+    Job,
 }
 
 impl TokenKind {
@@ -151,6 +154,7 @@ impl TokenKind {
             TokenKind::Owner => "owner",
             TokenKind::Human => "human",
             TokenKind::Runner => "runner",
+            TokenKind::Job => "job",
         }
     }
 
@@ -158,7 +162,7 @@ impl TokenKind {
     pub const fn may_act_as_human(self) -> bool {
         match self {
             TokenKind::Owner | TokenKind::Human => true,
-            TokenKind::Runner => false,
+            TokenKind::Runner | TokenKind::Job => false,
         }
     }
 }

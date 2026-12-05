@@ -306,7 +306,10 @@ pub async fn refresh(
         | Done::Allocated(_)
         | Done::Saved(_)
         | Done::Logged { .. }
-        | Done::Imported { .. } => {}
+        | Done::Imported { .. }
+        | Done::Claimed { .. }
+        | Done::Leased { .. }
+        | Done::Expired(_) => {}
     }
     if seen_state == Seen::Failed {
         // The round is written; a host that refuses the new text leaves the old one up
@@ -405,7 +408,10 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
         | Done::Replayed(_)
         | Done::Saved(_)
         | Done::Logged { .. }
-        | Done::Imported { .. } => Err(FlowError::Refused(Refusal::internal(
+        | Done::Imported { .. }
+        | Done::Claimed { .. }
+        | Done::Leased { .. }
+        | Done::Expired(_) => Err(FlowError::Refused(Refusal::internal(
             "a fix number was asked for and none came back",
         ))),
     }
@@ -433,11 +439,10 @@ async fn rewrite_text(
     blocking(move || backend.update_change(&repository, &change, &text)).await
 }
 
-/// The source of the events of the host's checks (DEC-0106): not a `minifactory://`
-/// source, so its types need no entry in the registry of the events the CLI writes.
+/// The source of the events of the host's checks (DEC-0106). Their types are registered
+/// with schemas (DEC-0090) even though the source is not a `minifactory://` one.
 const CHECKS_SOURCE: &str = "checks://server";
-const RUN_EVENT: &str = "dev.minifactory.checks.run.v1";
-const JOB_EVENT: &str = "dev.minifactory.checks.job.v1";
+use minifactory_model::event::registry::{CHECKS_JOB as JOB_EVENT, CHECKS_RUN as RUN_EVENT};
 
 /// One event for each run and one for each of its jobs, as the warehouse sees them. A run
 /// is recorded on the mission once per change of its state, and so are these.
@@ -483,7 +488,15 @@ fn events_of(mission: MissionId, runs: Vec<CheckRun>) -> Vec<minifactory_events:
 /// is recorded on the mission already, and telemetry never holds a mission back.
 async fn warehoused(project: &Project, events: Vec<minifactory_events::Event>) {
     let warehouse = project.warehouse().clone();
-    let done = tokio::task::spawn_blocking(move || warehouse.append_batch(&events, now_ms())).await;
+    let done = tokio::task::spawn_blocking(move || {
+        let now = now_ms();
+        let ack = warehouse.append_batch(&events, now)?;
+        if ack.accepted > 0 {
+            warehouse.evaluate_later(now);
+        }
+        Ok::<_, crate::ServerError>(ack)
+    })
+    .await;
     match done {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => eprintln!("checks: cannot warehouse the runs: {err}"),
