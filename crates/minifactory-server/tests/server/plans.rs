@@ -81,6 +81,12 @@ async fn accepting_the_plan_moves_the_delivery_in_the_same_write() {
     };
     assert_eq!(moved.status, DeliveryStatus::Planned);
     assert_eq!(moved.plan, Some(dec()));
+    assert!(
+        written
+            .entities
+            .iter()
+            .all(|versioned| versioned.sequence == 2)
+    );
     assert_eq!(
         status_of(project, EntityId::Delivery(dlv())).await,
         "planned"
@@ -164,6 +170,10 @@ async fn an_acceptance_whose_record_cannot_move_is_refused_whole() {
         append(&other.project, EntityId::Decision(dec()), 1, accept())
             .await
             .is_err()
+    );
+    assert_eq!(
+        status_of(&other.project, EntityId::Decision(dec())).await,
+        "proposed"
     );
 }
 
