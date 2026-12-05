@@ -83,7 +83,7 @@ pub(crate) fn scope_text(scope: NoteScope) -> String {
     match scope {
         NoteScope::Project => "project".to_owned(),
         NoteScope::Mission(mission) => mission.to_string(),
-        NoteScope::Initiative(initiative) => initiative.to_string(),
+        NoteScope::Delivery(delivery) => delivery.to_string(),
     }
 }
 
@@ -309,28 +309,25 @@ pub(crate) fn parse_scope(what: &str, fix: &str, input: &str) -> Result<NoteScop
     }
     input
         .parse::<DeliveryId>()
-        .map(NoteScope::Initiative)
+        .map(NoteScope::Delivery)
         .map_err(|_| {
             usage_with(
                 what,
                 format!(
-                    "scope {input:?} is none of project, a mission identifier such as MIS-0001 or an initiative identifier such as DLV-0001"
+                    "scope {input:?} is none of project, a mission identifier such as MIS-0001 or an delivery identifier such as DLV-0001"
                 ),
                 fix,
             )
         })
 }
 
-/// The mission of a live session and the initiative that mission names, read from the
-/// stored mission under the lock: an agent cannot claim an initiative its mission lacks.
+/// The mission of a live session and the delivery that mission names, read from the
+/// stored mission under the lock: an agent cannot claim an delivery its mission lacks.
 pub(crate) fn place_of(store: &Store, mission: MissionId) -> Result<SessionPlace, Fault> {
-    let initiative = store
+    let delivery = store
         .read::<MissionSnapshot>(mission)?
-        .and_then(|entry| entry.snapshot.mission.initiative);
-    Ok(SessionPlace {
-        mission,
-        initiative,
-    })
+        .and_then(|entry| entry.snapshot.mission.delivery);
+    Ok(SessionPlace { mission, delivery })
 }
 
 /// The value of a property option the type requires.
@@ -446,18 +443,18 @@ fn write_refusal(store: &Store, error: NoteError) -> Failure {
 }
 
 /// A refusal of the model at a note's scope, for `what`: of who you are is exit 3, the
-/// rest exit 1. At an initiative that is not the agent's, the line also says whether that
-/// initiative exists and is active, since the model's words only say whose it is not
+/// rest exit 1. At an delivery that is not the agent's, the line also says whether that
+/// delivery exists and is active, since the model's words only say whose it is not
 /// (DEC-0053).
 pub(crate) fn scope_refusal(store: &Store, what: &str, fix: &str, error: NoteError) -> Failure {
     let refused = matches!(
         error,
         NoteError::NotItsMission { .. }
-            | NoteError::NotItsInitiative { .. }
+            | NoteError::NotItsDelivery { .. }
             | NoteError::ProjectScope { .. }
     );
     let state = match &error {
-        NoteError::NotItsInitiative { initiative, .. } => initiative_state(store, *initiative),
+        NoteError::NotItsDelivery { delivery, .. } => delivery_state(store, *delivery),
         _ => None,
     };
     let failure = match state {
@@ -471,13 +468,13 @@ pub(crate) fn scope_refusal(store: &Store, what: &str, fix: &str, error: NoteErr
     if refused { failure.refused() } else { failure }
 }
 
-/// What is wrong with the initiative an agent was refused, and the command that shows
+/// What is wrong with the delivery an agent was refused, and the command that shows
 /// it, when it is missing, draft, done or abandoned. An active one, or one that cannot
 /// be read, says nothing more: the refusal stands as the model words it.
-fn initiative_state(store: &Store, initiative: DeliveryId) -> Option<(String, Option<String>)> {
-    match store.read::<Delivery>(initiative) {
+fn delivery_state(store: &Store, delivery: DeliveryId) -> Option<(String, Option<String>)> {
+    match store.read::<Delivery>(delivery) {
         Ok(None) => Some((
-            format!("{initiative} does not exist in this repository"),
+            format!("{delivery} does not exist in this repository"),
             Some("minifactory list deliveries".to_owned()),
         )),
         Ok(Some(entry)) => match entry.snapshot.status {
@@ -486,7 +483,7 @@ fn initiative_state(store: &Store, initiative: DeliveryId) -> Option<(String, Op
             | DeliveryStatus::Planned
             | DeliveryStatus::Review
             | DeliveryStatus::Done
-            | DeliveryStatus::Abandoned) => Some((format!("{initiative} is {status}"), None)),
+            | DeliveryStatus::Abandoned) => Some((format!("{delivery} is {status}"), None)),
         },
         Err(_) => None,
     }
@@ -553,8 +550,8 @@ pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink) -> Result<(),
     Err(Failure::new(what, why, Some(shown::list_command(target.kind()))).into())
 }
 
-/// Fails when the mission or initiative a scope names is not in this clone, or when the
-/// initiative is not `active`: DEC-0048 gives notes to an active initiative, so a draft,
+/// Fails when the mission or delivery a scope names is not in this clone, or when the
+/// delivery is not `active`: DEC-0048 gives notes to an active delivery, so a draft,
 /// done or abandoned one takes none, whoever writes. The project always exists.
 pub(crate) fn check_scope_exists(what: &str, store: &Store, scope: NoteScope) -> Result<(), Fault> {
     match scope {
@@ -571,10 +568,10 @@ pub(crate) fn check_scope_exists(what: &str, store: &Store, scope: NoteScope) ->
                 .into())
             }
         }
-        NoteScope::Initiative(initiative) => match store.read::<Delivery>(initiative)? {
+        NoteScope::Delivery(delivery) => match store.read::<Delivery>(delivery)? {
             None => Err(Failure::new(
                 what,
-                format!("scope {initiative} does not exist in this repository"),
+                format!("scope {delivery} does not exist in this repository"),
                 Some("minifactory list deliveries".to_owned()),
             )
             .into()),
@@ -586,10 +583,8 @@ pub(crate) fn check_scope_exists(what: &str, store: &Store, scope: NoteScope) ->
                 | DeliveryStatus::Done
                 | DeliveryStatus::Abandoned) => Err(Failure::new(
                     what,
-                    format!(
-                        "scope {initiative} is {status}: only an active initiative takes notes"
-                    ),
-                    Some(format!("minifactory show {initiative}")),
+                    format!("scope {delivery} is {status}: only an active delivery takes notes"),
+                    Some(format!("minifactory show {delivery}")),
                 )
                 .into()),
             },

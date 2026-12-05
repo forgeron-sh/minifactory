@@ -425,16 +425,16 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
 }
 
 /// Whether `drive` is the one the model makes for initiative `initiative`.
-pub fn initiative_drive(
+pub fn delivery_drive(
     initiative: minifactory_model::DeliveryId,
     drive: &Drive,
 ) -> Result<(), JudgeError> {
-    if *drive == Drive::for_initiative(drive.id, initiative) {
+    if *drive == Drive::for_delivery(drive.id, initiative) {
         Ok(())
     } else {
         Err(JudgeError::Wrong {
             id: EntityId::Drive(drive.id),
-            reason: "the drive created with an initiative is the one Drive::for_initiative makes for it",
+            reason: "the drive created with an initiative is the one Drive::for_delivery makes for it",
         })
     }
 }

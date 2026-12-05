@@ -146,7 +146,7 @@ fn rule(error: QuestionError) -> Failure {
         QuestionError::NotAnAgent { .. }
             | QuestionError::Note(
                 NoteError::NotItsMission { .. }
-                    | NoteError::NotItsInitiative { .. }
+                    | NoteError::NotItsDelivery { .. }
                     | NoteError::ProjectScope { .. }
             )
     );
@@ -154,7 +154,7 @@ fn rule(error: QuestionError) -> Failure {
     if refused { failure.refused() } else { failure }
 }
 
-/// [`rule`] for a refusal met with the store open: a refusal at an initiative also says
+/// [`rule`] for a refusal met with the store open: a refusal at an delivery also says
 /// whether it exists and is active.
 fn rule_in(store: &Store, error: QuestionError) -> Failure {
     // Every other refusal says all it has to without the store.

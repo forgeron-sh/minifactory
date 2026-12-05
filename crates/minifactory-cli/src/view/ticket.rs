@@ -106,7 +106,7 @@ impl Kind {
             Self::Drive => "Drives",
             Self::Decision => "Decisions",
             Self::Question => "Questions",
-            Self::Delivery => "Initiatives",
+            Self::Delivery => "Deliveries",
             Self::Note => "Notes",
             Self::Other => "Records",
         }
@@ -385,9 +385,9 @@ fn exists(snapshot: &Snapshot, kind: Kind, id: &str) -> bool {
             .iter()
             .any(|question| question.id.to_string() == id),
         Kind::Delivery => ledger
-            .initiatives
+            .deliveries
             .iter()
-            .any(|initiative| initiative.id.to_string() == id),
+            .any(|delivery| delivery.id.to_string() == id),
         Kind::Note => ledger.notes.iter().any(|note| note.id == id),
         Kind::Other => true,
     }
@@ -499,7 +499,7 @@ impl Ticket {
                 .flatten()
                 .map(|card| card.id)
                 .collect(),
-            (Kind::Delivery, "Missions") => initiative_missions(snapshot, &self.id),
+            (Kind::Delivery, "Missions") => delivery_missions(snapshot, &self.id),
             // The session's mission: the one record a log has to open.
             (Kind::Session, "Log") => snapshot
                 .sessions
@@ -689,13 +689,13 @@ pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCa
         .collect()
 }
 
-/// The missions of an initiative, in identifier order.
-pub fn initiative_missions(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+/// The missions of an delivery, in identifier order.
+pub fn delivery_missions(snapshot: &Snapshot, delivery: &str) -> Vec<String> {
     snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
-        .find(|found| found.id.to_string() == initiative)
+        .find(|found| found.id.to_string() == delivery)
         .map(|found| {
             missions_of(snapshot.missions.values(), found.id)
                 .into_iter()

@@ -429,7 +429,7 @@ impl Store {
             .create_with_drive(Definition::Session(session.clone()), drive, actor)?)
     }
 
-    /// Activates initiative `id` read at `head` and, with `drive`, creates its drive.
+    /// Activates delivery `id` read at `head` and, with `drive`, creates its drive.
     pub fn activate_delivery(
         &self,
         id: DeliveryId,
@@ -496,13 +496,13 @@ impl Store {
             })
     }
 
-    /// The drive of scope `initiative` that names `id`: the lowest identifier when
+    /// The drive of scope `delivery` that names `id`: the lowest identifier when
     /// several do, a cleaned one included.
-    pub fn initiative_drive(&self, id: DeliveryId) -> Result<Option<DriveId>, StoreError> {
+    pub fn delivery_drive(&self, id: DeliveryId) -> Result<Option<DriveId>, StoreError> {
         Ok(self
             .read_all::<Drive>()?
             .into_iter()
-            .filter(|entry| entry.snapshot.initiative == Some(id))
+            .filter(|entry| entry.snapshot.delivery == Some(id))
             .map(|entry| entry.snapshot.id)
             .min())
     }
@@ -895,13 +895,13 @@ impl Store {
         Ok(saved)
     }
 
-    /// What the initiative or session a drive names is in.
+    /// What the delivery or session a drive names is in.
     fn bound_of(&self, drive: &Drive) -> Result<BoundState, StoreError> {
-        match (drive.scope, drive.initiative, drive.session) {
-            (Scope::Initiative, Some(initiative), _) => Ok(self
-                .read::<Delivery>(initiative)?
+        match (drive.scope, drive.delivery, drive.session) {
+            (Scope::Delivery, Some(delivery), _) => Ok(self
+                .read::<Delivery>(delivery)?
                 .map_or(BoundState::None, |entry| {
-                    BoundState::Initiative(entry.snapshot.status)
+                    BoundState::Delivery(entry.snapshot.status)
                 })),
             (Scope::Session, _, Some(session)) => {
                 let Some(entry) = self.read::<Session>(session)? else {
@@ -919,7 +919,7 @@ impl Store {
                         BoundState::Session(mission, entry.snapshot.state)
                     }))
             }
-            (Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session, _, _) => {
+            (Scope::Project | Scope::Delivery | Scope::Mission | Scope::Session, _, _) => {
                 Ok(BoundState::None)
             }
         }

@@ -1,5 +1,5 @@
 //! The records of the store the view lists and opens (DEC-0060): the rows of
-//! Initiatives, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
+//! Deliveries, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
 use crate::state::Store;
@@ -17,7 +17,7 @@ use crate::read::{Listed, listed, missions_of};
 /// `list`, `show` and `notes` reads it, in identifier order.
 #[derive(Debug, Clone, Default)]
 pub struct Ledger {
-    pub initiatives: Vec<Delivery>,
+    pub deliveries: Vec<Delivery>,
     pub drives: Vec<DriveInfo>,
     pub notes: Vec<NoteInfo>,
     pub decisions: Vec<Decision>,
@@ -49,9 +49,9 @@ pub struct NoteInfo {
     pub level: Option<&'static str>,
 }
 
-/// A row of Initiatives.
+/// A row of Deliveries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InitiativeRow {
+pub struct DeliveryRow {
     pub id: String,
     pub title: String,
     pub status: DeliveryStatus,
@@ -91,7 +91,7 @@ pub struct DecisionRow {
 /// that cannot be read is left to `list` and `notes`, which name it.
 pub fn read(store: &Store) -> Result<Ledger, Failure> {
     let Listed {
-        snapshots: initiatives,
+        snapshots: deliveries,
         ..
     } = listed::<Delivery>(store)?;
     let Listed {
@@ -139,7 +139,7 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         ..
     } = listed::<Product>(store)?;
     Ok(Ledger {
-        initiatives,
+        deliveries,
         drives,
         notes,
         decisions,
@@ -167,8 +167,8 @@ pub fn bar(done: usize, total: usize) -> String {
     format!("{}{}", "▮".repeat(filled), "▯".repeat(10 - filled))
 }
 
-/// The glyph of an initiative's status (DEC-0060): `draft` is the prototype's `planned`.
-pub const fn initiative_glyph(status: DeliveryStatus) -> Icon {
+/// The glyph of an delivery's status (DEC-0060): `draft` is the prototype's `planned`.
+pub const fn delivery_glyph(status: DeliveryStatus) -> Icon {
     match status {
         DeliveryStatus::Draft | DeliveryStatus::Planned => Icon::Ready,
         DeliveryStatus::Active => Icon::Running,
@@ -178,23 +178,23 @@ pub const fn initiative_glyph(status: DeliveryStatus) -> Icon {
     }
 }
 
-/// Every initiative, newest first, with the missions `Done` over all its missions.
-pub fn initiatives(snapshot: &Snapshot) -> Vec<InitiativeRow> {
-    let mut rows: Vec<InitiativeRow> = snapshot
+/// Every delivery, newest first, with the missions `Done` over all its missions.
+pub fn deliveries(snapshot: &Snapshot) -> Vec<DeliveryRow> {
+    let mut rows: Vec<DeliveryRow> = snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
-        .map(|initiative| {
-            let missions = missions_of(snapshot.missions.values(), initiative.id);
+        .map(|delivery| {
+            let missions = missions_of(snapshot.missions.values(), delivery.id);
             let done = missions
                 .iter()
                 .filter(|mission| mission.state == MissionState::Done)
                 .count();
-            InitiativeRow {
-                id: initiative.id.to_string(),
-                title: initiative.title.clone(),
-                status: initiative.status,
-                glyph: initiative_glyph(initiative.status),
+            DeliveryRow {
+                id: delivery.id.to_string(),
+                title: delivery.title.clone(),
+                status: delivery.status,
+                glyph: delivery_glyph(delivery.status),
                 done,
                 total: missions.len(),
                 bar: bar(done, missions.len()),

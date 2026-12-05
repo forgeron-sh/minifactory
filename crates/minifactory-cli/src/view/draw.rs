@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, ProductRow};
+use super::ledger::{DecisionRow, DeliveryRow, DriveRow, ProductRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, Line, MissionCard, MissionColumn, Page, SLOTS, SessionCard, SessionColumn,
@@ -634,9 +634,9 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                 }
             }
         }
-        Page::Initiatives => {
-            topbar(frame, win, "Initiatives", None, pal);
-            let rows: Vec<ListRow> = app.initiatives_shown().iter().map(initiative_row).collect();
+        Page::Deliveries => {
+            topbar(frame, win, "Deliveries", None, pal);
+            let rows: Vec<ListRow> = app.deliveries_shown().iter().map(delivery_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Drives => {
@@ -1455,7 +1455,7 @@ fn session_row(card: &SessionCard) -> ListRow {
     }
 }
 
-pub(super) const fn initiative_tone(status: DeliveryStatus) -> Tone {
+pub(super) const fn delivery_tone(status: DeliveryStatus) -> Tone {
     match status {
         DeliveryStatus::Draft | DeliveryStatus::Planned => Tone::Dim,
         DeliveryStatus::Active | DeliveryStatus::Review => Tone::Yellow,
@@ -1464,7 +1464,7 @@ pub(super) const fn initiative_tone(status: DeliveryStatus) -> Tone {
     }
 }
 
-fn initiative_row(row: &InitiativeRow) -> ListRow {
+fn delivery_row(row: &DeliveryRow) -> ListRow {
     // The bar is green once every mission is done, and the accent while some are not.
     let tone = if row.done == row.total {
         Tone::Green
@@ -1473,7 +1473,7 @@ fn initiative_row(row: &InitiativeRow) -> ListRow {
     };
     ListRow {
         glyph: row.glyph.into(),
-        glyph_tone: initiative_tone(row.status),
+        glyph_tone: delivery_tone(row.status),
         id: row.id.clone(),
         title: row.title.clone(),
         pills: vec![(
