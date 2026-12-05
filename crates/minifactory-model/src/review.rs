@@ -14,8 +14,13 @@ use crate::ticket::{Properties, Source};
 
 mod gate;
 mod pack;
+mod stages;
 
 pub use gate::{DiffId, Gate, checks_passed, start};
+pub use stages::{
+    DefectRuns, FileOrder, Launch, Next, Stage, StageResult, StagesError, coverage, finder_plan, next,
+    verifier_plan,
+};
 pub use pack::{
     Caller, Claim, ClaimSource, ContextPack, Declined, MissionParts, PackError, PackInputs,
     RuleDocument,
