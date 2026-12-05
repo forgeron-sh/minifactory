@@ -156,7 +156,16 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Notes(args) => notes::run(&args, json),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
-        Command::Agents { check, words } => agents::run(check, &words),
+        // The words swallow every flag after the first, so the ones this command knows are
+        // taken back out.
+        Command::Agents { check, words } => {
+            let check = check || words.iter().any(|word| word == "--check");
+            let words: Vec<String> = words
+                .into_iter()
+                .filter(|word| word != "--check" && word != "--json")
+                .collect();
+            agents::run(check, &words)
+        }
         Command::Replay {
             case,
             instructions,
