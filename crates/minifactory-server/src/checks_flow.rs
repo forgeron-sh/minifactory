@@ -483,7 +483,15 @@ fn events_of(mission: MissionId, runs: Vec<CheckRun>) -> Vec<minifactory_events:
 /// is recorded on the mission already, and telemetry never holds a mission back.
 async fn warehoused(project: &Project, events: Vec<minifactory_events::Event>) {
     let warehouse = project.warehouse().clone();
-    let done = tokio::task::spawn_blocking(move || warehouse.append_batch(&events, now_ms())).await;
+    let done = tokio::task::spawn_blocking(move || {
+        let now = now_ms();
+        let ack = warehouse.append_batch(&events, now)?;
+        if ack.accepted > 0 {
+            warehouse.evaluate_later(now);
+        }
+        Ok::<_, crate::ServerError>(ack)
+    })
+    .await;
     match done {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => eprintln!("checks: cannot warehouse the runs: {err}"),

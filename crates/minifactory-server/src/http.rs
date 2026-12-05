@@ -378,10 +378,15 @@ async fn events(
     let (project, _) = reach(&server, &headers, slug).await?;
     let batch: EventsBatch = body(&bytes)?;
     let ack = blocking(move || {
-        project
+        let now = now_ms();
+        let ack = project
             .warehouse()
-            .append_batch(&batch.events, now_ms())
-            .map_err(|err| Refusal::internal(err.to_string()))
+            .append_batch(&batch.events, now)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        if ack.accepted > 0 {
+            project.warehouse().evaluate_later(now);
+        }
+        Ok(ack)
     })
     .await?;
     Ok(Json(ack).into_response())

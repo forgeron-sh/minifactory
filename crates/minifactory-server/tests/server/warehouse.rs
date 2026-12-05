@@ -397,9 +397,7 @@ annotation = "more events than one"
         assert_eq!((run.rules, run.fired.len()), (1, 1));
         assert!(run.unreadable.is_empty());
         assert_eq!(fired(&project), 1);
-        warehouse
-            .append_batch(&[event(3, "test://a")], MS)
-            .unwrap();
+        warehouse.append_batch(&[event(3, "test://a")], MS).unwrap();
         let again = warehouse.evaluate_alerts(MS + 1_000).unwrap();
         assert!(again.fired.is_empty(), "the cause is the same");
         assert_eq!(fired(&project), 1);
@@ -450,9 +448,7 @@ annotation = "more events than one"
             .unwrap();
         warehouse.evaluate_later(MS);
         let started = Instant::now();
-        warehouse
-            .append_batch(&[event(3, "test://a")], MS)
-            .unwrap();
+        warehouse.append_batch(&[event(3, "test://a")], MS).unwrap();
         let appended = started.elapsed();
         assert!(
             !warehouse.wait_for_alerts(Duration::from_millis(1)),
