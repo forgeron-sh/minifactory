@@ -46,6 +46,8 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0153 | MIS-0171, MIS-0172 (MIS-0173 folded into MIS-0168) |
 | MIS-0154 | MIS-0174, MIS-0175, MIS-0176 |
 
+Follow-ups cut after MIS-0147 was ported (DEC-0110), each depending on the whole of MIS-0147: MIS-0237 (initiative names settle: `SIN` to `INI`, old initiative removed), MIS-0238 (`delivery` and `initiative` commands and the steward), MIS-0239 (`settings` command), MIS-0240 (the four note kinds become tickets), MIS-0241 (the coder is done: push and step), MIS-0242 (the runner wires the OTLP receiver).
+
 Older texts (MIS-0146, MIS-0147, decisions, slice notes) still name former missions; read them through this table.
 
 ## Waves
@@ -79,16 +81,21 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0202 Events: a loopback OTLP receiver per session, the `claude-code` source, and each session's model, tokens an... | 0175 |
 |  | MIS-0203 Events: the `transcript` and `git` sources | 0175 |
 |  | MIS-0225 Friction: `minifactory report` and the debrief at the end of every skill and instructions file | 0175 |
+|  | MIS-0237 Deliveries: the old initiative removed, the strategic initiative takes the name `Initiative` and the id `INI` | 0147, 0177 |
+|  | MIS-0239 Settings: `minifactory settings show` and `set`, human only | 0180, 0147 |
+|  | MIS-0241 Flow: the coder pushes its branch and writes the step that makes the server open the change | 0155, 0147 |
 | 5 | MIS-0150 View: the bare `minifactory` view and project list on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
 |  | MIS-0176 Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the l... | 0175, 0156 |
-|  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177, 0178 |
 |  | MIS-0189 Agents: `agents <name> run` for factory agents on the project root, with no worktree or branch | 0188 |
 |  | MIS-0191 Questions: `QST` tickets routed to the agent that can answer before the human, blocking runs while open | 0183, 0180 |
 |  | MIS-0194 Decisions: the template (gain, risk, size, review_if, from) and a delta applied in the acceptance's transac... | 0177, 0183 |
 |  | MIS-0199 Review: findings merged, the four tests, tickets for the rest, verdicts as data | 0183 |
 |  | MIS-0226 Friction: the mailbox grouping reports, and checkpoints as files checked by `rules check` | 0225 |
+|  | MIS-0238 Deliveries: `delivery` and `initiative` commands and the steward proposing draft deliveries | 0237, 0178 |
+|  | MIS-0240 Tickets: the four note kinds removed, each ticket type with its own prefix | 0183, 0147 |
 | 6 | MIS-0158 Flow: the reviewer starts on a passing head, a valid verdict merges by squash or waits at `human`, conflict... | 0156, 0157 |
+|  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177, 0178, 0238 |
 |  | MIS-0187 View: the Checks page, a run's tabs and logs, rerun, and the PR and Checks tabs of a mission | 0186, 0156, 0150, 0157 |
 |  | MIS-0190 Agents: `status`, `history`, `instructions` and `agents file`, the old commands moved | 0188, 0189 |
 |  | MIS-0192 Questions: assumed past a delay, contradicted later with the missions that relied on them sent back | 0191 |
@@ -98,8 +105,8 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0212 Warehouse: the views behind Production and Health's exact measures | 0176 |
 |  | MIS-0232 Improvements: `minifactory replay` of a frozen mission under a given instructions version and model | 0189 |
 | 7 | MIS-0165 Queue: `next_step` moved from `orchestrate.rs` to the model, unchanged in behaviour | 0157, 0158 |
-|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178 |
-|  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0180 |
+|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178, 0239 |
+|  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0180, 0240 |
 |  | MIS-0198 Review: the context pack from the base and the gate that starts a review only on a changed diff | 0158 |
 |  | MIS-0208 View: the Research page and its recheck key | 0206 |
 |  | MIS-0219 Bench: the bench entity and its pipeline run by the `bench` agent, with feedback | 0189, 0206 |
@@ -126,6 +133,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
 |  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
 |  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
+|  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170 |
 | 12 | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
 |  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
@@ -201,6 +209,6 @@ Missions are named here by their former number; the table of slices above gives 
 - When the website gets its decision, and in which stack (DEC-0105 leaves it open).
 - When release 1 is cut: from then on, model changes carry data migrations (DEC-0109).
 
-## Follow-up of MIS-0177
+## Follow-ups
 
-MIS-0177 adds `Delivery` (`DLV`) and `StrategicInitiative` (`SIN`) beside the old `Initiative` (`INI`). Once MIS-0147 PR 2 has removed the CLI's use of the old type, one small slice removes it, renames `StrategicInitiative` to `Initiative` and `SIN` to `INI`, and renames the `initiative` drive and note scope to `delivery`. MIS-0178 and MIS-0183 build on the new names.
+MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
