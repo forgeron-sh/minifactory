@@ -88,6 +88,15 @@ pub fn minifactory(dir: &Path) -> Command {
 static TOKENS: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Makes `token` the one `minifactory(dir)` gives to commands run in a repository of the
+/// server at `url`.
+pub fn remember_token(url: &str, token: &str) {
+    TOKENS
+        .lock()
+        .unwrap()
+        .insert(url.to_owned(), token.to_owned());
+}
+
 /// The project address recorded for the repository that holds `dir`.
 fn recorded_server(dir: &Path) -> Option<String> {
     let output = Process::new("git")

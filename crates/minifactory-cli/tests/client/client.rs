@@ -329,7 +329,7 @@ fn a_drive_save_reads_back_identical_and_a_layout_break_is_refused() {
         .mission
         .drive
         .unwrap();
-    let err = client.save_drive(own, &files, HUMAN, "").unwrap_err();
+    let err = client.save_drive(own, &files, HUMAN, "", None).unwrap_err();
     assert!(err.to_string().contains("imposed layout"), "{err}");
     assert_eq!(err.to_string().lines().count(), 1);
     assert!(client.drive_saves(own).unwrap().is_empty());

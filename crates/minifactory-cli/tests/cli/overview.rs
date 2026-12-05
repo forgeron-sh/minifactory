@@ -12,12 +12,30 @@ use crate::common::*;
 /// A configuration directory of its own, and the places the projects live.
 struct World {
     root: TempDir,
+    /// One server for every project of the world, a project of its own for each.
+    served: crate::support::Served,
+    token: String,
+    next: std::cell::Cell<u32>,
 }
 
 impl World {
     fn new() -> Self {
+        let served = crate::support::Served::start("w1");
+        let slugs: Vec<String> = (1..=8).map(|n| format!("w{n}")).collect();
+        for slug in &slugs[1..] {
+            served.server.create_project(slug, None).unwrap();
+        }
+        let token = served
+            .server
+            .mint(minifactory_protocol::TokenKind::Human, "world", &slugs, None)
+            .unwrap()
+            .token;
+        crate::common::remember_token(&served.url, &token);
         Self {
             root: tempfile::tempdir().unwrap(),
+            served,
+            token,
+            next: std::cell::Cell::new(1),
         }
     }
 
@@ -34,11 +52,27 @@ impl World {
         std::fs::write(self.file(), text).unwrap();
     }
 
+    /// Makes the repository at `path` a project of the world's server, under a slug of its
+    /// own.
+    fn connect(&self, path: &Path) {
+        let slug = format!("w{}", self.next.get());
+        self.next.set(self.next.get() + 1);
+        git(
+            path,
+            &[
+                "config",
+                "minifactory.server",
+                &format!("{}/p/{slug}", self.served.url),
+            ],
+        );
+    }
+
     /// A repository with `ready` missions validated and `drafts` left as drafts.
     fn project(&self, name: &str, ready: u32, drafts: u32) -> PathBuf {
         let path = self.root.path().join(name);
         std::fs::create_dir(&path).unwrap();
         git(&path, &["init", "-q"]);
+        self.connect(&path);
         let store = crate::common::open(&path);
         for n in 0..ready + drafts {
             let (id, _) = mission(&store, &format!("mission {n}"), 1);
@@ -55,6 +89,7 @@ impl World {
             .args(args)
             .env("XDG_CONFIG_HOME", self.config_dir())
             .env("HOME", self.root.path())
+            .env("MINIFACTORY_TOKEN", &self.token)
             .output()
             .unwrap();
         Run {
@@ -283,6 +318,7 @@ fn done_project(world: &World, own: bool) -> PathBuf {
     let path = world.root.path().join("done");
     std::fs::create_dir(&path).unwrap();
     git(&path, &["init", "-q"]);
+    world.connect(&path);
     write_file(&path, "README.md", "code\n");
     git(&path, &["add", "README.md"]);
     git(&path, &["commit", "-q", "-m", "code"]);
