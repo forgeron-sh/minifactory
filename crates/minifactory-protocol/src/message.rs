@@ -1,8 +1,8 @@
 //! Commands, queries and their answers.
 
 use minifactory_model::{
-    Drive, DriveId, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
-    Setting, Settings, Timestamp,
+    DeliveryId, Drive, DriveId, EntityId, Group, MissionId, Role, SessionEvent, SessionId, Setting,
+    Settings, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -80,7 +80,7 @@ pub struct CreateWithDrive {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Activate {
     pub actor: Role,
-    pub id: InitiativeId,
+    pub id: DeliveryId,
     pub sequence: u64,
     #[serde(default)]
     pub drive: Option<Drive>,

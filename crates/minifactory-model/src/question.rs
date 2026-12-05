@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flow::MissionSnapshot;
-use crate::id::{DecisionId, EntityId, InitiativeId, MissionId, QuestionId, SessionId, TicketId};
+use crate::id::{DecisionId, DeliveryId, EntityId, MissionId, QuestionId, SessionId, TicketId};
 use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -112,7 +112,7 @@ pub struct Question {
     /// Its scope when it is an initiative's (DEC-0048): never beside a mission. Questions
     /// stored before this field read back with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub initiative: Option<DeliveryId>,
     /// The session that asked; none for the human.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -178,7 +178,7 @@ pub enum QuestionError {
     #[error("a question holds both {mission} and {initiative}: it has one scope")]
     TwoScopes {
         mission: MissionId,
-        initiative: InitiativeId,
+        initiative: DeliveryId,
     },
     #[error("only a question that does not block states an assumption: a blocking one waits")]
     BlockingAssumption,

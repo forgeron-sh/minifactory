@@ -10,9 +10,9 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::delivery::DeliveryStatus;
 use crate::flow::MissionState;
-use crate::id::{DriveId, InitiativeId, MissionId, SessionId};
-use crate::initiative::InitiativeStatus;
+use crate::id::{DeliveryId, DriveId, MissionId, SessionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
@@ -102,7 +102,7 @@ impl Scope {
 pub enum BoundState {
     /// The drive names neither, or what it names does not exist.
     None,
-    Initiative(InitiativeStatus),
+    Initiative(DeliveryStatus),
     Session(MissionId, MissionState),
 }
 
@@ -170,7 +170,7 @@ pub struct Drive {
     pub caps: Option<DriveCaps>,
     /// The initiative a drive of scope `initiative` belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub initiative: Option<DeliveryId>,
     /// The session a drive of scope `session` belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -201,7 +201,7 @@ impl Drive {
 
     /// The drive of an active initiative (DEC-0048): named after it, written by the
     /// author and the reviewers of its missions.
-    pub fn for_initiative(id: DriveId, initiative: InitiativeId) -> Self {
+    pub fn for_initiative(id: DriveId, initiative: DeliveryId) -> Self {
         let mut drive = Self::new(id, initiative.to_string(), Scope::Initiative, Layout::Free);
         drive.writers = Scope::Initiative.default_writers();
         drive.initiative = Some(initiative);
@@ -230,7 +230,7 @@ impl Drive {
         &self,
         role: Role,
         session: Option<SessionId>,
-        initiative: Option<InitiativeId>,
+        initiative: Option<DeliveryId>,
     ) -> bool {
         if role.is_human() {
             return true;
@@ -320,14 +320,17 @@ impl Drive {
                     return Err(CleanRefusal::NoInitiative { drive });
                 };
                 match status {
-                    InitiativeStatus::Draft | InitiativeStatus::Active => {
+                    DeliveryStatus::Draft
+                    | DeliveryStatus::Planned
+                    | DeliveryStatus::Active
+                    | DeliveryStatus::Review => {
                         return Err(CleanRefusal::InitiativeOpen {
                             drive,
                             initiative,
                             status,
                         });
                     }
-                    InitiativeStatus::Done | InitiativeStatus::Abandoned => {}
+                    DeliveryStatus::Done | DeliveryStatus::Abandoned => {}
                 }
                 self.owners_finished(owners)
             }
@@ -399,8 +402,8 @@ pub enum CleanRefusal {
     )]
     InitiativeOpen {
         drive: DriveId,
-        initiative: InitiativeId,
-        status: InitiativeStatus,
+        initiative: DeliveryId,
+        status: DeliveryStatus,
     },
     #[error("{drive} belongs to a session that does not exist")]
     NoSession { drive: DriveId },

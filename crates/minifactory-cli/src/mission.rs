@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative, InitiativeId,
-    InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
+    BoardError, Decision, Declaration, Delivery, DeliveryId, DeliveryStatus, Drive, DriveId,
+    EntityKind, Group, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
     Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
@@ -92,22 +92,25 @@ impl Created {
 
 /// Refuses an initiative a mission cannot join: one that does not exist, or that is
 /// closed. A draft or an active one is accepted.
-fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
-    let Some(entry) = store.read::<Initiative>(id)? else {
+fn check_initiative(store: &Store, id: DeliveryId) -> Result<(), Fault> {
+    let Some(entry) = store.read::<Delivery>(id)? else {
         return Err(Fault::Stop(Failure::new(
             "cannot create the mission",
             format!("it names {id}, which does not exist"),
-            Some("minifactory list initiatives".to_owned()),
+            Some("minifactory list deliveries".to_owned()),
         )));
     };
     match entry.snapshot.status {
-        InitiativeStatus::Draft | InitiativeStatus::Active => Ok(()),
-        status @ (InitiativeStatus::Done | InitiativeStatus::Abandoned) => {
+        DeliveryStatus::Draft
+        | DeliveryStatus::Planned
+        | DeliveryStatus::Active
+        | DeliveryStatus::Review => Ok(()),
+        status @ (DeliveryStatus::Done | DeliveryStatus::Abandoned) => {
             Err(Fault::Stop(Failure::new(
                 "cannot create the mission",
                 format!("it names {id}, which is {status}"),
                 Some(
-                    "name a draft or an active initiative, or none: minifactory list initiatives"
+                    "name a draft or an active initiative, or none: minifactory list deliveries"
                         .to_owned(),
                 ),
             )))

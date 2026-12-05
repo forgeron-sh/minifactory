@@ -20,9 +20,6 @@ pub enum Act {
     Release { id: String },
     Resolve { id: String, resolution: Resolution },
     Hold { id: String, reason: String },
-    Activate { id: String },
-    Finish { id: String },
-    AbandonInitiative { id: String },
     Acknowledge { id: String },
     AcceptRisk { id: String },
     Close { id: String },
@@ -67,9 +64,6 @@ impl Act {
                 quoted(reason),
                 quoted(&release_command(id))
             ),
-            Self::Activate { id } => format!("minifactory initiative activate {id}"),
-            Self::Finish { id } => format!("minifactory initiative done {id}"),
-            Self::AbandonInitiative { id } => format!("minifactory initiative abandon {id}"),
             Self::Acknowledge { id } => format!("minifactory note acknowledge {id}"),
             Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
             Self::Close { id } => format!("minifactory note close {id}"),
@@ -100,9 +94,6 @@ impl Act {
             Self::Hold { id, reason } => {
                 crate::mission::hold_in(store, actor, id, reason, &release_command(id))
             }
-            Self::Activate { id } => crate::initiative::activate_in(store, actor, id),
-            Self::Finish { id } => crate::initiative::done_in(store, actor, id),
-            Self::AbandonInitiative { id } => crate::initiative::abandon_in(store, actor, id),
             Self::Acknowledge { id } => crate::note::acknowledge_in(store, actor, id),
             Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
             Self::Close { id } => crate::note::close_in(store, actor, id),
@@ -145,19 +136,16 @@ pub enum Record {
     Mission,
     Decision,
     Question,
-    /// DEC-0048's initiative, until MIS-0126 makes it a delivery.
-    Initiative,
     Alert,
     Risk,
 }
 
 impl Record {
     #[cfg(test)]
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Mission,
         Self::Decision,
         Self::Question,
-        Self::Initiative,
         Self::Alert,
         Self::Risk,
     ];
@@ -189,7 +177,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 15] = [
+pub const ACTS: [ActKey; 12] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -211,10 +199,6 @@ pub const ACTS: [ActKey; 15] = [
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
-    row(Record::Initiative, &["draft"], 'v', "activate"),
-    // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
-    row(Record::Initiative, &["active"], 'v', "done"),
-    row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
     row(Record::Alert, &["raised"], 'v', "acknowledge"),
     // A raised alert cannot be closed: the model refuses it.
     row(Record::Alert, &["acknowledged"], 'x', "close"),

@@ -210,7 +210,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     if actor == Actor::Human && scope.is_none() {
         return Err(usage_with(
             ASK,
-            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <INI-ID>",
+            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <DLV-ID>",
             ASK_FIX,
         )
         .into());

@@ -9,8 +9,8 @@ use crate::state::{Head, Saved, Store, Writer};
 use anyhow::Result;
 use minifactory_model::drive::{CleanRefusal, DriveCaps};
 use minifactory_model::{
-    ContentIssue, Drive, DriveEvent, DriveId, EntityKind, HumanForm, Initiative, InitiativeId,
-    InitiativeStatus, Layout, MissionSnapshot, Readers, Role, Scope, Session, SessionId, Snapshot,
+    ContentIssue, Delivery, DeliveryId, DeliveryStatus, Drive, DriveEvent, DriveId, EntityKind,
+    HumanForm, Layout, MissionSnapshot, Readers, Role, Scope, Session, SessionId, Snapshot,
     Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
@@ -130,7 +130,7 @@ fn shown_head(head: Option<Head>) -> String {
 
 /// What a drive is created bound to, and with which writers.
 struct Bound {
-    initiative: Option<InitiativeId>,
+    initiative: Option<DeliveryId>,
     session: Option<SessionId>,
     writers: Vec<Role>,
 }
@@ -148,7 +148,7 @@ fn binding(
     let usage = format!(
         "minifactory drive create --scope {scope}{}",
         match scope {
-            Scope::Initiative => " --initiative <INI-ID>",
+            Scope::Initiative => " --initiative <DLV-ID>",
             Scope::Session => " --session <SES-ID>",
             Scope::Project | Scope::Mission => "",
         }
@@ -183,9 +183,9 @@ fn binding(
                     "a drive of scope initiative needs --initiative".to_owned(),
                 ));
             };
-            let id: InitiativeId = shown::parse(input, EntityKind::Initiative)?;
-            let found = shown::read::<Initiative>(store, id)?;
-            if found.status != InitiativeStatus::Active {
+            let id: DeliveryId = shown::parse(input, EntityKind::Delivery)?;
+            let found = shown::read::<Delivery>(store, id)?;
+            if found.status != DeliveryStatus::Active {
                 return Err(Failure::new(
                     what,
                     format!(
@@ -543,7 +543,7 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
 /// session's mission. A variable that is missing, is no identifier, names no session or
 /// names a session of another role or whose mission cannot be read binds the agent to
 /// nothing, which is the safe answer: no session, no initiative.
-fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<InitiativeId>) {
+fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<DeliveryId>) {
     let from = crate::question::FromSession {
         what: String::new(),
         subject: "a drive save",
