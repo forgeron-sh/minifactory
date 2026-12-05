@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.api_request.v1",
+  "title": "A model request of a Claude Code session: tokens, cached input and cost",
+  "type": "object",
+  "required": [
+    "agent_session",
+    "model"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "model": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "query_source": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "input_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "output_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cache_read_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cache_creation_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cost_micros_usd": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Millionths of a US dollar, as the agent reports."
+    }
+  }
+}
