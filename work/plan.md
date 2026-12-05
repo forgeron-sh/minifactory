@@ -60,6 +60,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0172 Spike: can a program start a Claude Code cloud session the project may rely on, with go or no-go |  |
 |  | MIS-0186 Checks: a workflow file laid out as stages from `needs`, with matrix and `if`, as a pure function |  |
 |  | MIS-0250 Check: `check mission` accepts a removed test that the report names under "Tests removed" with a reason |  |
+|  | MIS-0251 Server tick: a periodic sweep that does what has come due, starting with assuming due questions, as the policy | 0192, 0180 |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
 |  | MIS-0160 Self-hosting: `minifactory-server backup` of a running server, restored by copying the directory back | 0146 |
 |  | MIS-0162 Sync: the WebSocket at `/p/<slug>/sync` with bootstrap, mutate, delta broadcast and idempotent mutations, o... | 0146 |
@@ -107,7 +108,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0212 Warehouse: the views behind Production and Health's exact measures | 0176 |
 |  | MIS-0232 Improvements: `minifactory replay` of a frozen mission under a given instructions version and model | 0189 |
 | 7 | MIS-0165 Queue: `next_step` moved from `orchestrate.rs` to the model, unchanged in behaviour | 0157, 0158 |
-|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178, 0239 |
+|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178, 0239, 0251 |
 |  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0180, 0240 |
 |  | MIS-0198 Review: the context pack from the base and the gate that starts a review only on a changed diff | 0158 |
 |  | MIS-0208 View: the Research page and its recheck key | 0206 |
@@ -225,6 +226,8 @@ Missions are named here by their former number; the table of slices above gives 
 MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
 
 The roles' models and effort (MIS-0239 milestone 2, not doable before the queue) are carried by the job: MIS-0166 takes them from Settings when it creates a job, and MIS-0170 launches the agent with them and removes the `[models]` table of `agent.toml`. MIS-0244 later widens the job's model to a class with fallback.
+
+MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 
 MIS-0250 lets `check mission` accept tests removed on purpose when the report lists them under "Tests removed" (MIS-0147 and MIS-0240 had to dodge the check). It needs nothing.
 
