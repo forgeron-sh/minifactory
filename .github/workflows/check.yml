@@ -52,6 +52,9 @@ jobs:
       - run: codebase check --strict
       # The workflow `check` of the layer `rust` as checks: the report is the step summary of
       # the job, and every step shows as a check run of the commit. Nothing is cached.
+      # The tasks run in parallel and would each install the toolchain of rust-toolchain.toml at
+      # once; rustup cannot install the same toolchain concurrently, so it is installed first.
+      - run: rustup toolchain install
       - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
         env:
           GITHUB_TOKEN: ${{ github.token }}
