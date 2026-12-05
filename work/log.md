@@ -1,5 +1,7 @@
 # Flow log
 
+This log stopped at MIS-0122, in the columns of the former flow (`work/archive/FLOW.md`); new lines follow `.nanofactory/METHOD.md` §8, in a table of their own.
+
 One row per mission. Minutes are from the coder's launch to the merge. "Blocking" counts the blocking findings that the reviews found.
 
 | Mission | Lane | Sessions | Minutes | Blocking found | Rounds | Notes |
@@ -131,3 +133,8 @@ Agent minutes are the sum of the session times; elapsed minutes run from the cod
 | MIS-0122 | 2.2.1 | sonnet (coder), opus (reviewer) | full | 4 | not measured | about 90 to the verdict (coder 47, review 1 6 with a usage-limit stop, fix round 24, review 2 3) | 2 | 1 | 2 / 2 | all | | DEC-0098 Project page on `0`: configuration, authority with unsent writes (`Store::unsent`, a push records the tracking refs it sent), each role as `run --dry-run` judges it, rules and the steward schedule, a fault line under the selector; review 1 needed a human (the page was empty from `view --all`), the orchestrator widened touches to `overview/screen.rs`, its tests and, at review 2, `overview.rs`; one key-line test conflict with MIS-0118, view, overview and store tests rerun on the merge; NB-0344, NB-0345 |
 | MIS-0119 | 2.2.1 | sonnet (coder and reviewer) | full | 3 | not measured | about 34 to the verdict (coder 24 across a usage-limit stop, review 10) | 1 | 0 | 0 / 0 | all | | DEC-0098 acts: seven `_in` functions shared with their commands, `v` activate, acknowledge and accept, `d` initiative done, `x` initiative abandon, close an acknowledged alert (DEC-0098 amended on the human's word) and mission abandon with no running session, `h` hold any holdable mission; a moved record shows the command's own error and writes nothing; the orchestrator widened touches to `ledger_draw_tests.rs`; view tests rerun on the merge after MIS-0122; NB-0346 |
 | MIS-0121 | 2.2.1 | sonnet (coder and reviewer) | light | 4 | not measured | about 50 to the verdict (coder 47 across a usage-limit stop, review 3) | 1 | 0 | 0 / 0 | all | | DEC-0098 tickets: mission Touches and Decided cards, hold reason, last not-valid verdict with its findings under Blocking, Activity as one sentence per event; session properties with readable UTC dates and Log and Drive tabs; initiative Gathers; question links and rule; drive bound-to and caps, no lifetime; long property rows wrap; merged with no conflict after MIS-0119 and MIS-0122, clippy and view tests rerun on the merge; NB-0347, NB-0348 |
+
+## Since the move to Nanofactory
+
+| Mission | Date | Minutes | Review | Blocking | Cause | Note |
+| --- | --- | --- | --- | --- | --- | --- |
