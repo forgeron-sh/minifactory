@@ -55,6 +55,8 @@ base64 = "0.22"
 minifactory-events = { path = "../minifactory-events" }
 
 [dev-dependencies]
+# The poll's clock is driven by the test instead of waited for.
+tokio = { version = "1", features = ["test-util"] }
 # The judge is compared with the git store on the same records.
 minifactory-store = { path = "../minifactory-store" }
 # Each test works in its own data directory, removed afterwards.
