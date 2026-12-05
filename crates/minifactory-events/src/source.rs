@@ -12,7 +12,7 @@ use crate::scrub::Scrubber;
 use crate::spool::Sink;
 use crate::{Event, EventsError};
 
-/// The kinds of adapter DEC-0090 lists. Only `cli` has an adapter yet.
+/// The kinds of adapter DEC-0090 lists. `cli`, `git` and `transcript` have an adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SourceKind {
@@ -45,11 +45,9 @@ impl SourceKind {
     /// Whether this version has an adapter for the kind.
     pub const fn has_adapter(self) -> bool {
         match self {
-            SourceKind::Cli => true,
+            SourceKind::Cli | SourceKind::Git | SourceKind::Transcript => true,
             SourceKind::Checks
             | SourceKind::ClaudeCode
-            | SourceKind::Git
-            | SourceKind::Transcript
             | SourceKind::Report
             | SourceKind::GithubIssues
             | SourceKind::Sentry
@@ -66,6 +64,10 @@ pub struct Declared {
     /// The project its events belong to, when the source cannot tell.
     #[serde(default)]
     pub project: Option<String>,
+    /// Where the source reads: the repository of `git`, the folder of transcripts of
+    /// `transcript`. A default stands when it is absent.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// `sources.toml`: `[source.<name>]` tables, in name order.

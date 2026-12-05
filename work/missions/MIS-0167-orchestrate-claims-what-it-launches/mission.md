@@ -1,24 +1,25 @@
 +++
 id = "MIS-0167"
-title = "Queue: `minifactory orchestrate` claims each job it launches, heartbeats and finishes it"
+title = "Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request to the server"
 status = "draft"
 difficulty = "high"
 model = "sonnet"
-decided = ["DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]
+decided = ["DEC-0110", "DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]
 context = [
   "CLAUDE.md",
   "work/decisions/DEC-0102-work-waits-in-one-queue-per-project-and-runners-claim-it-on-a-lease.md",
   "work/decisions/DEC-0104-the-factory-server-is-a-self-hosted-rust-binary.md",
   "work/decisions/DEC-0109-the-server-is-the-only-store-and-the-git-refs-store-is-removed.md",
   "work/decisions/DEC-0064-a-mission-goes-through-a-pull-request.md",
-  "crates/minifactory-cli/src/orchestrate.rs",
+  "work/decisions/DEC-0110-the-cli-is-the-factory-and-the-server-starts-the-work-by-itself.md",
+  "crates/minifactory-cli/src/next_step.rs",
 ]
 touches = [
   "crates/minifactory-model/src/schedule.rs",
   "crates/minifactory-model/src/schedule/**",
   "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-cli/src/orchestrate.rs",
-  "crates/minifactory-cli/src/orchestrate/**",
+  "crates/minifactory-cli/src/run.rs",
+  "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/tests/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
@@ -29,7 +30,7 @@ drives = []
 
 ## Objective
 
-This mission delivers `orchestrate` on the queue, end to end. It is one slice of the feature below, first written as one mission, MIS-0151, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0166 merged first.
+This mission delivers the server's own dispatch on the queue, end to end (DEC-0110): there is no `orchestrate` command. It is one slice of the feature below, first written as one mission, MIS-0151, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0166 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 
@@ -46,15 +47,15 @@ The feature as a whole, of which this slice does only its own milestones:
 - The code backend and the merge: MIS-0127.
 
 **Accepted risks.**
-- Until MIS-0152, jobs are claimed only by tests and by `orchestrate`, which claims the jobs it launches so that two humans running it do not launch the same session.
+- Until MIS-0170, jobs are claimed only by tests and fake runners.
 
 ## Milestones
 
-1. **`orchestrate` claims what it launches, end to end.** `minifactory orchestrate` claims a job with a runner token minted for the machine before launching its session, heartbeats while it runs and finishes it, so the queue is the one source of what runs. A test drives one mission from `ready` to merged with fake sessions and the recorded GitHub of MIS-0127.
+1. **The server dispatches, `run` asks.** After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --steward` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
 
 ## Checklist
 
-- [ ] Two `minifactory orchestrate` started at once on the same project never launch the same session, and one mission runs from `ready` to merged, shown by CLI tests against an in-process server.
+- [ ] Two fake runners never get the same job, one mission runs from `ready` to merged under `auto`, `manual` holds jobs until `run` releases them, and `run` launches no process, shown by tests against an in-process server.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
