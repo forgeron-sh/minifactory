@@ -508,6 +508,8 @@ impl Snapshot for MissionSnapshot {
             }
             (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
                 merge_fix = None;
+                // A route settled by an earlier round's checks says nothing of this one.
+                route = None;
                 // A round's new head is checked before anyone reviews it.
                 let next = if self.change_open {
                     MissionState::Checks

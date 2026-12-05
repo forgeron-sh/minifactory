@@ -37,10 +37,13 @@ pub fn system_now() -> Timestamp {
 
 /// The gate a mission waits at in `human`: the one its valid review was routed through,
 /// and the human gate before the merge for a mission routed before routes existed.
-fn human_gate_of(snapshot: &MissionSnapshot) -> Gate {
+fn human_gate_of(snapshot: &MissionSnapshot) -> Option<Gate> {
     match snapshot.route {
-        Some(ReviewRoute::Human(gate)) => gate,
-        Some(ReviewRoute::Merge) | None => Gate::HumanBeforeMerge,
+        Some(ReviewRoute::Human(gate)) => Some(gate),
+        // A mission in `human` before routes existed asked for a human itself.
+        None => Some(Gate::HumanBeforeMerge),
+        // Routed to the merge, it has no business in `human`: left alone.
+        Some(ReviewRoute::Merge) => None,
     }
 }
 
@@ -61,7 +64,10 @@ async fn open_gates(project: &Project) -> Result<Vec<(Open, u64)>, Refusal> {
         };
         let gate = match snapshot.state {
             MissionState::Draft => Gate::ValidateMission,
-            MissionState::Human => human_gate_of(&snapshot),
+            MissionState::Human => match human_gate_of(&snapshot) {
+                Some(gate) => gate,
+                None => continue,
+            },
             MissionState::Ready
             | MissionState::Running
             | MissionState::Checks

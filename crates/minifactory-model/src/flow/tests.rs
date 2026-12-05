@@ -3737,3 +3737,16 @@ fn the_route_settled_with_the_checks_decides_where_a_valid_review_goes() {
     assert_eq!(state(&reviewed_under(true, None)), MissionState::Human);
     assert_eq!(state(&reviewed_under(false, None)), MissionState::Done);
 }
+
+#[test]
+fn a_round_that_asks_for_a_review_again_forgets_the_route_of_the_last_checks() {
+    use crate::Gate;
+    let mut snapshot = MissionSnapshot::new(Mission::new(mission(), "Model"));
+    snapshot.state = MissionState::Running;
+    snapshot.route = Some(ReviewRoute::Human(Gate::MergeOnValidReview));
+    let after = snapshot
+        .apply(&MissionEvent::ReviewRequested { mission: mission() })
+        .unwrap();
+    assert_eq!(after.state, MissionState::Review);
+    assert_eq!(after.route, None);
+}

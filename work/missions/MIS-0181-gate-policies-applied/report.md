@@ -20,6 +20,11 @@ Gate policies now apply to the merge gate, in one milestone.
 
 ## Not done, and limits
 
+- **Chained human gates.** A mission that asks for a human waits on `human-before-merge` alone: once that gate lets it through (`auto`, or `veto` expired), the policy of `merge-on-valid-review` is not asked again. This is a choice, to keep one wait per mission.
+- **`server.toml`.** A file that still has `[projects.<slug>] gate = [...]` no longer loads (unknown field): move the jobs into the `gating_workflow` Setting first.
+- **Start of a `veto` delay.** It starts at the last write to the record, so any write while it waits restarts the delay, and a draft mission's delay counts from its last edit.
+- **A mission in `human` routed to the merge** is left alone by the sweep.
+
 - **The due time is not stored.** `Due::PassGate` carries the time the deadline fell, but `Validated`, `HumanApproved` and `Activated` have no time field, so the event is logged with the sweep's time. The delay of up to one sweep interval is the accepted risk of the mission; the exact due time is only in the function's answer.
 - **Start of a delivery by the CLI** is unchanged: the human still starts it by hand. Only the policy path is new.
 - `veto` and `auto` for gates whose records do not exist yet (triage, release, trial) are the missions' own, as the scope says.
