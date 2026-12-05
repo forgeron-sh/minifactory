@@ -163,7 +163,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Notes(args) => notes::run(&args, json),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
-        Command::Agents { check } => agents::run(check),
+        Command::Agents { check, words } => agents::run(check, &words),
         Command::Status => status::run(),
         Command::Instructions { role } => instructions::run(role),
         Command::View { all: true, .. } => overview::run(json),

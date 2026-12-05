@@ -227,6 +227,11 @@ impl Store {
         Ok(self.client()?.read_all::<S>()?)
     }
 
+    /// The factory's Settings.
+    pub fn settings(&self) -> Result<minifactory_model::Settings, StoreError> {
+        Ok(self.client()?.settings()?.settings)
+    }
+
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
         Ok(self.client()?.read_board(mission)?)
     }
