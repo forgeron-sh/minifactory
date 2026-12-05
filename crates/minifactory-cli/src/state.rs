@@ -436,7 +436,19 @@ impl Store {
                 drive: id,
                 role,
                 action: "read",
-                rule: "only its readers and the human do".to_owned(),
+                rule: format!(
+                    "its readers are {}, and the human reads it too",
+                    match &drive.readers {
+                        minifactory_model::Readers::Everyone => "everyone".to_owned(),
+                        minifactory_model::Readers::Only(only) if only.is_empty() =>
+                            "nobody".to_owned(),
+                        minifactory_model::Readers::Only(only) => only
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    }
+                ),
             });
         }
         if let Some(at) = drive.cleaned {
@@ -587,7 +599,21 @@ impl Store {
                 .map(|(path, bytes)| BundleFile { path, bytes })
                 .collect(),
         };
-        let saved = self.client()?.save_drive(id, &bundle, role, message)?;
+        let saved = self
+            .client()?
+            .save_drive(id, &bundle, role, message, Some(expected.map_or(0, Head::sequence)))
+            .map_err(|err| match StoreError::from(err) {
+                StoreError::Conflict {
+                    reference,
+                    expected,
+                    actual,
+                } => StoreError::DriveMoved {
+                    reference,
+                    expected: expected.filter(|save| *save != 0),
+                    actual: actual.filter(|save| *save != 0),
+                },
+                other => other,
+            })?;
         Ok(Saved {
             head: Head::new(saved.save),
             written: true,

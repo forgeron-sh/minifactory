@@ -306,13 +306,49 @@ impl Drop for Repo {
     /// store behind is a regression.
     fn drop(&mut self) {
         if !thread::panicking() {
-            assert_eq!(refs(&self.path), Vec::<String>::new());
+            assert_eq!(git_refs(&self.path), Vec::<String>::new());
         }
     }
 }
 
-/// Every ref under `refs/minifactory/` of the repository at `path`, with its target.
+/// Every entity of the project the repository at `path` records, as the line the refs of
+/// the old store gave (`refs/minifactory/<kind>/<ID> <sequence>`): a probe of what a
+/// command wrote. The state is on the server now: git holds no `refs/minifactory/` ref,
+/// which `git_refs` reports.
 pub fn refs(path: &Path) -> Vec<String> {
+    use minifactory_model::NumberedId;
+    fn of<I: NumberedId>(store: &Store, out: &mut Vec<String>) {
+        let client = store.client().unwrap();
+        for id in client.list::<I>().unwrap() {
+            let head = client.head(id).unwrap().map_or(0, |head| head.sequence());
+            out.push(format!(
+                "refs/minifactory/{}/{id} {head}",
+                id.to_string().split('-').next().unwrap().to_lowercase()
+            ));
+        }
+    }
+    let store = open(path);
+    let mut out = Vec::new();
+    of::<minifactory_model::MissionId>(&store, &mut out);
+    of::<minifactory_model::MilestoneId>(&store, &mut out);
+    of::<minifactory_model::FixId>(&store, &mut out);
+    of::<minifactory_model::DecisionId>(&store, &mut out);
+    of::<minifactory_model::DriveId>(&store, &mut out);
+    of::<minifactory_model::SessionId>(&store, &mut out);
+    of::<minifactory_model::QuestionId>(&store, &mut out);
+    of::<minifactory_model::InitiativeId>(&store, &mut out);
+    of::<minifactory_model::DebtId>(&store, &mut out);
+    of::<minifactory_model::DefectId>(&store, &mut out);
+    of::<minifactory_model::RiskId>(&store, &mut out);
+    of::<minifactory_model::TrapId>(&store, &mut out);
+    of::<minifactory_model::NoteId>(&store, &mut out);
+    of::<minifactory_model::AlertId>(&store, &mut out);
+    out.push(format!("sync {}", store.client().unwrap().sync_id().unwrap()));
+    out
+}
+
+/// Every `refs/minifactory/` ref of the repository at `path`: none, since DEC-0109.
+pub fn git_refs(path: &Path) -> Vec<String> {
     git(
         path,
         &[

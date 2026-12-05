@@ -55,6 +55,9 @@ pub enum Work {
         actor: Role,
         bundle: Bundle,
         message: String,
+        /// The save number the writer last restored (0: none). A drive that moved since
+        /// is refused, since a drive has one writer at a time (DEC-0004).
+        expected: Option<u64>,
     },
     Log {
         session: SessionId,
@@ -258,7 +261,8 @@ impl Writer {
                 actor,
                 bundle,
                 message,
-            } => written.save(drive, actor, &bundle, &message)?,
+                expected,
+            } => written.save(drive, actor, &bundle, &message, expected)?,
             Work::Log {
                 session,
                 actor,
@@ -937,6 +941,7 @@ impl State<'_> {
         actor: Role,
         bundle: &Bundle,
         message: &str,
+        expected: Option<u64>,
     ) -> Result<(Done, Option<(DriveId, u64)>), Refusal> {
         gate(self.caller, actor)?;
         let id = EntityId::Drive(drive);
@@ -968,6 +973,15 @@ impl State<'_> {
             .prepare_cached("SELECT COALESCE(MAX(save), 0) + 1 FROM saves WHERE drive = ?1")
             .and_then(|mut statement| statement.query_row([drive.to_string()], |row| row.get(0)))
             .map_err(sql)?;
+        if let Some(expected) = expected
+            && expected.saturating_add(1) != save
+        {
+            return Err(Refusal::Moved {
+                id,
+                expected,
+                current: save.saturating_sub(1),
+            });
+        }
         let files = u64::try_from(entries.len()).unwrap_or(u64::MAX);
         let bytes = entries
             .iter()

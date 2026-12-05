@@ -259,48 +259,6 @@ fn no_ref_or_object_is_written() {
 }
 
 #[test]
-fn a_stray_is_reported_and_the_accepted_still_written() {
-    let repo = seeded();
-    let target = repo.git(&["rev-parse", "refs/minifactory/decisions/DEC-0002"]);
-    repo.git(&["update-ref", "refs/minifactory/decisions/junk", &target]);
-    let run = ok(&repo.path, &["agents"]);
-    assert!(
-        run.stdout
-            .lines()
-            .any(|line| line.starts_with("stray refs/minifactory/decisions/junk ")),
-        "{}",
-        run.stdout
-    );
-    assert_eq!(read(&repo), expected());
-    let value = ok(&repo.path, &["agents", "--json"]).json();
-    let strays = value["strays"].as_array().unwrap();
-    assert_eq!(strays.len(), 1, "{value}");
-    assert_eq!(strays[0]["reference"], "refs/minifactory/decisions/junk");
-    assert_eq!(value["decisions"], 2);
-    let run = ok(&repo.path, &["agents", "--check"]);
-    assert!(
-        run.stdout
-            .contains("stray refs/minifactory/decisions/junk ")
-    );
-}
-
-#[test]
-fn an_unreadable_decision_is_reported_and_the_accepted_still_written() {
-    let repo = seeded();
-    let tree = repo.git(&["mktree"]);
-    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
-    repo.git(&["update-ref", "refs/minifactory/decisions/DEC-0009", &commit]);
-    let run = ok(&repo.path, &["agents"]);
-    assert!(
-        run.stdout
-            .contains("stray refs/minifactory/decisions/DEC-0009 "),
-        "{}",
-        run.stdout
-    );
-    assert_eq!(read(&repo), expected());
-}
-
-#[test]
 fn a_repository_without_a_working_tree_is_refused() {
     let repo = Repo::new();
     let bare = repo.outside().join("bare.git");

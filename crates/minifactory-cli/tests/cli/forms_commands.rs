@@ -523,9 +523,9 @@ fn instructions_is_the_same_document_in_every_form() {
 #[test]
 fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
     let root = tempfile::tempdir().unwrap();
-    let project = root.path().join("alpha");
-    std::fs::create_dir(&project).unwrap();
-    git(&project, &["init", "-q"]);
+    // A repository that records its server: the project is read from there.
+    let repo = Repo::new();
+    let project = repo.path.clone();
     let config = root.path().join("config/minifactory");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
@@ -537,7 +537,7 @@ fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
     )
     .unwrap();
     let go = |form: &str| {
-        let output = minifactory(root.path())
+        let output = minifactory(&project)
             .args(["view", "--all"])
             .env("MINIFACTORY_FORM", form)
             .env("NO_COLOR", "1")

@@ -265,40 +265,6 @@ fn written_by(dir: &Path, reference: &str, role: &str) {
 }
 
 #[test]
-fn a_decision_proposed_names_its_proposer_and_so_does_its_counter() {
-    let repo = Repo::new();
-    step_as(
-        &repo.path,
-        "coder",
-        &[
-            "decision",
-            "propose",
-            "--title",
-            "By the coder",
-            "--body",
-            BODY,
-        ],
-    );
-    step(
-        &repo.path,
-        &[
-            "decision",
-            "propose",
-            "--title",
-            "By the human",
-            "--body",
-            BODY,
-        ],
-    );
-    assert_eq!(actors(&repo.path, "DEC-0001"), ["agent:coder"]);
-    assert_eq!(actors(&repo.path, "DEC-0002"), ["human"]);
-    // The counter's commit of the first number was the coder's, the second one the human's.
-    let counter = "refs/minifactory/counters/decisions";
-    written_by(&repo.path, counter, "human");
-    written_by(&repo.path, &format!("{counter}~1"), "coder");
-}
-
-#[test]
 fn the_decision_and_mission_gates_name_the_human() {
     let repo = Repo::new();
     for title in ["Accepted", "Rejected", "Superseded", "Superseding"] {
@@ -342,23 +308,6 @@ fn the_decision_and_mission_gates_name_the_human() {
     let after = actors(&other.path, "MIS-0001");
     assert!(after.len() > before, "{after:?}");
     assert_eq!(after.last().unwrap(), "human");
-}
-
-#[test]
-fn a_mission_planned_by_the_author_names_it_on_every_record_and_counter() {
-    let repo = Repo::new();
-    let plan = plan_file(&repo.outside(), "plan", &plan_text("Planned", &[]));
-    step_as(&repo.path, "author", &["mission", "new", "--from", &plan]);
-    for id in ["MIS-0001", "MIL-0001", "MIL-0002", "DRV-0001"] {
-        assert_eq!(actors(&repo.path, id), ["agent:author"], "{id}");
-    }
-    for counter in ["missions", "milestones", "drives"] {
-        written_by(
-            &repo.path,
-            &format!("refs/minifactory/counters/{counter}"),
-            "author",
-        );
-    }
 }
 
 #[test]

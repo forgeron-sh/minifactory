@@ -392,6 +392,10 @@ async fn save(
         actor,
         bundle,
         message: query.get("message").cloned().unwrap_or_default(),
+        expected: match query.get("expected") {
+            Some(text) => Some(parsed("save number", text)?),
+            None => None,
+        },
     };
     Ok(done(project.write(caller, work).await?))
 }

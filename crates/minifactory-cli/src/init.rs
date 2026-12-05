@@ -362,7 +362,7 @@ pub fn run() -> Result<Output> {
         lines,
         json!({
             "dir": dir,
-            "server": store.client().ok().map(|client| client.url().to_owned()),
+            "server": store.config_value(minifactory_cli::connection::SERVER_KEY).ok().flatten(),
             "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
             "checks_tracked": checks_tracked,
             "rules": rules.map(Rules::as_str),

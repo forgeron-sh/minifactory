@@ -462,21 +462,24 @@ impl Client {
         Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
     }
 
-    /// Saves `files` as the next save of a drive, written as `actor`.
+    /// Saves `files` as the next save of a drive, written as `actor`. With `expected`, the
+    /// save the writer last restored (0: none), a drive that moved since is refused.
     pub fn save_drive(
         &self,
         id: DriveId,
         files: &Bundle,
         actor: Role,
         message: &str,
+        expected: Option<u64>,
     ) -> Result<SaveInfo, ClientError> {
         let body = files
             .encode()
             .map_err(|err| ClientError::bad(err.to_string()))?;
         let saved: WireSaved = self.http.json(
             &self.path(&format!(
-                "drives/{id}/saves?actor={actor}&message={}",
-                http::encode(message)
+                "drives/{id}/saves?actor={actor}&message={}{}",
+                http::encode(message),
+                expected.map_or_else(String::new, |save| format!("&expected={save}"))
             )),
             Some(body),
         )?;

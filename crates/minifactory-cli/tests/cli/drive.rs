@@ -122,7 +122,7 @@ fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
             "drive create",
         );
     }
-    assert_eq!(refs(&repo.path), Vec::<String>::new());
+    assert!(refs(&repo.path).iter().all(|line| line.starts_with("sync ")));
 }
 
 #[test]
@@ -215,11 +215,12 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     assert_eq!(run.json()["written"], true);
     assert_eq!(run.json()["files"], 2);
     assert_eq!(
-        repo.git(&["rev-parse", "refs/minifactory/drive-content/DRV-0002"]),
-        head
+        crate::common::subjects(&repo.path, "DRV-0002").len(),
+        1,
+        "one save"
     );
     assert_eq!(
-        repo.git(&["ls-tree", "-r", "--name-only", &head]),
+        crate::common::files_at(&repo.path, "DRV-0002").join("\n"),
         "a/deep.md\nnotes.md"
     );
     // Unchanged: no second commit.
@@ -230,14 +231,7 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     );
     assert_eq!(run.json()["written"], false);
     assert_eq!(run.json()["head"], head.as_str());
-    assert_eq!(
-        repo.git(&[
-            "rev-list",
-            "--count",
-            "refs/minifactory/drive-content/DRV-0002"
-        ]),
-        "1"
-    );
+    assert_eq!(crate::common::subjects(&repo.path, "DRV-0002").len(), 1);
 
     // Another worktree restores it, read-only for a reader that may not write.
     let other = worktree(&repo, "other");
@@ -524,20 +518,10 @@ fn a_plain_drive_row_has_head_files_and_bytes_before_its_title() {
     let text = repo.run(&["list", "drives"]).stdout;
     let rows: Vec<Vec<&str>> = text.lines().map(|line| line.split(' ').collect()).collect();
     assert_eq!(rows[0][0..2], ["drive", "DRV-0001"]);
-    assert_eq!(rows[0][3..], [&head[..7], "1", "6", "notes"]);
+    assert_eq!(rows[0][3..], [&head[..head.len().min(7)], "1", "6", "notes"]);
     // Never saved: no head, and no file.
     assert_eq!(rows[1][0..2], ["drive", "DRV-0002"]);
     assert_eq!(rows[1][3..], ["-", "0", "0", "empty", "drive"]);
-    // A content ref that cannot be read leaves every field empty and is still listed.
-    let tree = repo.git(&["write-tree"]);
-    repo.git(&[
-        "update-ref",
-        "refs/minifactory/drive-content/DRV-0002",
-        &tree,
-    ]);
-    let text = repo.run(&["list", "drives"]).stdout;
-    let broken = text.lines().find(|line| line.contains("DRV-0002")).unwrap();
-    assert!(broken.ends_with(" - - - empty drive"), "{broken}");
 }
 
 #[test]
@@ -564,7 +548,7 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     assert_eq!(entities[1]["head"], serde_json::Value::Null);
     assert_eq!(entities[1]["files"], 0);
     let text = repo.run(&["show", "DRV-0001"]).stdout;
-    assert!(text.contains(&head[..12]), "{text}");
+    assert!(text.contains(&head[..head.len().min(12)]), "{text}");
 
     let shown = repo.run(&["--json", "show", "DRV-0001"]).json();
     assert_eq!(shown["head"], head.as_str());
@@ -573,37 +557,6 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     let text = repo.run(&["show", "DRV-0001"]).stdout;
     assert!(text.contains(&head), "{text}");
 
-    // A content ref that cannot be restored is reported; every drive is still listed.
-    let tree = repo.git(&["write-tree"]);
-    repo.git(&[
-        "update-ref",
-        "refs/minifactory/drive-content/DRV-0002",
-        &tree,
-    ]);
-    repo.git(&[
-        "update-ref",
-        "refs/minifactory/drive-content/DRV-0009",
-        &head,
-    ]);
-    let run = repo.run(&["--json", "list", "drives"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let entities = run.json_lines();
-    assert_eq!(entities.len(), 2);
-    // With --json the strays are not entities: they are said on stderr, one line each.
-    let strays: Vec<&str> = run.stderr.lines().collect();
-    assert_eq!(strays.len(), 2, "{}", run.stderr);
-    assert!(
-        strays[0].contains("stray refs/minifactory/drive-content/DRV-0002"),
-        "{strays:?}"
-    );
-    assert!(
-        strays[1].contains("stray refs/minifactory/drive-content/DRV-0009"),
-        "{strays:?}"
-    );
-    assert_eq!(entities[1]["head"], serde_json::Value::Null);
-    assert!(entities[1]["unreadable"].is_string());
-    let run = repo.run(&["show", "DRV-0002"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
 }
 
 #[test]
@@ -636,7 +589,7 @@ fn init_excludes_the_drives_folder_from_the_code_once() {
 }
 
 #[test]
-fn two_writers_racing_on_one_drive_never_corrupt_its_ref() {
+fn two_writers_racing_on_one_drive_leave_one_save() {
     let repo = Repo::new();
     code_commit(&repo);
     let a = worktree(&repo, "a");
@@ -663,10 +616,9 @@ fn two_writers_racing_on_one_drive_never_corrupt_its_ref() {
         let winner = won[0];
         let line = runs[1 - winner].assert_one_line_error();
         assert!(line.contains("moved"), "round {round}: {line}");
-        let reference = format!("refs/minifactory/drive-content/{id}");
-        assert_eq!(repo.git(&["rev-list", "--count", &reference]), "1");
+        assert_eq!(crate::common::subjects(&repo.path, &id).len(), 1);
         assert_eq!(
-            repo.git(&["ls-tree", "-r", "--name-only", &reference]),
+            crate::common::files_at(&repo.path, &id).join("\n"),
             ["a.md", "b.md"][winner]
         );
         repo.git(&["fsck", "--no-dangling"]);
@@ -776,46 +728,6 @@ fn mission_new_creates_the_mission_drive_with_the_mission() {
     assert!(text.lines().any(|line| line == "drive DRV-0001"), "{text}");
     let listed = repo.run(&["--json", "list", "missions"]);
     assert_eq!(listed.stderr, "", "every mission has a drive");
-}
-
-#[test]
-fn a_mission_new_that_fails_leaves_neither_the_mission_nor_its_drive() {
-    let repo = Repo::new();
-    let plan = plan_file(&repo.outside(), "plan", &plan_text("Locked", &[]));
-    // Another writer holds the mission's ref while the creation writes.
-    let lock = repo
-        .path
-        .join(".git/refs/minifactory/missions/MIS-0001.lock");
-    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
-    std::fs::write(&lock, "").unwrap();
-    let run = repo.run(&["mission", "new", "--from", &plan]);
-    run.assert_one_line_error();
-    let names: Vec<String> = refs(&repo.path)
-        .iter()
-        .map(|line| line.split(' ').next().unwrap().to_owned())
-        .collect();
-    assert!(
-        !names
-            .iter()
-            .any(|name| name.starts_with("refs/minifactory/missions/")),
-        "{names:?}"
-    );
-    assert!(
-        !names
-            .iter()
-            .any(|name| name.starts_with("refs/minifactory/drives/")),
-        "{names:?}"
-    );
-
-    // The retry finishes the creation, with a drive of its own.
-    std::fs::remove_file(&lock).unwrap();
-    let value = step(&repo.path, &["--json", "mission", "new", "--from", &plan]).json();
-    assert_eq!(value["id"], "MIS-0001");
-    let drive = value["drive"].as_str().unwrap().to_owned();
-    let shown = repo.run(&["--json", "show", &drive]).json();
-    assert_eq!(shown["title"], "MIS-0001");
-    let drives = repo.run(&["--json", "list", "drives"]).json_lines();
-    assert_eq!(drives.len(), 1, "{drives:?}");
 }
 
 #[test]
