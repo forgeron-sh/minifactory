@@ -175,20 +175,24 @@ impl TicketStatus {
     /// `in progress` while one runs, `planned` while one is a draft or ready, and back
     /// to the backlog when none is left (all abandoned, or none).
     pub fn following(states: &[MissionState]) -> TicketStatus {
-        let has = |wanted: &dyn Fn(MissionState) -> bool| states.iter().any(|s| wanted(*s));
-        if has(&|s| s == MissionState::Done) {
-            TicketStatus::Done
-        } else if has(&|s| {
-            matches!(
-                s,
+        let (mut done, mut running, mut planned) = (false, false, false);
+        for state in states {
+            match state {
+                MissionState::Done => done = true,
                 MissionState::Running
-                    | MissionState::Review
-                    | MissionState::Problem
-                    | MissionState::Held
-            )
-        }) {
+                | MissionState::Review
+                | MissionState::Problem
+                | MissionState::Held => running = true,
+                MissionState::Draft | MissionState::Ready => planned = true,
+                // A mission given up closes nothing: the ticket is back to the backlog.
+                MissionState::Abandoned => {}
+            }
+        }
+        if done {
+            TicketStatus::Done
+        } else if running {
             TicketStatus::InProgress
-        } else if has(&|s| matches!(s, MissionState::Draft | MissionState::Ready)) {
+        } else if planned {
             TicketStatus::Planned
         } else {
             TicketStatus::Backlog
@@ -281,7 +285,7 @@ impl Ticket {
     }
 
     /// Backlog for what the human wrote, triage for the rest.
-    fn first_status(&self) -> TicketStatus {
+    pub(crate) fn first_status(&self) -> TicketStatus {
         match (self.source, self.base.author.role.is_human()) {
             (Source::Human, true) => TicketStatus::Backlog,
             (
@@ -437,16 +441,23 @@ impl Snapshot for Ticket {
                 });
             }
             TicketEvent::Followed { mission, to, .. } => {
-                let allowed = match (self.status, to) {
-                    (
-                        TicketStatus::Backlog | TicketStatus::Planned | TicketStatus::InProgress,
-                        TicketStatus::Backlog
-                        | TicketStatus::Planned
-                        | TicketStatus::InProgress
-                        | TicketStatus::Done,
-                    ) => self.status != *to,
-                    _ => false,
+                let follows = match self.status {
+                    TicketStatus::Backlog | TicketStatus::Planned | TicketStatus::InProgress => {
+                        true
+                    }
+                    TicketStatus::Triage
+                    | TicketStatus::Shaping
+                    | TicketStatus::Done
+                    | TicketStatus::WontDo => false,
                 };
+                let reachable = match to {
+                    TicketStatus::Backlog
+                    | TicketStatus::Planned
+                    | TicketStatus::InProgress
+                    | TicketStatus::Done => true,
+                    TicketStatus::Triage | TicketStatus::Shaping | TicketStatus::WontDo => false,
+                };
+                let allowed = follows && reachable && self.status != *to;
                 if !allowed {
                     return Err(out_of_order(*to));
                 }

@@ -10,8 +10,8 @@ use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId, RiskId,
-    Source, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, Ticket,
-    TicketEvent, TicketId, TicketStatus, TrapId,
+    StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, Ticket,
+    TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -482,17 +482,7 @@ impl Stored for Ticket {
     /// A ticket is created in backlog or triage by its source whatever its definition
     /// says, with no mission and no dismissal: only an event moves it.
     fn create(definition: Ticket) -> Self {
-        let status = match (definition.source, definition.base.author.role.is_human()) {
-            (Source::Human, true) => TicketStatus::Backlog,
-            (
-                Source::Human
-                | Source::Agent { .. }
-                | Source::Review { .. }
-                | Source::User
-                | Source::GithubIssue { .. },
-                _,
-            ) => TicketStatus::Triage,
-        };
+        let status = definition.first_status();
         Ticket {
             status,
             dismissal: None,

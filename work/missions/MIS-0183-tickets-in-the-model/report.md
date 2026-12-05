@@ -11,6 +11,8 @@ Decisions of the slice:
 - No writer appends `Followed` yet: it needs the `closes` field of a mission, which is MIS-0184.
 - The source of an agent must be the author's role and session, the source `human` needs the human as author, and a GitHub issue number starts at 1. An incident needs a link to an entity (as the alert did).
 
+Two readings to confirm: a mission in `review`, `problem` or `held` keeps its ticket `in progress` (DEC-0065 says only "while it runs"), and only a ticket the human writes with the source `human` starts in the backlog, so a human who files a user's request or an issue starts it in triage. The mission's touches were widened by this slice's author, as the coordinator asked for the refresh, to list the arms listed below.
+
 Dropped by DEC-0109: the migration of existing notes. Deferred, by the coordinator's order: removing `Defect`, `Debt`, `Risk` and `Alert` from the notes and every CLI command, after MIS-0147 PR 2. After this slice the note family is unchanged.
 
 Outside the first touches, kept to the strict minimum so everything compiles, and now listed in the mission's touches: one-line match arms and a `Shown` impl in `minifactory-cli`, `minifactory-store` and `minifactory-events`, the event schema, and the counts in the tests of the debt and the defect that list every kind.
