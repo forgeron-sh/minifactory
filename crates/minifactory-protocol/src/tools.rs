@@ -25,7 +25,7 @@ pub struct Tool {
 
 /// Every command and query. The two `match`es below have no `_` arm, so a variant added
 /// to `Command` or `Query` does not compile until it has its tool here.
-pub const TOOLS: [Tool; 8] = [
+pub const TOOLS: [Tool; 10] = [
     Tool {
         name: "create",
         description: "Create one entity: {actor, numbering?, definition}.",
@@ -44,6 +44,16 @@ pub const TOOLS: [Tool; 8] = [
     Tool {
         name: "allocate",
         description: "Hand out the next number of a kind: {kind}.",
+        writes: true,
+    },
+    Tool {
+        name: "create_with_drive",
+        description: "Create a mission or a session with the drive it owns, both or neither: {actor, definition, drive}.",
+        writes: true,
+    },
+    Tool {
+        name: "activate",
+        description: "Activate an initiative read at `sequence`, with its drive when it has none: {actor, id, sequence, drive?}.",
         writes: true,
     },
     Tool {
@@ -76,6 +86,8 @@ impl Command {
             Command::Append(_) => "append",
             Command::Group(_) => "group",
             Command::Allocate(_) => "allocate",
+            Command::CreateWithDrive(_) => "create_with_drive",
+            Command::Activate(_) => "activate",
         }
     }
 }
