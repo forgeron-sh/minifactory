@@ -122,6 +122,7 @@ mod tests {
             round_fixes: Vec::new(),
             merge_rounds: 0,
             merge_fix: None,
+            change_open: false,
         }
     }
 
