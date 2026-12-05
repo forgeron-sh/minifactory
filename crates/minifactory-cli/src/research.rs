@@ -163,9 +163,16 @@ fn list_at(stale: bool, at: Timestamp) -> Result<Output> {
     Ok(output)
 }
 
-/// What `show` prints beyond the finding: the kind, the last check, the sources and the
-/// findings a recheck replaced.
-pub fn detail(research: &Research) -> (String, serde_json::Map<String, serde_json::Value>) {
+/// The generic `show`, then what it does not hold: the kind, the last check, the sources
+/// and the findings a recheck replaced. Here and not in `read`, which this mission does
+/// not touch.
+pub fn show(input: &str) -> Result<Output> {
+    let store = crate::init::open()?;
+    let mut output = crate::read::show_in(&store, input)?;
+    let EntityId::Research(id) = crate::shown::parse_any(input)? else {
+        return Ok(output);
+    };
+    let research = crate::shown::read::<Research>(&store, id)?;
     let names: Vec<String> = research.sources.iter().map(Source::name).collect();
     let line = format!(
         "{} checked {} sources {}",
@@ -173,6 +180,15 @@ pub fn detail(research: &Research) -> (String, serde_json::Map<String, serde_jso
         utc(research.checked),
         names.join(", ")
     );
+    output.push_both(line.clone(), line);
+    for revision in &research.history {
+        let line = format!(
+            "replaced {} {}",
+            utc(revision.checked),
+            revision.finding.replace('\n', " ")
+        );
+        output.push_both(line.clone(), line);
+    }
     let history: Vec<serde_json::Value> = research
         .history
         .iter()
@@ -184,10 +200,9 @@ pub fn detail(research: &Research) -> (String, serde_json::Map<String, serde_jso
             })
         })
         .collect();
-    let mut fields = serde_json::Map::new();
-    fields.insert("kind".to_owned(), json!(research.kind.as_str()));
-    fields.insert("checked".to_owned(), json!(utc(research.checked)));
-    fields.insert("sources".to_owned(), json!(names));
-    fields.insert("history".to_owned(), json!(history));
-    (line, fields)
+    output.insert("kind", json!(research.kind.as_str()));
+    output.insert("checked", json!(utc(research.checked)));
+    output.insert("sources", json!(names));
+    output.insert("history", json!(history));
+    Ok(output)
 }
