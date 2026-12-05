@@ -1688,6 +1688,22 @@ impl App {
     /// Opens the selected run of the Checks page over it.
     fn open_run(&mut self) {
         let at = self.cursor_of(Page::Checks).list;
+        self.open_run_at(at);
+    }
+
+    /// Opens run `number` of `mission`, from the mission's Checks tab.
+    fn open_run_of(&mut self, mission: &str, number: u64) {
+        let at = self
+            .snapshot
+            .runs
+            .iter()
+            .position(|run| run.mission.to_string() == mission && run.run.run == number);
+        if let Some(at) = at {
+            self.open_run_at(at);
+        }
+    }
+
+    fn open_run_at(&mut self, at: usize) {
         if let Some(record) = self.snapshot.runs.get(at) {
             let title = self
                 .snapshot
@@ -1730,10 +1746,12 @@ impl App {
             Action::Down => ticket.down(&self.snapshot),
             // Another record opens over this ticket, which stays under it.
             Action::Enter => {
-                if let Some(id) = ticket.enter(&self.snapshot)
-                    && let Some(next) = Ticket::open(&self.snapshot, &id)
-                {
-                    self.tickets.push(next);
+                if let Some(id) = ticket.enter(&self.snapshot) {
+                    if let Some((mission, number)) = super::ticket::run_of_pick(&id) {
+                        self.open_run_of(&mission, number);
+                    } else if let Some(next) = Ticket::open(&self.snapshot, &id) {
+                        self.tickets.push(next);
+                    }
                 }
             }
             Action::Left => ticket.left(),
