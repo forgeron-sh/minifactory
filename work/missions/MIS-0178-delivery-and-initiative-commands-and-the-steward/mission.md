@@ -1,7 +1,7 @@
 +++
 id = "MIS-0178"
 title = "Deliveries: `minifactory delivery` and `initiative` commands, and the steward proposing draft deliveries"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0068", "DEC-0048", "DEC-0051", "DEC-0046", "DEC-0047", "DEC-0010", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -27,7 +27,12 @@ touches = [
   "crates/minifactory-model/src/note.rs",
   "crates/minifactory-model/src/note/**",
   "crates/minifactory-model/src/rule.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/strategic_initiative.rs",
+  "crates/minifactory-model/src/strategic_initiative/**",
+  "crates/minifactory-model/schemas/**",
   "crates/minifactory-model/src/rule/**",
+  "crates/minifactory-model/src/progress.rs",
   "crates/minifactory-model/src/role.rs",
   "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-protocol/**",
@@ -80,15 +85,20 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **The CLI and the steward.** `minifactory delivery {list,show,new,plan,start,review,done,abandon}` and `minifactory initiative {list,show,new,plan,start,review,achieve,drop,measure}`; `plan` writes a proposed decision that names the record and the move; accepting it applies the move; every move but the draft is a human gate. The steward's instructions and rule actions write draft deliveries.
+1. **The plan decision and the target in the model.** A decision can name the delivery or the strategic initiative it authorizes `draft → planned` for. A strategic initiative gets a `Retargeted` event, the human's alone, so an agent changes its `current` (`Measured`) and never its target.
+2. **The server applies the plan decision.** Accepting a decision that authorizes a record writes the `Planned` event of that record in the same transaction, under the same `syncId`; rejecting it leaves the record in `draft`; an acceptance whose record cannot move is refused whole.
+
+## Deferred
+
+The commands `minifactory delivery` and `minifactory initiative` (`list`, `show`, `new`, `plan`, `start`, `review`, `done`, `abandon`, `achieve`, `drop`, `measure`) and the steward's rule action writing draft deliveries need the CLI as a server client, which MIS-0147 PR 2 rewrites (DEC-0110 sorts the commands). They go to a follow-up slice, MIS-0178b, to be cut once MIS-0147 is merged. The strategic initiative's id is still provisionally `SIN` (MIS-0177).
 
 ## Checklist
 
-- [ ] `delivery plan DLV-x` and `initiative plan INI-x` write a proposed decision naming the record and the move; accepting it moves the record to `planned`; rejecting it leaves it in `draft`, shown by CLI tests.
-- [ ] `initiative measure INI-x <value>` by an agent updates `current` and appends to its history; changing the target by an agent is refused, shown by tests.
-- [ ] A steward session's rule action writes a draft delivery with `origin = steward` and the tickets or notes it gathered; it writes no initiative, shown by a test.
-- [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [ ] A decision that authorizes a delivery or a strategic initiative round-trips through its serialized form and keeps the authorization when created, shown by model tests.
+- [ ] Accepting that decision moves the record to `planned` with the decision as its plan, and rejecting it leaves the record in `draft`, shown by server tests.
+- [ ] An acceptance whose record is not a draft is refused and the decision stays `proposed`, shown by a server test.
+- [ ] `Retargeted` is refused to every agent role and accepted from the human, shown by model tests; a reading by an agent still works.
+- [ ] The report names the deferred commands and steward action.
 
 ## Notes for the coder
 
