@@ -8,7 +8,9 @@
 mod cache;
 mod error;
 mod http;
+mod sync;
 mod types;
+mod ws;
 
 use std::collections::BTreeMap;
 
@@ -29,6 +31,7 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
+pub use sync::{Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
 
 use http::Http;
@@ -282,6 +285,39 @@ impl Client {
             }
         };
         sequence_of(&wrote, entity_id(id)?)
+    }
+
+    /// The command `append` would post, for the sync thread to carry: a creation of `id`,
+    /// or an event after `head`.
+    pub fn append_command<S: Stored>(
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+        actor: Role,
+    ) -> Result<minifactory_protocol::Command, ClientError> {
+        let kind = tag(kind_of::<S::Id>())?;
+        let body = match (head, record) {
+            (None, Record::Created(definition)) => json!({
+                "command": "create",
+                "actor": actor,
+                "numbering": Numbering::Allocated,
+                "definition": { "kind": kind, "definition": definition },
+            }),
+            (Some(head), Record::Event(event)) => json!({
+                "command": "append",
+                "actor": actor,
+                "id": entity_id(id)?,
+                "sequence": head.sequence(),
+                "event": { "kind": kind, "event": event },
+            }),
+            (None, Record::Event(_)) => {
+                return Err(ClientError::bad("an event needs the head it follows"));
+            }
+            (Some(_), Record::Created(_)) => {
+                return Err(ClientError::bad("a creation follows no head"));
+            }
+        };
+        from_value(body)
     }
 
     /// The board of `mission`: the mission, the milestones its plan lists and its fix
