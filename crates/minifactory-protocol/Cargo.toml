@@ -16,9 +16,7 @@ workspace = true
 minifactory-model = { path = "../minifactory-model" }
 # Every message is a serde type, JSON on the wire (DEC-0108).
 serde.workspace = true
+# A tool call's arguments arrive as JSON values.
+serde_json.workspace = true
 # Typed errors for the refusal and the bundle decoder, as the code rules ask of libraries.
 thiserror.workspace = true
-
-[dev-dependencies]
-# The tests check the JSON a client sees.
-serde_json.workspace = true
