@@ -128,6 +128,15 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         EntityKind::StrategicInitiative => &[
             "draft", "planned", "active", "review", "achieved", "dropped",
         ],
+        EntityKind::Ticket => &[
+            "triage",
+            "backlog",
+            "shaping",
+            "planned",
+            "in_progress",
+            "done",
+            "wont_do",
+        ],
     }
 }
 

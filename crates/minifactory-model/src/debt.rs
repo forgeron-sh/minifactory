@@ -152,7 +152,8 @@ pub(crate) fn is_claim_link(link: &NoteLink) -> bool {
             | EntityId::Alert(_)
             | EntityId::Initiative(_)
             | EntityId::Delivery(_)
-            | EntityId::StrategicInitiative(_),
+            | EntityId::StrategicInitiative(_)
+            | EntityId::Ticket(_),
         ) => false,
     }
 }
