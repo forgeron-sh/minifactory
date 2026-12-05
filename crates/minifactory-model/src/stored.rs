@@ -180,9 +180,13 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Resolved { .. }
                 | MissionEvent::Held { .. }
                 | MissionEvent::Released { .. }
+                | MissionEvent::HumanApproved { .. }
                 | MissionEvent::Abandoned { .. } => true,
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::ChecksPassed { .. }
+                | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Conflicted { .. } => false,
             },

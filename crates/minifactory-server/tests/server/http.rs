@@ -427,6 +427,7 @@ fn serve_refuses_plain_http_off_loopback_before_it_listens() {
     Server::init(&data).unwrap();
     let server = Arc::new(Server::open(&data).unwrap());
     let config = Config {
+        github: None,
         listen: "0.0.0.0:0".parse().unwrap(),
         tls: None,
     };

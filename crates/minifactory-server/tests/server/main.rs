@@ -9,6 +9,8 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod github;
+#[cfg(test)]
 mod http;
 #[cfg(test)]
 mod judge;

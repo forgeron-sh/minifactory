@@ -14,6 +14,28 @@ pub struct Config {
     pub listen: SocketAddr,
     #[serde(default)]
     pub tls: Option<Tls>,
+    /// The code host the server opens changes on. Without it the server opens none and
+    /// missions keep their local flow.
+    #[serde(default)]
+    pub github: Option<GithubApp>,
+}
+
+/// The GitHub App the server acts as (DEC-0102, DEC-0107). Whoever controls the server
+/// can merge on the repository through it: the key is a file, never in this one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GithubApp {
+    pub app_id: u64,
+    pub installation_id: u64,
+    /// The App's private key, PEM, relative to the data directory unless absolute.
+    pub private_key: PathBuf,
+    /// The API's address; only a GitHub Enterprise server or a test changes it.
+    #[serde(default = "default_api")]
+    pub api: String,
+}
+
+fn default_api() -> String {
+    "https://api.github.com".to_owned()
 }
 
 /// PEM files, relative to the data directory unless absolute.
@@ -61,6 +83,9 @@ impl Config {
         if let Some(tls) = &mut config.tls {
             tls.cert = data.join(&tls.cert);
             tls.key = data.join(&tls.key);
+        }
+        if let Some(github) = &mut config.github {
+            github.private_key = data.join(&github.private_key);
         }
         Ok(config)
     }

@@ -143,7 +143,13 @@ async fn run() -> Result<()> {
         }
         Commands::Serve => {
             let config = Config::read(&cli.data)?;
-            let server = Arc::new(Server::open(&cli.data)?);
+            let mut server = Server::open(&cli.data)?;
+            if let Some(github) = &config.github {
+                let backend = minifactory_server::github::GitHub::new(github)
+                    .context("the GitHub App in server.toml")?;
+                server.set_code_backend(Arc::new(backend));
+            }
+            let server = Arc::new(server);
             let scheme = if config.tls.is_some() {
                 "https"
             } else {

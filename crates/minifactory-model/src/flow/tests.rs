@@ -3178,3 +3178,100 @@ fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
     assert_eq!(state_names(EntityKind::Decision).len(), 4);
     assert_eq!(state_names(EntityKind::Alert).len(), 3);
 }
+
+fn snapshot_after(events: &[MissionEvent]) -> Result<MissionSnapshot, Refusal> {
+    events.iter().try_fold(
+        MissionSnapshot::new(Mission::new(mission(), "m")),
+        |snapshot, event| snapshot.apply(event),
+    )
+}
+
+fn event_path() -> Vec<MissionEvent> {
+    let id = mission();
+    vec![
+        MissionEvent::Validated { mission: id },
+        MissionEvent::Started { mission: id },
+        MissionEvent::ReviewRequested { mission: id },
+    ]
+}
+
+fn change_id() -> crate::change::ChangeId {
+    crate::change::ChangeId::new("42").unwrap()
+}
+
+#[test]
+fn an_opened_change_puts_the_mission_in_checks_and_passing_checks_in_review() {
+    let id = mission();
+    let mut events = event_path();
+    events.push(MissionEvent::ChangeOpened {
+        mission: id,
+        change: change_id(),
+    });
+    assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Checks);
+    events.push(MissionEvent::ChecksPassed { mission: id });
+    assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Review);
+}
+
+#[test]
+fn a_valid_review_may_go_through_a_human_who_approves() {
+    let id = mission();
+    let mut events = event_path();
+    events.push(MissionEvent::HumanRequested { mission: id });
+    assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Human);
+    events.push(MissionEvent::HumanApproved { mission: id });
+    assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Done);
+}
+
+#[test]
+fn checks_and_human_accept_neither_a_verdict_nor_each_others_events() {
+    let id = mission();
+    let verdict = MissionEvent::Verdict {
+        mission: id,
+        verdict: Verdict::Valid,
+        fixes: Vec::new(),
+        findings: Vec::new(),
+    };
+    let mut checks = event_path();
+    checks.push(MissionEvent::ChangeOpened {
+        mission: id,
+        change: change_id(),
+    });
+    let mut human = event_path();
+    human.push(MissionEvent::HumanRequested { mission: id });
+    for (path, refused) in [
+        (&checks, verdict.clone()),
+        (&checks, MissionEvent::HumanApproved { mission: id }),
+        (&human, verdict),
+        (&human, MissionEvent::ChecksPassed { mission: id }),
+    ] {
+        let mut events = path.clone();
+        events.push(refused);
+        assert!(snapshot_after(&events).is_err());
+    }
+}
+
+#[test]
+fn only_a_human_approves_and_a_mission_in_checks_or_human_can_be_held_or_abandoned() {
+    let id = mission();
+    for tail in [
+        MissionEvent::ChangeOpened {
+            mission: id,
+            change: change_id(),
+        },
+        MissionEvent::HumanRequested { mission: id },
+    ] {
+        for event in [
+            MissionEvent::Held {
+                mission: id,
+                reason: "r".to_owned(),
+                next: "n".to_owned(),
+            },
+            MissionEvent::Abandoned { mission: id },
+        ] {
+            let mut events = event_path();
+            events.push(tail.clone());
+            events.push(event);
+            assert!(snapshot_after(&events).is_ok());
+        }
+    }
+}

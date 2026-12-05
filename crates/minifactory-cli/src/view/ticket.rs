@@ -66,7 +66,12 @@ impl Kind {
     pub const fn tabs(self, state: Option<MissionState>) -> &'static [&'static str] {
         match self {
             Self::Mission => match state {
-                Some(MissionState::Running | MissionState::Review) => &[
+                Some(
+                    MissionState::Running
+                    | MissionState::Checks
+                    | MissionState::Review
+                    | MissionState::Human,
+                ) => &[
                     "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
                 ],
                 Some(
@@ -135,6 +140,10 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
         MissionEvent::Validated { .. } => plain(format!("{who} validated it")),
         MissionEvent::Started { .. } => plain(format!("{who} started the first milestone")),
         MissionEvent::ReviewRequested { .. } => plain(format!("{who} asked for a review")),
+        MissionEvent::ChangeOpened { change, .. } => plain(format!("{who} opened change {change}")),
+        MissionEvent::ChecksPassed { .. } => plain(format!("{who}: the checks passed")),
+        MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
+        MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
         MissionEvent::Verdict {
             verdict,
             fixes,

@@ -16,6 +16,8 @@ use minifactory_protocol::{Minted, Refusal, TokenKind};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
+use crate::change_flow;
+use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
 use crate::project::Project;
@@ -35,6 +37,14 @@ listen = "127.0.0.1:8080"
 # [tls]
 # cert = "cert.pem"
 # key = "key.pem"
+
+# The GitHub App the server opens and merges changes as (DEC-0102, DEC-0107), for the
+# projects created with a repository. The key is a PEM file kept beside this one: whoever
+# controls this server can merge on the repository through it.
+# [github]
+# app_id = 123456
+# installation_id = 7890123
+# private_key = "github-app.pem"
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -57,6 +67,8 @@ pub struct Server {
     data: PathBuf,
     database: Mutex<Connection>,
     projects: Mutex<HashMap<String, Arc<Project>>>,
+    /// The code host the server opens changes on, if the configuration names one.
+    code: Option<Arc<dyn CodeBackend>>,
 }
 
 fn now() -> i64 {
@@ -152,12 +164,19 @@ impl Server {
             data: data.to_owned(),
             database: Mutex::new(database),
             projects: Mutex::new(HashMap::new()),
+            code: None,
         })
     }
 
     /// Replaces the sync WebSocket's timings, before the server is shared.
     pub fn set_sync_limits(&mut self, limits: SyncLimits) {
         self.sync = limits;
+    }
+
+    /// Gives the server a code host, before it is shared: each project that names a
+    /// repository then gets the changes its missions are waiting for.
+    pub fn set_code_backend(&mut self, backend: Arc<dyn CodeBackend>) {
+        self.code = Some(backend);
     }
 
     pub fn sync_limits(&self) -> SyncLimits {
@@ -355,13 +374,32 @@ impl Server {
         if let Some(project) = projects.get(slug) {
             return Ok(Arc::clone(project));
         }
-        if !Self::project_exists(&*self.database()?, slug)? {
-            return Err(Refusal::not_found(format!("project {slug} does not exist")));
-        }
+        let repository: Option<String> = {
+            let database = self.database()?;
+            if !Self::project_exists(&database, slug)? {
+                return Err(Refusal::not_found(format!("project {slug} does not exist")));
+            }
+            database
+                .query_row(
+                    "SELECT repository FROM projects WHERE slug = ?1",
+                    [slug],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?
+        };
         let project = Arc::new(
             Project::open(slug, &self.project_dir(slug))
                 .map_err(|err| Refusal::internal(err.to_string()))?,
         );
+        // Without a runtime there is nothing to run the flow on: a command line that
+        // only reads the project does not need it.
+        if let (Some(backend), Some(repository), Ok(_)) = (
+            &self.code,
+            repository,
+            tokio::runtime::Handle::try_current(),
+        ) {
+            change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
+        }
         projects.insert(slug.to_owned(), Arc::clone(&project));
         Ok(project)
     }

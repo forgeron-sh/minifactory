@@ -689,7 +689,8 @@ pub fn turn(mission: &MissionSnapshot) -> Turn {
         MissionState::Running if mission.round == 0 => Turn::Milestones,
         MissionState::Running => Turn::Agent(Role::Fixer),
         MissionState::Review => Turn::Agent(Role::Reviewer),
-        MissionState::Problem => Turn::Human,
+        // The server drives checks, and a human approves at `human`: no agent has a turn.
+        MissionState::Checks | MissionState::Human | MissionState::Problem => Turn::Human,
         MissionState::Held => Turn::Held,
         MissionState::Done | MissionState::Abandoned => Turn::Closed,
     }
