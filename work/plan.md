@@ -39,7 +39,7 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0143 | MIS-0225, MIS-0226, MIS-0227, MIS-0236 |
 | MIS-0144 | MIS-0228, MIS-0229, MIS-0230, MIS-0231 |
 | MIS-0145 | MIS-0232, MIS-0233, MIS-0234, MIS-0235 |
-| MIS-0148 | MIS-0159, MIS-0160, MIS-0161 |
+| MIS-0148 | MIS-0159, MIS-0160, MIS-0161, MIS-0249 |
 | MIS-0149 | MIS-0162, MIS-0163, MIS-0164 |
 | MIS-0151 | MIS-0165, MIS-0166, MIS-0167 |
 | MIS-0152 | MIS-0168, MIS-0169, MIS-0170 |
@@ -84,6 +84,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0237 Deliveries: the old initiative removed, the strategic initiative takes the name `Initiative` and the id `INI` | 0147, 0177 |
 |  | MIS-0239 Settings: `minifactory settings show` and `set`, human only | 0180, 0147 |
 |  | MIS-0241 Flow: the coder pushes its branch and writes the step that makes the server open the change | 0155, 0147 |
+|  | MIS-0249 Self-hosting: the factory's Settings events travel in the export manifest and the import's final check | 0159, 0180 |
 | 5 | MIS-0150 View: the bare `minifactory` view and project list on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
 |  | MIS-0176 Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the l... | 0175, 0156 |
@@ -220,5 +221,7 @@ Missions are named here by their former number; the table of slices above gives 
 ## Follow-ups
 
 MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
+
+MIS-0249 adds the Settings events to the export and import of MIS-0159 (its report listed them as not covered).
 
 MIS-0243 to MIS-0248 come from DEC-0111 (accounts, capabilities, matching) and DEC-0112 (usage, prices, billing). MIS-0243 and MIS-0245 can start as soon as MIS-0168 and MIS-0202 and MIS-0175 are merged; MIS-0169 and MIS-0242 now also wait for MIS-0244 and MIS-0245.
