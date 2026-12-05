@@ -300,6 +300,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),
             (Page::Product, None),
             (Page::Missions, Some(snapshot.missions.len())),
+            (Page::Checks, Some(0)),
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
             (Page::Settings, None),

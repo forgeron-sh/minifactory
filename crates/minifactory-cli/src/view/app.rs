@@ -7,6 +7,7 @@ use minifactory_model::{MissionState, NumberedId, Resolution, SessionState, Time
 
 use super::Context;
 use super::act::{Act, Record, acts_on, is_act_key};
+use super::checks::{Fetched, RunView, Wanted};
 use super::editor::{Done, Editor};
 use super::ledger::{
     DecisionRow, DeliveryRow, DriveRow, PRODUCT_TABS, ProductRow, decisions, deliveries, drives,
@@ -210,6 +211,7 @@ pub struct App {
     pub inbox: Cursor,
     pub deliveries: Cursor,
     pub missions: Cursor,
+    pub checks: Cursor,
     pub sessions: Cursor,
     pub drives: Cursor,
     pub decisions: Cursor,
@@ -222,6 +224,8 @@ pub struct App {
     pub sessions_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
     pub tickets: Vec<Ticket>,
+    /// The run opened over the Checks page, or over a mission's Checks tab.
+    pub run: Option<RunView>,
     pub mode: Mode,
     /// The help is shown until the next key.
     pub help: bool,
@@ -299,6 +303,7 @@ impl App {
             inbox: Cursor::default(),
             deliveries: Cursor::default(),
             missions: Cursor::default(),
+            checks: Cursor::default(),
             sessions: Cursor::default(),
             drives: Cursor::default(),
             decisions: Cursor::default(),
@@ -309,6 +314,7 @@ impl App {
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             tickets: Vec::new(),
+            run: None,
             mode: Mode::Browse,
             help: false,
             read_only: false,
@@ -562,6 +568,7 @@ impl App {
             Page::Inbox => &self.inbox,
             Page::Deliveries => &self.deliveries,
             Page::Missions => &self.missions,
+            Page::Checks => &self.checks,
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
             Page::Decisions => &self.decisions,
@@ -577,6 +584,7 @@ impl App {
             Page::Inbox => &mut self.inbox,
             Page::Deliveries => &mut self.deliveries,
             Page::Missions => &mut self.missions,
+            Page::Checks => &mut self.checks,
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
             Page::Decisions => &mut self.decisions,
@@ -617,6 +625,7 @@ impl App {
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
+            Page::Checks => Shape::List(self.snapshot.runs.len()),
             Page::Deliveries => Shape::List(self.deliveries_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
@@ -737,7 +746,7 @@ impl App {
                 .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Product | Page::Settings | Page::Preferences => None,
+            Page::Checks | Page::Product | Page::Settings | Page::Preferences => None,
         }
     }
 
@@ -783,6 +792,18 @@ impl App {
                 }
                 if self.chooser.is_some() {
                     return self.chooser_key(key);
+                }
+                if self.run.is_some() {
+                    return self.run_key(key);
+                }
+                if self.page == Page::Checks
+                    && self.tickets.is_empty()
+                    && self.focus == Focus::Content
+                    && key.code == KeyCode::Char('r')
+                    && key.modifiers.is_empty()
+                    && let Some(flow) = self.rerun_selected()
+                {
+                    return flow;
                 }
                 if let Some(mode) = self.begin(key) {
                     self.mode = mode;
@@ -1442,6 +1463,7 @@ impl App {
                 | Page::Deliveries
                 | Page::Decisions
                 | Page::Product
+                | Page::Checks
                 | Page::Drives
                 | Page::Settings
                 | Page::Preferences => {}
@@ -1495,6 +1517,7 @@ impl App {
             | Page::Deliveries
             | Page::Decisions
             | Page::Product
+            | Page::Checks
             | Page::Drives
             | Page::Settings
             | Page::Preferences => return,
@@ -1597,8 +1620,91 @@ impl App {
         }
     }
 
+    /// `r` on a failed run asks for its failed jobs to be run again; on any other run, or
+    /// with nothing that may write, it reads again. None leaves the key to the page.
+    fn rerun_selected(&mut self) -> Option<Flow> {
+        let record = self.snapshot.runs.get(self.cursor_of(Page::Checks).list)?;
+        Some(self.rerun_of(&record.clone()))
+    }
+
+    fn rerun_of(&self, record: &minifactory_model::RunRecord) -> Flow {
+        if record.state() == minifactory_model::RunState::Failed
+            && !self.read_only
+            && self.viewing.is_none()
+        {
+            Flow::Carry(Act::Rerun {
+                mission: record.mission.to_string(),
+                run: record.run.run,
+            })
+        } else {
+            Flow::Reread
+        }
+    }
+
+    /// A key inside an open run: tabs, jobs, scrolling, the rerun and leaving it.
+    fn run_key(&mut self, key: KeyEvent) -> Flow {
+        let Some(run) = self.run.as_mut() else {
+            return Flow::Continue;
+        };
+        let plain = key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT;
+        let logs = run.tab_name() == "Logs";
+        match key.code {
+            KeyCode::Esc => self.run = None,
+            KeyCode::Tab => run.next_tab(true),
+            KeyCode::BackTab => run.next_tab(false),
+            KeyCode::Up | KeyCode::Char('k') if logs && key.modifiers.is_empty() => {
+                run.scroll(true);
+            }
+            KeyCode::Down | KeyCode::Char('j') if logs && key.modifiers.is_empty() => {
+                run.scroll(false);
+            }
+            // The jobs are on the left of the frame: Left and Right choose among them.
+            KeyCode::Left if logs => run.select_job(false),
+            KeyCode::Right if logs => run.select_job(true),
+            KeyCode::Char('r') if plain => {
+                let record = run.record.clone();
+                return self.rerun_of(&record);
+            }
+            KeyCode::Char('q') if key.modifiers.is_empty() => return Flow::Quit,
+            _ => {}
+        }
+        Flow::Continue
+    }
+
+    /// What the open run still has to ask the server for.
+    pub fn take_wanted(&mut self) -> Option<(minifactory_model::MissionId, u64, Wanted)> {
+        let run = self.run.as_mut()?;
+        let (mission, number) = (run.mission_id(), run.record.run.run);
+        run.take_wanted().map(|wanted| (mission, number, wanted))
+    }
+
+    /// What the server answered to [`Self::take_wanted`].
+    pub fn loaded(&mut self, wanted: &Wanted, answer: Result<Fetched, String>) {
+        if let Some(run) = self.run.as_mut() {
+            run.loaded(wanted, answer);
+        }
+    }
+
+    /// Opens the selected run of the Checks page over it.
+    fn open_run(&mut self) {
+        let at = self.cursor_of(Page::Checks).list;
+        if let Some(record) = self.snapshot.runs.get(at) {
+            let title = self
+                .snapshot
+                .missions
+                .get(&record.mission.to_string())
+                .map(|mission| mission.mission.title.clone())
+                .unwrap_or_default();
+            self.run = Some(RunView::open(record.clone(), title));
+        }
+    }
+
     /// Opens the ticket of the selected record over the page.
     fn open(&mut self) {
+        if self.page == Page::Checks {
+            self.open_run();
+            return;
+        }
         if let Some(picked) = self.picked()
             && let Some(ticket) = Ticket::open(&self.snapshot, &picked.id)
         {
@@ -1642,6 +1748,9 @@ impl App {
         self.clamp();
         for ticket in &mut self.tickets {
             ticket.reread(&self.snapshot);
+        }
+        if let Some(run) = self.run.as_mut() {
+            run.reread(&self.snapshot);
         }
     }
 }
