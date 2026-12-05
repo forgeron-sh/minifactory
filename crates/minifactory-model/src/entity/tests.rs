@@ -761,61 +761,58 @@ fn a_decision_title_with_a_control_character_fails_validate() {
     );
 }
 
-/// MIS-0083: a mission names at most one initiative, and a mission written before it
+/// MIS-0083: a mission names at most one delivery, and a mission written before it
 /// reads back with none and is written back without the field.
 #[test]
-fn a_mission_names_an_initiative_and_an_older_one_reads_back_with_none_unchanged() {
+fn a_mission_names_an_delivery_and_an_older_one_reads_back_with_none_unchanged() {
     let mut mission = Mission::new(MissionId::new(1), "Model");
-    assert_eq!(mission.initiative, None);
-    mission.initiative = Some(DeliveryId::new(7));
+    assert_eq!(mission.delivery, None);
+    mission.delivery = Some(DeliveryId::new(7));
     let text = serde_json::to_string(&mission).unwrap();
-    assert!(text.contains("\"initiative\":\"DLV-0007\""), "{text}");
+    assert!(text.contains("\"delivery\":\"DLV-0007\""), "{text}");
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
 
-    // Written as a mission was before initiatives existed, with every other optional
+    // Written as a mission was before deliveries existed, with every other optional
     // field present so that only this one can differ.
     let older = r#"{"id":"MIS-0002","title":"Older","decided":[],"drives":[],"drive":"DRV-0001","touches":["a/**"],"difficulty":"high","model":"sonnet","milestones":["MIL-0001"],"body":"b"}"#;
     let read: Mission = serde_json::from_str(older).unwrap();
-    assert_eq!(read.initiative, None);
+    assert_eq!(read.delivery, None);
     assert_eq!(serde_json::to_string(&read).unwrap(), older);
     let bare =
         r#"{"id":"MIS-0003","title":"Bare","decided":[],"drives":[],"milestones":[],"body":""}"#;
     let read: Mission = serde_json::from_str(bare).unwrap();
-    assert_eq!(read.initiative, None);
+    assert_eq!(read.delivery, None);
     assert_eq!(serde_json::to_string(&read).unwrap(), bare);
-    assert_eq!(Mission::new(MissionId::new(3), "Bare").initiative, None);
+    assert_eq!(Mission::new(MissionId::new(3), "Bare").delivery, None);
 
     // A malformed value does not read.
-    let bad = older.replace("\"body\":\"b\"", "\"body\":\"b\",\"initiative\":\"DLV-1\"");
+    let bad = older.replace("\"body\":\"b\"", "\"body\":\"b\",\"delivery\":\"DLV-1\"");
     assert!(serde_json::from_str::<Mission>(&bad).is_err());
-    let other_kind = older.replace(
-        "\"body\":\"b\"",
-        "\"body\":\"b\",\"initiative\":\"MIS-0001\"",
-    );
+    let other_kind = older.replace("\"body\":\"b\"", "\"body\":\"b\",\"delivery\":\"MIS-0001\"");
     assert!(serde_json::from_str::<Mission>(&other_kind).is_err());
 }
 
-/// MIS-0083: the snapshot of a mission written before initiatives, after events, reads
-/// back unchanged; one with an initiative keeps it through the events.
+/// MIS-0083: the snapshot of a mission written before deliveries, after events, reads
+/// back unchanged; one with an delivery keeps it through the events.
 #[test]
-fn a_mission_snapshot_with_or_without_an_initiative_survives_its_events() {
+fn a_mission_snapshot_with_or_without_an_delivery_survives_its_events() {
     use crate::flow::{MissionEvent, MissionSnapshot};
 
     let latest = r#"{"mission":{"id":"MIS-0003","title":"Older","decided":[],"drives":[],"milestones":["MIL-0001"],"body":""},"state":"ready","round":0}"#;
     let read: MissionSnapshot = serde_json::from_str(latest).unwrap();
-    assert_eq!(read.mission.initiative, None);
+    assert_eq!(read.mission.delivery, None);
     assert_eq!(serde_json::to_string(&read).unwrap(), latest);
 
     let mut with = read.mission.clone();
-    with.initiative = Some(DeliveryId::new(2));
+    with.delivery = Some(DeliveryId::new(2));
     let replayed = MissionSnapshot::new(with)
         .replay(&[MissionEvent::Validated {
             mission: read.mission.id,
         }])
         .unwrap();
-    assert_eq!(replayed.mission.initiative, Some(DeliveryId::new(2)));
+    assert_eq!(replayed.mission.delivery, Some(DeliveryId::new(2)));
     let text = serde_json::to_string(&replayed).unwrap();
-    assert!(text.contains("\"initiative\":\"DLV-0002\""), "{text}");
+    assert!(text.contains("\"delivery\":\"DLV-0002\""), "{text}");
     assert_eq!(
         serde_json::from_str::<MissionSnapshot>(&text).unwrap(),
         replayed

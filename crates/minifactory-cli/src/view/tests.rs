@@ -205,7 +205,7 @@ impl Fixture {
             },
             Some(minifactory_model::note::SessionPlace {
                 mission,
-                initiative: None,
+                delivery: None,
             }),
             minifactory_model::note::NoteScope::Mission(mission),
             false,
@@ -352,8 +352,8 @@ impl Fixture {
         id
     }
 
-    /// An initiative, created draft, then moved by `events`.
-    pub fn initiative(
+    /// An delivery, created draft, then moved by `events`.
+    pub fn delivery(
         &self,
         title: &str,
         events: Vec<minifactory_model::DeliveryEvent>,
@@ -471,7 +471,7 @@ impl Fixture {
             },
             Some(minifactory_model::note::SessionPlace {
                 mission,
-                initiative: None,
+                delivery: None,
             }),
             minifactory_model::note::NoteScope::Mission(mission),
             false,
@@ -1333,14 +1333,14 @@ fn a_delivery_is_no_needs_you_row_in_any_status() {
 
     let f = seeded();
     let before = count(&read_seeded(&f), Section::Waiting);
-    f.initiative("Typed notes", vec![]);
-    f.initiative(
+    f.delivery("Typed notes", vec![]);
+    f.delivery(
         "Active",
         vec![Activated {
             delivery: DeliveryId::new(2),
         }],
     );
-    f.initiative(
+    f.delivery(
         "Done",
         vec![
             Activated {
@@ -1351,7 +1351,7 @@ fn a_delivery_is_no_needs_you_row_in_any_status() {
             },
         ],
     );
-    f.initiative(
+    f.delivery(
         "Gone",
         vec![Abandoned {
             delivery: DeliveryId::new(4),

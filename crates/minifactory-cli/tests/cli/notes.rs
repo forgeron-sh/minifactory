@@ -623,8 +623,8 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
             usage(&args);
         }
         usage(&write_args(kind, "elsewhere", "T"));
-        // The bare word and a malformed identifier name no initiative.
-        usage(&write_args(kind, "initiative", "T"));
+        // The bare word and a malformed identifier name no delivery.
+        usage(&write_args(kind, "delivery", "T"));
         usage(&write_args(kind, "DLV-1", "T"));
     }
     let mut args = write_args(&TYPES[0], "project", "T");
@@ -756,7 +756,7 @@ fn each_move_is_accepted_on_each_type_that_has_it_and_follows_the_roles() {
                     let shown = match scope {
                         NoteScope::Project => "project".to_owned(),
                         NoteScope::Mission(mission) => mission.to_string(),
-                        NoteScope::Initiative(initiative) => initiative.to_string(),
+                        NoteScope::Delivery(delivery) => delivery.to_string(),
                     };
                     let first = run.stdout.lines().next().unwrap();
                     assert!(
@@ -1869,7 +1869,7 @@ fn written(repo: &Repo, word: &str, scope: &str, extra: &[&str]) -> String {
 }
 
 #[test]
-fn scope_keeps_the_notes_at_that_scope_and_the_bare_word_initiative_is_a_usage_error() {
+fn scope_keeps_the_notes_at_that_scope_and_the_bare_word_delivery_is_a_usage_error() {
     let repo = seeded();
     let at_project = written(&repo, "note", "project", &[]);
     let first = written(&repo, "trap", "MIS-0001", &[]);
@@ -1896,7 +1896,7 @@ fn scope_keeps_the_notes_at_that_scope_and_the_bare_word_initiative_is_a_usage_e
         sorted(vec![at_project, first])
     );
     assert_eq!(ids(&listing(&repo, &["--scope", "MIS-0001"])), [also_first]);
-    for bare in ["initiative", "DLV-1"] {
+    for bare in ["delivery", "DLV-1"] {
         let line = usage_refused(&repo, &["--scope", bare]);
         assert!(line.contains("DLV-0001"), "{line}");
     }
@@ -3143,7 +3143,7 @@ fn a_question_is_not_written_by_note_write_and_the_notes_commands_leave_it_alone
     assert_eq!(state_of(&repo.path), before);
 }
 
-// MIS-0084 milestone 2: writing at an initiative.
+// MIS-0084 milestone 2: writing at an delivery.
 
 /// The identifier a successful `note write` printed.
 fn written_id(run: &Run) -> String {
@@ -3151,24 +3151,24 @@ fn written_id(run: &Run) -> String {
 }
 
 #[test]
-fn the_human_writes_each_type_at_an_active_initiative_and_the_line_and_json_carry_it() {
+fn the_human_writes_each_type_at_an_active_delivery_and_the_line_and_json_carry_it() {
     let repo = with_deliveries();
     for kind in &TYPES {
-        for (number, initiative) in [(1, "DLV-0001"), (2, "DLV-0002")] {
-            let args = write_args(kind, initiative, "At an initiative");
+        for (number, delivery) in [(1, "DLV-0001"), (2, "DLV-0002")] {
+            let args = write_args(kind, delivery, "At an delivery");
             let run = with(&repo.path, None, None, &args);
             assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
             let id = format!("{}-{number:04}", kind.prefix);
             assert_eq!(
                 run.stdout.trim_end(),
                 format!(
-                    "{} {id} {} {initiative} At an initiative",
+                    "{} {id} {} {delivery} At an delivery",
                     kind.word, kind.first
                 )
             );
             assert_eq!(
                 scope_of(&repo, &id),
-                NoteScope::Initiative(initiative.parse().unwrap())
+                NoteScope::Delivery(delivery.parse().unwrap())
             );
         }
         let mut args = write_args(kind, "DLV-0001", "Json");
@@ -3180,7 +3180,7 @@ fn the_human_writes_each_type_at_an_active_initiative_and_the_line_and_json_carr
 }
 
 #[test]
-fn each_agent_role_writes_each_type_at_its_missions_initiative() {
+fn each_agent_role_writes_each_type_at_its_missions_delivery() {
     let repo = with_deliveries();
     let store = repo.store();
     for (marker, role) in AGENTS {
@@ -3197,30 +3197,30 @@ fn each_agent_role_writes_each_type_at_its_missions_initiative() {
             assert_eq!(author_of(&repo, note), (role, Some(id)), "{note}");
             assert_eq!(
                 scope_of(&repo, note),
-                NoteScope::Initiative("DLV-0001".parse().unwrap())
+                NoteScope::Delivery("DLV-0001".parse().unwrap())
             );
         }
     }
 }
 
 #[test]
-fn an_agent_is_refused_another_initiative_and_a_mission_that_names_none() {
+fn an_agent_is_refused_another_delivery_and_a_mission_that_names_none() {
     let repo = with_deliveries();
     let store = repo.store();
     // MIS-0001 names DLV-0001, MIS-0003 names none, MIS-0004 names DLV-0003.
     for (marker, role) in AGENTS {
-        for (mission, initiative) in [(1, "DLV-0002"), (3, "DLV-0001"), (4, "DLV-0001")] {
+        for (mission, delivery) in [(1, "DLV-0002"), (3, "DLV-0001"), (4, "DLV-0001")] {
             let id = session(&store, MissionId::new(mission), role, &[]).to_string();
             for kind in &TYPES {
-                let args = write_args(kind, initiative, "Elsewhere");
+                let args = write_args(kind, delivery, "Elsewhere");
                 let line = fails(&repo, 3, Some(marker), Some(&id), &args);
-                assert!(line.contains(initiative), "{marker} {mission}: {line}");
+                assert!(line.contains(delivery), "{marker} {mission}: {line}");
             }
         }
     }
 }
 
-/// What an agent's refusal at an initiative that is not its mission's says of it (NB-0251).
+/// What an agent's refusal at an delivery that is not its mission's says of it (NB-0251).
 const CAUSES: [(&str, &str); 4] = [
     ("DLV-0099", "DLV-0099 does not exist in this repository"),
     ("DLV-0003", "DLV-0003 is draft"),
@@ -3229,22 +3229,22 @@ const CAUSES: [(&str, &str); 4] = [
 ];
 
 #[test]
-fn an_agent_refused_an_initiative_is_told_it_is_missing_or_not_active() {
+fn an_agent_refused_an_delivery_is_told_it_is_missing_or_not_active() {
     let repo = with_deliveries();
     let store = repo.store();
     for (marker, role) in AGENTS {
         // MIS-0001 names DLV-0001.
         let id = session(&store, MissionId::new(1), role, &[]).to_string();
         for kind in &TYPES {
-            for (initiative, cause) in CAUSES {
-                let args = write_args(kind, initiative, "Elsewhere");
+            for (delivery, cause) in CAUSES {
+                let args = write_args(kind, delivery, "Elsewhere");
                 let line = fails(&repo, 3, Some(marker), Some(&id), &args);
-                assert!(line.contains(cause), "{marker} {initiative}: {line}");
-                if initiative == "DLV-0099" {
+                assert!(line.contains(cause), "{marker} {delivery}: {line}");
+                if delivery == "DLV-0099" {
                     assert!(line.contains("minifactory list deliveries"), "{line}");
                 }
             }
-            // An active initiative that is not its mission's keeps today's line.
+            // An active delivery that is not its mission's keeps today's line.
             let args = write_args(kind, "DLV-0002", "Elsewhere");
             let line = fails(&repo, 3, Some(marker), Some(&id), &args);
             assert!(line.contains("DLV-0002"), "{marker}: {line}");
@@ -3254,7 +3254,7 @@ fn an_agent_refused_an_initiative_is_told_it_is_missing_or_not_active() {
 }
 
 #[test]
-fn a_write_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() {
+fn a_write_at_a_missing_or_not_active_delivery_exits_1_and_moves_no_counter() {
     let repo = with_deliveries();
     let store = repo.store();
     let cases = [
@@ -3265,13 +3265,13 @@ fn a_write_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() 
     ];
     let coder = session(&store, MissionId::new(4), Role::Coder, &[]).to_string();
     for kind in &TYPES {
-        for (initiative, expected) in cases {
-            let args = write_args(kind, initiative, "Refused");
+        for (delivery, expected) in cases {
+            let args = write_args(kind, delivery, "Refused");
             let line = fails(&repo, 1, None, None, &args);
-            assert!(line.contains(expected), "{initiative}: {line}");
-            assert!(line.contains(initiative), "{initiative}: {line}");
+            assert!(line.contains(expected), "{delivery}: {line}");
+            assert!(line.contains(delivery), "{delivery}: {line}");
         }
-        // An agent at the draft initiative its own mission names: the status refuses.
+        // An agent at the draft delivery its own mission names: the status refuses.
         let args = write_args(kind, "DLV-0003", "Refused");
         let line = fails(&repo, 1, Some("coder"), Some(&coder), &args);
         assert!(line.contains("draft"), "{line}");
@@ -3288,7 +3288,7 @@ fn a_write_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() 
 }
 
 #[test]
-fn a_reviewer_moves_a_debt_at_an_initiative_to_the_project() {
+fn a_reviewer_moves_a_debt_at_an_delivery_to_the_project() {
     let repo = with_deliveries();
     let args = write_args(&TYPES[0], "DLV-0001", "Moves up");
     let run = with(&repo.path, None, None, &args);
@@ -3312,7 +3312,7 @@ fn a_reviewer_moves_a_debt_at_an_initiative_to_the_project() {
     assert_eq!(again.code, 1, "{}", again.stderr);
 }
 
-// MIS-0084 milestone 3: reading at an initiative.
+// MIS-0084 milestone 3: reading at an delivery.
 
 /// The lines of `notes` with `args` whose first word is a note type or `question`.
 fn note_lines(repo: &Repo, args: &[&str]) -> Vec<Vec<String>> {
@@ -3329,7 +3329,7 @@ fn note_lines(repo: &Repo, args: &[&str]) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn notes_scope_names_an_initiative_and_keeps_its_notes_and_questions_only() {
+fn notes_scope_names_an_delivery_and_keeps_its_notes_and_questions_only() {
     let repo = with_deliveries();
     let write = |word: &str, scope: &str, extra: &[&str]| -> String {
         let kind = kind_of(word);

@@ -1,6 +1,6 @@
-//! MIS-0177: the server judges deliveries and strategic initiatives with the model's
-//! gates: any role writes a draft, only the human moves it on, and an agent records a
-//! reading of a measure.
+//! MIS-0177: the server judges deliveries and initiatives with the model's gates: any
+//! role writes a draft, only the human moves it on, and an agent records a reading of a
+//! measure.
 
 use minifactory_model::{
     DecisionId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, EntityId, HumanForm,
@@ -180,4 +180,18 @@ fn an_agent_records_a_reading_of_an_active_initiative_and_the_history_grows() {
     assert_eq!(snapshot.status, InitiativeStatus::Active);
     assert_eq!(snapshot.current(), Some(7));
     assert_eq!(snapshot.history.len(), 2);
+}
+
+#[test]
+fn a_drive_of_scope_delivery_is_created_and_reads_back_with_its_delivery() {
+    let drive = minifactory_model::Drive::for_delivery(minifactory_model::DriveId::new(1), dlv());
+    let entity = judge::create(&Definition::Drive(drive.clone()), HUMAN).unwrap();
+    let Entity::Drive(read) = entity else {
+        panic!("not a drive");
+    };
+    assert_eq!(read.scope, minifactory_model::Scope::Delivery);
+    assert_eq!(read.delivery, Some(dlv()));
+    assert_eq!(read, drive);
+    let text = serde_json::to_string(&read).unwrap();
+    assert!(text.contains("\"scope\":\"delivery\""), "{text}");
 }

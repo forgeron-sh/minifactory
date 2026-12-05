@@ -16,7 +16,7 @@ use minifactory_store::Record;
 
 use super::act::Act;
 use super::icons::IconSet;
-use super::ledger::{decisions, drives, initiatives};
+use super::ledger::{decisions, deliveries, drives};
 use super::model::{Snapshot, read};
 use super::pages::{Line, Page, sidebar};
 use super::tests::{Fixture, seeded};
@@ -27,22 +27,22 @@ fn human() -> Role {
     crate::drive::role_of(Actor::Human)
 }
 
-/// A mission with one milestone that belongs to `initiative` and owns `drive`, finished.
-fn finished_mission(f: &Fixture, initiative: Option<DeliveryId>, drive: Option<DriveId>) {
-    mission_with(f, initiative, drive, true);
+/// A mission with one milestone that belongs to `delivery` and owns `drive`, finished.
+fn finished_mission(f: &Fixture, delivery: Option<DeliveryId>, drive: Option<DriveId>) {
+    mission_with(f, delivery, drive, true);
 }
 
-/// A mission of `initiative`, finished when `done`, else a draft.
-fn mission_in(f: &Fixture, initiative: DeliveryId, done: bool) {
-    mission_with(f, Some(initiative), None, done);
+/// A mission of `delivery`, finished when `done`, else a draft.
+fn mission_in(f: &Fixture, delivery: DeliveryId, done: bool) {
+    mission_with(f, Some(delivery), None, done);
 }
 
-fn mission_with(f: &Fixture, initiative: Option<DeliveryId>, drive: Option<DriveId>, done: bool) {
+fn mission_with(f: &Fixture, delivery: Option<DeliveryId>, drive: Option<DriveId>, done: bool) {
     let id = f.store.allocate::<MissionId>(human()).expect("id");
     let milestone = f.store.allocate::<MilestoneId>(human()).expect("id");
     let mut definition = Mission::new(id, "A mission").with_body("## Objective\n\nShow it.\n");
     definition.milestones = vec![milestone];
-    definition.initiative = initiative;
+    definition.delivery = delivery;
     definition.drives = drive.into_iter().collect();
     f.store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), human())
@@ -87,8 +87,8 @@ fn decision(f: &Fixture, title: &str, events: &[fn(DecisionId) -> DecisionEvent]
 
 /// A drive of `scope`, saved once when `saved`, cleaned when `cleaned`.
 fn drive(f: &Fixture, name: &str, scope: Scope, saved: bool, cleaned: bool) -> DriveId {
-    // The initiative of a cleaned drive is a finished one, as cleaning requires.
-    let initiative = DeliveryId::new(if cleaned { 3 } else { 2 });
+    // The delivery of a cleaned drive is a finished one, as cleaning requires.
+    let delivery = DeliveryId::new(if cleaned { 3 } else { 2 });
     let id = f.store.allocate::<DriveId>(human()).expect("id");
     // A cleaned session drive belongs to a session of the finished MIS-0004.
     let session = if cleaned {
@@ -107,7 +107,7 @@ fn drive(f: &Fixture, name: &str, scope: Scope, saved: bool, cleaned: bool) -> D
     };
     let mut drive = match scope {
         Scope::Project | Scope::Mission => Drive::new(id, name, scope, Layout::Free),
-        Scope::Initiative => Drive::for_initiative(id, initiative),
+        Scope::Delivery => Drive::for_delivery(id, delivery),
         Scope::Session => Drive::for_session(id, name, session, Role::Coder),
     };
     if !drive.writers.contains(&Role::Coder) {
@@ -253,19 +253,19 @@ fn unset_grade(f: &Fixture, kind: NoteType, title: &str) -> String {
     }
 }
 
-/// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
+/// The ledger of every kind: four deliveries (one of each status), seven drives, thirteen
 /// notes, five decisions and four questions. See the tests for the order.
 pub(super) fn ledger() -> Fixture {
     let f = seeded();
-    let draft = f.initiative("Draft initiative", vec![]);
-    let active = f.initiative(
-        "Active initiative",
+    let draft = f.delivery("Draft delivery", vec![]);
+    let active = f.delivery(
+        "Active delivery",
         vec![DeliveryEvent::Activated {
             delivery: DeliveryId::new(2),
         }],
     );
-    f.initiative(
-        "Done initiative",
+    f.delivery(
+        "Done delivery",
         vec![
             DeliveryEvent::Activated {
                 delivery: DeliveryId::new(3),
@@ -275,8 +275,8 @@ pub(super) fn ledger() -> Fixture {
             },
         ],
     );
-    f.initiative(
-        "Dropped initiative",
+    f.delivery(
+        "Dropped delivery",
         vec![DeliveryEvent::Abandoned {
             delivery: DeliveryId::new(4),
         }],
@@ -327,7 +327,7 @@ pub(super) fn ledger() -> Fixture {
 
     for (scope, name) in [
         (Scope::Project, "project drive"),
-        (Scope::Initiative, "initiative drive"),
+        (Scope::Delivery, "delivery drive"),
         (Scope::Mission, "mission drive"),
         (Scope::Session, "session drive"),
     ] {
@@ -397,9 +397,9 @@ fn snapshot(f: &Fixture) -> Snapshot {
 }
 
 #[test]
-fn an_initiative_row_has_the_glyph_of_its_status_its_progress_bar_and_its_counts() {
+fn an_delivery_row_has_the_glyph_of_its_status_its_progress_bar_and_its_counts() {
     let f = ledger();
-    let rows = initiatives(&snapshot(&f));
+    let rows = deliveries(&snapshot(&f));
     // Newest first: the highest identifier on top.
     let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["DLV-0004", "DLV-0003", "DLV-0002", "DLV-0001"]);
@@ -413,7 +413,7 @@ fn an_initiative_row_has_the_glyph_of_its_status_its_progress_bar_and_its_counts
         assert_eq!(by(id).status, status, "{id}");
         assert_eq!(by(id).glyph.glyph(IconSet::Unicode), glyph, "{id}");
     }
-    assert_eq!(by("DLV-0002").title, "Active initiative");
+    assert_eq!(by("DLV-0002").title, "Active delivery");
     // Two of its four missions are done: half the ten cells, and `2/4`.
     assert_eq!((by("DLV-0002").done, by("DLV-0002").total), (2, 4));
     assert_eq!(by("DLV-0002").bar, "▮▮▮▮▮▯▯▯▯▯");
@@ -453,7 +453,7 @@ fn a_drive_row_has_its_scope_its_state_and_its_last_save() {
     assert_eq!(numbers, sorted);
     // One active drive of every scope; a cleaned one of every scope but the project's,
     // which is permanent.
-    for scope in ["project", "initiative", "mission", "session"] {
+    for scope in ["project", "delivery", "mission", "session"] {
         let of = |state: &str| {
             rows.iter()
                 .filter(|row| row.scope == scope && row.state == state)
@@ -502,7 +502,7 @@ fn a_decision_row_has_its_state_and_decisions_are_ordered_by_identifier_highest_
 }
 
 #[test]
-fn the_sidebar_counts_all_initiatives_all_drives_and_all_decisions() {
+fn the_sidebar_counts_all_deliveries_all_drives_and_all_decisions() {
     let f = ledger();
     let side = sidebar(&snapshot(&f), Page::Home);
     let count = |page: Page| {
@@ -514,7 +514,7 @@ fn the_sidebar_counts_all_initiatives_all_drives_and_all_decisions() {
             })
             .unwrap_or_else(|| panic!("{page:?} is in the sidebar"))
     };
-    assert_eq!(count(Page::Initiatives), Some(4));
+    assert_eq!(count(Page::Deliveries), Some(4));
     assert_eq!(count(Page::Drives), Some(7));
     assert_eq!(count(Page::Decisions), Some(5));
 }
