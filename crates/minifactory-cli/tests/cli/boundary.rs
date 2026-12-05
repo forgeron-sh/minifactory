@@ -5,22 +5,13 @@
 use std::path::Path;
 
 use crate::common::*;
-use crate::drive::{files_of, folder};
+use crate::drive::folder;
 
-const CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
+const CONTENT: &str = "drive-content/DRV-0002";
 
 fn content_commits(dir: &Path) -> usize {
     crate::common::subjects(dir, CONTENT).len()
 }
-
-/// A sync that must go through; it prints a line per ref it moved.
-fn sync(dir: &Path, json: bool) -> Run {
-    let args: &[&str] = if json { &["--json", "sync"] } else { &["sync"] };
-    let run = run(dir, args);
-    assert_eq!(run.code, 0, "{}\n{}", run.stdout, run.stderr);
-    run
-}
-
 /// MIS-0001 ready, with its drive DRV-0002, and the coder's tests written.
 fn ready(dir: &Path) {
     step(dir, &["init"]);

@@ -1,8 +1,6 @@
 //! MIS-0007 milestone 4: who may run which command (DEC-0010). Every test runs the
 //! binary with `MINIFACTORY_ROLE` set, as an orchestrated agent session would.
 
-use std::path::Path;
-
 use crate::common::*;
 
 const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
@@ -254,15 +252,6 @@ fn proposing_and_planning_are_open_to_every_role() {
 }
 
 // MIS-0055 (DEC-0032): every commit the store writes names its actor, and `log` prints it.
-
-/// A last paragraph that names `role` as the writer, then the nonce.
-fn written_by(dir: &Path, reference: &str, role: &str) {
-    let paragraph = last_paragraph(dir, reference);
-    assert!(
-        paragraph.starts_with(&format!("Written-by: {role}\nNonce: ")),
-        "{reference}: {paragraph:?}"
-    );
-}
 
 #[test]
 fn the_decision_and_mission_gates_name_the_human() {

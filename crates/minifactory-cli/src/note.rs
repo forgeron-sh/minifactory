@@ -850,7 +850,7 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
     let actor = Actor::from_env()?;
     let entity = checked(actor, input, mv, gate)?;
     let output = applied(&crate::init::open()?, actor, entity, mv)?;
-    Ok(if gate { output } else { output })
+    Ok(output)
 }
 
 /// A human gate on a note on an opened store, for `actor`: what `minifactory view` calls

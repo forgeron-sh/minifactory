@@ -621,66 +621,6 @@ fn abandon_checks_no_mission_and_leaves_the_missions_as_they_are() {
         assert_eq!(mission_state(&repo, mission).as_str(), state);
     }
 }
-
-/// Writes a commit holding `state` as `state.json` and an empty `event.json` and moves
-/// `reference` to it: a ref as another writer, or damage, could leave.
-fn plant(repo: &Repo, reference: &str, state: &str) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let blob = |text: &str| {
-        let mut child = Command::new("git")
-            .current_dir(&repo.path)
-            .args(["hash-object", "-w", "--stdin"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        String::from_utf8(child.wait_with_output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_owned()
-    };
-    let listing = format!(
-        "100644 blob {}\tevent.json\n100644 blob {}\tstate.json\n",
-        blob("{}"),
-        blob(state)
-    );
-    let mut child = Command::new("git")
-        .current_dir(&repo.path)
-        .arg("mktree")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(listing.as_bytes())
-        .unwrap();
-    let tree = String::from_utf8(child.wait_with_output().unwrap().stdout)
-        .unwrap()
-        .trim()
-        .to_owned();
-    let commit = git_with_env(
-        &repo.path,
-        &["commit-tree", &tree, "-m", "planted by a test"],
-        &[
-            ("GIT_AUTHOR_NAME", "t"),
-            ("GIT_AUTHOR_EMAIL", "t@t"),
-            ("GIT_COMMITTER_NAME", "t"),
-            ("GIT_COMMITTER_EMAIL", "t@t"),
-        ],
-    );
-    repo.git(&["update-ref", reference, &commit]);
-}
-
 #[test]
 fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_missions() {
     // INI-0001 draft, INI-0003 done, INI-0004 abandoned, each with a mission under way.
@@ -1110,10 +1050,6 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
 // MIS-0085 milestone 4: an active initiative has its drive (DEC-0048), made with it.
 
 use crate::drive::bare_initiative;
-
-fn drive_ref(id: &str) -> String {
-    format!("refs/minifactory/drives/{id}")
-}
 
 #[test]
 fn activate_creates_the_drive_of_the_initiative_and_says_so() {

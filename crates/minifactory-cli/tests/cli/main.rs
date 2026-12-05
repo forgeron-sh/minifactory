@@ -86,6 +86,7 @@ mod orchestrate_steward;
 mod overview;
 #[cfg(test)]
 mod pipe;
+#[cfg(test)]
 mod project_add;
 #[cfg(test)]
 mod questions;

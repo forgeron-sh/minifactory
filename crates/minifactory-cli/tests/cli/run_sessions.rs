@@ -316,7 +316,7 @@ fn a_dry_run_writes_no_session() {
 // MIS-0024 milestone 2: `run` saves the drives its session may write once writing stops,
 // and at the end (DEC-0020).
 
-const CONTENT: &str = "refs/minifactory/drive-content/DRV-0001";
+const CONTENT: &str = "drive-content/DRV-0001";
 
 /// The file the agent writes in a mission drive, whose layout is imposed.
 const NOTES: &str = "milestones/MIL-0001/notes.md";
@@ -575,7 +575,7 @@ fn only_the_drives_the_role_may_write_are_saved() {
         .collect();
     assert_eq!(lines.len(), 1, "{:?}", run.stderr);
     assert!(lines[0].contains("DRV-0009"), "{}", lines[0]);
-    let content = |id: &str| format!("refs/minifactory/drive-content/{id}");
+    let content = |id: &str| format!("drive-content/{id}");
     for (id, file) in [
         ("DRV-0004", "milestones/MIL-0003/notes.md"),
         ("DRV-0002", "notes.md"),
@@ -754,15 +754,6 @@ fn a_dry_run_saves_no_drive() {
 // MIS-0049 milestone 2: a drive save a refused full push left behind reaches the
 // authority at the next push `run` asks for (DEC-0020).
 
-const SESSION: &str = "refs/minifactory/sessions/SES-0001";
-
-fn warning_lines(stderr: &str) -> Vec<&str> {
-    stderr
-        .lines()
-        .filter(|line| line.contains("minifactory sync"))
-        .collect()
-}
-
 // MIS-0052 (DEC-0034): `run` records its heartbeats with `Store::append`, so another
 // process holding the store lock does not hold them up. Since MIS-0066 (DEC-0044) its end
 // is written with its log under the lock, so the end waits for the lock and is recorded
@@ -920,7 +911,7 @@ fn initiative_drive(setup: &Setup, role: &str) -> PathBuf {
     restored(setup, "DRV-0002")
 }
 
-const INITIATIVE_CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
+const INITIATIVE_CONTENT: &str = "drive-content/DRV-0002";
 
 fn launch(role: &'static str) -> [&'static str; 4] {
     ["run", "MIS-0002", "--launch", role]
@@ -1073,10 +1064,7 @@ fn a_session_that_writes_nothing_leaves_one_drive_of_its_scope_never_saved() {
     assert_eq!(drive.layout, minifactory_model::Layout::Free);
     assert_eq!(drive.cleaned, None);
     // Never saved: no content ref.
-    assert!(!has_ref(
-        &setup.repo.path,
-        "refs/minifactory/drive-content/DRV-0002"
-    ));
+    assert!(!has_ref(&setup.repo.path, "drive-content/DRV-0002"));
     // The folder was there, and writable, when the agent started.
     let seen = looked_at(&look);
     assert_eq!(seen.len(), 1, "{seen:?}");
@@ -1107,7 +1095,7 @@ fn a_file_the_agent_writes_in_its_drive_is_the_drives_last_save_under_its_role()
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
-    let content = "refs/minifactory/drive-content/DRV-0002";
+    let content = "drive-content/DRV-0002";
     assert_eq!(files_at(&setup.repo.path, content), ["hello.txt"]);
     assert_eq!(
         subjects(&setup.repo.path, content),
@@ -1143,7 +1131,7 @@ const REVIEW: [&str; 4] = ["run", "MIS-0001", "--launch", "reviewer"];
 fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchanged() {
     let setup = sessioned();
     after_the_coders_session(&setup, &["coder.txt"]);
-    let earlier = "refs/minifactory/drive-content/DRV-0002";
+    let earlier = "drive-content/DRV-0002";
     let head = subjects(&setup.repo.path, earlier).len();
     let coders = drive_folder(&setup, "DRV-0002");
     let reviewers = drive_folder(&setup, "DRV-0003");
@@ -1187,7 +1175,7 @@ fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchange
         ["DRV-0002: SES-0001 at its end"]
     );
     // Its own drive is writable and saved under its role.
-    let own = "refs/minifactory/drive-content/DRV-0003";
+    let own = "drive-content/DRV-0003";
     assert!(all_writable(&reviewers));
     assert_eq!(files_at(&setup.repo.path, own), ["mine.txt"]);
     assert_eq!(

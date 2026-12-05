@@ -3,7 +3,6 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};

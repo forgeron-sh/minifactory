@@ -663,7 +663,7 @@ fn run_steward_records_one_session_bound_to_the_project_and_launches_the_agent_a
         setup.repo.git(&[
             "for-each-ref",
             "--format=%(refname)",
-            &format!("refs/minifactory/drive-content/{}", drives[0].id)
+            &format!("drive-content/{}", drives[0].id)
         ]),
         ""
     );

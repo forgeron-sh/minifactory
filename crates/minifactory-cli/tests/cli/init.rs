@@ -462,5 +462,3 @@ fn a_bare_repository_gets_its_project_drive() {
 }
 
 // MIS-0090 fix round 1: `init` reports what its fetch flagged, as `sync` does.
-
-const FLAGS: [&str; 3] = ["tampered", "boards", "contents"];

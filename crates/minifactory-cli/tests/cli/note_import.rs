@@ -549,17 +549,6 @@ fn the_human_form_holds_the_count_line_and_the_skipped_lines_only() {
     assert_eq!(out.lines().count(), 4, "{out}");
 }
 
-/// A write run as the human, which must exit 0, with every line kept.
-fn step_unfiltered(dir: &Path, args: &[&str]) -> Run {
-    let run = run_in(dir, args);
-    assert_eq!(run.code, 0, "{args:?}: {}\n{}", run.stderr, run.stdout);
-    run
-}
-
-fn run_in(dir: &Path, args: &[&str]) -> Run {
-    run(dir, args)
-}
-
 // A skip writes nothing.
 
 #[test]

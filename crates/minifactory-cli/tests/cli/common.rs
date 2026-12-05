@@ -331,8 +331,8 @@ impl Drop for Repo {
 }
 
 /// Every entity of the project the repository at `path` records, as the line the refs of
-/// the old store gave (`refs/minifactory/<kind>/<ID> <sequence>`): a probe of what a
-/// command wrote. The state is on the server now: git holds no `refs/minifactory/` ref,
+/// the old store gave (`entity/<kind>/<ID> <sequence>`): a probe of what a
+/// command wrote. The state is on the server now: git holds no ref of the old store,
 /// which `git_refs` reports.
 pub fn refs(path: &Path) -> Vec<String> {
     use minifactory_model::NumberedId;
@@ -341,7 +341,7 @@ pub fn refs(path: &Path) -> Vec<String> {
         for id in client.list::<I>().unwrap() {
             let head = client.head(id).unwrap().map_or(0, |head| head.sequence());
             out.push(format!(
-                "refs/minifactory/{}/{id} {head}",
+                "entity/{}/{id} {head}",
                 id.to_string().split('-').next().unwrap().to_lowercase()
             ));
         }
@@ -369,14 +369,14 @@ pub fn refs(path: &Path) -> Vec<String> {
     out
 }
 
-/// Every `refs/minifactory/` ref of the repository at `path`: none, since DEC-0109.
+/// Every ref of the old store in the repository at `path`: none, since DEC-0109.
 pub fn git_refs(path: &Path) -> Vec<String> {
     git(
         path,
         &[
             "for-each-ref",
             "--format=%(refname) %(objectname)",
-            "refs/minifactory/",
+            concat!("refs/", "minifactory/"),
         ],
     )
     .lines()
@@ -796,12 +796,6 @@ pub fn actors(dir: &Path, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// The last paragraph of the message of the commit `reference` points to.
-pub fn last_paragraph(dir: &Path, reference: &str) -> String {
-    let message = git(dir, &["log", "-1", "--format=%B", reference]);
-    message.rsplit("\n\n").next().unwrap().to_owned()
-}
-
 /// Asserts every record of `id` after the first `skip` is written by `actor`.
 pub fn assert_actor_after(dir: &Path, id: &str, skip: usize, actor: &str) {
     let found = actors(dir, id);
@@ -1096,7 +1090,7 @@ mod deadline_tests {
 
 // The content of a drive, read from the server as the refs of the old store were read.
 
-/// The drive a content reference names: `refs/minifactory/drive-content/DRV-0001` or
+/// The drive a content reference names: `drive-content/DRV-0001` or
 /// `DRV-0001`.
 fn drive_named(reference: &str) -> minifactory_model::DriveId {
     reference

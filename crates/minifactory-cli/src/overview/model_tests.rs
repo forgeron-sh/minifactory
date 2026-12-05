@@ -223,3 +223,17 @@ fn the_store_is_opened_again_at_each_reading() {
         }
     );
 }
+
+#[test]
+fn the_first_read_of_a_project_of_200_entities_takes_a_few_seconds_at_most() {
+    let f = seeded();
+    for n in 0..100 {
+        f.mission(&format!("Mission {n}"), 1);
+    }
+    let started = std::time::Instant::now();
+    let snapshot = crate::view::model::read(&f.store, f.now).expect("reads");
+    let took = started.elapsed();
+    eprintln!("first read of 200+ entities: {took:?}");
+    assert!(!snapshot.missions.is_empty());
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}

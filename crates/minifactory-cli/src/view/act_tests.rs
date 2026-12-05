@@ -989,30 +989,6 @@ fn the_next_key_removes_the_panel_and_does_what_it_does_today() {
     let screen = play(&f, keys);
     assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
 }
-
-/// The seven acts bound today, each on the store of `acting()`.
-fn the_seven_acts() -> Vec<Act> {
-    let id = |text: &str| text.to_owned();
-    vec![
-        Act::Answer {
-            id: id("QST-0001"),
-            text: id("yes"),
-        },
-        Act::Ready { id: id("MIS-0005") },
-        Act::Accept { id: id("DEC-0001") },
-        Act::Reject { id: id("DEC-0001") },
-        Act::Release { id: id("MIS-0003") },
-        Act::Resolve {
-            id: id("MIS-0007"),
-            resolution: Resolution::Done,
-        },
-        Act::Hold {
-            id: id("MIS-0008"),
-            reason: id("no budget"),
-        },
-    ]
-}
-
 #[test]
 fn a_panel_taller_than_the_content_shows_the_rows_that_fit_and_how_many_are_left() {
     let f = acting();

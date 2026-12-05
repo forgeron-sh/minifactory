@@ -902,8 +902,7 @@ pub(super) fn run(dry_run: bool) -> Result<Output> {
         }
         report(id, dry_run, &lines)
     };
-    // A dry run sent nothing and has nothing to send.
-    Ok(if dry_run { output } else { output })
+    Ok(output)
 }
 
 #[cfg(test)]

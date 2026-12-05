@@ -217,7 +217,6 @@ pub fn list(
         }
     };
     let mut rows: Vec<Row> = rows;
-    let strays = strays;
     match kind {
         EntityKind::Drive => {
             for row in &mut rows {

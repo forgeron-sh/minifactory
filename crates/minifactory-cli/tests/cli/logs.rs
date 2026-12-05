@@ -413,7 +413,3 @@ fn a_session_with_neither_file_nor_ref_has_no_log_as_before() {
         "{line}"
     );
 }
-
-fn run_in(dir: &Path, args: &[&str]) -> Run {
-    crate::common::run(dir, args)
-}

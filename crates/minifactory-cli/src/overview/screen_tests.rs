@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
-use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -21,7 +20,7 @@ use super::model::read_all;
 use super::projects::Project;
 use super::screen::{Screen, overview_loop};
 use crate::session::Raised;
-use crate::view::project_tests::{AGENT, AGENT_WITH_MODELS, Repo};
+use crate::view::project_tests::{AGENT_WITH_MODELS, Repo};
 use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
 

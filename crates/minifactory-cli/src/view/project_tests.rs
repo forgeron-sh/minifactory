@@ -58,18 +58,6 @@ impl Repo {
         }
     }
 
-    /// A repository that records no server: nothing to read from.
-    pub(crate) fn unconnected() -> Self {
-        let repo = Self::new();
-        let status = std::process::Command::new("git")
-            .args(["config", "--unset", "minifactory.server"])
-            .current_dir(repo.f.path())
-            .status()
-            .expect("git runs");
-        assert!(status.success(), "the fixture records a server");
-        repo
-    }
-
     /// What `init` leaves: the exclusion, the rules file and the project drive.
     pub(crate) fn initialised(rules: &str) -> Self {
         let repo = Self::new();

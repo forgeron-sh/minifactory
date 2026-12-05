@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use minifactory_model::stored::{Record, RecordOf, Stored};
+use minifactory_model::stored::{RecordOf, Stored};
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveEvent, DriveId, FixSnapshot, Group, Initiative,
-    InitiativeId, Mission, MissionId, MissionSnapshot, NumberedId, Role, Scope, Session,
-    SessionEvent, SessionId, Timestamp,
+    BoundState, Drive, DriveEntry, DriveId, FixSnapshot, Group, Initiative, InitiativeId, Mission,
+    MissionId, MissionSnapshot, NumberedId, Role, Scope, Session, SessionEvent, SessionId,
+    Timestamp,
 };
 use minifactory_protocol::{Bundle, BundleFile, Definition, Refusal};
 

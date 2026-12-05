@@ -255,30 +255,6 @@ fn a_review_or_fix_step_the_model_refuses_names_the_expected_step_and_writes_not
     refused("reviewer", &["review", "valid", "MIS-0001"], &["running"]);
 }
 
-/// Puts a commit that holds no snapshot on top of a fix item's ref, with git alone.
-fn break_latest(dir: &std::path::Path, reference: &str) {
-    let head = git(dir, &["rev-parse", reference]);
-    let blob = git(dir, &["hash-object", "-w", "--", "tests/a.rs"]);
-    let tree = {
-        let listing = format!("100644 blob {blob}\tstate.json\n");
-        let mut child = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .arg("mktree")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        std::io::Write::write_all(&mut child.stdin.take().unwrap(), listing.as_bytes()).unwrap();
-        String::from_utf8(child.wait_with_output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_owned()
-    };
-    let commit = git(dir, &["commit-tree", &tree, "-p", &head, "-m", "broken"]);
-    git(dir, &["update-ref", reference, &commit]);
-}
-
 /// DEC-0031: a round of two items, opened through the binary.
 fn round_of_two(repo: &Repo) {
     in_review(&repo.path);

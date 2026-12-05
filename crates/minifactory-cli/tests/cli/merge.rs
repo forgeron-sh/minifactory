@@ -546,12 +546,6 @@ fn an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged() {
 
 // MIS-0056 milestone 2: the push of the mission branch and of the base.
 
-/// A commit on an unrelated history, as an authority holds one that diverged.
-fn foreign_commit(bare: &std::path::Path) -> String {
-    let tree = git(bare, &["hash-object", "-t", "tree", "-w", "--stdin"]);
-    git(bare, &["commit-tree", &tree, "-m", "another history"])
-}
-
 #[test]
 fn without_an_authority_nothing_is_pushed_and_the_json_lists_none() {
     let repo = setup(&passing());

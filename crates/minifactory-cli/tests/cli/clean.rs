@@ -12,7 +12,7 @@ use crate::drive::{files_of, folder};
 const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 
 fn content(id: &str) -> String {
-    format!("refs/minifactory/drive-content/{id}")
+    format!("drive-content/{id}")
 }
 
 /// The drives that still hold a save, named as `content` names them.
@@ -279,26 +279,6 @@ fn status_on_a_cleaned_drive_says_so_with_or_without_its_folder() {
         assert_eq!(refs(&repo.path), before);
     }
 }
-
-// MIS-0048 milestone 3: `drive clean` with no identifier fetches once (NB-0077).
-
-/// Runs `drive clean` in `dir` with git's trace written to a file, and returns the trace.
-fn traced_clean(dir: &Path) -> (Run, String) {
-    let trace = dir.parent().unwrap().join("trace.txt");
-    let _removed = std::fs::remove_file(&trace);
-    let output = minifactory(dir)
-        .env("GIT_TRACE", &trace)
-        .args(["drive", "clean"])
-        .output()
-        .unwrap();
-    let run = Run {
-        code: output.status.code().unwrap_or(-1),
-        stdout: String::from_utf8(output.stdout).unwrap(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    };
-    (run, std::fs::read_to_string(&trace).unwrap_or_default())
-}
-
 // MIS-0055 (DEC-0032): the human gates of the drive commands name the human.
 
 #[test]

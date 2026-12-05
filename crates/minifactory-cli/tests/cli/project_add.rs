@@ -33,7 +33,7 @@ fn a_server_that_answers_is_recorded_in_the_git_config_and_in_projects_toml() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(config_of(&repo).contains(&address), "{}", config_of(&repo));
     let file = std::fs::read_to_string(xdg.path().join("minifactory/projects.toml")).unwrap();
-    assert!(file.contains(&address), "{file}");
+    assert!(file.contains(&repo.server_url()), "{file}");
 }
 
 #[test]
@@ -119,4 +119,45 @@ fn login_checks_the_token_before_it_keeps_it() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
+}
+
+#[test]
+fn a_server_of_another_protocol_is_refused_and_nothing_is_written() {
+    let repo = Repo::unconnected();
+    let xdg = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0_u8; 1024];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let body = if request.starts_with("GET /health") {
+                "ok"
+            } else {
+                "{\"protocol\":2}"
+            };
+            let status = if body == "ok" {
+                "200 OK"
+            } else {
+                "404 Not Found"
+            };
+            let answer = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(answer.as_bytes()).ok();
+        }
+    });
+    let before = config_of(&repo);
+    let run = project_add(
+        &repo,
+        &format!("http://127.0.0.1:{port}/p/demo"),
+        xdg.path(),
+    );
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    run.assert_one_line_error();
+    assert_eq!(config_of(&repo), before);
+    assert!(!xdg.path().join("minifactory/projects.toml").exists());
 }

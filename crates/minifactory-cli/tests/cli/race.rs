@@ -2,7 +2,7 @@
 //! is ordered by the server's writer, so two writers never both take a step.
 
 use std::path::Path;
-use std::process::{Child, Command as Process, Output, Stdio};
+use std::process::{Child, Output, Stdio};
 
 use crate::common::*;
 

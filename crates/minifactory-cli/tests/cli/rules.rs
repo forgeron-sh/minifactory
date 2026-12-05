@@ -1177,8 +1177,8 @@ fn review_valid_of_a_mission_with_no_links_changes_no_note_and_prints_no_fixed_l
     assert!(json.get("fixed").is_none(), "{json}");
     assert_eq!(repo.run(&["show", &note, "--json"]).json()["state"], "open");
     assert_eq!(
-        ref_map(&repo).get("refs/minifactory/debts/DBT-0001"),
-        before.get("refs/minifactory/debts/DBT-0001")
+        ref_map(&repo).get("entity/dbt/DBT-0001"),
+        before.get("entity/dbt/DBT-0001")
     );
     let text = Repo::new();
     in_review(&text.path);

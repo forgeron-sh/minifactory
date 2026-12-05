@@ -391,13 +391,6 @@ fn a_reader_restricted_notebook_refuses_a_role_outside_its_readers() {
     assert_eq!(notes(&lines), OPEN, "{lines:?}");
 }
 
-/// A drive ref whose commit holds no entity: the store cannot read it.
-fn unreadable_drive(repo: &Repo) {
-    let tree = repo.git(&["mktree"]);
-    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
-    repo.git(&["update-ref", "refs/minifactory/drives/DRV-0009", &commit]);
-}
-
 #[test]
 fn a_note_with_a_byte_order_mark_or_a_blank_after_its_fence_is_listed_open() {
     let repo = Repo::new();
@@ -431,14 +424,4 @@ fn a_note_with_a_byte_order_mark_or_a_blank_after_its_fence_is_listed_open() {
         "{lines:?}"
     );
     assert_eq!(json["unreadable"], serde_json::json!([]));
-}
-
-// MIS-0095 milestone 4 (NB-0157): a ref the layout would not name as a drive is not the
-// notebook, so it does not stop the search for it.
-
-/// A ref under the drives' folder whose name is no drive's.
-fn misnamed_drive(repo: &Repo) {
-    let tree = repo.git(&["mktree"]);
-    let commit = repo.git(&["commit-tree", &tree, "-m", "not a drive"]);
-    repo.git(&["update-ref", "refs/minifactory/drives/notebook", &commit]);
 }

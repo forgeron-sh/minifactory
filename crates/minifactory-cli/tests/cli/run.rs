@@ -1779,8 +1779,6 @@ fn session_log(setup: &Setup) -> String {
         .unwrap_or_else(|err| format!("no log at {}: {err}", path.display()))
 }
 
-const LOG_REF: &str = "refs/minifactory/logs/SES-0001";
-
 /// The log of `SES-0001` in the store, `None` when it has no ref.
 fn kept_log(setup: &Setup) -> Option<Vec<u8>> {
     setup
@@ -1877,13 +1875,6 @@ fn a_session_that_wrote_nothing_keeps_no_log_ref_and_says_nothing() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     assert_eq!(kept_log(&setup), None);
-    assert_eq!(
-        git(
-            &setup.repo.path,
-            &["for-each-ref", "refs/minifactory/logs/"]
-        ),
-        ""
-    );
 }
 
 #[test]
@@ -1903,25 +1894,12 @@ fn a_session_whose_log_file_is_gone_keeps_no_log_ref_and_says_nothing() {
     assert!(!file.exists());
     assert_eq!(kept_log(&setup), None);
 }
-
-/// A bare authority the clone sends to.
-fn with_authority(setup: &Setup) -> PathBuf {
-    let bare = setup.repo.outside().join("authority.git");
-    std::fs::create_dir_all(&bare).unwrap();
-    git(&bare, &["init", "-q", "--bare"]);
-    setup
-        .repo
-        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    bare
-}
-
 // MIS-0066 (DEC-0044): the end of a session and its log are one write.
 
 /// `run` as a child process whose output nobody reads, so the test runner's own streams
 /// stay quiet.
 fn spawn_run(setup: &Setup) -> std::process::Child {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")

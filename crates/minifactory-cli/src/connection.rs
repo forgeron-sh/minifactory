@@ -53,7 +53,7 @@ impl ProjectUrl {
             && project
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        if !valid || server.ends_with("//") || server.len() <= "https://".len() - 1 {
+        if !valid || server.ends_with("//") || server.len() < "https://".len() {
             return Err(bad());
         }
         Ok(Self {

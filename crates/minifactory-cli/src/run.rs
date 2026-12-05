@@ -2048,7 +2048,6 @@ impl<'a> Recorder<'a> {
         let (head, _) = writer
             .create_session_with_drive(&session, &drive, role_of(Actor::Human))
             .map_err(stored)?;
-        drop(writer);
         // Restored empty and writable, here and not by `worktree`, which runs before the
         // session exists: the agent finds the folder, and the end save compares against it.
         // Not for the steward's: DEC-0051 closes what it writes, so its drive's folder is

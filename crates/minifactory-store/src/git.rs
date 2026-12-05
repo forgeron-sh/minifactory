@@ -106,7 +106,7 @@ impl Store {
             // transport never starts that work; a human runs it when no writer does.
             .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             // What else of the user's configuration would change or break a push of
-            // refs/minifactory/: push negotiation runs a fetch of its own before the
+            // the refs it pushes: push negotiation runs a fetch of its own before the
             // push, a signed push fails on an authority that does not take one, and a
             // pre-push hook is written for code, so it may refuse refs it does not know.
             // Credentials and URL rewrites stay the user's: they say how to reach the
