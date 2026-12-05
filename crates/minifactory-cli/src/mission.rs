@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, FixId, Group, Initiative,
+    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative,
     InitiativeId, InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
     MissionState, Resolution, SessionState, Unsettled,
 };
@@ -588,58 +588,4 @@ fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
     );
     output.push_line("next minifactory orchestrate".to_owned());
     Ok(output)
-}
-
-/// The title of the item of a merge round (DEC-0042).
-fn merge_title(base: &str, id: MissionId) -> String {
-    format!("Merge {base} into minifactory/{id}")
-}
-
-/// The body of the item of a merge round: what to merge, where it conflicted, and what
-/// the merge must keep.
-fn merge_body(base: &str, tip: &str, id: MissionId, paths: &[String]) -> String {
-    let mut body = format!(
-        "The merge of minifactory/{id} into {base} conflicted. {base} was at commit {tip}.\n\nConflicting paths:\n"
-    );
-    for path in paths {
-        body.push_str(&format!("- {path}\n"));
-    }
-    body.push_str(&format!(
-        "\nMerge {tip} into minifactory/{id} with a merge commit: no rebase, no force push. \
-         Keep the intent of both sides, and make the checks pass (minifactory checks).\n"
-    ));
-    body
-}
-
-/// Opens the merge round a conflict at the merge of `id` calls for: the mission goes from
-/// done to running with the item of the round, written as the human the orchestrator acts
-/// for. Refused once the mission has had its last merge round.
-pub(crate) fn open_merge_round(
-    store: &Store,
-    id: MissionId,
-    base: &str,
-    tip: &str,
-    paths: &[String],
-) -> Result<(), Failure> {
-    let what = format!("cannot open a merge round on {id}");
-    let fix = format!("minifactory show {id}");
-    let writer = writer(store)?;
-    let actor = Actor::Human;
-    let declaration = |item: FixId| Declaration::Conflict {
-        base: tip.to_owned(),
-        paths: paths.to_vec(),
-        fix: item,
-        title: merge_title(base, id),
-        body: merge_body(base, tip, id, paths),
-    };
-    retried(&what, &fix, || {
-        let read = board(writer.store(), id, &what)?;
-        // Checked first on an identifier no counter reaches, so a refused conflict
-        // allocates nothing.
-        read.board().decide(&declaration(FixId::new(u32::MAX)))?;
-        let item = writer.allocate::<FixId>(role_of(actor))?;
-        let group = read.board().decide(&declaration(item))?;
-        writer.write_group(&read, &group, role_of(actor))?;
-        Ok(())
-    })
 }

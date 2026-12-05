@@ -19,11 +19,11 @@ mod initiative;
 mod instructions;
 mod live;
 mod logs;
-mod merge;
 mod milestone;
 mod mission;
+#[expect(dead_code, reason = "moved to the model by MIS-0165")]
+mod next_step;
 mod note;
-mod notebook;
 mod notes;
 mod orchestrate;
 mod output;
@@ -97,24 +97,11 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         }
     };
     let json = cli.json || form::reader().form == form::Form::Json;
-    // Only `run` has a count of missions to check; any other command passes as it is.
-    if let Some(Command::Run {
-        ids, step: true, ..
-    }) = &cli.command
-        && ids.len() != 1
-    {
-        let err = help::command().error(
-            ErrorKind::WrongNumberOfValues,
-            "--step takes exactly one MIS-ID",
-        );
-        return usage(&err);
-    }
     let result = match cli.command {
         Some(command) => execute(command, json),
-        // DEC-0098: the bare command opens the view on a terminal and prints the help
-        // anywhere else, without reading the store. `--json` asks for printed output.
-        None if !json && std::io::IsTerminal::is_terminal(&std::io::stdout()) => view::run(false),
-        None => return bare_help(),
+        // DEC-0110: the bare command is the factory: its view on a terminal, what the
+        // inbox prints anywhere else, the projects of projects.toml outside a project.
+        None => bare(json),
     };
     match result {
         Ok(output) => print(&output, json),
@@ -122,13 +109,15 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
 }
 
-/// What `minifactory --help` prints, for the command with no subcommand.
-fn bare_help() -> ExitCode {
-    let mut command = help::command();
-    match command.try_get_matches_from_mut(["minifactory", "--help"]) {
-        Err(err) => usage(&err.format(&mut command)),
-        // `--help` always ends in a help error; with anything else there is nothing to print.
-        Ok(_) => ExitCode::SUCCESS,
+/// The command with no subcommand (DEC-0110).
+fn bare(json: bool) -> anyhow::Result<Output> {
+    if !init::in_project() {
+        return overview::run(json);
+    }
+    if !json && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        view::run(false)
+    } else {
+        status::run()
     }
 }
 
@@ -156,65 +145,16 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
-        Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
         Command::Notes(args) => notes::run(&args, json),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check } => agents::run(check),
-        Command::Status => status::run(),
         Command::Instructions { role } => instructions::run(role),
-        Command::View { all: true, .. } => overview::run(json),
-        Command::View {
-            read_only,
-            all: false,
-        } => view::run(read_only),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
-        Command::Run {
-            steward: true,
-            timeout,
-            dry_run,
-            ..
-        } => run::run_steward(&run::StewardRequest { timeout, dry_run }),
-        Command::Run {
-            ids,
-            step,
-            timeout,
-            dry_run,
-            launch,
-            steward: false,
-        } => match launch {
-            Some(role) => match run::require_launcher(&ids).map(|()| ids.as_slice()) {
-                Err(refusal) => Err(refusal.into()),
-                Ok([id]) => run::run(&run::Request {
-                    mission: id,
-                    role,
-                    timeout,
-                    dry_run,
-                    warn_outside: true,
-                }),
-                Ok(_) => Err(Failure::new(
-                    "cannot launch a session",
-                    "it takes exactly one mission",
-                    Some("minifactory run <MIS-ID> --step".to_owned()),
-                )
-                .usage_error()
-                .into()),
-            },
-            None => orchestrate::carry_missions(&orchestrate::Carry {
-                ids: &ids,
-                step,
-                dry_run,
-                timeout,
-                json,
-            }),
-        },
+        Command::Run { ids, steward } => run::request(&ids, steward),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
-        Command::Merge { id } => merge::run(&id),
-        Command::Orchestrate { timeout } => {
-            orchestrate::run(&orchestrate::Request { timeout, json })
-        }
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),
@@ -301,7 +241,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
-            EventsCommand::Ingest => events::ingest(),
         },
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {
@@ -315,7 +254,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             NoteCommand::Accept { id } => note::accept(&id),
             NoteCommand::Acknowledge { id } => note::acknowledge(&id),
             NoteCommand::Close { id } => note::close(&id),
-            NoteCommand::Import { dry_run } => note::import(dry_run),
         },
     }
 }

@@ -1,21 +1,10 @@
-//! Sending the spool (DEC-0106): the closed files, oldest first, each as one `events`
-//! message, deleted once the server has acknowledged it.
+//! Where a spooled event goes: the project the environment names (DEC-0106).
 
-use std::path::Path;
-
-use minifactory_events::EventsError;
-use minifactory_events::spool;
-use minifactory_protocol::EventsBatch;
-
-use minifactory_cli::client::{Client, ClientError};
-
-/// Where the events go. Until `project add` (MIS-0147) keeps a project's address and
-/// token, they come from the environment.
+/// The project of the environment, as the three variables name it together. The spool is
+/// sent by the server's own runner, not by this command.
 #[derive(Debug, Clone)]
 pub struct Target {
-    pub url: String,
     pub slug: String,
-    pub token: String,
 }
 
 impl Target {
@@ -27,7 +16,7 @@ impl Target {
         let token = std::env::var("MINIFACTORY_TOKEN").ok();
         match (url, slug, token) {
             (None, None, None) => Ok(None),
-            (Some(url), Some(slug), Some(token)) => Ok(Some(Self { url, slug, token })),
+            (Some(_), Some(slug), Some(_)) => Ok(Some(Self { slug })),
             (url, slug, token) => {
                 let missing: Vec<&str> = [
                     ("MINIFACTORY_SERVER", url.is_none()),
@@ -41,61 +30,4 @@ impl Target {
             }
         }
     }
-
-    pub fn client(&self) -> Result<Client, ClientError> {
-        Client::new(&self.url, &self.slug, &self.token)
-    }
-}
-
-/// What a run of the sender did.
-#[derive(Debug, Default)]
-pub struct Sent {
-    pub files: usize,
-    pub accepted: u64,
-    pub duplicates: u64,
-    pub refused: Vec<String>,
-    /// Files still in the spool because the server could not be reached or refused one,
-    /// and why. The files after the first that failed wait too, so order is kept.
-    pub waiting: usize,
-    pub stopped: Option<String>,
-}
-
-/// Sends every closed file of `dir`. A file whose events cannot be read is an error of
-/// the machine, not of the server, and stops the run as one.
-pub fn send(dir: &Path, client: &Client) -> Result<Sent, EventsError> {
-    let files = spool::closed(dir)?;
-    let mut sent = Sent::default();
-    for (index, file) in files.iter().enumerate() {
-        // A file that cannot be read stops the run with the reason, and the files after
-        // it wait: sending them first would break the order.
-        let events = match spool::read(file) {
-            Ok(events) => events,
-            Err(err) => {
-                sent.waiting = files.len() - index;
-                sent.stopped = Some(err.to_string());
-                break;
-            }
-        };
-        match client.events(&EventsBatch { events }) {
-            Ok(ack) => {
-                sent.files += 1;
-                sent.accepted += ack.accepted;
-                sent.duplicates += ack.duplicates;
-                sent.refused.extend(ack.refused);
-                // A concurrent run may have removed it after the same acknowledgement.
-                match spool::remove(file) {
-                    Ok(()) => {}
-                    Err(EventsError::Io { cause, .. })
-                        if cause.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(err) => return Err(err),
-                }
-            }
-            Err(err) => {
-                sent.waiting = files.len() - index;
-                sent.stopped = Some(err.to_string());
-                break;
-            }
-        }
-    }
-    Ok(sent)
 }

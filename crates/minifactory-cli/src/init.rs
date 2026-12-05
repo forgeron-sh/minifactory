@@ -239,6 +239,21 @@ pub fn open() -> Result<Store> {
         .map_err(|err| Failure::store("cannot open the git repository", &err).into())
 }
 
+/// Whether the current directory is in a repository that `project add` or `init` set up
+/// for a server.
+pub fn in_project() -> bool {
+    std::env::current_dir()
+        .ok()
+        .and_then(|dir| Store::discover(&dir).ok())
+        .is_some_and(|store| {
+            store
+                .config_value(minifactory_cli::connection::SERVER_KEY)
+                .ok()
+                .flatten()
+                .is_some()
+        })
+}
+
 /// Opens the repository that holds the current directory when it is a configured project
 /// (DEC-0052: its store holds the project drive), else the refusal of `no_project`. Only
 /// the view asks for it: every other command opens any repository.

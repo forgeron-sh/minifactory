@@ -3,39 +3,13 @@
 //! log, redrawn in place. Only on a terminal; every other reader gets one plain line per
 //! phase as it ends (see `orchestrate`).
 
-use std::io::{IsTerminal, Write};
-use std::time::{Duration, Instant};
 
 use unicode_width::UnicodeWidthChar;
 
-use crate::form::{Form, reader};
 use crate::ui::{Tone, paint_with};
 
 /// The session log lines shown under the running phase.
 pub const TAIL_LINES: usize = 3;
-/// How often the screen is redrawn.
-pub const REFRESH: Duration = Duration::from_millis(500);
-/// Set on a session `run` launches while the caller draws the screen, so the agent's
-/// output goes to its log only: the screen shows its last lines.
-pub const QUIET_VAR: &str = "MINIFACTORY_QUIET_AGENT";
-
-/// Whether the screen is drawn: the human form, with stderr on a terminal that moves the
-/// cursor. A `dumb` terminal prints the cursor sequences as text, so it gets the plain
-/// form, as a pipe does (NB-0198).
-pub fn enabled() -> bool {
-    let term = std::env::var("TERM").ok();
-    redraws(
-        reader().form,
-        std::io::stderr().is_terminal(),
-        term.as_deref(),
-    )
-}
-
-/// [`enabled`] for a given form, stderr and `TERM`.
-fn redraws(form: Form, stderr_is_terminal: bool, term: Option<&str>) -> bool {
-    form == Form::Human && stderr_is_terminal && term != Some("dumb")
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhaseState {
     Done {
@@ -51,14 +25,6 @@ pub enum PhaseState {
         session: String,
         seconds: u64,
         how: String,
-    },
-    /// A phase with no session that ended well: `checks` or `merge`.
-    Passed {
-        seconds: u64,
-    },
-    /// A phase with no session that failed: `checks` or `merge`.
-    Failed {
-        seconds: u64,
     },
     /// A phase that ended before this call and has no time to show: `merge`.
     Settled,
@@ -203,42 +169,6 @@ pub fn with_pending(mut frame: Frame) -> Frame {
         });
     }
     frame
-}
-
-/// How `checks` or `merge` ended, for the screen that stays when `run` ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended {
-    Passed(u64),
-    Failed(u64),
-    NotRun,
-}
-
-/// `frame` with `checks` and `merge` as they ended: the final screen keeps them.
-pub fn with_ending(mut frame: Frame, checks: Ended, merge: Ended) -> Frame {
-    // A merge shown from before this call is the one now ending: not drawn twice.
-    if frame
-        .phases
-        .last()
-        .is_some_and(|phase| phase.label == "merge" && phase.state == PhaseState::Settled)
-    {
-        frame.phases.pop();
-    }
-    for (label, ended) in [("checks", checks), ("merge", merge)] {
-        frame.phases.push(Phase {
-            label: label.to_owned(),
-            state: match ended {
-                Ended::Passed(seconds) => PhaseState::Passed { seconds },
-                Ended::Failed(seconds) => PhaseState::Failed { seconds },
-                Ended::NotRun => PhaseState::Pending,
-            },
-        });
-    }
-    frame
-}
-
-/// What the screen leaves under its last drawing: one blank line, then the summary.
-pub fn closing(line: &str) -> String {
-    format!("\n{line}")
 }
 
 /// `4m12s` for a finished phase, `0:48` for one that runs.
@@ -389,16 +319,6 @@ pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
                 elapsed(*seconds, false),
                 paint_with(colour, Tone::Danger, how)
             )),
-            PhaseState::Passed { seconds } => lines.push(format!(
-                "  {}  {}",
-                paint_with(colour, Tone::Success, &format!("✓ {label}")),
-                elapsed(*seconds, false)
-            )),
-            PhaseState::Failed { seconds } => lines.push(format!(
-                "  {}  {}",
-                paint_with(colour, Tone::Danger, &format!("✗ {label}")),
-                elapsed(*seconds, false)
-            )),
             PhaseState::Settled => lines.push(format!(
                 "  {}",
                 paint_with(colour, Tone::Success, &format!("✓ {label}"))
@@ -407,111 +327,6 @@ pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
         }
     }
     lines.iter().map(|line| clip(line, columns)).collect()
-}
-
-/// The width of the terminal on stderr, where the screen is drawn; 80 when it cannot be
-/// read.
-fn columns() -> usize {
-    crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns))
-}
-
-/// Draws frames in place on stderr: each drawing first erases the previous one.
-pub struct Screen {
-    frame: Frame,
-    drawn: usize,
-    last: Option<Instant>,
-    /// The lines of the last drawing, so an equal one is not written again.
-    last_lines: Option<Vec<String>>,
-}
-
-impl Screen {
-    pub fn new(frame: Frame) -> Self {
-        Self {
-            frame,
-            drawn: 0,
-            last: None,
-            last_lines: None,
-        }
-    }
-
-    pub fn frame_mut(&mut self) -> &mut Frame {
-        &mut self.frame
-    }
-
-    /// Whether the refresh time has passed since the last drawing.
-    pub fn due(&self) -> bool {
-        self.last.is_none_or(|last| last.elapsed() >= REFRESH)
-    }
-
-    /// Redraws the screen's own frame when the refresh time has passed, or `force`.
-    pub fn draw(&mut self, force: bool) {
-        if force || self.due() {
-            let frame = self.frame.clone();
-            self.draw_frame(&frame);
-        }
-    }
-
-    /// Draws `frame` in place of the last drawing.
-    pub fn draw_frame(&mut self, frame: &Frame) {
-        let mut stderr = std::io::stderr().lock();
-        self.draw_to(
-            &mut stderr,
-            frame,
-            reader().colour,
-            columns().saturating_sub(1).max(1),
-        );
-    }
-
-    /// [`Screen::draw_frame`] on `out`, with the colour and width given.
-    fn draw_to(&mut self, out: &mut impl Write, frame: &Frame, colour: bool, columns: usize) {
-        self.last = Some(Instant::now());
-        let lines = render(frame, colour, columns);
-        // What is on the screen already is not written again: the refresh redraws a stopped
-        // frame every half second, and a terminal flickers on each erase.
-        if self.last_lines.as_ref() == Some(&lines) {
-            return;
-        }
-        let mut text = String::new();
-        if self.drawn > 0 {
-            text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
-        }
-        for line in &lines {
-            text.push_str(line);
-            text.push('\n');
-        }
-        self.drawn = lines.len();
-        self.last_lines = Some(lines);
-        // Nowhere left to say it: a closed terminal. The run goes on.
-        out.write_all(text.as_bytes())
-            .and_then(|()| out.flush())
-            .ok();
-    }
-
-    /// Leaves the last drawing on the screen and prints `line` under it.
-    pub fn finish(&mut self, line: &str) {
-        self.draw(true);
-        let mut stderr = std::io::stderr().lock();
-        writeln!(stderr, "{}", closing(line))
-            .and_then(|()| stderr.flush())
-            .ok();
-        self.drawn = 0;
-        self.last_lines = None;
-    }
-
-    /// Leaves the last drawing on the screen, drawn first when nothing was, and one blank
-    /// line under it: the stop the caller prints next has the blank line before its `✗`
-    /// as a success has before its `✓`. A drawing already there is left as it is: it may
-    /// hold what the frame does not (a merge that failed).
-    pub fn stop(&mut self) {
-        if self.last_lines.is_none() {
-            let frame = with_pending(self.frame.clone());
-            self.draw_frame(&frame);
-        }
-        let mut stderr = std::io::stderr().lock();
-        writeln!(stderr).and_then(|()| stderr.flush()).ok();
-        self.drawn = 0;
-        self.last_lines = None;
-    }
 }
 
 #[cfg(test)]
