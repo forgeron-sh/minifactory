@@ -17,8 +17,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Command, CreateProject, EventsBatch, EventsQuery, EventsTable, Kind, MintToken,
-    PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
+    Bundle, Claim, Claimed, Command, CreateProject, EventsBatch, EventsQuery, EventsTable, Finish,
+    Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId,
+    Usage, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -76,6 +77,11 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/change_settings", post(change_settings))
         .route("/p/{slug}/clean_drive", post(clean_drive))
         .route("/p/{slug}/end_session", post(end_session))
+        .route("/p/{slug}/claim", post(claim))
+        .route("/p/{slug}/jobs", get(jobs))
+        .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
+        .route("/p/{slug}/jobs/{job}/finish", post(finish))
+        .route("/p/{slug}/inbox", get(inbox))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
@@ -230,6 +236,10 @@ fn done(done: Done) -> Response {
         Done::Imported { accepted } => {
             Json(serde_json::json!({ "accepted": accepted })).into_response()
         }
+        Done::Leased { lease, .. } => Json(lease).into_response(),
+        // A claim is answered by its own route, which adds the job's token.
+        Done::Claimed { taken, .. } => Json(taken.map(|taken| taken.job)).into_response(),
+        Done::Expired(_) => Json(serde_json::json!({})).into_response(),
     }
 }
 
@@ -419,6 +429,117 @@ async fn events_query(
 /// The first line of `text`: a refusal says why in one line, whatever DuckDB printed.
 fn one_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().to_owned()
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// A runner claims a job: the job and the token that writes for it, or `null` when no
+/// job fits its offer.
+async fn claim(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug.clone()).await?;
+    let claim: Claim = body(&bytes)?;
+    let work = Work::Claim {
+        claim,
+        at: now_seconds(),
+    };
+    let Done::Claimed {
+        taken: Some(taken), ..
+    } = project.write(caller, work).await?
+    else {
+        return Ok(Json(serde_json::Value::Null).into_response());
+    };
+    let job = taken.job;
+    let minting = Arc::clone(&server);
+    let minted = {
+        let job = job.clone();
+        blocking(move || minting.mint_job(&slug, &job)).await?
+    };
+    Ok(Json(Claimed {
+        job,
+        token: minted.token,
+    })
+    .into_response())
+}
+
+async fn heartbeat(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let usage: Usage = if bytes.is_empty() {
+        Usage::default()
+    } else {
+        body(&bytes)?
+    };
+    let work = Work::Heartbeat {
+        job,
+        usage,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// The end of a job: a bundle of `command` (the JSON of [`Finish`]) and `log`.
+async fn finish(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+    let mut finish: Option<Finish> = None;
+    let mut log = Vec::new();
+    for file in bundle.files {
+        match file.path.as_str() {
+            "command" => finish = Some(body(&Bytes::from(file.bytes))?),
+            "log" => log = file.bytes,
+            other => {
+                return Err(
+                    Refusal::bad_request(format!("{other:?} is no part of this write")).into(),
+                );
+            }
+        }
+    }
+    let finish = finish.ok_or_else(|| Refusal::bad_request("the bundle holds no command"))?;
+    let work = Work::Finish {
+        job,
+        finish,
+        log,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+async fn jobs(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.jobs().await?).into_response())
+}
+
+async fn inbox(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.inbox().await?).into_response())
 }
 
 fn now_ms() -> i64 {

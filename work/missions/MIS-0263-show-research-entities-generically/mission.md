@@ -1,7 +1,7 @@
 +++
 id = "MIS-0263"
 title = "Show: `minifactory show RES-ID` prints the sources and the history through the generic `show`, not a special case in `research.rs`"
-status = "draft"
+status = "ready"
 difficulty = "low"
 model = "sonnet"
 decided = [

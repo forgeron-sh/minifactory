@@ -1,5 +1,5 @@
 //! `minifactory research`: write a research entry (DEC-0071) and list them with how stale
-//! each is. `show` is the generic read, called from `main`.
+//! each is. `show` is the generic read, which `main` calls for both spellings.
 
 use anyhow::Result;
 use minifactory_model::research::{
@@ -160,49 +160,5 @@ fn list_at(stale: bool, at: Timestamp) -> Result<Output> {
     for (reference, why) in strays {
         output.warn(format!("{reference} cannot be read: {why}"));
     }
-    Ok(output)
-}
-
-/// The generic `show`, then what it does not hold: the kind, the last check, the sources
-/// and the findings a recheck replaced. Here and not in `read`, which this mission does
-/// not touch.
-pub fn show(input: &str) -> Result<Output> {
-    let store = crate::init::open()?;
-    let mut output = crate::read::show_in(&store, input)?;
-    let EntityId::Research(id) = crate::shown::parse_any(input)? else {
-        return Ok(output);
-    };
-    let research = crate::shown::read::<Research>(&store, id)?;
-    let names: Vec<String> = research.sources.iter().map(Source::name).collect();
-    let line = format!(
-        "{} checked {} sources {}",
-        research.kind,
-        utc(research.checked),
-        names.join(", ")
-    );
-    output.push_both(line.clone(), line);
-    for revision in &research.history {
-        let line = format!(
-            "replaced {} {}",
-            utc(revision.checked),
-            revision.finding.replace('\n', " ")
-        );
-        output.push_both(line.clone(), line);
-    }
-    let history: Vec<serde_json::Value> = research
-        .history
-        .iter()
-        .map(|revision| {
-            json!({
-                "finding": revision.finding,
-                "sources": revision.sources.iter().map(Source::name).collect::<Vec<_>>(),
-                "checked": utc(revision.checked),
-            })
-        })
-        .collect();
-    output.insert("kind", json!(research.kind.as_str()));
-    output.insert("checked", json!(utc(research.checked)));
-    output.insert("sources", json!(names));
-    output.insert("history", json!(history));
     Ok(output)
 }

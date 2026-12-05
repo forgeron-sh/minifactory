@@ -220,6 +220,19 @@ pub async fn sweep(project: &Project, now: Timestamp) -> Result<usize, Refusal> 
             }
         }
     }
+    // The leases that lapsed put their jobs back and mark their sessions lost (DEC-0102).
+    // Not counted: they are no question assumed, and a claim does the same on its own.
+    if let Err(err) = project
+        .write(
+            Caller::new(FLOW_TOKEN, TokenKind::Runner),
+            Work::Expire {
+                at: now.as_unix_seconds(),
+            },
+        )
+        .await
+    {
+        first_failure.get_or_insert(err);
+    }
     match first_failure {
         Some(err) => Err(err),
         None => Ok(written),
