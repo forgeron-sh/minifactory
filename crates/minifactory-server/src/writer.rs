@@ -16,10 +16,10 @@ use minifactory_model::{
     SettingsRefusal, Snapshot, TicketId, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
-    CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest, ExportedEvent,
-    ExportedSave, ExportedSetting, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved,
-    TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
+    Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
+    ExportedEvent, ExportedSave, ExportedSetting, Finish, GroupWrite, Job, JobScope, Kind, Lease,
+    Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -27,6 +27,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::blobs::Blobs;
 use crate::db;
 use crate::judge::{self, JudgeError};
+
+mod jobs;
 
 /// The token id of the server's own writes: tokens minted for clients are `tok_...`.
 pub const FLOW_TOKEN: &str = "server";
@@ -39,6 +41,8 @@ const QUEUE: usize = 256;
 pub struct Caller {
     pub token: String,
     pub kind: TokenKind,
+    /// What a job token is scoped to; none for any other kind.
+    pub scope: Option<JobScope>,
 }
 
 impl Caller {
@@ -46,6 +50,16 @@ impl Caller {
         Self {
             token: token.into(),
             kind,
+            scope: None,
+        }
+    }
+
+    /// The caller of a job token: it writes for `scope` and nothing else (DEC-0102).
+    pub fn job(token: impl Into<String>, scope: JobScope) -> Self {
+        Self {
+            token: token.into(),
+            kind: TokenKind::Job,
+            scope: Some(scope),
         }
     }
 }
@@ -81,6 +95,29 @@ pub enum Work {
     /// A step of an import (DEC-0109): the only writes a project that is `importing`
     /// accepts, and accepted only from an owner token.
     Import(Import),
+    /// A runner asks for a job. `at` is the clock's time in seconds, taken by the caller
+    /// so that a test can control it.
+    Claim {
+        claim: Claim,
+        at: u64,
+    },
+    /// A job token renews its lease and reports what the session used so far.
+    Heartbeat {
+        job: u64,
+        usage: Usage,
+        at: u64,
+    },
+    /// A job token ends its job, with its session and log, in one write.
+    Finish {
+        job: u64,
+        finish: Finish,
+        log: Vec<u8>,
+        at: u64,
+    },
+    /// The server puts back the jobs whose lease ended by `at`.
+    Expire {
+        at: u64,
+    },
 }
 
 /// The steps of an import, in the order the importer takes them.
@@ -158,6 +195,25 @@ pub enum Done {
     Imported {
         accepted: u64,
     },
+    /// A claim: the job it got, if any, and the sessions it wrote (the new one, and the
+    /// ones lost on the way).
+    Claimed {
+        taken: Option<Taken>,
+        written: Option<Written>,
+    },
+    /// A heartbeat: the lease, renewed, and the session's heartbeat it wrote.
+    Leased {
+        lease: Lease,
+        written: Written,
+    },
+    /// The sessions marked lost by a pass over the leases, if any.
+    Expired(Option<Written>),
+}
+
+/// The job a claim handed out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub job: Job,
 }
 
 /// One accepted write, as the writer announces it once committed: who wrote it, under
@@ -180,6 +236,11 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
         // every `syncId` in turn.
         Done::Allocated(allocated) => (allocated.sync_id, Vec::new()),
         Done::Saved(saved) => (saved.sync_id, Vec::new()),
+        Done::Claimed { written, .. } | Done::Expired(written) => match written {
+            Some(written) => (written.sync_id, written.entities.clone()),
+            None => return None,
+        },
+        Done::Leased { written, .. } => (written.sync_id, written.entities.clone()),
         Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } => return None,
     };
     Some(Announced {
@@ -193,7 +254,7 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
     })
 }
 
-struct Job {
+struct Request {
     caller: Caller,
     work: Work,
     reply: oneshot::Sender<Result<Done, Refusal>>,
@@ -202,7 +263,7 @@ struct Job {
 /// The way to a project's writer thread. The thread ends once every handle is dropped.
 #[derive(Clone)]
 pub struct WriterHandle {
-    sender: mpsc::Sender<Job>,
+    sender: mpsc::Sender<Request>,
 }
 
 impl WriterHandle {
@@ -214,7 +275,7 @@ impl WriterHandle {
         blobs: Arc<dyn Blobs>,
         announcer: Announcer,
     ) -> std::io::Result<Self> {
-        let (sender, mut receiver) = mpsc::channel::<Job>(QUEUE);
+        let (sender, mut receiver) = mpsc::channel::<Request>(QUEUE);
         std::thread::Builder::new()
             .name(format!("writer {name}"))
             .spawn(move || {
@@ -230,7 +291,11 @@ impl WriterHandle {
                         | Work::Save { .. }
                         | Work::Log { .. }
                         | Work::EndSession { .. }
-                        | Work::Import(_) => None,
+                        | Work::Import(_)
+                        | Work::Claim { .. }
+                        | Work::Heartbeat { .. }
+                        | Work::Finish { .. }
+                        | Work::Expire { .. } => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -251,7 +316,7 @@ impl WriterHandle {
     pub async fn run(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
         let (reply, answer) = oneshot::channel();
         self.sender
-            .send(Job {
+            .send(Request {
                 caller,
                 work,
                 reply,
@@ -365,6 +430,8 @@ impl Writer {
             }
             (_, None) => {}
         }
+        written.check_scope(&work)?;
+        let imports = matches!(work, Work::Import(_));
         let (done, save) = match work {
             Work::Command(Command::Create(create)) => (written.create(create)?, None),
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
@@ -381,6 +448,15 @@ impl Writer {
             Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
             Work::Import(step) => written.import(step, importing)?,
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
+            Work::Claim { claim, at } => (written.claim(claim, at)?, None),
+            Work::Heartbeat { job, usage, at } => (written.heartbeat(job, usage, at)?, None),
+            Work::Finish {
+                job,
+                finish,
+                log,
+                at,
+            } => (written.finish(job, finish, &log, at)?, None),
+            Work::Expire { at } => (written.expire_leases(at)?, None),
             Work::Save {
                 drive,
                 actor,
@@ -394,6 +470,9 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
         };
+        if !imports {
+            written.after_write(&done)?;
+        }
         let State {
             tx, blobs, cleared, ..
         } = written;
