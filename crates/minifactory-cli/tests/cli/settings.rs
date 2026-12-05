@@ -29,7 +29,7 @@ fn show_prints_every_key_with_its_default_value() {
         "budget-warning 80",
         "transcript-days 90",
         "gate.start-delivery human",
-        "gate.cut-release human",
+        "gate.cut-release human (fixed)",
     ] {
         assert!(
             run.stdout.lines().any(|found| found == line),
@@ -69,7 +69,10 @@ fn set_changes_a_key_and_show_reads_it_back() {
         "gate.merge-on-valid-review veto 2h",
         "gate.triage-ticket auto",
     ] {
-        assert!(shown.lines().any(|found| found == line), "{line:?}\n{shown}");
+        assert!(
+            shown.lines().any(|found| found == line),
+            "{line:?}\n{shown}"
+        );
     }
     step(&repo.path, &["settings", "set", "gating-workflow", "none"]);
     assert!(
@@ -84,19 +87,58 @@ fn set_changes_a_key_and_show_reads_it_back() {
 fn a_bad_key_or_value_is_refused_on_one_line_with_the_key_the_value_and_the_form() {
     let repo = repo();
     for (args, parts) in [
-        (&["settings", "set", "colour", "red"][..], &["colour", "model.<role>"][..]),
-        (&["settings", "set", "model.cook", "opus"], &["model.cook", "author"]),
-        (&["settings", "set", "effort.coder", "extreme"], &["effort.coder", "extreme", "low"]),
-        (&["settings", "set", "fix-rounds", "many"], &["fix-rounds", "many", "number"]),
-        (&["settings", "set", "fix-rounds", "9"], &["fix-rounds", "9"]),
-        (&["settings", "set", "budget-warning", "0"], &["budget-warning", "0", "1 to 100"]),
-        (&["settings", "set", "sessions-at-once", "0"], &["sessions-at-once", "0"]),
-        (&["settings", "set", "merge-method", "fast"], &["merge-method", "fast", "squash"]),
-        (&["settings", "set", "gate.nowhere", "auto"], &["gate.nowhere", "start-delivery"]),
-        (&["settings", "set", "gate.triage-ticket", "sometimes"], &["gate.triage-ticket", "sometimes", "veto"]),
+        (
+            &["settings", "set", "colour", "red"][..],
+            &["colour", "model.<role>"][..],
+        ),
+        (
+            &["settings", "set", "model.cook", "opus"],
+            &["model.cook", "author"],
+        ),
+        (
+            &["settings", "set", "effort.coder", "extreme"],
+            &["effort.coder", "extreme", "low"],
+        ),
+        (
+            &["settings", "set", "fix-rounds", "many"],
+            &["fix-rounds", "many", "number"],
+        ),
+        (
+            &["settings", "set", "fix-rounds", "9"],
+            &["fix-rounds", "9"],
+        ),
+        (
+            &["settings", "set", "budget-warning", "0"],
+            &["budget-warning", "0", "1 to 100"],
+        ),
+        (
+            &["settings", "set", "sessions-at-once", "0"],
+            &["sessions-at-once", "0"],
+        ),
+        (
+            &["settings", "set", "merge-method", "fast"],
+            &["merge-method", "fast", "squash"],
+        ),
+        (
+            &["settings", "set", "gate.nowhere", "auto"],
+            &["gate.nowhere", "start-delivery"],
+        ),
+        (
+            &["settings", "set", "gate.triage-ticket", "sometimes"],
+            &["gate.triage-ticket", "sometimes", "veto"],
+        ),
     ] {
         let run = repo.run(args);
-        let line = run.assert_one_line_error();
+        // The form is checked by the CLI (usage, 2); the range by the server (1).
+        let code = if args[2] == "fix-rounds" && args[3] == "9"
+            || args[2] == "budget-warning"
+            || args[2] == "sessions-at-once"
+        {
+            1
+        } else {
+            2
+        };
+        let line = run.assert_one_line_with_code(code);
         for part in parts {
             assert!(line.contains(part), "{args:?} {part:?}: {line}");
         }
@@ -116,10 +158,15 @@ fn a_fixed_gate_set_to_anything_but_human_is_refused_naming_the_gate() {
         assert!(line.contains("fixed"), "{args:?}: {line}");
         assert!(line.contains(&args[2]["gate.".len()..]), "{args:?}: {line}");
     }
-    step(&repo.path, &["settings", "set", "gate.cut-release", "human"]);
+    step(
+        &repo.path,
+        &["settings", "set", "gate.cut-release", "human"],
+    );
     let shown = repo.run(&["settings", "show"]).stdout;
     assert!(
-        shown.lines().any(|line| line == "gate.accept-risk human (fixed)"),
+        shown
+            .lines()
+            .any(|line| line == "gate.accept-risk human (fixed)"),
         "{shown}"
     );
 }

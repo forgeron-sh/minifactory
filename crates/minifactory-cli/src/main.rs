@@ -42,6 +42,7 @@ mod rules;
 mod run;
 mod search;
 mod session;
+mod settings;
 mod shown;
 mod status;
 mod time;
@@ -262,6 +263,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
+        },
+        Command::Settings(command) => match command {
+            cli::SettingsCommand::Show => settings::show(),
+            cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
         },
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {
