@@ -568,7 +568,14 @@ fn a_merge_round_that_must_choose_waits_on_the_human_then_resumes_and_merges() {
     assert_eq!(fx.mission().state, MissionState::Running);
     assert_eq!(fx.mission().merge_rounds, 1);
     assert_eq!(tip(&fx), before, "the base moved before the human answered");
-    // Nothing runs while the question waits, and status says it waits on the human.
+    // Nothing runs while the question waits. The author cannot answer it from the record, so
+    // it reaches the human, and status says it waits on them (DEC-0066).
+    let declined = run_as(
+        &fx.repo.path,
+        "author",
+        &["question", "decline", "QST-0001", "no record covers it"],
+    );
+    assert_eq!(declined.code, 0, "{}", declined.stderr);
     let status = run_form(&fx.repo.path, "human", &["status"]);
     assert_eq!(status.code, 0, "{}{}", status.stdout, status.stderr);
     assert!(
