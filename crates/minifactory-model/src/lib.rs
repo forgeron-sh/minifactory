@@ -11,6 +11,7 @@ pub mod drive;
 pub mod entity;
 pub mod event;
 pub mod flow;
+pub mod gate;
 pub mod glob;
 pub mod id;
 pub mod initiative;
@@ -23,6 +24,7 @@ pub mod risk;
 pub mod role;
 pub mod rule;
 pub mod session;
+pub mod settings;
 pub mod stored;
 pub mod strategic_initiative;
 pub mod trap;
@@ -46,6 +48,7 @@ pub use flow::{
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,
     state_names,
 };
+pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
     IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId,
@@ -60,3 +63,7 @@ pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, 
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
 pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
+pub use settings::{
+    AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
+    SettingsRefusal,
+};
