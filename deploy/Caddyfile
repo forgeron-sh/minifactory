@@ -1,0 +1,5 @@
+# TLS by Caddy: it gets and renews the certificate, the server listens on loopback
+# (listen = "127.0.0.1:8080" in server.toml, the default). Replace the host name.
+factory.example.com {
+	reverse_proxy 127.0.0.1:8080
+}

@@ -1,0 +1,33 @@
+# Install as /etc/systemd/system/minifactory-server.service, then:
+#   systemctl daemon-reload && systemctl enable --now minifactory-server
+# The data directory (/var/lib/minifactory) is made by `minifactory-server init`, run
+# as the minifactory user; this file holds no token and no key.
+[Unit]
+Description=Minifactory server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=minifactory
+Group=minifactory
+# duckdb must be on this PATH for the event warehouse.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/minifactory-server --data /var/lib/minifactory serve
+Restart=on-failure
+RestartSec=2
+
+# The server writes only its data directory.
+StateDirectory=minifactory
+ProtectSystem=strict
+ReadWritePaths=/var/lib/minifactory
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
