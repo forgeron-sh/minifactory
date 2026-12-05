@@ -376,6 +376,8 @@ impl Snapshot for Research {
         })
     }
 
+    /// `SnapshotIssue` has no variant for an entry with no source; it is reported as a blank
+    /// `source` line, which names the missing field even if it says blank and not missing.
     fn validate(&self) -> Result<(), SnapshotIssue> {
         check_all(&self.title, &self.finding, &self.sources).map_err(|error| SnapshotIssue::Note {
             note: EntityId::Research(self.id),
