@@ -875,9 +875,9 @@ fn save(
     drive: minifactory_model::DriveId,
     files: &[(&str, &str)],
     role: minifactory_model::Role,
-    after: Option<minifactory_store::Head>,
+    after: Option<crate::state::Head>,
     message: &str,
-) -> minifactory_store::Head {
+) -> crate::state::Head {
     let folder = folder_of(files);
     f.store
         .save_drive(drive, folder.path(), role, after, message)
@@ -1043,7 +1043,7 @@ fn the_history_tab_lists_each_save_with_its_commit_the_role_its_moment_and_its_m
     assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "History");
     let screen = screen_of(&render(&app, 170, 40, false));
     let rows: Vec<&str> = screen.lines().collect();
-    let row_of = |head: &minifactory_store::Head, role: &str, message: &str| {
+    let row_of = |head: &crate::state::Head, role: &str, message: &str| {
         let short: String = head.to_string().chars().take(7).collect();
         rows.iter()
             .position(|line| {

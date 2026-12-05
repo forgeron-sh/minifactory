@@ -14,7 +14,8 @@ use minifactory_model::{
     MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
     Session, SessionId, Timestamp, TrapId, parse_state,
 };
-use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
+use minifactory_store::{Record, RecordOf, StoreError};
+use crate::state::{Logged, Store};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -1459,11 +1460,9 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Mission),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -1474,21 +1473,9 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
-        | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::DriveRefused { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::DriveCleaned { .. }
         | StoreError::NotCleanable(_)
         | StoreError::CleanNotPushed { .. } => Failure::new(
             format!("cannot read the board of {id}"),
@@ -1577,7 +1564,7 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
 #[cfg(test)]
 mod tests {
     use minifactory_model::{HumanForm, Mission, MissionId, MissionSnapshot, Role, Timestamp};
-    use minifactory_store::Logged;
+    use crate::state::Logged;
     use serde_json::{Value, json};
 
     use super::{Event, mission_fields, mission_rows};

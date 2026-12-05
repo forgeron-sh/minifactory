@@ -6,7 +6,8 @@ use minifactory_model::{
     Drive, DriveId, EntityId, EntityKind, Initiative, InitiativeEvent, InitiativeId,
     InitiativeStatus, MissionId, MissionSnapshot, MissionState, Role, Snapshot,
 };
-use minifactory_store::{Head, Record, Store};
+use minifactory_store::{Record};
+use crate::state::{Head, Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};

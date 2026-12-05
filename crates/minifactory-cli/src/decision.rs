@@ -2,7 +2,8 @@
 
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionEvent, DecisionId, EntityKind, Snapshot};
-use minifactory_store::{Record, Store};
+use minifactory_store::{Record};
+use crate::state::{Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -65,7 +66,7 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
 }
 
 /// A decision read for a command, or the failure that names why it cannot be.
-fn read(store: &Store, id: DecisionId) -> Result<(minifactory_store::Head, Decision), Fault> {
+fn read(store: &Store, id: DecisionId) -> Result<(crate::state::Head, Decision), Fault> {
     match store.read::<Decision>(id)? {
         Some(entry) => Ok((entry.head, entry.snapshot)),
         None => Err(shown::missing(&id, EntityKind::Decision).into()),

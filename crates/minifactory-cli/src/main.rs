@@ -52,6 +52,8 @@ use clap::FromArgMatches;
 use clap::error::ErrorKind;
 use minifactory_model::Role;
 
+use minifactory_cli::{client, connection, state};
+
 use crate::actor::Actor;
 use crate::cli::{
     CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,

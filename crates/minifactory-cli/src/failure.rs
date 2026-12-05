@@ -105,12 +105,10 @@ impl Failure {
             )),
             StoreError::Git { .. }
             | StoreError::Corrupt { .. }
-            | StoreError::Invalid { .. }
             | StoreError::Missing { .. }
             | StoreError::Board(_)
             | StoreError::Refused(_)
             | StoreError::Conflict { .. }
-            | StoreError::Exhausted(_)
             | StoreError::Transport { .. }
             | StoreError::Rejected { .. }
             | StoreError::WorktreeHeld { .. }
@@ -121,18 +119,8 @@ impl Failure {
             | StoreError::MergeConflict { .. }
             | StoreError::BaseDirty { .. }
             | StoreError::BaseMoved { .. }
-            | StoreError::NeedsGroup { .. }
-            | StoreError::CounterLowered { .. }
-            | StoreError::NotAllocated { .. }
-            | StoreError::WrongRecord { .. }
             | StoreError::Unhashable { .. }
-            | StoreError::UnreadableItem { .. }
-            | StoreError::DriveRefused { .. }
-            | StoreError::DriveContent { .. }
-            | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. }
-            | StoreError::DriveCleaned { .. }
             | StoreError::NotCleanable(_) => None,
         };
         Self::new(what, err, fix)

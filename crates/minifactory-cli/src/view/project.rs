@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use minifactory_model::Role;
-use minifactory_store::Store;
+use crate::state::Store;
 
 use crate::failure::Failure;
 

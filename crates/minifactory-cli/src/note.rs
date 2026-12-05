@@ -20,7 +20,8 @@ use minifactory_model::{
     MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session,
     SessionId, Timestamp,
 };
-use minifactory_store::{Record, Store, StoreError, Stored, Writer};
+use minifactory_store::{Record, StoreError, Stored};
+use crate::state::{Store, Writer};
 use serde_json::json;
 use std::str::FromStr;
 

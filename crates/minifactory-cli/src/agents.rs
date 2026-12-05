@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionStatus};
-use minifactory_store::Store;
+use crate::state::Store;
 use serde_json::json;
 
 use crate::failure::Failure;

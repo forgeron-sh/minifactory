@@ -89,7 +89,7 @@ fn a_decision_is_created_read_listed_and_moved_by_an_event() {
     let log = client.log::<Decision>(id).unwrap();
     assert_eq!(log.len(), 2);
     assert_eq!(log[1].head, Head::new(2));
-    assert_eq!(log[1].actor, HUMAN);
+    assert_eq!(log[1].actor, Some(HUMAN));
     assert!(matches!(log[0].record, Record::Created(_)));
     assert_eq!(client.history::<Decision>(id).unwrap().len(), 2);
 }
@@ -314,8 +314,9 @@ fn a_drive_save_reads_back_identical_and_a_layout_break_is_refused() {
             bytes: b"# Report\n".to_vec(),
         }],
     };
-    let saved = client.save_drive(drive, &files, HUMAN).unwrap();
+    let saved = client.save_drive(drive, &files, HUMAN, "first").unwrap();
     assert_eq!(saved.save, 1);
+    assert_eq!(saved.message, "first");
     assert_eq!(client.drive_saves(drive).unwrap().len(), 1);
     assert_eq!(client.drive_files(drive, 1).unwrap(), files);
     // A mission's drive has an imposed layout: a file outside it is refused whole.
@@ -328,7 +329,7 @@ fn a_drive_save_reads_back_identical_and_a_layout_break_is_refused() {
         .mission
         .drive
         .unwrap();
-    let err = client.save_drive(own, &files, HUMAN).unwrap_err();
+    let err = client.save_drive(own, &files, HUMAN, "").unwrap_err();
     assert!(err.to_string().contains("imposed layout"), "{err}");
     assert_eq!(err.to_string().lines().count(), 1);
     assert!(client.drive_saves(own).unwrap().is_empty());

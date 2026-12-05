@@ -15,7 +15,7 @@ use minifactory_model::{
     EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Question, QuestionState,
     Timestamp, glob,
 };
-use minifactory_store::Store;
+use crate::state::Store;
 use serde_json::{Value, json};
 use std::str::FromStr;
 

@@ -7,7 +7,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
-use minifactory_store::{Fetched, Record, Store, StoreError};
+use minifactory_store::{Fetched, Record, StoreError};
+use crate::state::{Store};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -452,12 +453,10 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         ),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Missing { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -468,20 +467,9 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. }
-        | StoreError::DriveRefused { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::DriveCleaned { .. }
         | StoreError::NotCleanable(_)
         | StoreError::CleanNotPushed { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)

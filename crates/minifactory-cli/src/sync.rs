@@ -6,7 +6,8 @@ use minifactory_model::{
     DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId, NumberedId, Question, Role,
 };
 use minifactory_store::layout::{self, Named};
-use minifactory_store::{Fetched, Flagged, Pushed, Store, Stray, Synced};
+use minifactory_store::{Fetched, Flagged, Pushed, Stray, Synced};
+use crate::state::{Store};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;

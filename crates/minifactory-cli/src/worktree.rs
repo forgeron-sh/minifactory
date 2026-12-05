@@ -5,7 +5,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, EntityKind, Mission, MissionId, MissionSnapshot};
-use minifactory_store::{Store, StoreError};
+use minifactory_store::{StoreError};
+use crate::state::{Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};

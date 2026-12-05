@@ -8,7 +8,8 @@ use similar::{ChangeTag, DiffOp, TextDiff};
 
 use anyhow::Result;
 use minifactory_model::{DriveId, EntityKind};
-use minifactory_store::{DriveSave, StoreError};
+use minifactory_store::{StoreError};
+use crate::state::{DriveSave};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;

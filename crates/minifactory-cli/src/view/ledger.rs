@@ -6,7 +6,7 @@ use minifactory_model::{
     Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
     Timestamp,
 };
-use minifactory_store::Store;
+use crate::state::Store;
 
 use super::icons::Icon;
 use super::model::{Snapshot, span};

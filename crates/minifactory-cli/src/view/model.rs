@@ -6,7 +6,7 @@ use minifactory_model::{
     Ending, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionEnd,
     SessionState, Timestamp,
 };
-use minifactory_store::Store;
+use crate::state::Store;
 
 use crate::failure::Failure;
 use crate::run::{Turn, turn};

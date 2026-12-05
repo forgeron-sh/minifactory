@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use minifactory_model::Timestamp;
-use minifactory_store::Store;
+use crate::state::Store;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;

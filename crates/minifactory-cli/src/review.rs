@@ -4,7 +4,7 @@ use anyhow::Result;
 use minifactory_model::debt::{Debt, DebtStatus};
 use minifactory_model::defect::{Defect, DefectStatus};
 use minifactory_model::{Declaration, EntityId, EntityKind, Finding, FixId, MissionId, Role};
-use minifactory_store::{Store, Writer};
+use crate::state::{Store, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, owned_by};

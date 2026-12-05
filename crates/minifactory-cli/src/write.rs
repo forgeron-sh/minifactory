@@ -4,7 +4,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use minifactory_model::{Refusal, Timestamp};
-use minifactory_store::{Store, StoreError, Writer};
+use minifactory_store::{StoreError};
+use crate::state::{Store, Writer};
 
 use crate::failure::Failure;
 

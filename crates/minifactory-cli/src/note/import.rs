@@ -15,7 +15,8 @@ use minifactory_model::plain_note::Note;
 use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::Trap;
 use minifactory_model::{DriveId, EntityId, NumberedId, Question, QuestionEvent, Role, Timestamp};
-use minifactory_store::{Record, Store, Stored, Writer};
+use minifactory_store::{Record, Stored};
+use crate::state::{Store, Writer};
 use serde_json::{Value, json};
 
 use super::Kind;

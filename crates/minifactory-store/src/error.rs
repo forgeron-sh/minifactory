@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use minifactory_model::drive::CleanRefusal;
 use minifactory_model::{BoardError, Refusal};
 use thiserror::Error;
 
@@ -46,6 +47,9 @@ pub enum StoreError {
     /// breaks a rule of the model).
     #[error("{message}")]
     Server { message: String },
+    /// A clean the rules of DEC-0014 refuse: nothing was written.
+    #[error(transparent)]
+    NotCleanable(#[from] CleanRefusal),
     /// The `git` binary could not be run.
     #[error("cannot run git {command}: {source}")]
     Transport {

@@ -4,7 +4,7 @@
 use minifactory_model::{
     Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
 };
-use minifactory_store::DriveSave;
+use crate::state::DriveSave;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -1523,7 +1523,7 @@ fn draw_initiative_missions(
 }
 
 /// The first seven characters of a commit.
-fn short(head: &minifactory_store::Head) -> String {
+fn short(head: &crate::state::Head) -> String {
     head.to_string().chars().take(7).collect()
 }
 

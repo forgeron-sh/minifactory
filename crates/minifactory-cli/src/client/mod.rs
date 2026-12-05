@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
     Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, GroupWrite, Kind,
@@ -201,8 +201,8 @@ impl Client {
             .map(|entry| {
                 Ok(Logged {
                     head: Head::new(entry.sequence),
-                    time: entry.time,
-                    actor: entry.actor,
+                    at: Timestamp::from_unix_seconds(entry.time),
+                    actor: Some(entry.actor),
                     token: entry.token,
                     record: record::<S>(&entry.record)?,
                 })
@@ -435,12 +435,16 @@ impl Client {
         id: DriveId,
         files: &Bundle,
         actor: Role,
+        message: &str,
     ) -> Result<SaveInfo, ClientError> {
         let body = files
             .encode()
             .map_err(|err| ClientError::bad(err.to_string()))?;
         let saved: WireSaved = self.http.json(
-            &self.path(&format!("drives/{id}/saves?actor={actor}")),
+            &self.path(&format!(
+                "drives/{id}/saves?actor={actor}&message={}",
+                http::encode(message)
+            )),
             Some(body),
         )?;
         Ok(saved.save)

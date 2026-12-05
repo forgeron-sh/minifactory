@@ -8,7 +8,8 @@ use minifactory_model::{
     InitiativeId, InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
     MissionState, Resolution, SessionState, Unsettled,
 };
-use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
+use minifactory_store::{Record, StoreError};
+use crate::state::{BoardRead, Store, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};

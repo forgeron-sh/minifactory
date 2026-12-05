@@ -922,9 +922,9 @@ fn authority_on(mut f: Fixture) -> Fixture {
         .expect("git runs");
     assert!(added.success());
     // The store reads the remotes when it is opened.
-    f.store = minifactory_store::Store::open(f.path()).expect("store opens");
+    f.store = crate::state::Store::open(f.path()).expect("store opens");
     f.store.set_authority("origin").expect("an authority");
-    f.store = minifactory_store::Store::open(f.path()).expect("store opens");
+    f.store = crate::state::Store::open(f.path()).expect("store opens");
     assert_eq!(f.store.authority().as_deref(), Some("origin"));
     f
 }

@@ -19,7 +19,8 @@ use minifactory_model::{
     AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
     Snapshot, Timestamp,
 };
-use minifactory_store::{Record, Store, Writer};
+use minifactory_store::{Record};
+use crate::state::{Store, Writer};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;

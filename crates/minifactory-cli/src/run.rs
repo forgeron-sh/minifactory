@@ -17,7 +17,8 @@ use minifactory_model::{
     SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, LogKept, Record, Store, StoreError};
+use minifactory_store::{Record, StoreError};
+use crate::state::{Head, LogKept, Store};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
@@ -1653,7 +1654,7 @@ struct Attempt<'a> {
     /// The configuration file, named when the program cannot be launched.
     path: &'a Path,
     /// The mission's board as the run read it, before any session; none for the steward.
-    read: Option<&'a minifactory_store::BoardRead>,
+    read: Option<&'a crate::state::BoardRead>,
     config_heartbeat: NonZeroU64,
     answered: Option<&'a str>,
     ignored: crate::session::Ignored,

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use minifactory_model::{EntityId, Session, SessionId, SessionState};
-use minifactory_store::Store;
+use crate::state::Store;
 use serde_json::json;
 
 use crate::failure::Failure;

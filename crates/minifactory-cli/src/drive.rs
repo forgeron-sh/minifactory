@@ -13,7 +13,8 @@ use minifactory_model::{
     Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
+use minifactory_store::{Record, StoreError};
+use crate::state::{Head, Saved, Store, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -396,11 +397,9 @@ pub fn read_failure(
         }
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -411,17 +410,8 @@ pub fn read_failure(
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
         | StoreError::NotCleanable(_)
         | StoreError::CleanNotPushed { .. } => Failure::store_or(
@@ -461,11 +451,9 @@ pub fn save_class(err: &StoreError) -> SaveClass {
         StoreError::DriveCleaned { .. } => SaveClass::Cleaned,
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -476,16 +464,8 @@ pub fn save_class(err: &StoreError) -> SaveClass {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::NoSuchSave { .. }
         | StoreError::NotCleanable(_)
         | StoreError::CleanNotPushed { .. } => SaveClass::Store,
     }
@@ -533,11 +513,9 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -548,16 +526,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::NoSuchSave { .. }
         | StoreError::NotCleanable(_)
         | StoreError::CleanNotPushed { .. } => Failure::store_or(
             what,

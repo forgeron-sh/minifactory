@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState};
-use minifactory_store::{Prepared, PreparedMerge, Store, StoreError};
+use minifactory_store::{Prepared, PreparedMerge, StoreError};
+use crate::state::{Store};
 use serde_json::{Value, json};
 
 use crate::actor::{Actor, require_human};

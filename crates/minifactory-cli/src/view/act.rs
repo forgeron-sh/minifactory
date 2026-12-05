@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use minifactory_model::Resolution;
-use minifactory_store::Store;
+use crate::state::Store;
 
 use crate::actor::Actor;
 use crate::failure::Failure;

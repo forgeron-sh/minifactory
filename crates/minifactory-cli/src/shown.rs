@@ -15,7 +15,8 @@ use minifactory_model::{
     MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::layout;
-use minifactory_store::{Store, StoreError, Stored, StrayReason};
+use minifactory_store::{StoreError, Stored, StrayReason};
+use crate::state::{Store};
 use serde_json::{Value, json};
 
 use crate::failure::Failure;

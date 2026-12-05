@@ -11,7 +11,7 @@ use minifactory_model::{
     Decision, Drive, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot, MissionSnapshot,
     NumberedId, Question, Session,
 };
-use minifactory_store::Store;
+use crate::state::Store;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;

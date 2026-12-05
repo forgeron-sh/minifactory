@@ -7,7 +7,8 @@ use minifactory_model::{
     EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Session, SessionEnd,
     SessionId, Snapshot,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::{Record};
+use crate::state::{Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};

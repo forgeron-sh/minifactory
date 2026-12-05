@@ -10,7 +10,8 @@ use minifactory_model::{
     MissionId, MissionSnapshot, Question, QuestionId, Role, Session, SessionEvent, SessionId,
     Timestamp,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::{Record};
+use crate::state::{Store};
 use serde_json::Value;
 
 use super::look::Look;
