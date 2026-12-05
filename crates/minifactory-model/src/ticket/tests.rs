@@ -16,6 +16,9 @@ const AGENTS: [Role; 5] = [
     Role::Fixer,
     Role::Steward,
 ];
+/// The roles the gate refuses whatever the policy says: the steward and the policy may
+/// pass it once the policy of the gate lets them (DEC-0074), and the server checks that.
+const REFUSED: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];
 const WRITTEN: u64 = 1_000;
 
 fn at(seconds: u64) -> Timestamp {
@@ -232,7 +235,7 @@ fn an_incident_points_at_an_entity() {
 fn accepting_leaves_triage_and_is_the_humans() {
     for ticket_type in TicketType::ALL {
         let ticket = in_triage(ticket_type);
-        for role in AGENTS {
+        for role in REFUSED {
             assert!(
                 matches!(ticket.apply(&accept(role)), Err(Refusal::NoteRole { .. })),
                 "{ticket_type} {role}"
@@ -254,7 +257,7 @@ fn wont_do_keeps_its_reason_and_leaves_triage_or_backlog_only() {
             let ticket = with_status(ticket_type, from);
             let refused = ticket.apply(&wont_do(HUMAN, "  "));
             assert!(matches!(refused, Err(Refusal::NoteReason { .. })));
-            for role in AGENTS {
+            for role in REFUSED {
                 let refused = ticket.apply(&wont_do(role, "why"));
                 assert!(matches!(refused, Err(Refusal::NoteRole { .. })));
             }
@@ -418,4 +421,50 @@ fn a_stored_ticket_that_contradicts_itself_is_refused() {
     let mut linked = by_human(TicketType::Task);
     linked.base.links = vec![NoteLink::Entity(EntityId::Ticket(tkt(TicketType::Task)))];
     assert!(linked.validate().is_err());
+}
+
+#[test]
+fn the_steward_and_the_policy_may_pass_the_gate_the_human_passes() {
+    for ticket_type in TicketType::ALL {
+        for role in [Role::Steward, Role::Policy] {
+            let accepted = in_triage(ticket_type).apply(&accept(role)).unwrap();
+            assert_eq!(accepted.status, TicketStatus::Backlog, "{role}");
+            assert_eq!(accepted.validate(), Ok(()));
+            let dismissed = in_triage(ticket_type)
+                .apply(&wont_do(role, "duplicate"))
+                .unwrap();
+            assert_eq!(dismissed.status, TicketStatus::WontDo, "{role}");
+            assert_eq!(dismissed.validate(), Ok(()));
+        }
+    }
+}
+
+#[test]
+fn a_stored_ticket_dismissed_by_the_steward_or_the_policy_reads_back() {
+    let ticket = in_triage(TicketType::Debt)
+        .apply(&wont_do(Role::Steward, "duplicate"))
+        .unwrap();
+    let text = serde_json::to_string(&ticket).unwrap();
+    let back: Ticket = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, ticket);
+}
+
+#[test]
+fn only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate() {
+    for ticket_type in TicketType::ALL {
+        for role in REFUSED {
+            let record = Record::Event(accept(role));
+            assert!(
+                <Ticket as Stored>::refused_for(&record, role).is_some(),
+                "{role}"
+            );
+        }
+        for role in [HUMAN, Role::Steward, Role::Policy] {
+            let record = Record::Event(accept(role));
+            assert!(
+                <Ticket as Stored>::refused_for(&record, role).is_none(),
+                "{ticket_type} {role}"
+            );
+        }
+    }
 }
