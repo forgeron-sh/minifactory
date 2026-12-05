@@ -235,5 +235,5 @@ The tests below no longer exist under their names. Each line gives the reason an
 ## Notes for the reviewer
 
 - `mission.md` was changed from draft to ready and its touches widened to the crates that name the four note kinds, as the coordinator asked for this mission.
-- `docs/getting-started.md` was updated for the removed note commands. The Inbox next command `minifactory ticket accept` does not exist until MIS-0184.
+- `docs/getting-started.md` still documents the removed `note claim`, `fix`, `mitigate`, `accept`, `acknowledge` and `close`: it is outside the touches of this mission, so it is left stale and needs a follow-up edit. The Inbox next command `minifactory ticket accept` does not exist until MIS-0184.
 - The server `Next` numbering of a ticket now draws from the counter of the definition's own type, so a draft's placeholder id cannot pick another counter.
