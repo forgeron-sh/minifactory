@@ -22,7 +22,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 5. Run `minifactory checks`: the project's checks, in order, stopping at the first that fails. Record exact results and counts. Read the branch's diff against its base with git (`git diff <base>...HEAD`, `git log <base>..HEAD`). The base is the branch checked out in the project's main working tree, the first line of `git worktree list`; the mission's branch is `minifactory/<MIS-ID>`.
 6. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
-7. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
+7. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, that each test removed on purpose is listed under "Tests removed" in the report with a reason that holds (the check only requires that a reason exists), and that no existing assertion was weakened.
 8. Try to break the one or two riskiest invariants, starting from the mission's review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.
 
 ## Decide what blocks

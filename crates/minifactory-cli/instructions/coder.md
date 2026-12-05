@@ -77,7 +77,7 @@ Replay what the reviewer will do, on artifacts, not on impressions. Each item pa
 3. Every file in the diff (`git diff --stat <base>...HEAD`; the base is the branch checked out in the project's main working tree, the first line of `git worktree list`, and your branch is `minifactory/<MIS-ID>`) is inside the mission's `touches`.
 4. Each milestone has its tests commit before its code commit, and each tests commit builds alone.
 5. Every existing test you changed: setup only, or an assertion? No assertion weakened.
-6. The rules of the project hold in the diff, and no dependency was added without a stated reason.
+6. The rules of the project hold in the diff, and no dependency was added without a stated reason. A test removed on purpose, because the mission retires its behaviour, is listed in a section "Tests removed" of the report, one line per test: its name, then why it goes. A removed test no line names fails `minifactory check mission`.
 7. Every claim in the report was measured. The report has evidence for every contract row.
 
 Do not ask another agent to review your work: the reviewer is the independent check.
