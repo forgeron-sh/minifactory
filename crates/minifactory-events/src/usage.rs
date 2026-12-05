@@ -1,0 +1,113 @@
+//! Usage records of a session (DEC-0112), made from what the agent's telemetry says and
+//! carried as events of the warehouse.
+
+use std::collections::BTreeMap;
+use std::collections::HashSet;
+
+use minifactory_model::event::registry::{CLAUDE_CODE_API_REQUEST, USAGE_RECORDED};
+use minifactory_model::event::time::{format_rfc3339, parse_rfc3339};
+use minifactory_model::usage::{Billing, BillingSource, Speed, Tokens, UsageRecord};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::{Envelope, Event, Ulid};
+
+/// What the receiver knows about a session that its events do not say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub session: String,
+    pub job: Option<String>,
+    pub mission: Option<String>,
+    pub account: Option<String>,
+    pub provider: String,
+    /// The account's billing, which stands until a source says a span was not covered.
+    pub billing: Billing,
+}
+
+/// One record per model among the model requests of `events`. The speed is standard and
+/// the billing is the span's: neither is in a request's own event, and the slice that
+/// reads them from the agent overrides them (MIS-0246). `at_ms` is the latest request.
+pub fn usage_of(events: &[Event], span: &Span) -> Vec<UsageRecord> {
+    let mut by_model: BTreeMap<String, UsageRecord> = BTreeMap::new();
+    // A resent export carries the same ids: each request counts once.
+    let mut counted: HashSet<&str> = HashSet::new();
+    for event in events.iter().filter(|e| e.kind == CLAUDE_CODE_API_REQUEST) {
+        if !counted.insert(event.id.as_str()) {
+            continue;
+        }
+        let Some(data) = &event.data else { continue };
+        let count = |key: &str| data.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let model = data
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        let at_ms = parse_rfc3339(&event.time).unwrap_or(0);
+        let record = by_model
+            .entry(model.to_owned())
+            .or_insert_with(|| UsageRecord {
+                session: span.session.clone(),
+                job: span.job.clone(),
+                mission: span.mission.clone(),
+                at_ms,
+                account: span.account.clone(),
+                provider: span.provider.clone(),
+                model: model.to_owned(),
+                speed: Speed::Standard,
+                billing: span.billing,
+                billing_source: BillingSource::Account,
+                tokens: Tokens::default(),
+                reported_cost_micros: None,
+                extra: Vec::new(),
+            });
+        record.at_ms = record.at_ms.max(at_ms);
+        record.tokens.add(&Tokens {
+            input: count("input_tokens"),
+            output: count("output_tokens"),
+            cache_read: count("cache_read_tokens"),
+            // Claude Code does not split its cache writes by lifetime.
+            cache_write_5m: count("cache_creation_tokens"),
+            cache_write_1h: 0,
+        });
+        if let Some(cost) = data.get("cost_micros_usd").and_then(Value::as_u64) {
+            record.reported_cost_micros = Some(
+                record
+                    .reported_cost_micros
+                    .unwrap_or(0)
+                    .saturating_add(cost),
+            );
+        }
+    }
+    by_model.into_values().collect()
+}
+
+/// The event that carries `record`. Its id depends on what the record is a span of, so the
+/// same span sent twice is one event. `source` names the machine or runner that made it.
+pub fn usage_event(record: &UsageRecord, source: &str) -> Result<Event, serde_json::Error> {
+    let mut hash = Sha256::new();
+    for part in [
+        record.session.as_str(),
+        record.provider.as_str(),
+        record.model.as_str(),
+        &format!("{:?}{:?}", record.billing, record.speed),
+        &record.at_ms.to_string(),
+    ] {
+        hash.update(part.as_bytes());
+        hash.update([0]);
+    }
+    let bits = hash
+        .finalize()
+        .iter()
+        .take(10)
+        .fold(0_u128, |bits, byte| (bits << 8) | u128::from(*byte));
+    let mut event: Event = Envelope::new(
+        Ulid::from_parts(record.at_ms.unsigned_abs(), bits),
+        source,
+        USAGE_RECORDED,
+        &format_rfc3339(record.at_ms),
+    );
+    event.session = Some(record.session.clone());
+    event.mission = record.mission.clone();
+    event.model = Some(record.model.clone());
+    event.data = Some(serde_json::to_value(record)?);
+    Ok(event)
+}

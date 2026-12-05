@@ -19,6 +19,7 @@ pub mod session_cost;
 pub mod source;
 pub mod spool;
 pub mod transcript_source;
+pub mod usage;
 pub mod warehouse;
 pub mod write;
 
