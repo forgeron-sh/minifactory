@@ -126,3 +126,145 @@ fn an_invalid_event_is_refused_by_name_and_the_rest_is_stored() {
     assert_eq!((ack.accepted, ack.refused.len()), (1, 1));
     assert_eq!(stored_lines(&path), 1);
 }
+
+mod usage {
+    //! MIS-0245 milestone 2: usage records are events, and views of them are valued at read
+    //! time. Needs the `duckdb` binary on `PATH`.
+
+    use minifactory_events::usage::usage_event;
+    use minifactory_model::usage::{
+        Billing, BillingSource, PriceTable, Speed, Tokens, UsageRecord, Valuation,
+    };
+    use minifactory_server::Project;
+    use minifactory_server::usage::UsageBy;
+
+    // 2026-12-05T10:00:00Z.
+    const MS: i64 = 1_796_464_800_000;
+
+    const PRICES: &str = r#"
+currency = "USD"
+[[price]]
+provider = "anthropic"
+model = "m"
+effective_from = "2026-12-01"
+input = 3.0
+output = 15.0
+cache_read = 0.3
+cache_write_5m = 3.75
+cache_write_1h = 6.0
+fast_multiplier = 2.0
+"#;
+
+    fn record(session: &str, billing: Billing, speed: Speed, model: &str) -> UsageRecord {
+        UsageRecord {
+            session: session.to_owned(),
+            job: None,
+            mission: None,
+            at_ms: MS,
+            account: None,
+            provider: "anthropic".to_owned(),
+            model: model.to_owned(),
+            speed,
+            billing,
+            billing_source: BillingSource::Account,
+            tokens: Tokens {
+                input: 1_000_000,
+                output: 100_000,
+                ..Tokens::default()
+            },
+            reported_cost_micros: Some(7),
+            extra: Vec::new(),
+        }
+    }
+
+    fn project(records: &[UsageRecord]) -> (tempfile::TempDir, Project) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("demo");
+        Project::create(&path).unwrap();
+        let project = Project::open("demo", &path).unwrap();
+        let events: Vec<_> = records
+            .iter()
+            .map(|r| usage_event(r, "test://usage").unwrap())
+            .collect();
+        let ack = project.warehouse().append_batch(&events, MS).unwrap();
+        assert_eq!(ack.accepted, events.len() as u64, "{:?}", ack.refused);
+        (dir, project)
+    }
+
+    #[test]
+    fn a_session_of_a_subscription_span_and_a_metered_fast_span_has_each_and_a_total() {
+        let covered = record("SES-0001", Billing::Subscription, Speed::Standard, "m");
+        let fast = record("SES-0001", Billing::Metered, Speed::Fast, "m");
+        let (_dir, project) = project(&[covered, fast]);
+        let prices = PriceTable::parse(PRICES).unwrap();
+        let rows = project
+            .warehouse()
+            .usage_view(UsageBy::Session, &prices)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        // 1M x 3 + 0.1M x 15 = 4.5 dollars; the fast span costs twice.
+        let totals = &rows[0].totals;
+        assert_eq!(totals.subscription_value_micros, 4_500_000);
+        assert_eq!(totals.metered_value_micros, 9_000_000);
+        assert_eq!(totals.value_micros, 13_500_000);
+        assert_eq!(totals.spend_micros, 9_000_000);
+        assert_eq!(totals.tokens.total(), 2_200_000);
+
+        let by_billing = project
+            .warehouse()
+            .usage_view(UsageBy::Billing, &prices)
+            .unwrap();
+        let keys: Vec<_> = by_billing.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["metered", "subscription"]);
+    }
+
+    #[test]
+    fn a_price_added_later_values_what_was_unpriced_without_rewriting_a_record() {
+        let (_dir, project) = project(&[record(
+            "SES-0002",
+            Billing::Metered,
+            Speed::Standard,
+            "other",
+        )]);
+        let none = PriceTable::parse("currency = \"USD\"\n").unwrap();
+        let before = project
+            .warehouse()
+            .usage_view(UsageBy::Model, &none)
+            .unwrap();
+        assert_eq!(before[0].totals.unpriced_records, 1);
+        assert_eq!(before[0].totals.value_micros, 0);
+        let later =
+            PriceTable::parse(&PRICES.replace("model = \"m\"", "model = \"other\"")).unwrap();
+        let after = project
+            .warehouse()
+            .usage_view(UsageBy::Model, &later)
+            .unwrap();
+        assert_eq!(after[0].totals.unpriced_records, 0);
+        assert_eq!(after[0].totals.value_micros, 4_500_000);
+        assert_eq!(
+            later.value(&project.warehouse().usage_records().unwrap()[0]),
+            Valuation::Valued(4_500_000)
+        );
+    }
+
+    #[test]
+    fn a_span_sent_twice_is_held_once_and_the_session_sums_are_those_of_its_records() {
+        let a = record("SES-0003", Billing::Subscription, Speed::Standard, "m");
+        let b = record("SES-0003", Billing::Metered, Speed::Fast, "m");
+        let (_dir, project) = project(&[a.clone(), b]);
+        let again = project
+            .warehouse()
+            .append_batch(&[usage_event(&a, "test://usage").unwrap()], MS)
+            .unwrap();
+        assert_eq!((again.accepted, again.duplicates), (0, 1));
+        let cost = project
+            .warehouse()
+            .session_usage("SES-0003")
+            .unwrap()
+            .unwrap();
+        assert_eq!(cost.input_tokens, 2_000_000);
+        assert_eq!(cost.output_tokens, 200_000);
+        assert_eq!(cost.cost_micros_usd, 14);
+        assert_eq!(project.warehouse().session_usage("SES-0009").unwrap(), None);
+    }
+}
