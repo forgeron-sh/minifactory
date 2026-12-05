@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use minifactory_events::alert::{self, Rule};
 use minifactory_events::cli_source::CliAdapter;
 use minifactory_events::compact::CONTENT_DAYS;
@@ -332,7 +332,9 @@ fn transcript_input(path: Option<&str>) -> Result<Vec<u8>> {
     let mut files = Vec::new();
     let mut pending = vec![root];
     while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir)? {
+        for entry in std::fs::read_dir(&dir)
+            .with_context(|| format!("cannot read the transcripts in {}", dir.display()))?
+        {
             let path = entry?.path();
             if path.is_dir() {
                 pending.push(path);

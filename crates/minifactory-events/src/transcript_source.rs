@@ -41,13 +41,20 @@ impl Adapter for TranscriptAdapter {
 
 fn event_of(entry: &Value, line: usize) -> Result<Option<Event>, String> {
     if entry.get("type").and_then(Value::as_str) != Some("user")
-        || entry.get("isMeta").and_then(Value::as_bool) == Some(true)
+        || ["isMeta", "isSidechain"]
+            .iter()
+            .any(|flag| entry.get(*flag).and_then(Value::as_bool) == Some(true))
     {
         return Ok(None);
     }
     let Some(raw) = human_text(entry.pointer("/message/content")) else {
         return Ok(None);
     };
+    // Slash commands and their output are recorded as user entries but are not sentences.
+    if raw.trim_start().starts_with("<command-") || raw.trim_start().starts_with("<local-command-")
+    {
+        return Ok(None);
+    }
     let (text, stripped) = strip_pasted(&raw);
     if text.is_empty() {
         return Ok(None);
@@ -122,7 +129,7 @@ pub fn strip_pasted(text: &str) -> (String, u32) {
         } else if line.trim().is_empty() {
             flush(&mut paragraph, &mut kept, &mut stripped);
         } else if is_diff_line(line) {
-            // A diff line ends the sentences before it and is not kept.
+            // A diff line is not kept; the sentences around it stay in their paragraph.
         } else {
             paragraph.push(line);
         }
@@ -139,8 +146,10 @@ fn is_diff_line(line: &str) -> bool {
     let changed = line
         .strip_prefix(['+', '-'])
         .is_some_and(|rest| rest.chars().next().is_some_and(|c| !c.is_whitespace()));
-    changed
-        || ["diff --git ", "index ", "@@ "]
-            .iter()
-            .any(|prefix| line.starts_with(prefix))
+    let index_line = line.strip_prefix("index ").is_some_and(|rest| {
+        rest.split_once("..").is_some_and(|(from, _)| {
+            !from.is_empty() && from.chars().all(|c| c.is_ascii_hexdigit())
+        })
+    });
+    changed || index_line || line.starts_with("diff --git ") || line.starts_with("@@ ")
 }

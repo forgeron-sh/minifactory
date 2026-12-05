@@ -12,7 +12,8 @@ Both types are registered with schemas in `minifactory-model`. `sources.toml` ge
 
 - Transcript with a 200-line pasted log and a diff yields the human's sentences only, with an environment value masked: `a_transcript_yields_the_humans_sentences_only_and_masks_the_environment`.
 - Scratch repository with a commit, a merge and a revert yields the matching events once when run twice: `a_repository_yields_a_commit_a_merge_and_a_revert_once` (second run: 0 written, all duplicates).
-- Tests of `minifactory-events` and `minifactory-model` pass, `cargo fmt` applied. Clippy and the full suite are left to CI.
+- Review round: sidechain and slash-command entries are skipped, the `index` diff line needs its hash shape, the missing transcript folder is named. Indented lines are dropped as code on purpose, so indented human prose is lost.
+- Tests of `minifactory-events` and `minifactory-model` pass, `cargo fmt` applied. `cargo test -p minifactory-events -p minifactory-model` passes (with the duckdb CLI on PATH). Clippy, the full suite and the other repository checks were not run here, by the project's method; CI runs them.
 
 ## Notes
 
