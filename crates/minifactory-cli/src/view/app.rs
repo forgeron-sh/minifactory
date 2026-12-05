@@ -253,6 +253,10 @@ pub struct App {
     pub settings: Settings,
     /// The time since the view started, which the spinner turns with.
     pub clock: Duration,
+    /// The records with an action the server has not confirmed, shown as pending.
+    pub pending: std::collections::BTreeSet<String>,
+    /// Whether the server is reached, for the status line.
+    pub link: super::live::Link,
 }
 
 /// Where a record opened as a ticket stands for the acts: what a page would say of it.
@@ -321,6 +325,8 @@ impl App {
             look: Look::default(),
             settings: Settings::none(),
             clock: Duration::ZERO,
+            pending: std::collections::BTreeSet::new(),
+            link: super::live::Link::Online,
         }
     }
 

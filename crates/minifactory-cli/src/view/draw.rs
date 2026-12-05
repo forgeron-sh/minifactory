@@ -1614,8 +1614,19 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
                     usize::from(x.saturating_sub(title_x + 21)),
                 )
             });
+        // A record with an action the server has not confirmed says so, in the place of
+        // the pills' last cell: the sign of a running mission and the word.
+        let held: Vec<(Mark, Tone, String)>;
         let pills = if next.is_some() {
             &[][..]
+        } else if app.pending.contains(&row.id) {
+            held = row
+                .pills
+                .iter()
+                .cloned()
+                .chain([(Icon::Running.into(), Tone::Yellow, "pending".to_owned())])
+                .collect();
+            &held[..]
         } else {
             &row.pills[..]
         };
@@ -1786,6 +1797,19 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     }
     let mut x = nw + 2;
     let mut notes = Vec::new();
+    if let super::live::Link::Offline { last_delta } = app.link {
+        notes.push(match last_delta {
+            Some(at) => format!("offline, last update {}", crate::time::utc(at)),
+            None => "offline, nothing received yet".to_owned(),
+        });
+    }
+    if !app.pending.is_empty() {
+        notes.push(format!(
+            "{} {} pending: not confirmed by the server yet",
+            Icon::Running.glyph(app.look.icons),
+            app.pending.len()
+        ));
+    }
     if let Some(name) = &app.viewing {
         notes.push(format!("{name}  read-only"));
     } else if app.read_only {
