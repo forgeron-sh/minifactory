@@ -254,6 +254,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 text,
                 from_record,
             } => question::answer_from_record(&id, &text, &from_record),
+            QuestionCommand::Contradict { id, text } => question::contradict(&id, &text),
             QuestionCommand::Decline { id, reason } => question::decline(&id, &reason),
         },
         Command::Rules(command) => match command {

@@ -60,10 +60,11 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Milestones
 
-1. **Running a job, end to end.** For a claimed job, the runner prepares the mission's worktree from the GitHub branch, launches the named agent with the job's token in `MINIFACTORY_TOKEN` and the role marker, renews the lease every 60 s with tokens, minutes and cost when the agent reports them, sends drive saves when writing stops (DEC-0020) and ends the job with the session's end and log. SIGINT and SIGTERM stop claiming, let running sessions end unless sent twice, return every lease and end every child process (DEC-0097). Settings in the view lists machines with their pools and busy slots.
+1. **Running a job, end to end.** For a claimed job, the runner launches the agent with the job's model and effort (the `{model}` of the prompt template is the job's) and, from this mission, reads no model from `agent.toml`: the `[models]` table is removed from its format and its parser, and a file that still holds one is refused naming Settings. The runner prepares the mission's worktree from the GitHub branch, launches the named agent with the job's token in `MINIFACTORY_TOKEN` and the role marker, renews the lease every 60 s with tokens, minutes and cost when the agent reports them, sends drive saves when writing stops (DEC-0020) and ends the job with the session's end and log. SIGINT and SIGTERM stop claiming, let running sessions end unless sent twice, return every lease and end every child process (DEC-0097). Settings in the view lists machines with their pools and busy slots.
 
 ## Checklist
 
+- [ ] The agent a runner launches receives the model and effort of its job, shown by a CLI test with a fake agent that records its arguments; an `agent.toml` holding a `[models]` table is refused naming `minifactory settings`, shown by a test.
 - [ ] A pool of 2 slots facing 10 queued jobs never runs more than 2 sessions at once, shown by a CLI test against an in-process server with a fake agent that sleeps.
 - [ ] The launched agent's environment holds the job token in `MINIFACTORY_TOKEN` and not the stored human token, shown by a CLI test with a fake agent that prints its environment.
 - [ ] A fake agent that writes a drive file, stops writing for 5 s, then exits 0 gives a drive save on the server and a job `done` with the session's end and log, shown by a CLI test.

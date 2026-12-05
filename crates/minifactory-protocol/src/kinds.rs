@@ -7,6 +7,7 @@ use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
+use minifactory_model::research::Research;
 use minifactory_model::risk::Risk;
 use minifactory_model::stored::Stored;
 use minifactory_model::trap::Trap;
@@ -26,7 +27,7 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            pub const ALL: [Kind; 18] = [$(Kind::$variant,)+];
+            pub const ALL: [Kind; 19] = [$(Kind::$variant,)+];
 
             pub const fn entity_kind(self) -> EntityKind {
                 match self {
@@ -122,6 +123,7 @@ kinds! {
     StrategicInitiative: StrategicInitiative,
     Ticket: Ticket,
     Product: Product,
+    Research: Research,
 }
 
 /// One record of an entity's history: its creation, then each event.

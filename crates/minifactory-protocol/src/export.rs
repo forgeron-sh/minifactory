@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use minifactory_model::{DriveId, EntityId, Role};
+use minifactory_model::{DriveId, EntityId, Role, Settings};
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::Recorded;
@@ -31,6 +31,13 @@ pub struct ExportManifest {
     pub entities: u64,
     /// How many saves of drives the export holds.
     pub saves: u64,
+    /// How many Settings events the export holds. An export written before Settings
+    /// travelled has none of these fields and reads as a project with no Settings.
+    #[serde(default)]
+    pub settings: u64,
+    /// The Settings record those events fold to, which the import must reach too.
+    #[serde(default)]
+    pub settings_record: Settings,
 }
 
 /// The manifest and every snapshot, read in one transaction so they agree.
@@ -51,6 +58,18 @@ pub struct ExportedEvent {
     pub token: String,
     pub time: u64,
     pub record: Recorded,
+}
+
+/// One change of the factory's Settings, with the event kept as the server wrote it so
+/// the import folds exactly what the export read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportedSetting {
+    pub sync_id: u64,
+    pub sequence: u64,
+    pub event: String,
+    pub actor: Role,
+    pub token: String,
+    pub time: u64,
 }
 
 /// A page of events, in the order they were written.

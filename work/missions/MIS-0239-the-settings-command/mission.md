@@ -27,7 +27,7 @@ drives = []
 
 ## Objective
 
-MIS-0180 put the factory Settings record on the server with its gate policies, its three fixed gates and the policy function. After this mission `minifactory settings show` prints it and `minifactory settings set <key> <value>` changes it, for the human only; the models and effort of the roles are read from Settings by the CLI where it reads `agent.toml` today. A fixed gate set to anything but `human` is refused with the server's message.
+MIS-0180 put the factory Settings record on the server with its gate policies, its three fixed gates and the policy function. After this mission `minifactory settings show` prints it and `minifactory settings set <key> <value>` changes it, for the human only. A fixed gate set to anything but `human` is refused with the server's message.
 
 ## Scope
 
@@ -46,17 +46,15 @@ MIS-0180 put the factory Settings record on the server with its gate policies, i
 Each milestone is a commit, tests first.
 
 1. **Show and set, tests first.** `settings show` prints every key with its value; `settings set` sends the change as a human step; unknown keys, values out of range and a fixed gate other than `human` are refused with the key, the value and the expected form on one line.
-2. **Roles read Settings.** Where the CLI picks a role's model or effort, it reads the record; the model names in `agent.toml` are no longer read.
 
 ## Checklist
 
 - [ ] `settings set gate.accept-decision auto`, `gate.cut-release auto` and `gate.accept-risk veto 1d` are refused naming the fixed gate, and a record with those keys edited on the server by hand still resolves them to `human`, shown by CLI and server tests.
 - [ ] `settings set` with a runner token or a job token is refused, and with a human token succeeds, shown by CLI tests.
-- [ ] A role's model written in Settings is the one `run`'s request carries, shown by a test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 
 - Needs MIS-0180 and MIS-0147 merged.
-- `git grep -n "opus\|sonnet\|haiku" crates/minifactory-cli/src` hits no model name outside tests and defaults read from Settings; list the hits in the report.
+- The roles' models are read from Settings by the queue (MIS-0166) and used by the runner (MIS-0170), because `run` only asks (DEC-0110); the `[models]` table of `agent.toml` goes with MIS-0170.

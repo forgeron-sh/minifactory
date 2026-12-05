@@ -137,6 +137,8 @@ pub struct Flow {
     pub budget_warning: u8,
     /// Days a transcript is kept (DEC-0090).
     pub transcript_days: u32,
+    /// Days a question that does not block waits before it is assumed (DEC-0066).
+    pub question_delay_days: u32,
 }
 
 impl Default for Flow {
@@ -152,6 +154,7 @@ impl Default for Flow {
             monthly_budget: None,
             budget_warning: 80,
             transcript_days: 90,
+            question_delay_days: 2,
         }
     }
 }
@@ -182,6 +185,7 @@ pub enum Setting {
     MonthlyBudget(Option<u64>),
     BudgetWarning(u8),
     TranscriptDays(u32),
+    QuestionDelayDays(u32),
     Gate(Gate, Policy),
 }
 
@@ -282,6 +286,10 @@ impl Settings {
             Setting::TranscriptDays(days) => {
                 positive("transcript retention", u64::from(*days))?;
                 next.flow.transcript_days = *days;
+            }
+            Setting::QuestionDelayDays(days) => {
+                positive("question delay", u64::from(*days))?;
+                next.flow.question_delay_days = *days;
             }
             Setting::Gate(gate, policy) => {
                 if gate.is_fixed() && *policy != Policy::Human {

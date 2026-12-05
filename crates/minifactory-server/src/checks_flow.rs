@@ -172,7 +172,8 @@ fn judged_heads(history: &[Logged]) -> Vec<Head> {
                 | MissionEvent::Held { .. }
                 | MissionEvent::Released { .. }
                 | MissionEvent::Abandoned { .. }
-                | MissionEvent::Conflicted { .. } => {}
+                | MissionEvent::Conflicted { .. }
+                | MissionEvent::Contradicted { .. } => {}
             }
         }
     }

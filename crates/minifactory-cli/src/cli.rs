@@ -345,6 +345,7 @@ impl Command {
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. }
                 | QuestionCommand::Answer { .. }
+                | QuestionCommand::Contradict { .. }
                 | QuestionCommand::Decline { .. } => true,
             },
             Command::Rules(command) => match command {
@@ -442,7 +443,9 @@ impl Command {
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
-                QuestionCommand::Answer { .. } | QuestionCommand::Decline { .. } => false,
+                QuestionCommand::Answer { .. }
+                | QuestionCommand::Contradict { .. }
+                | QuestionCommand::Decline { .. } => false,
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => true,
@@ -682,6 +685,14 @@ pub enum QuestionCommand {
         /// A decision, a file or any record the answer comes from.
         #[arg(long = "from-record", value_name = "REF", allow_hyphen_values = true)]
         from_record: String,
+    },
+    /// Answer a question that went assumed, which replaces the assumption and sends back the
+    /// missions that relied on it (DEC-0066). A human gate.
+    Contradict {
+        /// The question, QST-NNNN.
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
     },
     /// Pass a routed question to the human, saying why the record cannot answer it (DEC-0066).
     /// The author's step.

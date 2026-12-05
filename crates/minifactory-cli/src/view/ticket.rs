@@ -57,7 +57,8 @@ impl Kind {
                 | EntityId::Delivery(_)
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
-                | EntityId::Product(_),
+                | EntityId::Product(_)
+                | EntityId::Research(_),
             )
             | Err(_) => Self::Other,
         }
@@ -226,6 +227,10 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
                 mood: Mood::Bad,
             }
         }
+        MissionEvent::Contradicted { question, fix, .. } => Sentence {
+            text: format!("{question} was contradicted: a round of fix opened with {fix}"),
+            mood: Mood::Bad,
+        },
     }
 }
 

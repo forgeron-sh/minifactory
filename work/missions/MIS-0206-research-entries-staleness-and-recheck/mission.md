@@ -1,7 +1,7 @@
 +++
 id = "MIS-0206"
 title = "Research: `RES` entries with kinds and sources, current or stale, and `research recheck`"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0067", "DEC-0089", "DEC-0076", "DEC-0082", "DEC-0084"]
@@ -27,6 +27,23 @@ touches = [
   "crates/minifactory-model/src/rule/**",
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/debt/**",
+  "crates/minifactory-model/src/defect/**",
+  "crates/minifactory-model/src/id/**",
+  "crates/minifactory-model/src/initiative.rs",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/event/**",
+  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/review.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/view/ticket.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/research.rs",

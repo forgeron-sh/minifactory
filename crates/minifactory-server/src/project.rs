@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, Kind,
-    Logged, Recorded, Refusal, SaveInfo, SettingsRead, Versioned,
+    Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
+    ExportedSetting, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead, Versioned,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -349,6 +349,14 @@ impl Project {
             let saves: u64 = tx
                 .query_row("SELECT COUNT(*) FROM saves", [], |row| row.get(0))
                 .map_err(sql)?;
+            let settings_rows: Vec<String> = tx
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
             let rows: Vec<(u64, String)> = tx
                 .prepare_cached("SELECT sequence, snapshot FROM entities ORDER BY kind, number")
                 .and_then(|mut statement| {
@@ -372,6 +380,8 @@ impl Project {
                     events,
                     entities: u64::try_from(entities.len()).unwrap_or(u64::MAX),
                     saves,
+                    settings: u64::try_from(settings_rows.len()).unwrap_or(u64::MAX),
+                    settings_record: crate::judge::fold_settings(&settings_rows)?,
                 },
                 entities,
             })
@@ -448,6 +458,45 @@ impl Project {
                 })
                 .collect::<Result<Vec<_>, Refusal>>()?;
             Ok(ExportPage { events, next, done })
+        })
+        .await
+    }
+
+    /// Every Settings event written up to `until`, in order.
+    pub async fn export_settings(&self, until: u64) -> Result<Vec<ExportedSetting>, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<(u64, u64, String, String, String, u64)> = connection
+                .prepare_cached(
+                    "SELECT sync_id, sequence, event, actor, token, time FROM settings_events
+                     WHERE sync_id <= ?1 ORDER BY sequence",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([until], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                                row.get(5)?,
+                            ))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(sync_id, sequence, event, actor, token, time)| {
+                    Ok(ExportedSetting {
+                        sync_id,
+                        sequence,
+                        event,
+                        actor: role(&actor)?,
+                        token,
+                        time,
+                    })
+                })
+                .collect()
         })
         .await
     }

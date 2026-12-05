@@ -86,8 +86,10 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/export/state", get(export_state))
         .route("/p/{slug}/export/events", get(export_events))
         .route("/p/{slug}/export/saves", get(export_saves))
+        .route("/p/{slug}/export/settings", get(export_settings))
         .route("/p/{slug}/import/begin", post(import_begin))
         .route("/p/{slug}/import/events", post(import_events))
+        .route("/p/{slug}/import/settings", post(import_settings))
         .route("/p/{slug}/import/save", post(import_save))
         .route("/p/{slug}/import/log/{session}", post(import_log))
         .route("/p/{slug}/import/finish", post(import_finish))
@@ -525,6 +527,34 @@ async fn export_saves(
     )?;
     let (project, _) = reach(&server, &headers, slug).await?;
     Ok(Json(project.export_saves(until).await?).into_response())
+}
+
+async fn export_settings(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_settings(until).await?).into_response())
+}
+
+async fn import_settings(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    import_step(server, headers, slug, || {
+        Ok(Import::Settings(body(&bytes)?))
+    })
+    .await
 }
 
 async fn import_step(
