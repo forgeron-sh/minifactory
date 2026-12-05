@@ -35,6 +35,9 @@ enum Commands {
     Token(TokenCommand),
     #[command(subcommand)]
     Owner(OwnerCommand),
+    /// Copies every project of the data directory, running or not, into an empty
+    /// directory. Restoring is copying that directory back.
+    Backup { dir: PathBuf },
     /// Serves the data directory as its server.toml says.
     Serve,
 }
@@ -128,6 +131,14 @@ async fn run() -> Result<()> {
             eprintln!(
                 "every owner token is revoked; the new one above ({}) is shown once",
                 minted.id
+            );
+        }
+        Commands::Backup { dir } => {
+            let manifest = minifactory_server::backup::backup(&cli.data, &dir)?;
+            eprintln!(
+                "backed up {} project(s) into {}",
+                manifest.projects.len(),
+                dir.display()
             );
         }
         Commands::Serve => {

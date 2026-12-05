@@ -3,6 +3,7 @@
 //! `minifactory-model`, drive files and logs on disk, and tokens that say who may pass
 //! a human gate.
 
+pub mod backup;
 pub mod blobs;
 pub mod config;
 mod db;
