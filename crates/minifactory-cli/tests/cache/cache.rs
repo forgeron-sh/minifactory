@@ -94,10 +94,10 @@ fn a_delta_with_a_gap_applies_nothing_and_asks_for_a_bootstrap_from_the_last_syn
     let applied = cache.apply(delta(3, vec![proposed(3)])).unwrap();
     assert_eq!(
         applied,
-        Applied::Gap(ClientMessage::Bootstrap {
+        Applied::Gap(Box::new(ClientMessage::Bootstrap {
             sync_id: Some(1),
             groups: vec![SyncGroup::Project]
-        })
+        }))
     );
     assert_eq!(cache.sync_id().unwrap(), Some(1));
     assert_eq!(cache.entities().unwrap().len(), 1);

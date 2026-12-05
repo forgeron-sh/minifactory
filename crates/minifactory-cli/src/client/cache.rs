@@ -48,7 +48,7 @@ pub enum Applied {
     },
     /// A `syncId` is missing between the cache and the delta. Nothing was applied: send
     /// this bootstrap, from the last `syncId` that was.
-    Gap(ClientMessage),
+    Gap(Box<ClientMessage>),
     /// The server refused. The mutation, if one is named, is out of the queue and its
     /// local effect is gone.
     Refused {
@@ -199,15 +199,15 @@ impl Cache {
                 entities,
             }) => match last {
                 // A delta before any bootstrap has nothing to follow.
-                None => Applied::Gap(ClientMessage::Bootstrap {
+                None => Applied::Gap(Box::new(ClientMessage::Bootstrap {
                     sync_id: None,
                     groups,
-                }),
+                })),
                 Some(last) if sync_id > last.saturating_add(1) => {
-                    Applied::Gap(ClientMessage::Bootstrap {
+                    Applied::Gap(Box::new(ClientMessage::Bootstrap {
                         sync_id: Some(last),
                         groups,
-                    })
+                    }))
                 }
                 Some(last) => {
                     // A delta at or before `last` is a mutation sent again: its entities
