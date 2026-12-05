@@ -49,7 +49,7 @@ fn a_duplicate_a_bad_name_and_an_unknown_role_fail_at_load() {
 }
 
 #[test]
-fn only_inspection_product_and_bench_lack_a_skill() {
+fn only_inspection_and_product_lack_a_skill() {
     let agents = Agents::declared().unwrap();
     let without: Vec<&str> = agents
         .all()
@@ -57,5 +57,5 @@ fn only_inspection_product_and_bench_lack_a_skill() {
         .filter(|a| !a.has_skill)
         .map(|a| a.name.as_str())
         .collect();
-    assert_eq!(without, ["inspection", "product", "bench"]);
+    assert_eq!(without, ["inspection", "product"]);
 }

@@ -6,6 +6,8 @@ mod abandon;
 #[cfg(test)]
 mod agents;
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod boundary;
 #[cfg(test)]
 mod caps;
@@ -22,8 +24,6 @@ mod checks;
 mod clean;
 #[cfg(test)]
 mod coder;
-#[cfg(test)]
-mod coder_push;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
