@@ -31,7 +31,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 **Out of scope.**
 - The spike and its report only: MIS-0172.
-- The `cloud` pool kind: MIS-0173.
+- The `cloud` pool kind: refused by name in MIS-0168 after the spike's no-go.
 - `container` pools.
 - Any agent tool other than Claude Code for the `cloud` kind.
 - A website.

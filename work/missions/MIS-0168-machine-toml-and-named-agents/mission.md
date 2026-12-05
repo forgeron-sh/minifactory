@@ -12,6 +12,7 @@ context = [
   "work/decisions/DEC-0104-the-factory-server-is-a-self-hosted-rust-binary.md",
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/overview/projects.rs",
+  "work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md",
 ]
 touches = [
   "crates/minifactory-cli/src/machine.rs",
@@ -48,7 +49,7 @@ The feature as a whole, of which this slice does only its own milestones:
 **Out of scope.**
 - Claiming across projects by priority: MIS-0169.
 - Running a job end to end: MIS-0170.
-- `cloud` and `container` pools: MIS-0153 adds `cloud`; `container` is left to a later mission. `machine.toml` accepts only `local` here and refuses the others by name.
+- `cloud` and `container` pools: `machine.toml` accepts only `local` here and refuses the others by name. The spike MIS-0172 concluded no-go for Claude Code cloud sessions, so `cloud` is refused for good until a new decision; `container` is left to a later mission.
 - Git-refs projects: `runner start` serves server projects only, and `orchestrate` stays the way to run a git-refs project.
 
 **Accepted risks.**
@@ -60,6 +61,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Checklist
 
+- [ ] A pool of kind `cloud` is refused by name, and the message gives the spike report's path, `work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md`, shown by a unit test.
 - [ ] `machine.toml` with each of these refused with the key, value and expected form on one line: an unknown key, a priority of 0 or 101, a pool of kind `cloud` or `container`, a pool naming an agent absent from `agent.toml`, a project naming an unknown pool, shown by unit tests.
 - [ ] An `agent.toml` in today's top-level form still loads as the agent `default`, and `run` on a git-refs project behaves as before, shown by the existing run tests unchanged.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
@@ -72,6 +74,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - Why `run.rs`: it holds the launch of an agent, its role marker, heartbeats and drive watching; the runner reuses them. Exists, reuse; the heartbeat for a server project renews the lease instead of writing a record in refs.
 - Why `projects.rs`: the configuration directory and the TOML conventions of `projects.toml`; follow them for `machine.toml`.
 - Author's choices: priorities are integers from 1 to 100 and the weighting is proportional, as DEC-0103 says; a pool names an agent of `agent.toml` rather than embedding a command, so one agent configuration serves several pools and the existing file stays the one place where a command is written.
+- The refusal of `cloud` comes from MIS-0173, folded into this slice on 2026-12-05 after the spike's no-go: nothing else of MIS-0173 remains. Claude Managed Agents, the candidate the spike names, needs a new decision and is not built here.
 - Tests made false: none expected. Searches run: `git grep -n "CONFIG_FORMAT" crates/` and `git grep -n "\"command\" | \"resume\"" crates/` for the parser of `agent.toml`; if the error text of `CONFIG_FORMAT` is asserted by an existing test, that test changes to name the `[agents.<name>]` form, and the report names it.
 
 ## Since DEC-0109
