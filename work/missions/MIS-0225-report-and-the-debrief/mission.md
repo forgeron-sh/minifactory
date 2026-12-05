@@ -1,7 +1,7 @@
 +++
 id = "MIS-0225"
 title = "Friction: `minifactory report` and the debrief at the end of every skill and instructions file"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0091", "DEC-0090", "DEC-0073", "DEC-0086", "DEC-0087", "DEC-0092", "DEC-0065", "DEC-0079"]
@@ -36,6 +36,9 @@ touches = [
   "crates/minifactory-cli/src/orchestrate.rs",
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/events.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/**",
@@ -76,8 +79,8 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
-- [ ] `report` with an unknown kind is refused; with a valid one it writes an event; when the warehouse is unwritable it prints the failure and exits 0, and the session goes on, shown by tests.
-- [ ] Every skill under `.claude/skills/` and every file under `crates/minifactory-cli/instructions/` ends with the five-field debrief, shown by a test that reads them.
+- [x] `report` with an unknown kind is refused; with a valid one it writes an event; when the warehouse is unwritable it prints the failure and exits 0, and the session goes on, shown by tests.
+- [x] Every skill under `.claude/skills/` and every file under `crates/minifactory-cli/instructions/` ends with the five-field debrief, shown by a test that reads them.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

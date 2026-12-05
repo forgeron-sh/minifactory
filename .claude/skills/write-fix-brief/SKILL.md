@@ -39,3 +39,15 @@ Write it as `fix-brief-N.md` next to the review, where N is the fix round it ope
 - One item per cause. Two symptoms with one cause are one item.
 - An item whose fix needs a file outside `touches` or a new decision does not go in a brief. The verdict becomes `not valid, needs a human`.
 - A brief with more than three items is a sign that a note was promoted to a block. Check each item against the four blocking tests again.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

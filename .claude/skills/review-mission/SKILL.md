@@ -67,3 +67,15 @@ Your standard is the previous fix brief, not the mission read again from the sta
 `review.md` in the mission folder for the first review, `review-2.md` after fix round 1, `review-3.md` after fix round 2, in the shape the repository uses. The first screen holds the reviewed head, the verdict, the blocking findings and the chores. Then the checks run you read, the result of each item of the reading checklist, and the mission's checklist table with the covering test. A review with no finding says so in one line. Keep it short.
 
 End with "Notebook candidates": one entry per note, in the shape of `references/note-template.md`. Then "Notebook upkeep": for each open note on files this mission touched, propose `fixed` (with the fixing commit) or `obsolete`.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

@@ -78,6 +78,7 @@ const AGENT: Circle = Circle {
         ("review", "The reviewer's verdict on a mission"),
         ("fix", "The fixer's steps on the items of a round"),
         ("question", "Ask the human a question"),
+        ("report", "Say what slowed you down; never fails the session"),
         ("drive", "Save the mission drive"),
     ],
 };

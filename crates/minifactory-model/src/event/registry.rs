@@ -52,6 +52,12 @@ pub const REGISTRY: &[RegisteredType] = &[
     recorded!("alert"),
     recorded!("initiative"),
     RegisteredType {
+        name: crate::friction::REPORT_EVENT,
+        schema: include_str!("../../schemas/dev.minifactory.report.v1.json"),
+        // What an agent wrote in its own words, kept for the content horizon only.
+        content: &["observed", "workaround", "cost", "evidence", "suspected-cause"],
+    },
+    RegisteredType {
         name: ALERT_FIRED,
         schema: include_str!("../../schemas/dev.minifactory.events.alert.fired.v1.json"),
         content: &[],

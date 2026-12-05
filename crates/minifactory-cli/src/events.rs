@@ -25,7 +25,7 @@ use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{ConfigVars, Platform, config_location, host_name};
 
-mod send;
+pub(crate) mod send;
 
 use send::Target;
 
@@ -346,7 +346,7 @@ fn fail(what: &str, err: &EventsError) -> Failure {
     Failure::new(what, err, None)
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -354,7 +354,7 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn host() -> String {
+pub(crate) fn host() -> String {
     #[cfg(unix)]
     {
         let uname = rustix::system::uname();
@@ -369,13 +369,13 @@ fn host() -> String {
 }
 
 /// The user's directories the warehouse uses.
-struct Places {
+pub(crate) struct Places {
     config: PathBuf,
     data: PathBuf,
 }
 
 impl Places {
-    fn from_env() -> Result<Self, Failure> {
+    pub(crate) fn from_env() -> Result<Self, Failure> {
         let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME");
         let home = std::env::var_os("HOME");
         let appdata = std::env::var_os("APPDATA");
@@ -415,12 +415,12 @@ impl Places {
         Ok(Self { config, data })
     }
 
-    fn warehouse(&self) -> Warehouse {
+    pub(crate) fn warehouse(&self) -> Warehouse {
         Warehouse::new(self.data.join("events"))
     }
 
     /// The events of this machine for one project, not yet acknowledged by its server.
-    fn spool(&self, slug: &str) -> PathBuf {
+    pub(crate) fn spool(&self, slug: &str) -> PathBuf {
         self.data.join("spool").join(slug)
     }
 
