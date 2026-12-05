@@ -268,6 +268,7 @@ fast_multiplier = 2.0
         assert_eq!(cost.cost_micros_usd, 14);
         assert_eq!(project.warehouse().session_usage("SES-0009").unwrap(), None);
     }
+}
 
 fn open_demo() -> (tempfile::TempDir, std::path::PathBuf, Project) {
     let dir = tempfile::tempdir().unwrap();
