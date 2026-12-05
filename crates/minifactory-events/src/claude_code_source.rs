@@ -123,14 +123,21 @@ impl Adapter for ClaudeCodeAdapter {
             .and_then(Value::as_array)
             .ok_or("no `resourceLogs`: not an OTLP logs export")?;
         let mut events = Vec::new();
+        let mut skipped = Vec::new();
         for record in resources
             .iter()
             .flat_map(|resource| list(resource, "scopeLogs"))
             .flat_map(|scope| list(scope, "logRecords"))
         {
-            if let Some(event) = self.event_of(record)? {
-                events.push(event);
+            // One record the agent wrote badly must not cost the valid ones of its batch.
+            match self.event_of(record) {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => {}
+                Err(why) => skipped.push(why),
             }
+        }
+        if events.is_empty() && !skipped.is_empty() {
+            return Err(skipped.join("; "));
         }
         Ok(events)
     }

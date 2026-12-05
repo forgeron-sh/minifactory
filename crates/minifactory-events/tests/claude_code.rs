@@ -189,3 +189,28 @@ fn the_agent_is_told_where_to_export_and_to_keep_prompts_off() {
     );
     receiver.finish();
 }
+
+#[test]
+fn one_bad_record_keeps_the_valid_ones_of_its_batch() {
+    let mut export: Value = serde_json::from_str(FIRST).expect("the fixture");
+    let records = export
+        .pointer_mut("/resourceLogs/0/scopeLogs/0/logRecords")
+        .and_then(Value::as_array_mut)
+        .expect("records");
+    let mut broken = records[1].clone();
+    broken["attributes"] = Value::Array(Vec::new());
+    records.push(broken);
+    let adapter = ClaudeCodeAdapter::new(None);
+    let events = adapter
+        .parse(export.to_string().as_bytes())
+        .expect("parsed");
+    assert_eq!(events.len(), 4);
+}
+
+#[test]
+fn a_resent_export_counts_once_in_the_cost() {
+    let adapter = ClaudeCodeAdapter::new(None);
+    let mut events = adapter.parse(FIRST.as_bytes()).expect("parsed");
+    events.extend(adapter.parse(FIRST.as_bytes()).expect("parsed again"));
+    assert_eq!(cost_of(&events).map(|cost| cost.output_tokens), Some(300));
+}

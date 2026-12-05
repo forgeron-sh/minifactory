@@ -1,7 +1,7 @@
 //! A session's cost: the sums of what its `claude-code` events say the agent used, so
 //! Cost needs no estimate (DEC-0087).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use minifactory_model::SessionCost;
 use minifactory_model::event::registry::CLAUDE_CODE_API_REQUEST;
@@ -15,7 +15,12 @@ pub fn cost_of(events: &[Event]) -> Option<SessionCost> {
     let mut seen = false;
     // Output tokens per model, to name the one that did most of the work.
     let mut by_model: BTreeMap<&str, u64> = BTreeMap::new();
+    // A resent export carries the same ids: each request counts once.
+    let mut counted: HashSet<&str> = HashSet::new();
     for event in events.iter().filter(|e| e.kind == CLAUDE_CODE_API_REQUEST) {
+        if !counted.insert(event.id.as_str()) {
+            continue;
+        }
         let Some(data) = &event.data else { continue };
         let count = |key: &str| {
             data.get(key)

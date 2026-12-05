@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::claude_code_source::ClaudeCodeAdapter;
 use crate::source::Adapter;
@@ -21,6 +21,8 @@ use crate::{Event, EventsError};
 /// What an agent's export may weigh: a batch of five seconds of events is far below it.
 const MAX_BODY: usize = 16 * 1024 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
+/// A request that is not whole after this long is dropped, however slowly it trickles.
+const WHOLE: Duration = Duration::from_secs(10);
 /// A client that goes quiet holds the receiver for no longer than this.
 const IDLE: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
@@ -198,6 +200,7 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, Bad> {
     // The accepted socket of a non-blocking listener may inherit its mode.
     stream.set_nonblocking(false).map_err(|_| Bad::Gone)?;
     stream.set_read_timeout(Some(IDLE)).map_err(|_| Bad::Gone)?;
+    let started = Instant::now();
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 4096];
     let end = loop {
@@ -206,6 +209,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, Bad> {
         }
         if buffer.len() > MAX_HEAD {
             return Err(Bad::Status(431, "Request Header Fields Too Large"));
+        }
+        if started.elapsed() > WHOLE {
+            return Err(Bad::Status(408, "Request Timeout"));
         }
         let read = stream.read(&mut chunk).map_err(|_| Bad::Gone)?;
         if read == 0 {
@@ -248,6 +254,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, Bad> {
     }
     let mut body = buffer.get(end + 4..).unwrap_or(&[]).to_vec();
     while body.len() < length {
+        if started.elapsed() > WHOLE {
+            return Err(Bad::Status(408, "Request Timeout"));
+        }
         let read = stream.read(&mut chunk).map_err(|_| Bad::Gone)?;
         if read == 0 {
             return Err(Bad::Gone);
