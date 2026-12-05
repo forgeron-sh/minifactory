@@ -154,6 +154,8 @@ fn project_drive(store: &Store, role: Role) -> ProjectDrive {
         outcome.error = Some(cause);
         return outcome;
     }
+    // Two `init` at once in one repository would both find no drive and both create one.
+    let _guard = InitLock::take(store.common_dir());
     let drive = match keep_or_create(store, role) {
         Ok(found) => found,
         Err(cause) => {
@@ -413,5 +415,37 @@ mod tests {
             "minifactory: no project configured here: this repository has no project drive; fix: minifactory init; also: minifactory view --all"
         );
         assert_eq!(failure.code(), 1);
+    }
+}
+
+/// A lock file in the git directory that serializes the `init` of one repository. A lock
+/// that cannot be taken in time is skipped: `init` is a repair and stays usable.
+struct InitLock(Option<std::path::PathBuf>);
+
+impl InitLock {
+    fn take(common_dir: &std::path::Path) -> Self {
+        let path = common_dir.join("minifactory-init.lock");
+        for _ in 0..200 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Self(Some(path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(_) => return Self(None),
+            }
+        }
+        Self(None)
+    }
+}
+
+impl Drop for InitLock {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            std::fs::remove_file(path).ok();
+        }
     }
 }

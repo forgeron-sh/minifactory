@@ -262,7 +262,7 @@ impl Setup {
     /// `run` as the human with `args`, started and not waited for, its stderr read line
     /// by line as it comes.
     pub(crate) fn spawn_run(&self, envs: &[(&str, &str)], args: &[&str]) -> Watching {
-        let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+        let mut command = crate::common::bin(&self.repo.path);
         command
             .current_dir(&self.repo.path)
             .env_remove("MINIFACTORY_ROLE");
@@ -918,7 +918,7 @@ fn the_timeout_fails_with_json_too() {
 fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
     let setup = Setup::new();
     let trapping = setup.repo.outside().join("trapping");
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .envs(setup.config_env())
@@ -1625,7 +1625,7 @@ fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
         .repo
         .git(&["config", "core.sshCommand", "sleep 60; false"]);
     let started = Instant::now();
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")
@@ -2088,7 +2088,7 @@ fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged()
 /// stay quiet.
 fn spawn_run(setup: &Setup) -> std::process::Child {
     use std::process::{Command, Stdio};
-    Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")

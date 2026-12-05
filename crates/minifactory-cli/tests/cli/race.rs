@@ -8,7 +8,7 @@ use crate::common::*;
 
 /// Starts the binary in `dir` without waiting for it.
 fn spawn(dir: &Path, role: Option<&str>, args: &[&str]) -> Child {
-    let mut command = Process::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(dir);
     command
         .current_dir(dir)
         .env_remove("MINIFACTORY_ROLE")

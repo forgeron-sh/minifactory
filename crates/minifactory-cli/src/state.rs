@@ -463,8 +463,31 @@ impl Store {
         save: usize,
         role: Role,
     ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
-        self.readable_drive(id, role)?;
-        self.save_files(id, save)
+        let drive = self.readable_drive(id, role)?;
+        self.judged_files(&drive, id, save)
+    }
+
+    /// The files of a save, refused when the drive's caps, lowered since, no longer fit
+    /// them.
+    fn judged_files(
+        &self,
+        drive: &Drive,
+        id: DriveId,
+        save: usize,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let files = self.save_files(id, save)?;
+        let entries: Vec<DriveEntry> = files
+            .iter()
+            .map(|(path, bytes)| DriveEntry::file(path.clone(), bytes))
+            .collect();
+        let issues = drive.content_issues(&entries);
+        if !issues.is_empty() {
+            return Err(StoreError::DriveContent {
+                what: format!("{id} at save {save} cannot be restored"),
+                issues,
+            });
+        }
+        Ok(files)
     }
 
     fn save_files(&self, id: DriveId, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
@@ -583,10 +606,12 @@ impl Store {
         role: Role,
         read_only: bool,
     ) -> Result<Option<Head>, StoreError> {
-        self.readable_drive(id, role)?;
+        let drive = self.readable_drive(id, role)?;
         let head = self.drive_head(id)?;
         let files = match head {
-            Some(head) => self.save_files(id, usize::try_from(head.sequence()).unwrap_or(0))?,
+            Some(head) => {
+                self.judged_files(&drive, id, usize::try_from(head.sequence()).unwrap_or(0))?
+            }
             None => Vec::new(),
         };
         // Written next to the destination first, then moved in place, so a failure leaves
@@ -760,7 +785,8 @@ impl DriveRead<'_> {
 
     /// The files of save number `save` (from 1); save 0 holds none.
     pub fn files(&self, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
-        self.store.save_files(self.id, save)
+        self.store
+            .judged_files(&self.store.drive(self.id)?, self.id, save)
     }
 }
 

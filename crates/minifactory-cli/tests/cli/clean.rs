@@ -15,6 +15,15 @@ fn content(id: &str) -> String {
     format!("refs/minifactory/drive-content/{id}")
 }
 
+/// The drives that still hold a save, named as `content` names them.
+fn left_of(dir: &Path) -> Vec<String> {
+    (1..=30)
+        .map(|n| format!("DRV-{n:04}"))
+        .filter(|id| crate::common::has_ref(dir, id))
+        .map(|id| content(&id))
+        .collect()
+}
+
 /// Mission `n`, created from a plan with its own drive, saved once by the human: DRV-000n
 /// where nothing made a drive before it, the project drive `init` makes (MIS-0090) coming
 /// first otherwise. Returns its milestones.
@@ -90,11 +99,7 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     done(&repo.path, 1);
     let drive_folder = folder(&repo.path, "DRV-0001");
     let before = files_of(&drive_folder);
-    assert!(
-        refs(&repo.path)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
-    );
+    assert!(left_of(&repo.path).contains(&content("DRV-0001")));
 
     let run = step(&repo.path, &["drive", "clean", "DRV-0001"]);
 
@@ -104,12 +109,8 @@ fn one_drive_is_cleaned_and_its_folder_left() {
         line.ends_with(&drive_folder.display().to_string()),
         "{line}"
     );
-    assert!(line.contains(" none "), "no authority: {line}");
-    assert!(
-        !refs(&repo.path)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
-    );
+    assert!(line.starts_with("cleaned DRV-0001 1 "), "recorded at the last save: {line}");
+    assert!(!left_of(&repo.path).contains(&content("DRV-0001")));
     // The folder is the user's: it is left as it was.
     assert_eq!(files_of(&drive_folder), before);
 
@@ -124,8 +125,6 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     );
     assert!(json["cleaned"][0]["content"].is_string(), "{json}");
     assert_eq!(json["skipped"], serde_json::json!([]));
-    assert_eq!(json["authority"], serde_json::Value::Null);
-    assert_eq!(json["reached"], false);
 }
 
 #[test]
@@ -149,11 +148,7 @@ fn all_eligible_drives_are_cleaned_and_the_others_listed() {
     );
     assert!(text[3].starts_with("skipped DRV-0004 "), "{text:?}");
     assert!(text[3].contains("permanent"), "{text:?}");
-    let left: Vec<String> = refs(&repo.path)
-        .into_iter()
-        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
-        .map(|r| r.split(' ').next().unwrap().to_owned())
-        .collect();
+    let left = left_of(&repo.path);
     assert_eq!(left, [content("DRV-0003")]);
 
     // Again: nothing left to clean, each drive listed with why.
@@ -431,11 +426,7 @@ fn clean_judges_project_initiative_and_session_drives() {
     );
     line_of("cleaned", &over);
     line_of("cleaned", &swept_session);
-    let left: Vec<String> = refs(dir)
-        .into_iter()
-        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
-        .map(|r| r.split(' ').next().unwrap().to_owned())
-        .collect();
+    let left = left_of(dir);
     for kept in [&project, &open, &kept_session] {
         assert!(left.contains(&content(kept)), "{kept}: {left:?}");
     }

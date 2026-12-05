@@ -641,7 +641,7 @@ fn an_interrupt_stops_the_session_and_the_run() {
     use std::os::unix::process::CommandExt;
     let fx = Fx::new();
     let trap = fx.state.join("trap");
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&fx.repo.path);
     command
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -707,7 +707,7 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
     for signal in ["INT", "TERM", "HUP"] {
         let fx = Fx::new();
         let trap = fx.state.join("trap");
-        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        let child = crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
@@ -757,7 +757,7 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
     let mut missing = Vec::new();
     for round in 0..20 {
         let fx = Fx::new();
-        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        let child = crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
@@ -800,7 +800,7 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
 fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
     use std::os::unix::process::CommandExt;
     let output = output_with_deadline(
-        std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")

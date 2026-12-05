@@ -449,7 +449,7 @@ fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
 /// `minifactory merge MIS-0001` as a child of the test, in the group of the test: a signal
 /// sent to its pid alone reaches it and nothing else.
 fn merging(repo: &Repo) -> std::process::Child {
-    std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    crate::common::bin(&repo.path)
         .current_dir(&repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")

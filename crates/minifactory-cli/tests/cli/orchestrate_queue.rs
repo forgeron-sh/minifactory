@@ -274,7 +274,7 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
     let fx = Fx::new();
     fx.add_mission(true);
     let trap = fx.state.join("trap");
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&fx.repo.path);
     command
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -334,7 +334,7 @@ fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupte
         let fx = Fx::new();
         fx.add_mission(true);
         let output = output_with_deadline(
-            std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            crate::common::bin(&fx.repo.path)
                 .current_dir(&fx.repo.path)
                 .env_remove("MINIFACTORY_ROLE")
                 .env_remove("MINIFACTORY_SESSION")
@@ -445,7 +445,7 @@ fn a_mission_validated_while_the_run_goes_is_carried_too() {
     let fx = Fx::new();
     fx.add_mission(false);
     // The coder of MIS-0001 waits for the file `go`, so the run is on its first mission.
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&fx.repo.path)
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")

@@ -1091,3 +1091,15 @@ pub fn files_at(dir: &Path, reference: &str) -> Vec<String> {
         .map(|(path, _)| path)
         .collect()
 }
+
+/// A plain `std` command for the binary run in `dir`, given the token of the server of the
+/// repository that holds `dir`: for the tests that spawn it and wait on the child
+/// themselves.
+pub fn bin(dir: impl AsRef<Path>) -> std::process::Command {
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    if let Some(token) = token_of(dir.as_ref()) {
+        command.env("MINIFACTORY_TOKEN", token);
+    }
+    command.current_dir(dir.as_ref());
+    command
+}

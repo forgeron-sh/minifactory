@@ -10,11 +10,7 @@ use crate::drive::{files_of, folder};
 const CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
 
 fn content_commits(dir: &Path) -> usize {
-    let found = git(dir, &["for-each-ref", "--format=%(objectname)", CONTENT]);
-    if found.is_empty() {
-        return 0;
-    }
-    git(dir, &["rev-list", "--count", CONTENT]).parse().unwrap()
+    crate::common::subjects(dir, CONTENT).len()
 }
 
 /// A sync that must go through; it prints a line per ref it moved.
@@ -66,7 +62,7 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     assert_eq!(run.stderr, "");
     assert_eq!(content_commits(&repo.path), 1);
     assert_eq!(
-        repo.git(&["ls-tree", "-r", "--name-only", CONTENT]),
+        crate::common::files_at(&repo.path, CONTENT).join("\n"),
         "milestones/MIL-0001/notes.md"
     );
 
@@ -115,8 +111,9 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     assert_eq!(run.stderr, "");
     assert_eq!(content_commits(&repo.path), 3);
     assert!(
-        repo.git(&["ls-tree", "-r", "--name-only", CONTENT])
-            .contains("fixes/1/notes.md")
+        crate::common::files_at(&repo.path, CONTENT)
+            .iter()
+            .any(|file| file == "fixes/1/notes.md")
     );
     // The human's verdict saves, as the human may write any drive.
     write_file(&drive, "findings/human.md", "the human\n");

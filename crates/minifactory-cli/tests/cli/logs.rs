@@ -174,7 +174,7 @@ fn follow_prints_what_is_appended_then_what_remains_when_the_session_ends() {
     let started = now_seconds();
     let id = session(&store, mission, started, false);
     write_log(&repo, "SES-0001", "first\n");
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let mut child = crate::common::bin(&repo.path)
         .args(["logs", "SES-0001", "-f"])
         .current_dir(&repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -216,7 +216,7 @@ fn follow_on_a_stale_session_prints_its_lines_warns_once_and_returns() {
     let id = session(&store, mission, 1_000, false);
     write_log(&repo, "SES-0001", &numbered(5));
     let head = store.head(id).unwrap();
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&repo.path);
     command
         .args(["logs", "SES-0001", "-f", "-n", "3"])
         .current_dir(&repo.path)
@@ -260,7 +260,7 @@ fn follow_prints_what_a_stale_session_appended_before_it_returned() {
     let (mission, _) = self::mission(&store, "Logs", 1);
     session(&store, mission, 1_000, false);
     write_log(&repo, "SES-0001", "a\nb\nlast with no newline");
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&repo.path);
     command
         .args(["logs", "SES-0001", "-f"])
         .current_dir(&repo.path)
@@ -412,56 +412,6 @@ fn a_session_with_neither_file_nor_ref_has_no_log_as_before() {
         line.contains("SES-0002") && line.contains("no log"),
         "{line}"
     );
-}
-
-/// A session run in one clone, its log read in another after `sync` (DEC-0039).
-#[test]
-fn a_clone_that_synced_reads_the_log_of_a_session_run_in_another_clone() {
-    use crate::run::{CODER, Setup};
-    let setup = Setup::new();
-    let bare = setup.repo.outside().join("authority.git");
-    std::fs::create_dir_all(&bare).unwrap();
-    git(&bare, &["init", "-q", "--bare"]);
-    setup
-        .repo
-        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    // The other clone is initialised before the session runs: `init` fetches what the
-    // authority holds (MIS-0090), so a clone initialised after it would hold the log
-    // before any `sync`.
-    let other = setup.repo.outside().join("other");
-    git(
-        &setup.repo.outside(),
-        &[
-            "clone",
-            "-q",
-            bare.to_str().unwrap(),
-            other.to_str().unwrap(),
-        ],
-    );
-    let init = run_in(&other, &["init", "--authority", "origin"]);
-    assert_eq!(init.code, 0, "{}", init.stderr);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let written = std::fs::read_to_string(
-        setup
-            .repo
-            .path
-            .join(".git/minifactory/sessions/SES-0001.log"),
-    )
-    .unwrap();
-
-    let before = run_in(&other, &["logs", "SES-0001"]);
-    assert_eq!(before.code, 1, "no log before the sync");
-    let synced = run_in(&other, &["sync"]);
-    assert_eq!(synced.code, 0, "{}", synced.stderr);
-    let logs = run_in(&other, &["logs", "SES-0001", "-n", "100"]);
-    assert_eq!(logs.code, 0, "{}", logs.stderr);
-    for line in written.lines() {
-        assert!(logs.stdout.lines().any(|each| each == line), "{line}");
-    }
-    let json = run_in(&other, &["--json", "logs", "SES-0001"]).json();
-    assert_eq!(json["source"], "store");
 }
 
 fn run_in(dir: &Path, args: &[&str]) -> Run {

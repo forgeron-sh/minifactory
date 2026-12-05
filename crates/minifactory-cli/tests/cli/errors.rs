@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::common::*;
 
-const FIX: &str = "minifactory list decisions, or minifactory sync to fetch it";
+const FIX: &str = "minifactory list decisions";
 
 /// `show DEC-0099` in the form `form`, with the colour variables as the caller sets them.
 fn failing(dir: &Path, form: &str, extra: &[(&str, &str)], args: &[&str]) -> Run {

@@ -223,7 +223,7 @@ fn a_launch_that_fails_ends_the_session_failed() {
 /// `run` for the coder in the background, its agent touching `started` and then
 /// sleeping a minute.
 fn run_in_background(setup: &Setup, started: &Path) -> Child {
-    Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .envs(setup.config_env())
@@ -436,7 +436,7 @@ fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
     let setup = sessioned();
     let folder = restored(&setup, "DRV-0001");
     let started = setup.repo.outside().join("started");
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .envs(setup.config_env())
