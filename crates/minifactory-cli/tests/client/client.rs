@@ -1,4 +1,4 @@
-//! The client against a server started in the test process (MIS-0147, milestone 1).
+//! The tests of the client (MIS-0147, milestone 1).
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -360,7 +360,9 @@ fn an_address_that_is_not_a_minifactory_server_is_said_so() {
         for stream in listener.incoming().flatten() {
             let mut stream = stream;
             let mut buffer = [0_u8; 1024];
-            stream.read(&mut buffer).ok();
+            if let Ok(read) = stream.read(&mut buffer) {
+                assert!(read > 0, "an empty request");
+            }
             stream
                 .write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello",
