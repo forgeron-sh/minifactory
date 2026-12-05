@@ -124,6 +124,18 @@ jobs:
         if: steps.scope.outputs.protocol == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-protocol
+      # MIS-0174: the server builds DuckDB from source; its build time goes in the
+      # report, and the CLI must stay free of it.
+      - name: Build the server with DuckDB, timed
+        if: steps.scope.outputs.server == 'true'
+        timeout-minutes: 25
+        run: |
+          start=$SECONDS
+          cargo test -p minifactory-server --no-run
+          echo "server build with DuckDB: $((SECONDS - start)) s"
+          if cargo tree -p minifactory-cli | grep -E 'duckdb|libduckdb'; then
+            echo "the CLI links DuckDB"; exit 1
+          fi
       # --nocapture: the timing of 1,000 appends is printed for the mission's report.
       - name: Test the server
         if: steps.scope.outputs.server == 'true'

@@ -4,6 +4,7 @@
 //! <project>/state.sqlite             the authority: events, snapshots, counters, syncId
 //! <project>/blobs/drives/<DRV>/<n>/  the files of save n of a drive
 //! <project>/blobs/logs/<SES>.log     a session's log
+//! <project>/warehouse/               the event warehouse (see `warehouse`)
 //! ```
 
 use std::fs;
@@ -17,6 +18,8 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::blobs::{Blobs, DiskBlobs};
 use crate::db;
 use crate::error::ServerError;
+#[cfg(feature = "warehouse")]
+use crate::warehouse::Warehouse;
 use crate::writer::{Caller, Done, Work, WriterHandle};
 
 const STATE: &str = "state.sqlite";
@@ -60,6 +63,8 @@ pub struct Project {
     writer: WriterHandle,
     readers: Arc<Readers>,
     blobs: Arc<dyn Blobs>,
+    #[cfg(feature = "warehouse")]
+    warehouse: Warehouse,
 }
 
 fn sql(err: rusqlite::Error) -> Refusal {
@@ -86,7 +91,10 @@ impl Project {
         }
         let blobs = dir.join(BLOBS);
         fs::create_dir_all(&blobs).map_err(ServerError::io(&blobs))?;
-        db::open_writer(&dir.join(STATE), db::PROJECT).map(drop)
+        db::open_writer(&dir.join(STATE), db::PROJECT).map(drop)?;
+        #[cfg(feature = "warehouse")]
+        Warehouse::open(dir)?;
+        Ok(())
     }
 
     /// Opens a project created by [`Project::create`] and starts its writer.
@@ -109,7 +117,15 @@ impl Project {
                 idle: Mutex::new(Vec::new()),
             }),
             blobs,
+            #[cfg(feature = "warehouse")]
+            warehouse: Warehouse::open(dir)?,
         })
+    }
+
+    /// The project's event warehouse.
+    #[cfg(feature = "warehouse")]
+    pub fn warehouse(&self) -> &Warehouse {
+        &self.warehouse
     }
 
     /// Sends a write to the project's writer and waits for its answer.

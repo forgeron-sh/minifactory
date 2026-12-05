@@ -11,6 +11,8 @@ pub mod http;
 pub mod judge;
 pub mod project;
 pub mod server;
+#[cfg(feature = "warehouse")]
+pub mod warehouse;
 pub mod writer;
 
 pub use error::ServerError;

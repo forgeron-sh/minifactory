@@ -42,6 +42,9 @@ thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal"] }
 # Reads server.toml.
 toml.workspace = true
+# One DuckDB warehouse per project (DEC-0106), built from source with the server only: the
+# CLI links none. MIT.
+duckdb = { version = "1.20001.0", features = ["bundled"], optional = true }
 
 [dev-dependencies]
 # The judge is compared with the git store on the same records.
@@ -50,3 +53,9 @@ minifactory-store = { path = "../minifactory-store" }
 tempfile.workspace = true
 # The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
 ureq = { version = "3", default-features = false }
+
+[features]
+default = ["warehouse"]
+# The event warehouse. Off, the server builds without DuckDB, whose clean build is the
+# slowest part of this workspace.
+warehouse = ["dep:duckdb"]

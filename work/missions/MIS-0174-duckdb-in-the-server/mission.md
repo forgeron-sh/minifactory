@@ -1,7 +1,7 @@
 +++
 id = "MIS-0174"
 title = "Warehouse: DuckDB linked into the server, one warehouse per project, build time measured"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0106", "DEC-0090", "DEC-0104", "DEC-0105", "DEC-0109"]
@@ -12,6 +12,8 @@ context = [
   "crates/minifactory-events/src/lib.rs",
   "crates/minifactory-events/src/engine.rs",
   "crates/minifactory-events/src/write.rs",
+  "work/missions/MIS-0146-the-project-server/report.md",
+  "crates/minifactory-server/src/project.rs",
 ]
 touches = [
   "crates/minifactory-events/**",
