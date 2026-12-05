@@ -410,3 +410,71 @@ fn a_running_jobs_log_is_read_again_when_the_run_is_read_again() {
         Some(Wanted::Log { start: None, .. })
     ));
 }
+
+/// The mission's ticket opened on the tab `name`.
+fn on_tab(app: &mut App, mission: MissionId, name: &str) {
+    let ticket =
+        super::ticket::Ticket::open(&app.snapshot, &mission.to_string()).expect("the mission");
+    app.tickets.push(ticket);
+    for _ in 0..12 {
+        if app.tickets.last().is_some_and(|t| t.tab_name() == name) {
+            return;
+        }
+        app.press(key(KeyCode::Tab));
+    }
+    panic!("no tab {name}");
+}
+
+#[test]
+fn a_mission_has_the_pr_and_checks_tabs_and_the_pr_tab_says_what_minifactory_wrote() {
+    let f = Fixture::empty();
+    let (mut app, mission) = app_with(&f, |m| {
+        vec![record(
+            m,
+            6,
+            200,
+            vec![job("check", RunState::Pending)],
+            Led::Nothing,
+        )]
+    });
+    on_tab(&mut app, mission, "PR");
+    let shown = screen(&app);
+    assert!(shown.contains("MIS-0001: Add the checks page"), "{shown}");
+    assert!(shown.contains("minifactory"), "the label: {shown}");
+    assert!(shown.contains("State"), "{shown}");
+    assert!(shown.contains("Review"), "{shown}");
+    for tab in ["PR", "Checks"] {
+        assert!(
+            app.tickets.last().unwrap().tabs().contains(&tab),
+            "{tab} is a tab"
+        );
+    }
+}
+
+#[test]
+fn the_checks_tab_lists_the_runs_of_the_mission_and_enter_opens_the_selected_one() {
+    let f = Fixture::empty();
+    let (mut app, mission) = app_with(&f, |m| {
+        vec![
+            record(m, 5, 100, vec![job("check", RunState::Passed)], Led::Review),
+            record(
+                m,
+                6,
+                200,
+                vec![job("check", RunState::Failed)],
+                Led::Stopped,
+            ),
+        ]
+    });
+    on_tab(&mut app, mission, "Checks");
+    let shown = screen(&app);
+    let at = |id: &str| shown.lines().position(|line| line.contains(id)).unwrap();
+    assert!(at("#6") < at("#5"), "{shown}");
+    app.press(key(KeyCode::Down));
+    app.press(key(KeyCode::Enter));
+    let run = app.run.as_ref().expect("a run opened over the ticket");
+    assert_eq!(run.record.run.run, 5);
+    app.press(key(KeyCode::Esc));
+    assert!(app.run.is_none());
+    assert_eq!(app.tickets.len(), 1, "the ticket stays under the run");
+}

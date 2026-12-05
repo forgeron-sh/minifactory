@@ -206,28 +206,28 @@ fn tab_and_shift_tab_wrap_on_a_mission_ticket() {
     assert_eq!(
         top.tabs(),
         [
-            "Phases", "Overview", "Activity", "Sessions", "Live", "Drive"
+            "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks"
         ]
     );
     assert_eq!(top.tab, 0);
     assert_eq!(
-        names_after(&mut app, key(KeyCode::Tab), 6),
+        names_after(&mut app, key(KeyCode::Tab), 8),
         [
-            "Overview", "Activity", "Sessions", "Live", "Drive", "Phases"
+            "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks", "Phases"
         ]
     );
-    // Six Tabs are back on the first; then the other way round, around it.
+    // Eight Tabs are back on the first; then the other way round, around it.
     assert_eq!(app.tickets.last().expect("a ticket").tab, 0);
     assert_eq!(
-        names_after(&mut app, key(KeyCode::BackTab), 6),
+        names_after(&mut app, key(KeyCode::BackTab), 8),
         [
-            "Drive", "Live", "Sessions", "Activity", "Overview", "Phases"
+            "Checks", "PR", "Drive", "Live", "Sessions", "Activity", "Overview", "Phases"
         ]
     );
     // The strip names them all, and the one shown is the current one.
     let screen = screen_of(&render(&app, 170, 40, false));
     for name in [
-        "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+        "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks",
     ] {
         assert!(screen.contains(&format!(" {name} ")), "{name}:\n{screen}");
     }
@@ -1421,11 +1421,11 @@ fn a_mission_with_sessions_a_fix_round_and_an_open_question_shows_each_of_its_fi
 
 // MIS-0120 milestone 2: the Phases tab of a mission ticket.
 
-const PHASES_FIRST: [&str; 6] = [
-    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+const PHASES_FIRST: [&str; 8] = [
+    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks",
 ];
-const PHASES_LAST: [&str; 6] = [
-    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
+const PHASES_LAST: [&str; 8] = [
+    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases", "PR", "Checks",
 ];
 
 /// Tab until the ticket on top shows the tab called `name`.
