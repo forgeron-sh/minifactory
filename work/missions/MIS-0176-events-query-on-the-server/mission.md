@@ -24,6 +24,7 @@ touches = [
   "crates/minifactory-cli/src/client/mod.rs",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/tests/**",
   "Cargo.toml",
   "Cargo.lock",
