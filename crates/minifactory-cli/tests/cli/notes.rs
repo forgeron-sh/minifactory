@@ -539,7 +539,7 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
         // Each property option the type does not have: every ticket takes a priority.
         let ticket = !matches!(kind.word, "note" | "trap");
         for (option, value) in PROPERTY_OPTIONS {
-            if !kind.props.contains(&option) && !(ticket && option == "--priority") {
+            if !(kind.props.contains(&option) || ticket && option == "--priority") {
                 let mut args = write_args(kind, "project", "T");
                 args.extend([option, value]);
                 usage(&args);
