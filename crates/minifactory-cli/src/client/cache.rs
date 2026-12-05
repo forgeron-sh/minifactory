@@ -19,7 +19,7 @@ use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, EntityId, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionSnapshot, Question, Session, Snapshot, StrategicInitiative, Ticket,
+    MissionSnapshot, Question, Session, Snapshot, Ticket,
 };
 use minifactory_protocol::{
     ClientMessage, Command, Delta, Entity, Event, Numbering, Refusal, ServerMessage, SyncGroup,
@@ -413,9 +413,8 @@ macro_rules! by_kind {
             Note: Note,
             Trap: Trap,
             Alert: Alert,
-            Initiative: Initiative,
             Delivery: Delivery,
-            StrategicInitiative: StrategicInitiative,
+            Initiative: Initiative,
             Ticket: Ticket,
             Product: Product,
             Research: Research,

@@ -16,7 +16,6 @@ mod fix;
 mod form;
 mod help;
 mod init;
-mod initiative;
 mod instructions;
 mod live;
 mod logs;
@@ -69,8 +68,7 @@ use minifactory_cli::state;
 use crate::actor::Actor;
 use crate::cli::{
     CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
-    InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
-    ReviewCommand, RulesCommand,
+    MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -179,16 +177,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DecisionCommand::Accept { id } => decision::accept(&id),
             DecisionCommand::Reject { id } => decision::reject(&id),
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
-        },
-        Command::Initiative(command) => match command {
-            InitiativeCommand::New { title, goal, links } => initiative::new(&title, &goal, &links),
-            InitiativeCommand::Activate { id } => initiative::activate(&id),
-            InitiativeCommand::Done { id } => initiative::done(&id),
-            InitiativeCommand::Abandon { id } => initiative::abandon(&id),
-            InitiativeCommand::Show { id } => read::show(&id),
-            InitiativeCommand::List => {
-                read::list(minifactory_model::EntityKind::Initiative, None, None, json)
-            }
         },
         Command::Mission(command) => match command {
             MissionCommand::New { from } => mission::new(&from),

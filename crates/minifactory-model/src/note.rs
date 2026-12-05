@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::drive::content::{PathIssue, check_path};
-use crate::id::{DriveId, EntityId, InitiativeId, MissionId, SessionId};
+use crate::id::{DeliveryId, DriveId, EntityId, MissionId, SessionId};
 use crate::progress::Timestamp;
 use crate::role::Role;
 
@@ -71,10 +71,7 @@ pub enum NoteError {
     #[error(
         "{role} cannot write at the scope of {initiative}: it is not the initiative of its session's mission"
     )]
-    NotItsInitiative {
-        role: Role,
-        initiative: InitiativeId,
-    },
+    NotItsInitiative { role: Role, initiative: DeliveryId },
     #[error("unknown priority {input:?}: expected urgent, high, medium or low")]
     UnknownPriority { input: String },
     #[error("unknown effort {input:?}: expected XS, S, M, L or XL")]
@@ -97,7 +94,7 @@ pub enum NoteError {
 pub enum NoteScope {
     Project,
     Mission(MissionId),
-    Initiative(InitiativeId),
+    Initiative(DeliveryId),
 }
 
 /// What an agent's session says about where it works: its mission, and the initiative that
@@ -106,7 +103,7 @@ pub enum NoteScope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionPlace {
     pub mission: MissionId,
-    pub initiative: Option<InitiativeId>,
+    pub initiative: Option<DeliveryId>,
 }
 
 /// Who wrote a note: an agent role and its session, or the human and no session.

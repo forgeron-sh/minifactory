@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::stored::{RecordOf, Stored};
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveId, FixSnapshot, Group, Initiative, InitiativeId, Mission,
+    BoundState, Delivery, DeliveryId, Drive, DriveEntry, DriveId, FixSnapshot, Group, Mission,
     MissionId, MissionSnapshot, NumberedId, Role, Scope, Session, SessionEvent, SessionId,
     Timestamp,
 };
@@ -430,14 +430,14 @@ impl Store {
     }
 
     /// Activates initiative `id` read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        Ok(self.client()?.activate_initiative(id, head, drive, actor)?)
+        Ok(self.client()?.activate_delivery(id, head, drive, actor)?)
     }
 
     /// Records the end `event` of session `id`, which must follow `head`, and keeps the
@@ -498,7 +498,7 @@ impl Store {
 
     /// The drive of scope `initiative` that names `id`: the lowest identifier when
     /// several do, a cleaned one included.
-    pub fn initiative_drive(&self, id: InitiativeId) -> Result<Option<DriveId>, StoreError> {
+    pub fn initiative_drive(&self, id: DeliveryId) -> Result<Option<DriveId>, StoreError> {
         Ok(self
             .read_all::<Drive>()?
             .into_iter()
@@ -899,7 +899,7 @@ impl Store {
     fn bound_of(&self, drive: &Drive) -> Result<BoundState, StoreError> {
         match (drive.scope, drive.initiative, drive.session) {
             (Scope::Initiative, Some(initiative), _) => Ok(self
-                .read::<Initiative>(initiative)?
+                .read::<Delivery>(initiative)?
                 .map_or(BoundState::None, |entry| {
                     BoundState::Initiative(entry.snapshot.status)
                 })),
@@ -1021,14 +1021,14 @@ impl Writer<'_> {
         self.store.create_session_with_drive(session, drive, actor)
     }
 
-    pub fn activate_initiative(
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        self.store.activate_initiative(id, head, drive, actor)
+        self.store.activate_delivery(id, head, drive, actor)
     }
 
     pub fn save_drive(

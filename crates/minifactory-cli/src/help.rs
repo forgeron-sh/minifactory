@@ -31,10 +31,6 @@ const WORK: Circle = Circle {
             "Propose a decision, or accept, reject or supersede one",
         ),
         (
-            "initiative",
-            "Create an initiative, or activate, finish or abandon one",
-        ),
-        (
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),

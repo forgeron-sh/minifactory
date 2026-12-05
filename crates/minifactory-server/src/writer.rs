@@ -677,7 +677,7 @@ impl State<'_> {
         if let Some(drive) = &activate.drive {
             judge::initiative_drive(activate.id, drive).map_err(refused)?;
         }
-        let id = EntityId::Initiative(activate.id);
+        let id = EntityId::Delivery(activate.id);
         let (sequence, current) = self
             .load(id)?
             .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
@@ -688,8 +688,8 @@ impl State<'_> {
                 current: sequence,
             });
         }
-        let event = Event::Initiative(minifactory_model::InitiativeEvent::Activated {
-            initiative: activate.id,
+        let event = Event::Delivery(minifactory_model::DeliveryEvent::Activated {
+            delivery: activate.id,
         });
         let activated = judge::append(&current, &event, activate.actor).map_err(refused)?;
         let drive = activate
@@ -764,8 +764,8 @@ impl State<'_> {
         let missions = self.missions()?;
         let bound = match (drive.scope, drive.initiative, drive.session) {
             (minifactory_model::Scope::Initiative, Some(initiative), _) => {
-                match self.load(EntityId::Initiative(initiative))? {
-                    Some((_, Entity::Initiative(entry))) => BoundState::Initiative(entry.status),
+                match self.load(EntityId::Delivery(initiative))? {
+                    Some((_, Entity::Delivery(entry))) => BoundState::Initiative(entry.status),
                     Some(_) | None => BoundState::None,
                 }
             }

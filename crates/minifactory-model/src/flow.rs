@@ -123,9 +123,8 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         EntityKind::Note => &["open", "archived"],
         EntityKind::Trap => &["active", "obsolete"],
         EntityKind::Alert => &["raised", "acknowledged", "closed"],
-        EntityKind::Initiative => &["draft", "active", "done", "abandoned"],
         EntityKind::Delivery => &["draft", "planned", "active", "review", "done", "abandoned"],
-        EntityKind::StrategicInitiative => &[
+        EntityKind::Initiative => &[
             "draft", "planned", "active", "review", "achieved", "dropped",
         ],
         EntityKind::Ticket => &[

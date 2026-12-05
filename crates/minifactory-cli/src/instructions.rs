@@ -223,17 +223,13 @@ mod tests {
     ];
 
     /// What the steward's text names: the commands it reads with, and its two writes.
-    const STEWARD_REQUIRED: [&str; 14] = [
+    const STEWARD_REQUIRED: [&str; 10] = [
         "minifactory notes",
-        "minifactory list initiatives",
+        "minifactory list deliveries",
         "minifactory show <INI-ID>",
         "minifactory list decisions",
         "minifactory show <DEC-ID>",
         "AGENTS.md",
-        "minifactory initiative new",
-        "--title",
-        "--goal",
-        "--link <ID>",
         "minifactory question ask",
         "--scope project --blocking false",
         "minifactory mission ready",
@@ -564,9 +560,7 @@ mod tests {
     /// The steward's two writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
-    fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
-        let line = line_with(STEWARD, "minifactory initiative new --title");
-        assert!(line.contains("--link <ID>"), "{line}");
+    fn the_steward_asks_a_non_blocking_project_question_only() {
         let question = line_with(STEWARD, "--scope project --blocking false");
         assert!(question.contains("minifactory question ask"), "{question}");
         let procedure = STEWARD
@@ -578,7 +572,6 @@ mod tests {
             "minifactory mission new",
             "minifactory decision propose",
             "minifactory note fix",
-            "minifactory initiative activate",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");
             assert!(STEWARD.contains(never), "the rules lack {never:?}");

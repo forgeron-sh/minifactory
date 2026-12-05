@@ -54,7 +54,7 @@ impl Page {
         match self {
             Self::Home => Icon::Home,
             Self::Inbox => Icon::Needs,
-            Self::Initiatives => Icon::Initiative,
+            Self::Initiatives => Icon::Delivery,
             Self::Decisions => Icon::Decision,
             Self::Product => Icon::File,
             Self::Missions => Icon::Running,
@@ -385,7 +385,7 @@ pub fn kind_icon(id: &str) -> Icon {
         "mission" => Icon::Mission,
         "question" => Icon::Question,
         "alert" => Icon::Alert,
-        "initiative" => Icon::Initiative,
+        "delivery" => Icon::Delivery,
         "decision" => Icon::Decision,
         // What waits on the human and has no glyph of its own.
         _ => Icon::Needs,

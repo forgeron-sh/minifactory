@@ -15,10 +15,9 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
-    QuestionId, ResearchId, SessionId, WorkItemId,
+    DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, ResearchId,
+    SessionId, WorkItemId,
 };
-use crate::initiative::InitiativeStatus;
 use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
 use crate::research::ResearchError;
@@ -310,17 +309,6 @@ pub enum Refusal {
         expected: DecisionId,
         got: DecisionId,
     },
-    #[error("{initiative} is {status}: it cannot become {got}")]
-    InitiativeOutOfOrder {
-        initiative: InitiativeId,
-        status: InitiativeStatus,
-        got: InitiativeStatus,
-    },
-    #[error("an event of {got} cannot apply to {expected}")]
-    OtherInitiative {
-        expected: InitiativeId,
-        got: InitiativeId,
-    },
     /// A move of a delivery or a strategic initiative that its life cycle does not allow.
     #[error("{entity} is {status}: it cannot become {got}")]
     MoveOutOfOrder {
@@ -513,11 +501,6 @@ pub enum SnapshotIssue {
     SessionStewardWithMission { session: SessionId },
     #[error("{session} is run by {role} and names no mission: only the steward has none")]
     SessionWithoutMission { session: SessionId, role: Role },
-    #[error("{initiative}: {error}")]
-    InitiativeLinks {
-        initiative: InitiativeId,
-        error: crate::initiative::InitiativeError,
-    },
     #[error("{session} has a heartbeat interval of 0 seconds")]
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]

@@ -266,7 +266,7 @@ const fn origin_of(kind: TicketKind) -> Origin {
         TicketKind::Session => Origin::Session,
         TicketKind::Decision => Origin::Decision,
         TicketKind::Question => Origin::Question,
-        TicketKind::Drive | TicketKind::Initiative | TicketKind::Note | TicketKind::Other => {
+        TicketKind::Drive | TicketKind::Delivery | TicketKind::Note | TicketKind::Other => {
             Origin::Record
         }
     }
@@ -1123,9 +1123,6 @@ impl App {
             (Record::Mission, 'x') => confirm(Act::AbandonMission { id }),
             (Record::Decision, 'v') => confirm(Act::Accept { id }),
             (Record::Decision, 'x') => confirm(Act::Reject { id }),
-            (Record::Initiative, 'v') if state == "active" => confirm(Act::Finish { id }),
-            (Record::Initiative, 'v') => confirm(Act::Activate { id }),
-            (Record::Initiative, 'x') => confirm(Act::AbandonInitiative { id }),
             (Record::Alert, 'v') => confirm(Act::Acknowledge { id }),
             (Record::Alert, 'x') => confirm(Act::Close { id }),
             (Record::Risk, 'v') => confirm(Act::AcceptRisk { id }),
@@ -1227,11 +1224,6 @@ impl App {
         let ledger = &self.snapshot.ledger;
         match crate::ui::kind_word(id) {
             "mission" => Some((Record::Mission, self.mission_state(id)?)),
-            "initiative" => ledger
-                .initiatives
-                .iter()
-                .find(|initiative| initiative.id.to_string() == id)
-                .map(|initiative| (Record::Initiative, initiative.status.as_str())),
             "decision" => ledger
                 .decisions
                 .iter()

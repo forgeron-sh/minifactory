@@ -6,8 +6,8 @@ use minifactory_model::alert::{Alert, AlertStatus};
 use minifactory_model::flow::Hold;
 use minifactory_model::note::NoteScope;
 use minifactory_model::{
-    Decision, DecisionStatus, Initiative, InitiativeStatus, MissionId, MissionSnapshot,
-    MissionState, Question, QuestionState, Route, Timestamp,
+    Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
+    Route, Timestamp,
 };
 use serde_json::json;
 
@@ -62,8 +62,6 @@ impl Waiting {
             "decision" => format!("minifactory decision accept {id}"),
             "question" => format!("minifactory answer {id} <text>"),
             "alert" => format!("minifactory note acknowledge {id}"),
-            // Before the state is read: a draft initiative is not a draft mission.
-            "initiative" => format!("minifactory initiative activate {id}"),
             _ => match self.row.state_text() {
                 "draft" => format!("minifactory mission ready {id}"),
                 "held" => self.held.as_ref().map_or_else(
@@ -157,14 +155,6 @@ const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
     }
 }
 
-/// A draft initiative waits for the human to activate it (DEC-0048, DEC-0010).
-const fn initiative_waits(status: InitiativeStatus) -> Option<&'static str> {
-    match status {
-        InitiativeStatus::Draft => Some("activate"),
-        InitiativeStatus::Active | InitiativeStatus::Done | InitiativeStatus::Abandoned => None,
-    }
-}
-
 fn waiting<S: Shown>(
     store: &Store,
     waits: impl Fn(&S) -> Option<&'static str>,
@@ -229,13 +219,6 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         &mut found,
         &mut strays,
     )?;
-    waiting::<Initiative>(
-        store,
-        |initiative| initiative_waits(initiative.status),
-        |_| Own::default(),
-        &mut found,
-        &mut strays,
-    )?;
     waiting::<Question>(
         store,
         question_waits,
@@ -277,7 +260,6 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InboxKind {
     Question,
-    Initiative,
     Delivery,
     Ticket,
     Decision,
@@ -291,9 +273,8 @@ pub(crate) enum InboxKind {
 }
 
 impl InboxKind {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Question,
-        Self::Initiative,
         Self::Delivery,
         Self::Ticket,
         Self::Decision,
@@ -322,7 +303,7 @@ pub(crate) fn place(waiting: &Waiting) -> (InboxKind, u8) {
         // Those a mission is blocked on first, then the rest (DEC-0083, DEC-0049).
         "question" => (InboxKind::Question, u8::from(waiting.non_blocking)),
         // DEC-0048's initiative is DEC-0063's delivery: a draft waits for its start.
-        "initiative" => (InboxKind::Delivery, 0),
+        "delivery" => (InboxKind::Delivery, 0),
         // A raised alert is an incident to triage (DEC-0065).
         "alert" => (InboxKind::Ticket, 0),
         "decision" => (InboxKind::Decision, 0),

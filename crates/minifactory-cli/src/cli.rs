@@ -175,9 +175,6 @@ pub enum Command {
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
-    /// Create an initiative, or activate, finish or abandon one (DEC-0048).
-    #[command(subcommand)]
-    Initiative(InitiativeCommand),
     /// Create a mission from a plan, or pass one of its human gates.
     #[command(subcommand)]
     Mission(MissionCommand),
@@ -344,13 +341,6 @@ impl Command {
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => true,
             },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => true,
-                InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
-            },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
                 | MissionCommand::Ready { .. }
@@ -446,14 +436,6 @@ impl Command {
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => false,
-            },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Show { .. }
-                | InitiativeCommand::List => true,
-                InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -771,7 +753,7 @@ pub enum DriveCommand {
         #[arg(long = "reader", value_name = "ROLE")]
         readers: Vec<Role>,
         /// The active initiative a drive of scope initiative belongs to.
-        #[arg(long, value_name = "INI-ID")]
+        #[arg(long, value_name = "DLV-ID")]
         initiative: Option<String>,
         /// The running session a drive of scope session belongs to.
         #[arg(long, value_name = "SES-ID")]
@@ -994,46 +976,6 @@ pub enum DecisionCommand {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum InitiativeCommand {
-    /// Create an initiative, as a draft that waits for the human to activate it.
-    New {
-        #[arg(long, allow_hyphen_values = true)]
-        title: String,
-        /// What the initiative is for, in a few lines.
-        #[arg(long, allow_hyphen_values = true)]
-        goal: String,
-        /// A live note, debt, defect, risk, trap, question or alert it gathers, given
-        /// once for each; none is gathered by another draft or active initiative. The
-        /// steward gives at least one (DEC-0051).
-        #[arg(long = "link", value_name = "ID", allow_hyphen_values = true)]
-        links: Vec<String>,
-    },
-    /// Activate a draft initiative. A human gate.
-    Activate {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Finish an active initiative, once none of its missions is under way. A human gate.
-    Done {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Give up a draft or an active initiative; its missions stay as they are. A human
-    /// gate.
-    Abandon {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// One initiative, as `show` prints it, with its missions.
-    Show {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// The initiatives, as `list initiatives` prints them.
-    List,
-}
-
-#[derive(Debug, Subcommand)]
 pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
@@ -1089,7 +1031,7 @@ pub enum Kind {
     Drives,
     Sessions,
     Questions,
-    Initiatives,
+    Deliveries,
 }
 
 impl Kind {
@@ -1102,7 +1044,7 @@ impl Kind {
             Kind::Drives => EntityKind::Drive,
             Kind::Sessions => EntityKind::Session,
             Kind::Questions => EntityKind::Question,
-            Kind::Initiatives => EntityKind::Initiative,
+            Kind::Deliveries => EntityKind::Delivery,
         }
     }
 }

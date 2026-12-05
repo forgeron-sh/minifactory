@@ -13,14 +13,14 @@ use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     AlertId, ArchitectureId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
-    NoteId, ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative,
-    StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
+    Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, NoteId, ProductId, ResearchId,
+    RiskId, Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
-    FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
-    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
-    Question, QuestionEvent, QuestionId, Role, Session, SessionId, Snapshot,
+    FixSnapshot, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId,
+    MissionSnapshot, NumberedId, Question, QuestionEvent, QuestionId, Role, Session, SessionId,
+    Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -141,9 +141,8 @@ mod sealed {
     impl Sealed for crate::plain_note::Note {}
     impl Sealed for crate::trap::Trap {}
     impl Sealed for crate::alert::Alert {}
-    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Delivery {}
-    impl Sealed for crate::StrategicInitiative {}
+    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
@@ -333,60 +332,6 @@ impl Stored for Decision {
     }
 }
 
-impl Stored for Initiative {
-    type Id = InitiativeId;
-    type Definition = Initiative;
-
-    fn id(&self) -> InitiativeId {
-        self.id
-    }
-
-    fn definition_id(definition: &Initiative) -> InitiativeId {
-        definition.id
-    }
-
-    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
-        Initiative { id, ..definition }
-    }
-
-    /// An initiative is created draft whatever its definition says: only an event, which
-    /// the CLI lets a human alone send, moves it.
-    fn create(definition: Initiative) -> Self {
-        Initiative {
-            status: InitiativeStatus::Draft,
-            ..definition
-        }
-    }
-
-    /// An initiative belongs to no board.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-
-    /// The three events are an initiative's human gates (DEC-0010): the model's `apply`
-    /// has no actor, so the store holds them. Creating one is open to every role, a draft
-    /// waits on the human.
-    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        match record {
-            Record::Created(_) => None,
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) if !actor.is_human() => Some(
-                "an initiative is activated, finished or abandoned by the human alone (DEC-0010)",
-            ),
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) => None,
-        }
-    }
-}
-
 impl Stored for Delivery {
     type Id = DeliveryId;
     type Definition = Delivery;
@@ -439,26 +384,26 @@ impl Stored for Delivery {
     }
 }
 
-impl Stored for StrategicInitiative {
-    type Id = StrategicInitiativeId;
-    type Definition = StrategicInitiative;
+impl Stored for Initiative {
+    type Id = InitiativeId;
+    type Definition = Initiative;
 
-    fn id(&self) -> StrategicInitiativeId {
+    fn id(&self) -> InitiativeId {
         self.id
     }
 
-    fn definition_id(definition: &StrategicInitiative) -> StrategicInitiativeId {
+    fn definition_id(definition: &Initiative) -> InitiativeId {
         definition.id
     }
 
-    fn numbered(definition: StrategicInitiative, id: StrategicInitiativeId) -> StrategicInitiative {
-        StrategicInitiative { id, ..definition }
+    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
+        Initiative { id, ..definition }
     }
 
     /// Created draft, with no reading and no plan, whatever its definition says.
-    fn create(definition: StrategicInitiative) -> Self {
-        StrategicInitiative {
-            status: StrategicStatus::Draft,
+    fn create(definition: Initiative) -> Self {
+        Initiative {
+            status: InitiativeStatus::Draft,
             history: Vec::new(),
             plan: None,
             ..definition
@@ -482,14 +427,14 @@ impl Stored for StrategicInitiative {
             );
         }
         let gate = match record {
-            Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
+            Record::Created(_) | Record::Event(InitiativeEvent::Measured { .. }) => false,
             Record::Event(
-                StrategicEvent::Planned { .. }
-                | StrategicEvent::Retargeted { .. }
-                | StrategicEvent::Activated { .. }
-                | StrategicEvent::ReviewRequested { .. }
-                | StrategicEvent::Achieved { .. }
-                | StrategicEvent::Dropped { .. },
+                InitiativeEvent::Planned { .. }
+                | InitiativeEvent::Retargeted { .. }
+                | InitiativeEvent::Activated { .. }
+                | InitiativeEvent::ReviewRequested { .. }
+                | InitiativeEvent::Achieved { .. }
+                | InitiativeEvent::Dropped { .. },
             ) => true,
         };
         (gate && !actor.is_human()).then_some(
