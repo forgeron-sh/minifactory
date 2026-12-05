@@ -175,8 +175,30 @@ fn a_removed_or_ignored_test_is_named() {
     commit(&repo.path, "MIS-0007: gone");
     assert_eq!(
         failed(&check(&repo)),
-        ["tests/one.rs: the test one_is_one is removed"]
+        [
+            "tests/one.rs: the test one_is_one is removed, and the report's \"Tests removed\" section does not list it with a reason"
+        ]
     );
+}
+
+#[test]
+fn a_removed_test_the_report_lists_with_a_reason_passes() {
+    let repo = scratch();
+    good_branch(&repo);
+    repo.git(&["rm", "-q", "tests/one.rs"]);
+    commit(&repo.path, "MIS-0007: retire one");
+    let lines = failed(&check(&repo));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("tests/one.rs: the test one_is_one"));
+    assert!(lines[0].contains("Tests removed"), "{lines:?}");
+    write_file(
+        &repo.path,
+        "work/missions/MIS-0007-scratch/report.md",
+        "# Report\n\nTwo.\n\n## Tests removed\n\n- `one_is_one`: `one` is retired.\n",
+    );
+    commit(&repo.path, "MIS-0007: list the removed test");
+    let run = check(&repo);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
 }
 
 #[test]
