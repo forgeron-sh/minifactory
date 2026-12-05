@@ -332,7 +332,7 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
     // (DEC-0083).
     let free_at = ids
         .iter()
-        .position(|id| *id == free.to_string())
+        .position(|id| *id == free)
         .expect("listed");
     assert!(
         ids[..free_at].iter().all(|id| id.starts_with("QST-")),
