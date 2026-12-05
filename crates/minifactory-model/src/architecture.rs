@@ -10,6 +10,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod claude_md;
+
 use crate::DecisionId;
 use crate::id::{ArchitectureId, IdError};
 use crate::knowledge::{Author, Citation, Draft, DraftError, End, Entry, check_version};
