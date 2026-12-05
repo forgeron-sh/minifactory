@@ -198,6 +198,10 @@ pub struct ReviewConfig {
 }
 
 impl ReviewConfig {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the runner that launches the stages is MIS-0167")
+    )]
     pub const fn model(&self, stage: Stage, difficulty: Difficulty) -> Option<&ModelName> {
         let entry = match stage {
             Stage::Contract => self.contract.as_ref(),
