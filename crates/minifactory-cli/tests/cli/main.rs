@@ -83,6 +83,8 @@ mod search;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
+mod settings;
+#[cfg(test)]
 mod status;
 #[cfg(test)]
 mod view;

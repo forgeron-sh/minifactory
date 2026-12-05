@@ -40,6 +40,7 @@ const WORK: Circle = Circle {
         ),
         ("run", "Ask the server to run missions on a runner"),
         ("answer", "Answer an open question, blocking or not"),
+        ("settings", "Show the factory's Settings, or set one key"),
         ("note", "Write a note, or move its status"),
     ],
 };
