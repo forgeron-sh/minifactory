@@ -25,7 +25,7 @@ pub struct Tool {
 
 /// Every command and query. The two `match`es below have no `_` arm, so a variant added
 /// to `Command` or `Query` does not compile until it has its tool here.
-pub const TOOLS: [Tool; 10] = [
+pub const TOOLS: [Tool; 12] = [
     Tool {
         name: "create",
         description: "Create one entity: {actor, numbering?, definition}.",
@@ -57,6 +57,11 @@ pub const TOOLS: [Tool; 10] = [
         writes: true,
     },
     Tool {
+        name: "change_settings",
+        description: "Change one setting of the factory, as the human: {actor, setting}.",
+        writes: true,
+    },
+    Tool {
         name: "entity",
         description: "Read one entity: {id}.",
         writes: false,
@@ -76,6 +81,11 @@ pub const TOOLS: [Tool; 10] = [
         description: "Read the project's current syncId: {}.",
         writes: false,
     },
+    Tool {
+        name: "settings",
+        description: "Read the factory's Settings: {}.",
+        writes: false,
+    },
 ];
 
 impl Command {
@@ -88,6 +98,7 @@ impl Command {
             Command::Allocate(_) => "allocate",
             Command::CreateWithDrive(_) => "create_with_drive",
             Command::Activate(_) => "activate",
+            Command::ChangeSettings(_) => "change_settings",
         }
     }
 }
@@ -100,6 +111,7 @@ impl Query {
             Query::Entities { .. } => "entities",
             Query::History { .. } => "history",
             Query::SyncId => "sync_id",
+            Query::Settings => "settings",
         }
     }
 }
@@ -173,6 +185,7 @@ mod tests {
             },
             Query::History { id },
             Query::SyncId,
+            Query::Settings,
         ];
         for query in reads {
             let tool = TOOLS.iter().find(|tool| tool.name == query.tool());
@@ -183,9 +196,9 @@ mod tests {
         });
         let tool = TOOLS.iter().find(|tool| tool.name == allocate.tool());
         assert_eq!(tool.map(|tool| tool.writes), Some(true));
-        // One tool per variant: 6 commands and 4 queries.
-        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 6);
-        assert_eq!(TOOLS.iter().filter(|tool| !tool.writes).count(), 4);
+        // One tool per variant: 7 commands and 5 queries.
+        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 7);
+        assert_eq!(TOOLS.iter().filter(|tool| !tool.writes).count(), 5);
     }
 
     #[test]

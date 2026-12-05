@@ -10,11 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use minifactory_model::{
     Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
+    SettingsEvent, SettingsRefusal, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Append, Bundle, Command, Create, CreateWithDrive, Definition,
-    Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo,
-    Saved, TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Command, Create,
+    CreateWithDrive, Definition, Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering,
+    Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -249,6 +250,9 @@ impl Writer {
                 (written.create_with_drive(create)?, None)
             }
             Work::Command(Command::Activate(activate)) => (written.activate(activate)?, None),
+            Work::Command(Command::ChangeSettings(change)) => {
+                (written.change_settings(change)?, None)
+            }
             Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Save {
@@ -774,6 +778,7 @@ impl State<'_> {
             Command::Group(group) => self.group(group)?,
             Command::CreateWithDrive(create) => self.create_with_drive(create)?,
             Command::Activate(activate) => self.activate(activate)?,
+            Command::ChangeSettings(change) => self.change_settings(change)?,
             Command::Allocate(_) => {
                 return Err(Refusal::bad_request(
                     "an allocation is not a mutation: send it over HTTP",
@@ -797,6 +802,60 @@ impl State<'_> {
                 .map_err(sql)?;
         }
         Ok(done)
+    }
+
+    /// One change of the factory's Settings (DEC-0074): judged by the model against the
+    /// settings the earlier changes make, then kept as the next row. It changes no entity,
+    /// so it is announced empty, as an allocation is.
+    fn change_settings(&self, change: ChangeSettings) -> Result<Done, Refusal> {
+        gate(self.caller, change.actor)?;
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        let current = judge::fold_settings(&rows)?;
+        let time = now();
+        let event = SettingsEvent::Changed {
+            by: change.actor,
+            at: Timestamp::from_unix_seconds(time),
+            setting: change.setting,
+        };
+        current.apply(&event).map_err(|err| match err {
+            SettingsRefusal::NotHuman { .. } => Refusal::forbidden(err.to_string()),
+            SettingsRefusal::FixedGate { .. } | SettingsRefusal::OutOfRange { .. } => {
+                Refusal::model(err.to_string())
+            }
+        })?;
+        let sync_id = self.next_sync_id()?;
+        let text = json(&event)?;
+        let sequence = u64::try_from(rows.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        self.tx
+            .prepare_cached(
+                "INSERT INTO settings_events (sequence, sync_id, event, actor, token, time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .and_then(|mut statement| {
+                statement.execute(params![
+                    sequence,
+                    sync_id,
+                    text,
+                    change.actor.as_str(),
+                    self.caller.token,
+                    time
+                ])
+            })
+            .map_err(sql)?;
+        Ok(Done::Written(Written {
+            sync_id,
+            entities: Vec::new(),
+        }))
     }
 
     fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {

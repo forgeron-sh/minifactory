@@ -13,6 +13,7 @@ use crate::error::ServerError;
 pub(crate) const PROJECT: &[&str] = &[
     include_str!("../migrations/project/0001-events-and-snapshots.sql"),
     include_str!("../migrations/project/0002-mutations.sql"),
+    include_str!("../migrations/project/0003-settings.sql"),
 ];
 
 /// The server's own migrations.

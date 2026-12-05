@@ -1,7 +1,8 @@
 //! Commands, queries and their answers.
 
 use minifactory_model::{
-    Drive, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
+    Drive, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId, Setting,
+    Settings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +86,14 @@ pub struct Activate {
     pub drive: Option<Drive>,
 }
 
+/// Changes one setting of the factory (DEC-0074). The human's alone: the server refuses
+/// any other actor, and a fixed gate set to anything but `human`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSettings {
+    pub actor: Role,
+    pub setting: Setting,
+}
+
 /// Ends a session read at `sequence`. The log of the session travels beside the command
 /// and is kept in the same write, so a reader never sees the end without its log
 /// (DEC-0044).
@@ -109,6 +118,7 @@ pub enum Command {
     Allocate(Allocate),
     CreateWithDrive(CreateWithDrive),
     Activate(Activate),
+    ChangeSettings(ChangeSettings),
 }
 
 /// Who holds a token (DEC-0104). Jobs come with MIS-0151.
@@ -178,6 +188,15 @@ pub enum Query {
     Entities { kind: Kind },
     History { id: EntityId },
     SyncId,
+    Settings,
+}
+
+/// The factory's Settings and the number of changes they hold. Settings are no entity: a
+/// project has exactly one record, so it has no number (DEC-0074).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsRead {
+    pub sequence: u64,
+    pub settings: Settings,
 }
 
 /// An entity and the number of records it holds.
