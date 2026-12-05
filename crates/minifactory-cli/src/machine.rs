@@ -209,10 +209,11 @@ fn pool(table: &Table, index: usize, agents: &[&str]) -> Result<Pool, Issue> {
         .ok_or_else(|| Issue::missing(format!("{path}models"), "a non-empty list of models"))?;
     let slots = match table.get("slots") {
         None => return Err(Issue::missing(format!("{path}slots"), slots_form())),
-        Some(Value::Integer(count)) if (1..=MAX_SLOTS).contains(count) => {
-            u32::try_from(*count).unwrap_or(1)
-        }
-        Some(other) => return Err(Issue::key(format!("{path}slots"), other, slots_form())),
+        Some(other) => match other {
+            Value::Integer(count) if (1..=MAX_SLOTS).contains(count) => u32::try_from(*count)
+                .map_err(|_| Issue::key(format!("{path}slots"), other, slots_form()))?,
+            _ => return Err(Issue::key(format!("{path}slots"), other, slots_form())),
+        },
     };
     let builds = match table.get("builds") {
         None => false,
@@ -244,7 +245,7 @@ fn project(table: &Table, index: usize, pools: &[Pool]) -> Result<MachineProject
         return Err(Issue::key(
             format!("{path}url"),
             &Value::String(url),
-            "http(s)://host[:port]/p/<project>",
+            "http(s)://host[:port] with the project path",
         ));
     }
     let priority = match table.get("priority") {
