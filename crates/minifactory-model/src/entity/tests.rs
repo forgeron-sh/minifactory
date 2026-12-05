@@ -8,6 +8,7 @@ use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 fn decision_status_round_trips() {
     for status in [
         DecisionStatus::Proposed,
+        DecisionStatus::Draft,
         DecisionStatus::Accepted,
         DecisionStatus::Rejected,
         DecisionStatus::Superseded,
@@ -17,7 +18,7 @@ fn decision_status_round_trips() {
             status
         );
     }
-    assert!("draft".parse::<DecisionStatus>().is_err());
+    assert!("waiting".parse::<DecisionStatus>().is_err());
 }
 
 #[test]
@@ -874,4 +875,115 @@ fn a_plan_decision_keeps_the_record_it_authorizes() {
     }
     let plain = serde_json::to_string(&Decision::new(dec(1), "Plain")).unwrap();
     assert!(!plain.contains("authorizes"), "{plain}");
+}
+
+fn template() -> crate::decision::Template {
+    crate::decision::Template {
+        kind: crate::decision::DecisionKind::Product,
+        decided: "Words are runs between Unicode boundaries.".to_owned(),
+        gain: "Counts agree with editors.".to_owned(),
+        risk: "Slower on huge files.".to_owned(),
+        size: crate::decision::Size::S,
+        size_means: "1 mission".to_owned(),
+        review_if: "A user counts bytes.".to_owned(),
+        from: "the human".to_owned(),
+    }
+}
+
+#[test]
+fn a_decision_without_gain_risk_or_size_is_refused() {
+    let id = DecisionId::new(1);
+    let whole = Decision::new(id, "Words").with_template(template());
+    assert_eq!(whole.validate(), Ok(()));
+    for field in ["gain", "risk", "decided", "review_if", "from"] {
+        let mut broken = template();
+        match field {
+            "gain" => broken.gain = " ".to_owned(),
+            "risk" => broken.risk = String::new(),
+            "decided" => broken.decided = String::new(),
+            "review_if" => broken.review_if = String::new(),
+            _ => broken.from = String::new(),
+        }
+        assert_eq!(
+            Decision::new(id, "Words").with_template(broken).validate(),
+            Err(SnapshotIssue::TemplateMissing {
+                decision: id,
+                field: match field {
+                    "gain" => "gain",
+                    "risk" => "risk",
+                    "decided" => "decided",
+                    "review_if" => "review_if",
+                    _ => "from",
+                }
+            })
+        );
+    }
+}
+
+#[test]
+fn a_size_outside_xs_to_xl_does_not_parse() {
+    for size in crate::decision::Size::ALL {
+        assert_eq!(size.to_string().parse::<crate::decision::Size>(), Ok(size));
+    }
+    assert!("XXL".parse::<crate::decision::Size>().is_err());
+    assert!("xs".parse::<crate::decision::Size>().is_err());
+    let text = serde_json::to_string(&template())
+        .unwrap()
+        .replace("\"S\"", "\"XXL\"");
+    assert!(serde_json::from_str::<crate::decision::Template>(&text).is_err());
+}
+
+#[test]
+fn a_delta_needs_a_template() {
+    use crate::knowledge::Draft;
+    use crate::product::{Content, Identity};
+    let delta = vec![Draft::Add {
+        content: Content::Identity(Identity {
+            vision: "v".to_owned(),
+            audience: "a".to_owned(),
+            problem: "p".to_owned(),
+            principles: Vec::new(),
+            non_goals: Vec::new(),
+        }),
+        citations: Vec::new(),
+    }];
+    let id = DecisionId::new(1);
+    let bare = Decision::new(id, "Identity").with_delta(delta.clone());
+    assert_eq!(
+        bare.validate(),
+        Err(SnapshotIssue::DeltaWithoutTemplate { decision: id })
+    );
+    let whole = bare.with_template(template());
+    assert_eq!(whole.validate(), Ok(()));
+}
+
+#[test]
+fn a_returned_decision_is_rewritten_or_rejected_never_accepted() {
+    let id = DecisionId::new(1);
+    let proposed = Decision::new(id, "Words").with_template(template());
+    let draft = proposed
+        .apply(&DecisionEvent::Returned {
+            decision: id,
+            reason: "FEAT-0003 moved".to_owned(),
+        })
+        .unwrap();
+    assert_eq!(draft.status, DecisionStatus::Draft);
+    assert_eq!(draft.returned.as_deref(), Some("FEAT-0003 moved"));
+    assert!(matches!(
+        draft.apply(&DecisionEvent::Accepted { decision: id }),
+        Err(Refusal::DecisionOutOfOrder { .. })
+    ));
+    let again = draft
+        .apply(&DecisionEvent::Redrafted {
+            decision: id,
+            delta: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(again.status, DecisionStatus::Proposed);
+    assert_eq!(again.returned, None);
+    assert!(
+        draft
+            .apply(&DecisionEvent::Rejected { decision: id })
+            .is_ok()
+    );
 }

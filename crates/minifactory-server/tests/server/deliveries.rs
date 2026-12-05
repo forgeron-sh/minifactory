@@ -80,7 +80,8 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         | Definition::Trap(_)
         | Definition::Alert(_)
         | Definition::Initiative(_)
-        | Definition::Ticket(_) => Vec::new(),
+        | Definition::Ticket(_)
+        | Definition::Product(_) => Vec::new(),
     }
 }
 
