@@ -426,6 +426,11 @@ pub enum Refusal {
         at: Timestamp,
         written: Timestamp,
     },
+    #[error("{bench}: {error}")]
+    BenchRefused {
+        bench: crate::id::BenchId,
+        error: crate::bench::BenchError,
+    },
     #[error("{research}: {error}")]
     ResearchRefused {
         research: ResearchId,
@@ -470,6 +475,11 @@ pub enum SnapshotIssue {
     },
     #[error("{decision} carries a delta and no template")]
     DeltaWithoutTemplate { decision: DecisionId },
+    #[error("{bench}: {error}")]
+    Bench {
+        bench: crate::id::BenchId,
+        error: crate::bench::BenchError,
+    },
     #[error("the Product holds {entry} twice")]
     EntryTwice { entry: crate::product::EntryId },
     #[error("the Architecture holds {entry} twice")]

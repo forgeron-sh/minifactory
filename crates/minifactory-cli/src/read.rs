@@ -55,6 +55,7 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => false,
     }
 }
@@ -207,6 +208,9 @@ pub fn list(
         EntityKind::Research => {
             listed_rows::<minifactory_model::research::Research>(&store, filters, |_| None)?
         }
+        EntityKind::Bench => {
+            listed_rows::<minifactory_model::bench::Bench>(&store, filters, |_| None)?
+        }
         EntityKind::Architecture => {
             listed_rows::<minifactory_model::architecture::Architecture>(&store, filters, |_| None)?
         }
@@ -288,6 +292,7 @@ pub fn list(
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
@@ -327,6 +332,7 @@ pub fn list(
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
@@ -353,6 +359,7 @@ pub fn list(
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Bench
         | EntityKind::Architecture => Vec::new(),
     };
     notes.extend(
@@ -790,6 +797,7 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Research(id) => {
             link::<minifactory_model::research::Research>(store, relation, id)
         }
+        EntityId::Bench(id) => link::<minifactory_model::bench::Bench>(store, relation, id),
         EntityId::Architecture(id) => {
             link::<minifactory_model::architecture::Architecture>(store, relation, id)
         }
@@ -912,6 +920,7 @@ pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteVie
         | EntityId::Ticket(_)
         | EntityId::Product(_)
         | EntityId::Research(_)
+        | EntityId::Bench(_)
         | EntityId::Architecture(_) => None,
     })
 }
@@ -1013,6 +1022,9 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             |_, _| Ok(Vec::new()),
             |_, _| None,
         ),
+        EntityId::Bench(id) => {
+            shown::<minifactory_model::bench::Bench>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+        }
         EntityId::Architecture(id) => shown::<minifactory_model::architecture::Architecture>(
             store,
             id,
@@ -1208,6 +1220,7 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Ticket(id) => events_of::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => events_of::<minifactory_model::product::Product>(store, id),
         EntityId::Research(id) => events_of::<minifactory_model::research::Research>(store, id),
+        EntityId::Bench(id) => events_of::<minifactory_model::bench::Bench>(store, id),
         EntityId::Architecture(id) => {
             events_of::<minifactory_model::architecture::Architecture>(store, id)
         }
@@ -1282,6 +1295,7 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
         store,
         EntityId::Research,
     )?);
+    all.extend(ids::<minifactory_model::BenchId>(store, EntityId::Bench)?);
     all.extend(ids::<minifactory_model::ArchitectureId>(
         store,
         EntityId::Architecture,

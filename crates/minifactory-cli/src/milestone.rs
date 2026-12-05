@@ -6,8 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use minifactory_model::{
-    Change, ContentHash, Declaration, EntityKind, MilestoneEvent, MilestoneId, MilestoneSnapshot,
-    MissionEvent, Role, Timestamp, mission_branch,
+    ContentHash, Declaration, EntityKind, MilestoneEvent, MilestoneId, MilestoneSnapshot, Role,
 };
 use serde_json::json;
 
@@ -139,50 +138,9 @@ pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
     )
 }
 
-/// Pushes the mission's branch when this `done` is the one that requests the review, so
-/// the server finds the branch when it opens the change. Nothing is written when the
-/// push fails: a step with no branch behind it would make the host refuse the change.
-/// A repository with no `origin` has nothing to push to: a local-only project stays valid.
-fn push_before_review(id: MilestoneId, at: Timestamp) -> Result<()> {
-    let store = crate::init::open()?;
-    if !store.remotes().iter().any(|remote| remote == "origin") {
-        return Ok(());
-    }
-    let what = format!("cannot push the branch before {id} is done");
-    let mission = store
-        .read::<MilestoneSnapshot>(id)
-        .map_err(|err| Failure::store(&what, &err))?
-        .map(|milestone| milestone.snapshot.milestone.mission)
-        .ok_or_else(|| shown::missing(&id, EntityKind::Milestone))?;
-    let read = crate::mission::board(&store, mission, &what).map_err(|fault| match fault {
-        Fault::Stop(failure) => failure,
-        Fault::Store(err) => Failure::store(&what, &err),
-    })?;
-    let group = read
-        .board()
-        .decide(&Declaration::Milestone(MilestoneEvent::Done {
-            milestone: id,
-            at,
-        }))?;
-    let requests_review = group.changes().iter().any(|change| {
-        matches!(
-            change,
-            Change::Mission(MissionEvent::ReviewRequested { .. })
-        )
-    });
-    if requests_review {
-        store
-            .push_branch("origin", &mission_branch(mission))
-            .map_err(|err| Failure::store(&what, &err))?;
-    }
-    Ok(())
-}
-
 pub fn done(input: &str) -> Result<Output> {
     let actor = owned_by(Role::Coder, "milestone done")?;
     let at = now();
-    let id: MilestoneId = shown::parse(input, EntityKind::Milestone)?;
-    push_before_review(id, at)?;
     declare(actor, input, "done", None, true, |milestone| {
         MilestoneEvent::Done { milestone, at }
     })

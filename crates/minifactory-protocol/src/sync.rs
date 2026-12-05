@@ -43,6 +43,7 @@ impl SyncGroup {
             | Entity::Ticket(_)
             | Entity::Product(_)
             | Entity::Research(_)
+            | Entity::Bench(_)
             | Entity::Architecture(_) => None,
         };
         match self {

@@ -4,6 +4,7 @@
 
 use minifactory_model::alert::Alert;
 use minifactory_model::architecture::Architecture;
+use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
@@ -28,7 +29,7 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            pub const ALL: [Kind; 20] = [$(Kind::$variant,)+];
+            pub const ALL: [Kind; 21] = [$(Kind::$variant,)+];
 
             pub const fn entity_kind(self) -> EntityKind {
                 match self {
@@ -125,6 +126,7 @@ kinds! {
     Ticket: Ticket,
     Product: Product,
     Research: Research,
+    Bench: Bench,
     Architecture: Architecture,
 }
 

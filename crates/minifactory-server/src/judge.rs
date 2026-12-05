@@ -6,6 +6,7 @@
 
 use minifactory_model::alert::Alert;
 use minifactory_model::architecture::Architecture;
+use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
@@ -107,6 +108,7 @@ macro_rules! by_kind {
             Ticket: Ticket,
             Product: Product,
             Research: Research,
+            Bench: Bench,
             Architecture: Architecture,
         }
     };
@@ -418,6 +420,7 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Ticket(_)
         | Definition::Product(_)
         | Definition::Research(_)
+        | Definition::Bench(_)
         | Definition::Architecture(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
@@ -461,11 +464,7 @@ pub(crate) fn fold_settings(
         match settings.apply(&event) {
             Ok(next) => settings = next,
             Err(SettingsRefusal::FixedGate { .. }) => {}
-            Err(
-                err @ (SettingsRefusal::NotHuman { .. }
-                | SettingsRefusal::OutOfRange { .. }
-                | SettingsRefusal::UnknownResearchPeriod { .. }),
-            ) => {
+            Err(err @ (SettingsRefusal::NotHuman { .. } | SettingsRefusal::OutOfRange { .. })) => {
                 return Err(internal(&err));
             }
         }

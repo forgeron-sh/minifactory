@@ -7,7 +7,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 ## Rules that hold all along
 
 - Every step that reads or changes the work goes through `minifactory`. You never edit the mission, its milestones or its state by hand, and you read them only with `minifactory show` and `minifactory log`. Git stays your tool for the code: `git add`, `git commit`, `git diff`, `git log`.
-- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never merge and you never open a pull request: commit on the branch you are on. The last `minifactory milestone done` pushes the branch itself, and the server then opens the change.
+- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never push, merge or open a pull request: commit on the branch you are on and stop.
 - Stay inside the mission's `touches`. A change that needs a file outside them is a reason to stop.
 - A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report. You never edit a decision.
 - Deliver what the mission asks, at the scope it intends. Every change in your diff maps to a row of your contract, and every row maps to a change and a test. A row with no change is a shortfall. A change with no row is scope creep. If a line looks mistaken, say so in one sentence in the report and still do it as written. Anything you notice outside the mission is written at once as a note (see "Writing a note"), never fixed in code.
@@ -62,7 +62,7 @@ The contract is done when every requirement has a row and every row has a test. 
    ```
 
    Do not copy command output into notes: point to the file.
-6. `minifactory drive save <DRV-ID>`, then `minifactory milestone done <MIL-ID>`. Do the self-review gate and the report below before the last `minifactory milestone done`: the last one requests the review, and your session has no say after it. On the last milestone, the last `minifactory milestone done` pushes the mission branch and, only if the push succeeded, requests the review; the server then opens the change. A failed push writes nothing and prints its cause on one line: fix the cause and run it again. There is no local merge and no pull request for you to open.
+6. `minifactory drive save <DRV-ID>`, then `minifactory milestone done <MIL-ID>`. Do the self-review gate and the report below before the last `minifactory milestone done`: the last one requests the review, and your session has no say after it.
 
 ## Phase 3: verify, once, on the final commit
 

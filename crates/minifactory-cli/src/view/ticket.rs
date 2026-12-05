@@ -59,6 +59,7 @@ impl Kind {
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)
+                | EntityId::Bench(_)
                 | EntityId::Architecture(_),
             )
             | Err(_) => Self::Other,

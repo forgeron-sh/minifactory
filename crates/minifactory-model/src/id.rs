@@ -73,11 +73,12 @@ pub enum EntityKind {
     Ticket,
     Product,
     Research,
+    Bench,
     Architecture,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 20] = [
+    pub const ALL: [EntityKind; 21] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -97,6 +98,7 @@ impl EntityKind {
         EntityKind::Ticket,
         EntityKind::Product,
         EntityKind::Research,
+        EntityKind::Bench,
         EntityKind::Architecture,
     ];
 
@@ -124,6 +126,7 @@ impl EntityKind {
             EntityKind::Ticket => "TKT",
             EntityKind::Product => "PRD",
             EntityKind::Research => "RES",
+            EntityKind::Bench => "BEN",
             EntityKind::Architecture => "ARC",
         }
     }
@@ -149,6 +152,7 @@ impl EntityKind {
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
             EntityKind::Research => "research",
+            EntityKind::Bench => "bench",
             EntityKind::Architecture => "architecture",
         }
     }
@@ -365,6 +369,12 @@ numbered_id!(
     EntityKind::Research
 );
 numbered_id!(
+    /// `BEN-0001`. A bench: a problem taken through research, tries and a workshop to a
+    /// recommendation (DEC-0075).
+    BenchId,
+    EntityKind::Bench
+);
+numbered_id!(
     /// `ARC-0001`. The Architecture of a project (DEC-0070): one per project, so its number
     /// is always 1. Its entries (`CMP`, `CNV`, `TRP`, `LIB`, `TOOL`, `TPA`) are numbered
     /// inside it.
@@ -402,6 +412,7 @@ pub enum EntityId {
     Ticket(TicketId),
     Product(ProductId),
     Research(ResearchId),
+    Bench(BenchId),
     Architecture(ArchitectureId),
 }
 
@@ -441,6 +452,7 @@ impl EntityId {
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
             EntityId::Research(_) => EntityKind::Research,
+            EntityId::Bench(_) => EntityKind::Bench,
             EntityId::Architecture(_) => EntityKind::Architecture,
         }
     }
@@ -468,6 +480,7 @@ impl fmt::Display for EntityId {
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
             EntityId::Research(id) => id.fmt(f),
+            EntityId::Bench(id) => id.fmt(f),
             EntityId::Architecture(id) => id.fmt(f),
         }
     }
@@ -503,6 +516,7 @@ impl FromStr for EntityId {
             }
             EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
             EntityKind::Research => EntityId::Research(ResearchId(number)),
+            EntityKind::Bench => EntityId::Bench(BenchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
             EntityKind::Architecture => EntityId::Architecture(ArchitectureId(number)),
         })
@@ -562,6 +576,7 @@ impl FromStr for WorkItemId {
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)
+                | EntityId::Bench(_)
                 | EntityId::Architecture(_),
             )
             | Err(_) => Err(IdError::new(

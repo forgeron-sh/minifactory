@@ -140,6 +140,15 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         // The Product and the Architecture have no state: their entries carry their own.
         EntityKind::Product | EntityKind::Architecture => &[],
         EntityKind::Research => &["current", "stale"],
+        EntityKind::Bench => &[
+            "asked",
+            "researching",
+            "trying",
+            "workshop",
+            "recommended",
+            "decided",
+            "dropped",
+        ],
     }
 }
 
