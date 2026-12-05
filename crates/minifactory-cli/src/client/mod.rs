@@ -189,6 +189,11 @@ impl Client {
             .collect()
     }
 
+    /// The factory's Settings.
+    pub fn settings(&self) -> Result<SettingsRead, ClientError> {
+        self.get("settings")
+    }
+
     /// The identifiers of `I`'s kind, in order.
     pub fn list<I: NumberedId>(&self) -> Result<Vec<I>, ClientError> {
         let kind = tag(kind_of::<I>())?;
@@ -379,11 +384,6 @@ impl Client {
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
         Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
-    }
-
-    /// The factory's Settings and the number of changes they hold.
-    pub fn settings(&self) -> Result<SettingsRead, ClientError> {
-        self.get("settings")
     }
 
     /// Changes one setting. The server refuses any actor but the human, and a fixed gate

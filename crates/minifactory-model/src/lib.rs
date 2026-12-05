@@ -3,6 +3,7 @@
 //! This crate does no I/O: the same rules must run in the CLI, in a supervision app and
 //! in any future server.
 
+pub mod agent;
 pub mod alert;
 pub mod change;
 pub mod debt;
@@ -34,6 +35,7 @@ pub mod ticket;
 pub mod trap;
 pub mod workflow;
 
+pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,

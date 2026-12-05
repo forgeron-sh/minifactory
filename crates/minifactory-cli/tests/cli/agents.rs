@@ -462,3 +462,78 @@ fn reject_and_propose_write_no_agents_md() {
     step(&repo.path, &["decision", "reject", "DEC-0001"]);
     assert!(!repo.path.join("AGENTS.md").exists());
 }
+
+const NAMES: [&str; 8] = [
+    "author",
+    "coder",
+    "reviewer",
+    "fixer",
+    "inspection",
+    "steward",
+    "product",
+    "bench",
+];
+
+#[test]
+fn list_prints_one_line_per_agent_with_kind_trigger_model_and_last_run() {
+    let repo = Repo::new();
+    let result = repo.run(&["--json", "agents", "list"]);
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    let agents = result.json()["agents"].as_array().unwrap().clone();
+    let names: Vec<&str> = agents
+        .iter()
+        .map(|agent| agent["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, NAMES);
+    for agent in &agents {
+        for key in ["kind", "trigger", "model", "last_run"] {
+            assert!(agent.get(key).is_some(), "{agent} lacks {key}");
+        }
+        assert_eq!(agent["model"], "default");
+        assert!(agent["last_run"].is_null());
+    }
+    assert_eq!(agents[0]["kind"], "mission");
+    assert_eq!(agents[4]["kind"], "factory");
+    let human = repo.run(&["agents", "list"]);
+    assert_eq!(human.code, 0, "{}", human.stderr);
+    assert_eq!(human.stdout.lines().count(), 8, "{}", human.stdout);
+}
+
+#[test]
+fn each_agent_says_what_it_is_for_when_it_runs_what_it_reads_and_writes_and_its_verbs() {
+    let repo = Repo::new();
+    for name in NAMES {
+        let result = repo.run(&["agents", name, "--help"]);
+        assert_eq!(result.code, 0, "{name}: {}", result.stderr);
+        for part in [
+            "kind", "starts", "reads", "writes", "verbs", "run", "history",
+        ] {
+            assert!(
+                result.stdout.contains(part),
+                "{name} lacks {part}:\n{}",
+                result.stdout
+            );
+        }
+        assert!(
+            result.stdout.starts_with(&format!("{name}: ")),
+            "{}",
+            result.stdout
+        );
+    }
+    let coder = repo.run(&["agents", "coder", "--help"]);
+    assert!(
+        coder.stdout.contains("minifactory run <MIS-ID>"),
+        "{}",
+        coder.stdout
+    );
+}
+
+#[test]
+fn an_unknown_agent_is_refused_naming_the_agents() {
+    let repo = Repo::new();
+    for name in ["file", "janitor"] {
+        let result = repo.run(&["agents", name]);
+        assert_ne!(result.code, 0, "{name}");
+        assert!(result.stderr.contains("author"), "{}", result.stderr);
+    }
+}
