@@ -183,8 +183,8 @@ mod tests {
         });
         let tool = TOOLS.iter().find(|tool| tool.name == allocate.tool());
         assert_eq!(tool.map(|tool| tool.writes), Some(true));
-        // One tool per variant: 4 commands and 4 queries.
-        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 4);
+        // One tool per variant: 6 commands and 4 queries.
+        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 6);
         assert_eq!(TOOLS.iter().filter(|tool| !tool.writes).count(), 4);
     }
 
