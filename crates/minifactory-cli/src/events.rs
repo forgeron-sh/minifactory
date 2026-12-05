@@ -182,6 +182,11 @@ impl Places {
         Ok(Self { config, data })
     }
 
+    /// The user's data directory, where the project caches live.
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
+    }
+
     pub(crate) fn warehouse(&self) -> Warehouse {
         Warehouse::new(self.data.join("events"))
     }

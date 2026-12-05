@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
-pub use sync::{Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
+pub use sync::{Changes, Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
 
 use http::Http;
@@ -94,6 +94,72 @@ fn record<S: Stored>(
             "a record that is neither a creation nor an event",
         ))
     }
+}
+
+/// The entity `id` as the sync cache holds it: confirmed state with pending writes on top.
+pub fn cached<S: Stored>(sync: &Sync, id: S::Id) -> Result<Option<Entry<S>>, ClientError> {
+    let found = sync
+        .read(entity_id(id)?)
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    found.as_ref().map(entry_of::<S>).transpose()
+}
+
+/// Every entity of `S`'s kind the sync cache holds, in identifier order.
+pub fn cached_all<S: Stored>(sync: &Sync) -> Result<Vec<Entry<S>>, ClientError> {
+    let all = sync
+        .entities()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    all.iter()
+        .filter(|held| held.versioned.entity.id().kind() == <S::Id as NumberedId>::KIND)
+        .map(entry_of::<S>)
+        .collect()
+}
+
+/// The board of `mission` from the entities of its group that the sync cache holds.
+pub fn cached_board(sync: &Sync, mission: MissionId) -> Result<BoardRead, ClientError> {
+    let Some(found) = cached::<MissionSnapshot>(sync, mission)? else {
+        return Err(ClientError::not_found(format!("{mission} does not exist")));
+    };
+    let mut milestones = Vec::new();
+    for id in &found.snapshot.mission.milestones {
+        if let Some(entry) = cached::<MilestoneSnapshot>(sync, *id)? {
+            milestones.push(entry);
+        }
+    }
+    board_of(mission, found, milestones, cached_all(sync)?)
+}
+
+/// The board of `mission`, with the sequence of every entity it was read from.
+fn board_of(
+    mission: MissionId,
+    found: Entry<MissionSnapshot>,
+    milestones: Vec<Entry<MilestoneSnapshot>>,
+    fixes: Vec<Entry<minifactory_model::FixSnapshot>>,
+) -> Result<BoardRead, ClientError> {
+    let mut heads: BTreeMap<EntityId, Head> = BTreeMap::new();
+    heads.insert(EntityId::Mission(mission), found.head);
+    let mut parts = Vec::new();
+    for entry in milestones {
+        heads.insert(EntityId::Milestone(entry.snapshot.milestone.id), entry.head);
+        parts.push(entry.snapshot);
+    }
+    let mut items = Vec::new();
+    for entry in fixes {
+        if entry.snapshot.item.mission == mission {
+            heads.insert(EntityId::Fix(entry.snapshot.item.id), entry.head);
+            items.push(entry.snapshot);
+        }
+    }
+    let board = Board::from_snapshots(found.snapshot, parts, items)
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    Ok(BoardRead::new(board, heads))
+}
+
+fn entry_of<S: Stored>(held: &Cached) -> Result<Entry<S>, ClientError> {
+    Ok(Entry {
+        head: Head::new(held.versioned.sequence),
+        snapshot: snapshot::<S>(&held.versioned.entity)?,
+    })
 }
 
 impl Client {
@@ -338,27 +404,16 @@ impl Client {
         let Some(found) = self.read::<MissionSnapshot>(mission)? else {
             return Err(ClientError::not_found(format!("{mission} does not exist")));
         };
-        let mut heads: BTreeMap<EntityId, Head> = BTreeMap::new();
-        heads.insert(EntityId::Mission(mission), found.head);
         let mut milestones = Vec::new();
         for id in &found.snapshot.mission.milestones {
             // A listed milestone that does not exist is left out, so the plan check
             // names it.
             if let Some(entry) = self.read::<MilestoneSnapshot>(*id)? {
-                heads.insert(EntityId::Milestone(*id), entry.head);
-                milestones.push(entry.snapshot);
+                milestones.push(entry);
             }
         }
-        let mut fixes = Vec::new();
-        for entry in self.read_all::<minifactory_model::FixSnapshot>()? {
-            if entry.snapshot.item.mission == mission {
-                heads.insert(EntityId::Fix(entry.snapshot.item.id), entry.head);
-                fixes.push(entry.snapshot);
-            }
-        }
-        let board = Board::from_snapshots(found.snapshot, milestones, fixes)
-            .map_err(|err| ClientError::bad(err.to_string()))?;
-        Ok(BoardRead::new(board, heads))
+        let fixes = self.read_all::<minifactory_model::FixSnapshot>()?;
+        board_of(mission, found, milestones, fixes)
     }
 
     /// Writes a group on the board it was decided on, all or none. A change of an entity

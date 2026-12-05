@@ -25,7 +25,7 @@ use crate::output::Output;
 
 use self::model::{Line, read_all};
 use self::projects::Project;
-use self::screen::overview_loop;
+use self::screen::overview_loop_on;
 use crate::session::Watch;
 use crate::view::{Exit, Keys, leave, scoped};
 
@@ -70,12 +70,15 @@ fn screen(projects: &[Project]) -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let exit = overview_loop(
+        // Without a data directory the projects are read on a timer, as before.
+        let places = crate::events::Places::from_env().ok();
+        let exit = overview_loop_on(
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),
             projects,
             &agent,
             &|| watch.pending(),
+            places.as_ref().map(crate::events::Places::data),
         );
         crate::view::end_if_gone(terminal, &exit);
         exit
