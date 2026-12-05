@@ -2,6 +2,7 @@
 id = "DEC-0110"
 title = "`minifactory` alone shows the factory, the server starts each job as soon as a runner is free, `run` only asks the server to queue a job and never executes locally, and the commands of the git-refs era go"
 status = "accepted"
+amended_by = ["DEC-0114"]
 kind = "architecture"
 +++
 

@@ -38,7 +38,7 @@ Cette base reste. Ce qui change, c'est l'ambition : l'usine ne reçoit plus seul
 
 - Une initiative ou une delivery passe en `planned` seulement par une décision acceptée (DEC-0068). La démarrer est une porte humaine.
 - Un pitch ne contient jamais de missions. Parier sur un pitch, c'est accepter la décision qui autorise le pari : elle crée une delivery ou ajoute le pitch à une delivery active.
-- Le steward propose des deliveries en brouillon à partir des tickets qu'il regroupe, jamais d'initiative (DEC-0051, DEC-0063).
+- L'agent triage traite les tickets en `triage` et peut regrouper des tickets acceptés en delivery brouillon, jamais en initiative (DEC-0114, DEC-0063).
 - Ce que DEC-0048 appelait une initiative est une delivery. La portée `initiative` des drives devient `delivery`.
 
 ## Le flow d'une mission
@@ -81,9 +81,9 @@ Une review dont un finder ou un vérificateur a échoué est `incomplete` : rela
 
 Un ticket est du travail à faire, d'un type parmi bug (`DEF`), incident (`ALR`), risque (`RSK`), dette (`DBT`), tâche (`TSK`), demande (`REQ`) et question (`QST`) (DEC-0065).
 
-- Tout ticket écrit par un agent ou un utilisateur commence en `triage`. Le passer en `backlog` ou `won't do` est une porte : toi, ou le steward si la politique du projet le permet.
+- Tout ticket écrit par un agent ou un utilisateur commence en `triage`. Le passer en `backlog` ou `won't do` est une porte : toi, ou l'agent triage si la politique du projet le permet (DEC-0114). Sous la politique `human`, il écrit sa recommandation sur le ticket et tu confirmes.
 - `planned`, `in progress` et `done` ne se règlent jamais à la main : ils suivent la mission qui déclare fermer le ticket, comme un commit qui dit `Fixes #12`.
-- Depuis le backlog, trois chemins : une mission pour un petit travail, une delivery que le steward regroupe pour un travail profond, un pitch pour une demande produit.
+- Depuis le backlog, trois chemins : une mission pour un petit travail, une delivery que l'agent triage ou toi regroupe pour un travail profond, un pitch pour une demande produit.
 
 Une question est un ticket (DEC-0066). Elle va d'abord à l'agent qui peut répondre depuis le dossier (l'auteur pour une mission, le rôle produit pour un pitch), puis à toi seulement s'il ne peut pas. Une question non bloquante dit ce que l'agent suppose ; passé un délai, elle devient `assumed` et le travail continue. La fermer dit où va la réponse : locale à la mission, une décision, un terme ou une feature du Product, une convention ou un piège de l'Architecture, ou un ticket. Ainsi la session suivante ne repose pas la question.
 
@@ -160,7 +160,7 @@ Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décis
 
 ## Réglages et portes humaines
 
-Les **réglages** de l'usine sont partagés par tout le projet, gardés dans le store, et changés par l'humain seulement (DEC-0074) : le modèle et l'effort de chaque rôle, le flow (rondes, méthode de fusion, workflow qui fait porte, sessions en parallèle, fréquence du steward et de l'optimizer, budget), et une politique par porte : `human`, `veto <délai>` ou `auto`. `agent.toml` garde seulement comment lancer un agent sur cette machine.
+Les **réglages** de l'usine sont partagés par tout le projet, gardés dans le store, et changés par l'humain seulement (DEC-0074) : le modèle et l'effort de chaque rôle, le flow (rondes, méthode de fusion, workflow qui fait porte, sessions en parallèle, fréquence de l'optimizer, déclenchement et taille de lot de l'agent triage, budget), et une politique par porte : `human`, `veto <délai>` ou `auto`. `agent.toml` garde seulement comment lancer un agent sur cette machine.
 
 Une politique ne change jamais qui est l'acteur d'une porte, seulement s'il doit agir. Trois portes restent `human` quels que soient les réglages : accepter une décision (donc un pari ou un plan), couper une release, accepter un risque.
 
@@ -171,9 +171,9 @@ Une porte est passée par l'humain, qu'il tape la commande ou qu'il la fasse lan
 `minifactory agents list` liste chaque agent, et chacun a les mêmes verbes : `run`, `instructions`, `status`, `history` (DEC-0092).
 
 - Agents de mission : `author`, `coder`, `reviewer`, `fixer`.
-- Agents d'usine : `inspection`, `steward`, `product`, `bench`. L'optimizer est un rôle lancé toutes les N missions (DEC-0073).
+- Agents d'usine : `inspection`, `triage`, `product`, `bench`. L'optimizer est un rôle lancé toutes les N missions (DEC-0073).
 
-Chaque rôle suit un skill versionné dans un jeu d'instructions (DEC-0011). Aucun agent ne décide : le steward, l'optimizer et l'inspection proposent, et leurs propositions finissent à une porte humaine.
+Chaque rôle suit un skill versionné dans un jeu d'instructions (DEC-0011). Aucun agent ne décide : l'agent triage, l'optimizer et l'inspection proposent, et leurs propositions finissent à une porte humaine.
 
 ## La vue
 
