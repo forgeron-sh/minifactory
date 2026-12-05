@@ -102,6 +102,7 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::StrategicInitiative
         | EntityKind::Product
         | EntityKind::Research
+        | EntityKind::Architecture
         | EntityKind::Ticket => true,
         EntityKind::Debt
         | EntityKind::Defect
