@@ -8,7 +8,10 @@ use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
-use crate::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
+use crate::{
+    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId, RiskId,
+    StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, TrapId,
+};
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
     FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
@@ -33,7 +36,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 
 /// A snapshot of the model that is stored as an entity of its own.
 ///
-/// Only the model's fourteen types implement it. A writer trusts `written_alone`, `create`
+/// Only the model's sixteen types implement it. A writer trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
@@ -135,6 +138,8 @@ mod sealed {
     impl Sealed for crate::trap::Trap {}
     impl Sealed for crate::alert::Alert {}
     impl Sealed for crate::Initiative {}
+    impl Sealed for crate::Delivery {}
+    impl Sealed for crate::StrategicInitiative {}
 }
 
 impl Stored for MissionSnapshot {
@@ -343,6 +348,110 @@ impl Stored for Initiative {
                 | InitiativeEvent::Abandoned { .. },
             ) => None,
         }
+    }
+}
+
+impl Stored for Delivery {
+    type Id = DeliveryId;
+    type Definition = Delivery;
+
+    fn id(&self) -> DeliveryId {
+        self.id
+    }
+
+    fn definition_id(definition: &Delivery) -> DeliveryId {
+        definition.id
+    }
+
+    fn numbered(definition: Delivery, id: DeliveryId) -> Delivery {
+        Delivery { id, ..definition }
+    }
+
+    /// A delivery is created draft with no plan whatever its definition says: only an
+    /// event, which a human alone sends, moves it.
+    fn create(definition: Delivery) -> Self {
+        Delivery {
+            status: DeliveryStatus::Draft,
+            plan: None,
+            ..definition
+        }
+    }
+
+    /// A delivery belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// Every move of a delivery is the human's (DEC-0010); creating a draft is open to
+    /// every role, the steward included.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) => false,
+            Record::Event(
+                DeliveryEvent::Planned { .. }
+                | DeliveryEvent::Activated { .. }
+                | DeliveryEvent::ReviewRequested { .. }
+                | DeliveryEvent::Done { .. }
+                | DeliveryEvent::Abandoned { .. },
+            ) => true,
+        };
+        (gate && !actor.is_human()).then_some(
+            "a delivery is moved on by the human alone, once the draft exists (DEC-0010)",
+        )
+    }
+}
+
+impl Stored for StrategicInitiative {
+    type Id = StrategicInitiativeId;
+    type Definition = StrategicInitiative;
+
+    fn id(&self) -> StrategicInitiativeId {
+        self.id
+    }
+
+    fn definition_id(definition: &StrategicInitiative) -> StrategicInitiativeId {
+        definition.id
+    }
+
+    fn numbered(definition: StrategicInitiative, id: StrategicInitiativeId) -> StrategicInitiative {
+        StrategicInitiative { id, ..definition }
+    }
+
+    /// Created draft, with no reading and no plan, whatever its definition says.
+    fn create(definition: StrategicInitiative) -> Self {
+        StrategicInitiative {
+            status: StrategicStatus::Draft,
+            history: Vec::new(),
+            plan: None,
+            ..definition
+        }
+    }
+
+    /// A strategic initiative belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// Every move is the human's (DEC-0010); only a reading of the measure is open to an
+    /// agent.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
+            Record::Event(
+                StrategicEvent::Planned { .. }
+                | StrategicEvent::Activated { .. }
+                | StrategicEvent::ReviewRequested { .. }
+                | StrategicEvent::Achieved { .. }
+                | StrategicEvent::Dropped { .. },
+            ) => true,
+        };
+        (gate && !actor.is_human()).then_some(
+            "a strategic initiative is moved on by the human alone, once the draft exists (DEC-0010)",
+        )
     }
 }
 

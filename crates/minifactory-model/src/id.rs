@@ -68,10 +68,12 @@ pub enum EntityKind {
     Trap,
     Alert,
     Initiative,
+    Delivery,
+    StrategicInitiative,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 14] = [
+    pub const ALL: [EntityKind; 16] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -86,6 +88,8 @@ impl EntityKind {
         EntityKind::Trap,
         EntityKind::Alert,
         EntityKind::Initiative,
+        EntityKind::Delivery,
+        EntityKind::StrategicInitiative,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -104,6 +108,9 @@ impl EntityKind {
             EntityKind::Trap => "TRP",
             EntityKind::Alert => "ALR",
             EntityKind::Initiative => "INI",
+            EntityKind::Delivery => "DLV",
+            // Provisional: INI is still the old delivery until the CLI stops using it.
+            EntityKind::StrategicInitiative => "SIN",
         }
     }
 
@@ -123,6 +130,8 @@ impl EntityKind {
             EntityKind::Trap => "trap",
             EntityKind::Alert => "alert",
             EntityKind::Initiative => "initiative",
+            EntityKind::Delivery => "delivery",
+            EntityKind::StrategicInitiative => "strategic initiative",
         }
     }
 }
@@ -315,6 +324,18 @@ numbered_id!(
     InitiativeId,
     EntityKind::Initiative
 );
+numbered_id!(
+    /// `DLV-0001`. A delivery groups missions toward a result (DEC-0063); a mission names
+    /// it, and it holds no list of missions.
+    DeliveryId,
+    EntityKind::Delivery
+);
+numbered_id!(
+    /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
+    /// Becomes `INI` once the old initiative is gone.
+    StrategicInitiativeId,
+    EntityKind::StrategicInitiative
+);
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
 /// entity is one string in a snapshot.
@@ -335,6 +356,8 @@ pub enum EntityId {
     Trap(TrapId),
     Alert(AlertId),
     Initiative(InitiativeId),
+    Delivery(DeliveryId),
+    StrategicInitiative(StrategicInitiativeId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -368,6 +391,8 @@ impl EntityId {
             EntityId::Trap(_) => EntityKind::Trap,
             EntityId::Alert(_) => EntityKind::Alert,
             EntityId::Initiative(_) => EntityKind::Initiative,
+            EntityId::Delivery(_) => EntityKind::Delivery,
+            EntityId::StrategicInitiative(_) => EntityKind::StrategicInitiative,
         }
     }
 }
@@ -389,6 +414,8 @@ impl fmt::Display for EntityId {
             EntityId::Trap(id) => id.fmt(f),
             EntityId::Alert(id) => id.fmt(f),
             EntityId::Initiative(id) => id.fmt(f),
+            EntityId::Delivery(id) => id.fmt(f),
+            EntityId::StrategicInitiative(id) => id.fmt(f),
         }
     }
 }
@@ -417,6 +444,10 @@ impl FromStr for EntityId {
             EntityKind::Trap => EntityId::Trap(TrapId(number)),
             EntityKind::Alert => EntityId::Alert(AlertId(number)),
             EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
+            EntityKind::Delivery => EntityId::Delivery(DeliveryId(number)),
+            EntityKind::StrategicInitiative => {
+                EntityId::StrategicInitiative(StrategicInitiativeId(number))
+            }
         })
     }
 }
@@ -468,7 +499,9 @@ impl FromStr for WorkItemId {
                 | EntityId::Note(_)
                 | EntityId::Trap(_)
                 | EntityId::Alert(_)
-                | EntityId::Initiative(_),
+                | EntityId::Initiative(_)
+                | EntityId::Delivery(_)
+                | EntityId::StrategicInitiative(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",
