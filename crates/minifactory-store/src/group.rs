@@ -195,6 +195,7 @@ fn advanced(group: &Group) -> Option<MissionId> {
             | MissionEvent::Started { .. }
             // The server's own steps: they move no item either.
             | MissionEvent::ChangeOpened { .. }
+            | MissionEvent::ChecksRecorded { .. }
             | MissionEvent::ChecksPassed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }

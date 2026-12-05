@@ -31,8 +31,9 @@ pub mod trap;
 pub mod workflow;
 
 pub use change::{
-    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeText, Checks, ChecksOutcome,
-    FailedJob, Head, Mergeability, Rounds, change_text, mission_branch,
+    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
+    CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
+    mission_branch,
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{

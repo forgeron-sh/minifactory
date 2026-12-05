@@ -22,6 +22,7 @@ use minifactory_protocol::{
 };
 use serde::de::DeserializeOwned;
 
+use crate::checks_flow;
 use crate::config::{Config, ConfigError};
 use crate::project::Project;
 use crate::server::Server;
@@ -77,6 +78,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/events", post(events))
+        .route("/p/{slug}/github", post(github_webhook))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/sync", get(sync))
         .route(
@@ -382,6 +384,50 @@ async fn history(
     let id: EntityId = parsed("identifier", &id)?;
     let (project, _) = reach(&server, &headers, slug).await?;
     Ok(Json(project.history(id).await?).into_response())
+}
+
+/// The code host's webhook (DEC-0104): no bearer token, the delivery is signed instead.
+/// Nothing is read or changed before the signature holds.
+async fn github_webhook(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<StatusCode, Refused> {
+    let (Some(secret), Some(backend)) = (server.checks().secret.clone(), server.code().cloned())
+    else {
+        return Err(Refusal::not_found("no webhook is set up on this server").into());
+    };
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    if !checks_flow::signed(
+        &secret,
+        &bytes,
+        text("x-hub-signature-256").unwrap_or_default(),
+    ) {
+        return Err(Refusal::unauthorized("the webhook's signature does not hold").into());
+    }
+    let Some(notice) = checks_flow::notice(text("x-github-event").unwrap_or_default(), &bytes)
+    else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let (project, repository) = {
+        let server = Arc::clone(&server);
+        let slug = slug.clone();
+        blocking(move || Ok((server.project(&slug)?, server.repository(&slug)?))).await?
+    };
+    let Some(repository) = repository else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let gate = server
+        .checks()
+        .gates
+        .get(&slug)
+        .cloned()
+        .unwrap_or_default();
+    checks_flow::refresh_waiting(&project, &backend, &repository, &gate, Some(&notice))
+        .await
+        .map_err(|err| Refusal::internal(err.to_string()))?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 async fn sync_id(

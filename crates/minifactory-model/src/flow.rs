@@ -12,7 +12,7 @@ use std::slice;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::change::ChangeId;
+use crate::change::{ChangeId, CheckRun};
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
@@ -221,6 +221,9 @@ pub enum MissionEvent {
         mission: MissionId,
         change: ChangeId,
     },
+    /// A run of the host's checks, at the change's head, as the server saw it. The mission
+    /// stays in `checks`: only the runs' sum moves it.
+    ChecksRecorded { mission: MissionId, run: CheckRun },
     /// The host's checks passed at the change's head: the reviewer may start.
     ChecksPassed { mission: MissionId },
     /// The review is valid and the mission goes through a human before it merges.
@@ -273,6 +276,7 @@ pub enum MissionStep {
     Started,
     ReviewRequested,
     ChangeOpened,
+    ChecksRecorded,
     ChecksPassed,
     HumanRequested,
     HumanApproved,
@@ -291,6 +295,7 @@ impl MissionStep {
             MissionStep::Started => "start",
             MissionStep::ReviewRequested => "review request",
             MissionStep::ChangeOpened => "change opening",
+            MissionStep::ChecksRecorded => "checks recording",
             MissionStep::ChecksPassed => "checks passing",
             MissionStep::HumanRequested => "human request",
             MissionStep::HumanApproved => "human approval",
@@ -317,6 +322,7 @@ impl MissionEvent {
             | MissionEvent::Started { mission }
             | MissionEvent::ReviewRequested { mission }
             | MissionEvent::ChangeOpened { mission, .. }
+            | MissionEvent::ChecksRecorded { mission, .. }
             | MissionEvent::ChecksPassed { mission }
             | MissionEvent::HumanRequested { mission }
             | MissionEvent::HumanApproved { mission }
@@ -335,6 +341,7 @@ impl MissionEvent {
             MissionEvent::Started { .. } => MissionStep::Started,
             MissionEvent::ReviewRequested { .. } => MissionStep::ReviewRequested,
             MissionEvent::ChangeOpened { .. } => MissionStep::ChangeOpened,
+            MissionEvent::ChecksRecorded { .. } => MissionStep::ChecksRecorded,
             MissionEvent::ChecksPassed { .. } => MissionStep::ChecksPassed,
             MissionEvent::HumanRequested { .. } => MissionStep::HumanRequested,
             MissionEvent::HumanApproved { .. } => MissionStep::HumanApproved,
@@ -432,6 +439,9 @@ impl Snapshot for MissionSnapshot {
                 (MissionState::Review, self.round, None)
             }
             (MissionState::Review, MissionEvent::ChangeOpened { .. }) => {
+                (MissionState::Checks, self.round, None)
+            }
+            (MissionState::Checks, MissionEvent::ChecksRecorded { .. }) => {
                 (MissionState::Checks, self.round, None)
             }
             (MissionState::Checks, MissionEvent::ChecksPassed { .. }) => {
@@ -635,6 +645,18 @@ impl Snapshot for MissionSnapshot {
                 | MissionState::Abandoned
                 | MissionState::Held,
                 MissionEvent::ChecksPassed { .. } | MissionEvent::HumanApproved { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::ChecksRecorded { .. },
             ) => {
                 return Err(refused());
             }
@@ -1334,6 +1356,7 @@ impl Board {
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
             | MissionEvent::ChangeOpened { .. }
+            | MissionEvent::ChecksRecorded { .. }
             | MissionEvent::ChecksPassed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }
