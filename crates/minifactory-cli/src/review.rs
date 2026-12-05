@@ -17,6 +17,12 @@ use crate::rules;
 use crate::shown;
 use crate::write::{retried, writer};
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the stages that call it are MIS-0200")
+)]
+pub mod pack;
+
 pub fn valid(input: &str) -> Result<Output> {
     let actor = owned_by(Role::Reviewer, "review valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
@@ -104,7 +110,8 @@ fn is_open(store: &Store, link: EntityId) -> Result<bool, Failure> {
         | EntityId::StrategicInitiative(_)
         | EntityId::Ticket(_)
         | EntityId::Product(_)
-        | EntityId::Research(_) => Ok(false),
+        | EntityId::Research(_)
+        | EntityId::Architecture(_) => Ok(false),
     }
 }
 

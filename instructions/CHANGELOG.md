@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.1.0 (2026-12-05)
+
+A removed test is accepted by `minifactory check mission` when the report lists it under "Tests removed" with a reason, and the report format names that section.
+
+Added:
+- `implement-mission`: the "Tests removed" item in `references/report-format.md`, before Dependencies: one line per removed test, naming it and giving the reason. `minifactory check mission` reads the section by its heading.
+
+Expected effect: fewer branches that dodge the check by their name.
+
+Measure: missions whose report holds a "Tests removed" section against missions where `check mission` failed on a removed test.
+
+## 4.0.0 (2026-12-05)
+
+The reviewer starts only when the host's checks passed at the head, and runs nothing (DEC-0064, DEC-0085). What counts as evidence for a block changes, so the version is major.
+
+Removed:
+- `reviewer`: running `minifactory checks` at the start of a review, of a fix round and of a merge round, and the failing test the reviewer ran itself as evidence.
+
+Added:
+- `reviewer`: a rule that it is started only on a mission in `in review` and runs no build or test.
+
+Expected effect: a review spends no session on what the host's checks already decided.
+
+Measure: reviewer sessions per mission and their cost, compared with 3.1.0.
+
 ## 3.1.1 (2026-12-05)
 
 The binary's instructions no longer name `minifactory merge` and `minifactory orchestrate`, which DEC-0110 retires with the local run machinery.

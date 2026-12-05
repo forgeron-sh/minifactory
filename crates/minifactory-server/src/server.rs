@@ -21,6 +21,7 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
 use crate::writer::Caller;
@@ -28,6 +29,10 @@ use crate::writer::Caller;
 const DATABASE: &str = "server.sqlite";
 pub const CONFIG: &str = "server.toml";
 const PROJECTS: &str = "projects";
+
+/// How often a project's closed days are compacted: compaction does nothing while no day
+/// has closed, so an hourly tick costs a directory listing.
+const COMPACT_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// What `init` writes as `server.toml`.
 const DEFAULT_CONFIG: &str = r#"# Where `minifactory-server serve` listens. Plain HTTP is served only on a loopback
@@ -455,6 +460,9 @@ impl Server {
             Project::open(slug, &self.project_dir(slug))
                 .map_err(|err| Refusal::internal(err.to_string()))?,
         );
+        if tokio::runtime::Handle::try_current().is_ok() {
+            crate::warehouse::compact_every(Arc::clone(&project), COMPACT_EVERY);
+        }
         // Without a runtime there is nothing to run the flow on: a command line that
         // only reads the project does not need it.
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -474,6 +482,13 @@ impl Server {
                     every,
                 );
             }
+            merge_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+                self.checks.gates.get(slug).cloned().unwrap_or_default(),
+                self.checks.poll,
+            );
             change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));

@@ -7,7 +7,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 ## Rules that hold all along
 
 - Every step that reads or changes the work goes through `minifactory`. You never edit the mission, its milestones or its state by hand, and you read them only with `minifactory show` and `minifactory log`. Git stays your tool for the code: `git add`, `git commit`, `git diff`, `git log`.
-- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never push, merge or open a pull request: commit on the branch you are on and stop.
+- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never merge and you never open a pull request: commit on the branch you are on. The last `minifactory milestone done` pushes the branch itself, and the server then opens the change.
 - Stay inside the mission's `touches`. A change that needs a file outside them is a reason to stop.
 - A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report. You never edit a decision.
 - Deliver what the mission asks, at the scope it intends. Every change in your diff maps to a row of your contract, and every row maps to a change and a test. A row with no change is a shortfall. A change with no row is scope creep. If a line looks mistaken, say so in one sentence in the report and still do it as written. Anything you notice outside the mission is written at once as a note (see "Writing a note"), never fixed in code.
@@ -62,7 +62,7 @@ The contract is done when every requirement has a row and every row has a test. 
    ```
 
    Do not copy command output into notes: point to the file.
-6. `minifactory drive save <DRV-ID>`, then `minifactory milestone done <MIL-ID>`. Do the self-review gate and the report below before the last `minifactory milestone done`: the last one requests the review, and your session has no say after it.
+6. `minifactory drive save <DRV-ID>`, then `minifactory milestone done <MIL-ID>`. Do the self-review gate and the report below before the last `minifactory milestone done`: the last one requests the review, and your session has no say after it. On the last milestone, the last `minifactory milestone done` pushes the mission branch and, only if the push succeeded, requests the review; the server then opens the change. A failed push writes nothing and prints its cause on one line: fix the cause and run it again. There is no local merge and no pull request for you to open.
 
 ## Phase 3: verify, once, on the final commit
 
@@ -77,7 +77,7 @@ Replay what the reviewer will do, on artifacts, not on impressions. Each item pa
 3. Every file in the diff (`git diff --stat <base>...HEAD`; the base is the branch checked out in the project's main working tree, the first line of `git worktree list`, and your branch is `minifactory/<MIS-ID>`) is inside the mission's `touches`.
 4. Each milestone has its tests commit before its code commit, and each tests commit builds alone.
 5. Every existing test you changed: setup only, or an assertion? No assertion weakened.
-6. The rules of the project hold in the diff, and no dependency was added without a stated reason.
+6. The rules of the project hold in the diff, and no dependency was added without a stated reason. A test removed on purpose, because the mission retires its behaviour, is listed in a section "Tests removed" of the report, one line per test: its name, then why it goes. A removed test no line names fails `minifactory check mission`.
 7. Every claim in the report was measured. The report has evidence for every contract row.
 
 Do not ask another agent to review your work: the reviewer is the independent check.

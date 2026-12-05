@@ -15,13 +15,14 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::Paragraph;
 
-use super::model::{Line, open, read_all};
+use super::model::{Line, open, open_live, read_all, read_with};
 use super::projects::Project;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::Raised;
 use crate::time::utc;
 use crate::view::act::Act;
+use crate::view::live::{LIVE_SLICE, changes_of, shows};
 use crate::view::model::{Snapshot, read};
 use crate::view::project;
 use crate::view::{Context, Exit, Input, Next, REFRESH, World, event_loop, interrupts};
@@ -194,7 +195,7 @@ fn row_line(line: &Line, selected: bool, width: usize, colour: bool) -> TextLine
 
 /// What the opened project's screen reads and writes: its store, and no act.
 struct Opened<'a> {
-    store: Store,
+    store: &'a Store,
     /// Where `agent.toml` is, as `run` reads it: the Project page judges the launches by it.
     agent: Result<PathBuf, String>,
     raised: &'a dyn Fn() -> Raised,
@@ -202,13 +203,14 @@ struct Opened<'a> {
 
 impl World for Opened<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        let mut snapshot = read(&self.store, now)?;
+        crate::view::live::widen(self.store);
+        let mut snapshot = read(self.store, now)?;
         let agent = self
             .agent
             .as_ref()
             .map(PathBuf::as_path)
             .map_err(|why| why.as_str());
-        snapshot.project = Some(project::read(&self.store, agent));
+        snapshot.project = Some(project::read(self.store, agent));
         Ok(snapshot)
     }
 
@@ -219,6 +221,26 @@ impl World for Opened<'_> {
 
     fn raised(&self) -> Raised {
         (self.raised)()
+    }
+
+    fn live(&self) -> bool {
+        self.store.is_live()
+    }
+
+    fn changes(&mut self) -> minifactory_cli::client::Changes {
+        crate::view::live::changes_of(self.store)
+    }
+
+    fn pending(&self) -> std::collections::BTreeSet<String> {
+        crate::view::live::pending_of(self.store)
+    }
+
+    fn link(&self) -> crate::view::live::Link {
+        crate::view::live::link_of(self.store)
+    }
+
+    fn refused(&mut self) -> Vec<String> {
+        crate::view::live::refused_of(self.store)
     }
 
     /// A project of `view --all` has no selector, and `q` goes back (DEC-0060).
@@ -235,10 +257,20 @@ fn open_project<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
     project: &Project,
+    followed: Option<&Result<Store, Failure>>,
     agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
-    let store = open(project)?;
+    // The store the overview already follows, or one opened for this view alone.
+    let own;
+    let store = match followed {
+        Some(Ok(store)) => store,
+        Some(Err(failure)) => return Err(failure.clone().into()),
+        None => {
+            own = open(project)?;
+            &own
+        }
+    };
     let agent = agent.clone();
     event_loop(
         terminal,
@@ -252,8 +284,11 @@ fn open_project<B: Backend>(
     )
 }
 
-/// Draws the overview and acts on its keys until the human quits or a signal comes. Every
-/// project is read again every [`REFRESH`] and on `r`.
+/// Draws the overview and acts on its keys until the human quits or a signal comes. On a
+/// server project the lines are read from each project's cache and read again when a delta
+/// changes what they count; without a data directory every project is read again every
+/// [`REFRESH`] and on `r`.
+#[cfg(test)]
 pub fn overview_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
@@ -261,8 +296,30 @@ pub fn overview_loop<B: Backend>(
     agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
+    overview_loop_on(terminal, input, projects, agent, raised, None)
+}
+
+/// [`overview_loop`], following the projects through caches under `data` when there is one.
+pub fn overview_loop_on<B: Backend>(
+    terminal: &mut Terminal<B>,
+    input: &mut impl Input,
+    projects: &[Project],
+    agent: &Result<PathBuf, String>,
+    raised: &dyn Fn() -> Raised,
+    data: Option<&std::path::Path>,
+) -> Result<Exit> {
+    let followed = data.map(|data| open_live(projects, data));
+    for store in followed.iter().flatten().flatten() {
+        // What was applied before the first reading is in it.
+        changes_of(store);
+    }
+    let lines_at = |now: Timestamp| match &followed {
+        Some(stores) => read_with(projects, stores, now),
+        None => read_all(projects, now),
+    };
+    let live = followed.is_some();
     let now = crate::write::now();
-    let mut screen = Screen::new(read_all(projects, now), now);
+    let mut screen = Screen::new(lines_at(now), now);
     let mut last = Instant::now();
     loop {
         if let Some(code) = raised().exit_code() {
@@ -271,21 +328,32 @@ pub fn overview_loop<B: Backend>(
         terminal
             .draw(|frame| screen.draw(frame))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
+        let wait = if live {
+            LIVE_SLICE
+        } else {
+            REFRESH.saturating_sub(last.elapsed())
+        };
+        let next = input.next(wait)?;
         if let Some(code) = raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
         if matches!(next, Next::Hangup) {
             return Ok(Exit::Hangup);
         }
-        let mut reread = matches!(next, Next::Timeout);
+        let mut reread = matches!(next, Next::Timeout) && !live;
+        if let Some(stores) = &followed {
+            for store in stores.iter().flatten() {
+                reread |= shows(&changes_of(store));
+            }
+        }
         if let Next::Key(key) = next {
             match screen.press(key) {
                 Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
                 Flow::Open(index) => {
                     if let Some(project) = projects.get(index) {
-                        match open_project(terminal, input, project, agent, raised) {
+                        let store = followed.as_ref().and_then(|stores| stores.get(index));
+                        match open_project(terminal, input, project, store, agent, raised) {
                             Ok(Exit::Quit) => {}
                             Ok(Exit::Interrupt) => screen.confirming = true,
                             Ok(Exit::Signal(code)) => return Ok(Exit::Signal(code)),
@@ -300,9 +368,9 @@ pub fn overview_loop<B: Backend>(
                 Flow::Continue => {}
             }
         }
-        if reread || last.elapsed() >= REFRESH {
+        if reread || (!live && last.elapsed() >= REFRESH) {
             let now = crate::write::now();
-            screen.refresh(read_all(projects, now), now);
+            screen.refresh(lines_at(now), now);
             last = Instant::now();
         }
     }

@@ -558,3 +558,47 @@ fn no_token_kind_writes_as_the_policy_or_assumes_by_hand_over_http() {
         }
     }
 }
+
+#[test]
+fn a_query_runs_on_the_server_and_a_query_that_writes_is_refused() {
+    use minifactory_protocol::{EventsBatch, EventsQuery, EventsTable};
+
+    let running = running();
+    let token = running.project("demo", TokenKind::Runner);
+    let other = running.project("other", TokenKind::Runner);
+    let mut event: minifactory_model::event::Envelope<serde_json::Value> =
+        minifactory_model::event::Envelope::new(
+            minifactory_model::event::Ulid::from_parts(1_796_464_800_000, 1),
+            "test://a",
+            "test.event.v1",
+            "2026-12-05T10:00:00Z",
+        );
+    event.data = Some(serde_json::json!({"n": 1}));
+    let batch = EventsBatch {
+        events: vec![event],
+    };
+    running
+        .post("/p/demo/events", &token, &batch)
+        .ok::<minifactory_protocol::EventsAck>();
+    let table: EventsTable = running
+        .post(
+            "/p/demo/events/query",
+            &token,
+            &EventsQuery {
+                sql: "select count(*) as n from events".to_owned(),
+            },
+        )
+        .ok();
+    assert_eq!(table.columns, ["n"]);
+    assert_eq!(table.rows, [[serde_json::json!(1)]]);
+    let write = EventsQuery {
+        sql: "insert into events select * from events".to_owned(),
+    };
+    let refusal = running
+        .post("/p/demo/events/query", &token, &write)
+        .refused(400);
+    assert!(matches!(&refusal, Refusal::BadRequest { message } if !message.contains('\n')));
+    running
+        .post("/p/demo/events/query", &other, &write)
+        .refused(403);
+}

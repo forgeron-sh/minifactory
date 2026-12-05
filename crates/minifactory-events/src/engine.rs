@@ -6,9 +6,10 @@
 //! input and reads its JSON output: no state is shared between calls, and no database
 //! file is ever written, so any number of processes may read the warehouse at once.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -29,6 +30,8 @@ pub const INSTALL: &str =
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     prelude: String,
+    /// How long one call may run before the process is killed.
+    limit: Option<Duration>,
 }
 
 /// The binary on `PATH`.
@@ -51,7 +54,17 @@ fn empty_init() -> Result<PathBuf, EventsError> {
 
 impl Engine {
     pub fn with_prelude(prelude: String) -> Self {
-        Self { prelude }
+        Self {
+            prelude,
+            limit: None,
+        }
+    }
+
+    /// Stops any call that runs longer than `limit`, so one query cannot hold the server.
+    #[must_use]
+    pub fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
+        self
     }
 
     /// Runs `sql` after the prelude and returns each result the binary printed, one JSON
@@ -77,18 +90,35 @@ impl Engine {
                 .write_all(script.as_bytes())
                 .map_err(EventsError::io("write to", &binary))?;
         }
-        let output = child
-            .wait_with_output()
-            .map_err(EventsError::io("run", &binary))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
+        let started = Instant::now();
+        let status = loop {
+            match child.try_wait().map_err(EventsError::io("run", &binary))? {
+                Some(status) => break status,
+                None => {
+                    if let Some(limit) = self.limit
+                        && started.elapsed() >= limit
+                    {
+                        child.kill().map_err(EventsError::io("stop", &binary))?;
+                        child.wait().map_err(EventsError::io("stop", &binary))?;
+                        return Err(EventsError::Timeout(limit));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        };
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        if !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr);
             let first = stderr
                 .lines()
                 .find(|line| !line.trim().is_empty())
                 .unwrap_or("duckdb failed with no message");
             return Err(EventsError::Query(first.trim().to_owned()));
         }
-        serde_json::Deserializer::from_slice(&output.stdout)
+        serde_json::Deserializer::from_slice(&stdout)
             .into_iter::<Value>()
             .collect::<Result<Vec<_>, _>>()
             .map_err(EventsError::from)
@@ -135,6 +165,20 @@ impl Engine {
             .and_then(Value::as_u64)
             .unwrap_or(0))
     }
+}
+
+/// Reads a pipe on its own thread, so a full pipe never blocks the process that fills it.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            // A pipe that breaks leaves what was read; the exit status tells the rest.
+            if pipe.read_to_end(&mut bytes).is_err() {
+                bytes.clear();
+            }
+        }
+        bytes
+    })
 }
 
 fn rows_of(result: Option<Value>) -> Vec<Value> {

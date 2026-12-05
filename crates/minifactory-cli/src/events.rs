@@ -1,16 +1,16 @@
-//! `minifactory events`: the local warehouse of events (DEC-0090).
+//! `minifactory events`: the events of a project (DEC-0090, DEC-0106).
 //!
-//! The warehouse is under the user's data directory and its sources, views and alert
-//! rules under the user's configuration directory (DEC-0013): none of it is in the
-//! repository or the store.
+//! The warehouse is the server's: `events query` asks it. Views are under the user's
+//! configuration directory (DEC-0013) and the machine's spool under its data directory.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use minifactory_events::query::{Table, is_view_name, view_sql};
+use minifactory_events::query::{is_view_name, view_sql};
 use minifactory_events::{EventsError, Warehouse};
+use minifactory_protocol::EventsTable;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
@@ -70,14 +70,16 @@ pub fn query(target: &str) -> Result<Output> {
     } else {
         target.to_owned()
     };
-    let table = places
-        .warehouse()
-        .query(&sql)
-        .map_err(|err| fail("cannot answer the query", &err))?;
+    let store = crate::init::open()?;
+    let table = store
+        .client()
+        .map_err(|err| Failure::store("cannot reach the project server", &err))?
+        .events_query(&sql)
+        .map_err(|err| Failure::new("cannot answer the query", err, None))?;
     Ok(table_output(&table))
 }
 
-fn table_output(table: &Table) -> Output {
+fn table_output(table: &EventsTable) -> Output {
     let cell = |value: &Value| match value {
         Value::Null => String::new(),
         Value::String(text) => text.clone(),
@@ -178,6 +180,11 @@ impl Places {
             )
         })?;
         Ok(Self { config, data })
+    }
+
+    /// The user's data directory, where the project caches live.
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
     }
 
     pub(crate) fn warehouse(&self) -> Warehouse {

@@ -21,6 +21,7 @@ touches = [
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/view/factory.rs",
 ]
 drives = []
 +++

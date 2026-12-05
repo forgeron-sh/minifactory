@@ -108,7 +108,7 @@ impl Warehouse {
     }
 
     /// Every compacted file, every day.
-    pub(crate) fn parquet_files(&self) -> Result<Vec<PathBuf>, EventsError> {
+    pub fn parquet_files(&self) -> Result<Vec<PathBuf>, EventsError> {
         let mut files = Vec::new();
         for day in Self::days_in(&self.compacted())? {
             files.extend(Self::files_in(&self.compacted_day(&day), ".parquet")?);

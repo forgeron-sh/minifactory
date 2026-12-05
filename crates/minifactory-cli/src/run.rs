@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{
-    HumanForm, MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionState, Role,
-    Session, SessionId,
+    HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
 };
 use minifactory_store::StoreError;
 use minifactory_store::layout::LOCAL_DIR;
@@ -348,63 +347,7 @@ impl AgentConfig {
     }
 }
 
-/// Who has the next step on a mission, read from its board.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Turn {
-    /// A session of this agent role has the next step.
-    Agent(Role),
-    /// The coder's milestones are under way.
-    Milestones,
-    /// A human decides.
-    Human,
-    /// A human holds it and releases it (DEC-0025).
-    Held,
-    /// Nothing is left to do.
-    Closed,
-}
-
-/// Whose turn it is on `mission`. The round tells a fix round from the milestones: a
-/// mission back to running after a verdict has a round, so its last verdict was not valid.
-pub fn turn(mission: &MissionSnapshot) -> Turn {
-    match mission.state {
-        MissionState::Draft => Turn::Agent(Role::Author),
-        MissionState::Ready => Turn::Agent(Role::Coder),
-        // A merge round is the coder's, worked like a fix round (DEC-0042).
-        MissionState::Running if mission.merge_fix.is_some() => Turn::Agent(Role::Coder),
-        MissionState::Running if mission.round == 0 => Turn::Milestones,
-        MissionState::Running => Turn::Agent(Role::Fixer),
-        MissionState::Review => Turn::Agent(Role::Reviewer),
-        // The server drives checks, and a human approves at `human`: no agent has a turn.
-        MissionState::Checks | MissionState::Human | MissionState::Problem => Turn::Human,
-        MissionState::Held => Turn::Held,
-        MissionState::Done | MissionState::Abandoned => Turn::Closed,
-    }
-}
-
-/// Why a mission is held, as its hold says; a held mission always has one.
-pub fn hold_reason(mission: &MissionSnapshot) -> &str {
-    mission
-        .held
-        .as_ref()
-        .map_or("no reason recorded", |hold| hold.reason.as_str())
-}
-
-/// Why a held mission is refused: that it is held, before the reason, which is the hold's
-/// own and may read like the failure that caused it. In the plain form `held` is the first
-/// word after the identifier, as in its other lines.
-pub fn held_why(mission: &MissionSnapshot) -> String {
-    let id = mission.mission.id;
-    let reason = hold_reason(mission);
-    match crate::form::reader().form {
-        crate::form::Form::Human => format!("{id} is held: {reason}"),
-        crate::form::Form::Plain | crate::form::Form::Json => format!("{id} held: {reason}"),
-    }
-}
-
-/// What to run for a held mission: only a release leaves `held` (DEC-0025), then the run.
-pub fn held_fix(id: MissionId) -> String {
-    format!("minifactory mission release {id}, then minifactory run {id}")
-}
+pub use minifactory_model::schedule::{Turn, turn};
 
 /// The oldest open blocking question asked by `role` on `mission`, which the role waits
 /// on (DEC-0017): blocked by role and mission, whichever session asked. A question that

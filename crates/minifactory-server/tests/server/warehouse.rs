@@ -84,6 +84,7 @@ fn a_project_made_before_the_warehouse_gets_one_when_opened() {
 /// The lines of every raw file: stored events, whatever a view would dedupe.
 fn stored_lines(path: &std::path::Path) -> usize {
     let mut lines = 0;
+    // After compaction the folder of a day is gone, and with it its lines.
     for day in std::fs::read_dir(path.join("warehouse/raw")).unwrap() {
         for file in std::fs::read_dir(day.unwrap().path()).unwrap() {
             lines += std::fs::read_to_string(file.unwrap().path())
@@ -267,4 +268,88 @@ fast_multiplier = 2.0
         assert_eq!(cost.cost_micros_usd, 14);
         assert_eq!(project.warehouse().session_usage("SES-0009").unwrap(), None);
     }
+}
+
+fn open_demo() -> (tempfile::TempDir, std::path::PathBuf, Project) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo");
+    Project::create(&path).unwrap();
+    let project = Project::open("demo", &path).unwrap();
+    (dir, path, project)
+}
+
+#[test]
+fn a_query_that_writes_is_refused_and_changes_nothing() {
+    let (_dir, path, project) = open_demo();
+    project
+        .warehouse()
+        .append_batch(&[event(1, "test://a")], MS)
+        .unwrap();
+    let outside = path.join("outside.csv");
+    let attached = path.join("other.db");
+    let queries = [
+        "insert into events select * from events".to_owned(),
+        format!("copy events to '{}'", outside.display()),
+        format!("attach '{}' as other", attached.display()),
+        // A statement smuggled in after the closing parenthesis of the wrapper.
+        format!(
+            "select 1) as t; copy events to '{}'; select * from (select 1",
+            outside.display()
+        ),
+        format!("select * from read_csv('{}')", outside.display()),
+        "set enable_external_access = true".to_owned(),
+        // Into the warehouse's own directory, which the connection may read.
+        format!(
+            "select 1) as t; copy (select 1) to '{}/raw/forged.jsonl'; select * from (select 1",
+            path.join("warehouse").display()
+        ),
+        format!("select 1; copy (select 1) to '{}'", outside.display()),
+        // A dot command on a line of its own.
+        format!("select 1) as t;\n.shell touch {}\n--", outside.display()),
+        format!("select 1\n.shell touch {}", outside.display()),
+    ];
+    for sql in queries {
+        assert!(project.warehouse().query(&sql).is_err(), "{sql}");
+    }
+    assert!(!outside.exists());
+    assert!(!attached.exists());
+    assert!(!path.join("warehouse/raw/forged.jsonl").exists());
+    assert_eq!(count(&project), 1);
+    assert_eq!(stored_lines(&path), 1);
+}
+
+#[test]
+fn a_query_past_its_time_limit_is_stopped_with_one_line() {
+    let (_dir, _path, project) = open_demo();
+    let slow = "select sum(a.range * b.range) from range(100000) a, range(1000000) b";
+    let started = std::time::Instant::now();
+    let err = project
+        .warehouse()
+        .query_within(slow, std::time::Duration::from_millis(300))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("limit"), "{err}");
+    assert!(!err.contains('\n'), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    assert_eq!(count(&project), 0);
+}
+
+#[test]
+fn an_old_event_sent_again_after_compaction_is_held_once() {
+    let (_dir, path, project) = open_demo();
+    let batch = [event(1, "test://a"), event(2, "test://a")];
+    project.warehouse().append_batch(&batch, MS).unwrap();
+    // Two days later the day of the events is closed and becomes Parquet.
+    let later = MS + 2 * 86_400_000;
+    let compacted = project.warehouse().compact(later).unwrap();
+    assert_eq!(compacted.days, ["2026-12-05"]);
+    assert_eq!(stored_lines(&path), 0);
+    assert_eq!(count(&project), 2);
+    drop(project);
+    // A restart reads what the warehouse holds from the Parquet files too.
+    let project = Project::open("demo", &path).unwrap();
+    let again = project.warehouse().append_batch(&batch, later).unwrap();
+    assert_eq!((again.accepted, again.duplicates), (0, 2));
+    assert_eq!(count(&project), 2);
+    assert_eq!(stored_lines(&path), 0);
 }

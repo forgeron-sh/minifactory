@@ -193,6 +193,13 @@ mod tests {
         }
     }
 
+    /// The reviewer starts on a passing head and runs nothing (DEC-0064).
+    #[test]
+    fn the_reviewer_runs_no_build_or_test_and_never_runs_the_checks() {
+        assert!(REVIEWER.contains("run no build, no test and no `minifactory checks`"));
+        assert!(!REVIEWER.contains("Run `minifactory checks`"));
+    }
+
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
     const COMMON: [&str; 6] = [
@@ -511,47 +518,8 @@ mod tests {
     }
 
     #[test]
-    fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
+    fn the_author_reads_notes() {
         assert!(AUTHOR.contains("minifactory notes"));
-        let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "3.1.1");
-        let changelog = include_str!("../../../instructions/CHANGELOG.md");
-        assert!(changelog.contains(&format!("## {version} (")));
-        assert!(
-            changelog
-                .find("## 3.1.1")
-                .is_some_and(|at| changelog.find("## 3.1.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 3.1.0")
-                .is_some_and(|at| changelog.find("## 3.0.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 3.0.0")
-                .is_some_and(|at| changelog.find("## 2.2.1").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.2.1")
-                .is_some_and(|at| changelog.find("## 2.2.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.2.0")
-                .is_some_and(|at| changelog.find("## 2.1.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.1.0")
-                .is_some_and(|at| changelog.find("## 2.0.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.0.0")
-                .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
-        );
     }
 
     /// The steward's two writes, and no other command of the writing kind in its

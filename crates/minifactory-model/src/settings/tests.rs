@@ -1,4 +1,5 @@
 use super::*;
+use crate::research::{Periods, ResearchKind};
 use crate::role::HumanForm;
 
 fn human() -> Role {
@@ -141,4 +142,64 @@ fn the_question_delay_is_in_days_defaults_to_two_and_is_the_humans_to_set() {
         settings.apply(&change(human(), Setting::QuestionDelayDays(0))),
         Err(SettingsRefusal::OutOfRange { .. })
     ));
+}
+
+#[test]
+fn with_no_record_the_research_periods_are_the_defaults() {
+    assert_eq!(Settings::default().research, Periods::default());
+}
+
+#[test]
+fn a_research_period_is_set_per_kind_and_the_others_keep_their_default() {
+    let set = Settings::default()
+        .apply(&change(
+            human(),
+            Setting::ResearchPeriod(ResearchKind::Watch, 7),
+        ))
+        .unwrap();
+    assert_eq!(set.research.watch, 7);
+    assert_eq!(set.research.benchmark, Periods::default().benchmark);
+    assert_eq!(set.research.survey, Periods::default().survey);
+    assert_eq!(set.research.study, Periods::default().study);
+}
+
+#[test]
+fn a_research_period_of_zero_is_refused_naming_the_bound() {
+    let refused = Settings::default().apply(&change(
+        human(),
+        Setting::ResearchPeriod(ResearchKind::Study, 0),
+    ));
+    assert_eq!(
+        refused,
+        Err(SettingsRefusal::OutOfRange {
+            field: "research period",
+            reason: "at least 1",
+        })
+    );
+}
+
+#[test]
+fn an_unknown_research_period_key_is_refused_naming_the_allowed_keys() {
+    assert_eq!(
+        research_period_kind("research.period.watch"),
+        Ok(ResearchKind::Watch)
+    );
+    let refused = research_period_kind("research.period.poem").unwrap_err();
+    let text = refused.to_string();
+    for kind in ResearchKind::ALL {
+        assert!(text.contains(&format!("research.period.{kind}")), "{text}");
+    }
+    assert!(research_period_kind("research.period.").is_err());
+    assert!(research_period_kind("watch").is_err());
+}
+
+#[test]
+fn an_agent_does_not_change_a_research_period() {
+    for role in Role::ALL.into_iter().filter(|r| !r.is_human()) {
+        let refused = Settings::default().apply(&change(
+            role,
+            Setting::ResearchPeriod(ResearchKind::Watch, 7),
+        ));
+        assert_eq!(refused, Err(SettingsRefusal::NotHuman { by: role }));
+    }
 }

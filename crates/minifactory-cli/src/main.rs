@@ -22,11 +22,6 @@ mod live;
 mod logs;
 mod milestone;
 mod mission;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "moved to the model by MIS-0165")
-)]
-mod next_step;
 mod note;
 mod notes;
 mod orchestrate;
@@ -36,12 +31,15 @@ mod plan;
 mod project;
 mod question;
 mod read;
+mod replay;
 mod report;
+mod research;
 mod review;
 mod rules;
 mod run;
 mod search;
 mod session;
+mod settings;
 mod shown;
 mod status;
 mod time;
@@ -68,7 +66,7 @@ use crate::actor::Actor;
 use crate::cli::{
     CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
     InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
-    ReviewCommand, RulesCommand,
+    ResearchCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -154,7 +152,21 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Notes(args) => notes::run(&args, json),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
-        Command::Agents { check, words } => agents::run(check, &words),
+        // The words swallow every flag after the first, so the ones this command knows are
+        // taken back out.
+        Command::Agents { check, words } => {
+            let check = check || words.iter().any(|word| word == "--check");
+            let words: Vec<String> = words
+                .into_iter()
+                .filter(|word| word != "--check" && word != "--json")
+                .collect();
+            agents::run(check, &words)
+        }
+        Command::Replay {
+            case,
+            instructions,
+            model,
+        } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
@@ -182,6 +194,18 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             InitiativeCommand::List => {
                 read::list(minifactory_model::EntityKind::Initiative, None, None, json)
             }
+        },
+        Command::Research(command) => match command {
+            ResearchCommand::New {
+                kind,
+                title,
+                finding,
+                web,
+                paths,
+                entries,
+            } => research::new(&kind, &title, &finding, &web, &paths, &entries),
+            ResearchCommand::Show { id } => research::show(&id),
+            ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
             MissionCommand::New { from } => mission::new(&from),
@@ -262,6 +286,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
+        },
+        Command::Settings(command) => match command {
+            cli::SettingsCommand::Show => settings::show(),
+            cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
         },
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {

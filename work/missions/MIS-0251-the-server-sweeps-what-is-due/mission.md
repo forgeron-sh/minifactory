@@ -36,7 +36,7 @@ touches = [
   "crates/minifactory-model/src/risk/tests.rs",
   "crates/minifactory-model/src/trap/tests.rs",
   "crates/minifactory-cli/src/instructions.rs",
-  "crates/minifactory-cli/src/next_step.rs",
+  "crates/minifactory-model/src/schedule.rs",
   "crates/minifactory-cli/src/run.rs",
   "work/missions/MIS-0251-the-server-sweeps-what-is-due/report.md",
 ]
