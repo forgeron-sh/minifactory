@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use minifactory_model::{
-    ChangeId, ChangeRuns, CheckRun, Declaration, EntityId, Group, Head, Mergeability, MissionEvent,
-    MissionId, MissionState, Role, RunState, mission_branch,
+    ChangeId, Declaration, EntityId, Group, Head, Mergeability, MissionEvent, MissionId,
+    MissionState, Role, mission_branch,
 };
 use minifactory_protocol::{
     Command, Entity, Event, GroupWrite, Kind, Logged, Recorded, Refusal, TokenKind, Version,
@@ -62,23 +62,6 @@ fn merged(history: &[Logged]) -> bool {
             Recorded::Event(Event::Mission(MissionEvent::Merged { .. }))
         )
     })
-}
-
-/// Whether every run at the head passed, restricted to the gating jobs when some are named.
-fn green(runs: &ChangeRuns, gate: &[String]) -> bool {
-    let at_head: Vec<CheckRun> = runs
-        .runs
-        .iter()
-        .filter(|run| run.head == runs.head)
-        .filter_map(|run| {
-            let mut run = run.clone();
-            if !gate.is_empty() {
-                run.jobs.retain(|job| gate.contains(&job.name));
-            }
-            (!run.jobs.is_empty()).then_some(run)
-        })
-        .collect();
-    !at_head.is_empty() && at_head.iter().all(|run| run.state() == RunState::Passed)
 }
 
 async fn write_flow(
@@ -145,7 +128,7 @@ pub async fn merge_for(
     if reviewed_head(&history) != Some(&runs.head) {
         return Ok(Merging::HeadMoved);
     }
-    if !green(&runs, gate) {
+    if !minifactory_model::review::checks_passed(&runs, gate) {
         return Ok(Merging::ChecksNotGreen);
     }
     let mergeability = {

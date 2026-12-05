@@ -17,6 +17,12 @@ use crate::rules;
 use crate::shown;
 use crate::write::{retried, writer};
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the stages that call it are MIS-0200")
+)]
+pub mod pack;
+
 pub fn valid(input: &str) -> Result<Output> {
     let actor = owned_by(Role::Reviewer, "review valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
