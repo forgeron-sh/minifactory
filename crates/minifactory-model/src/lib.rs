@@ -33,6 +33,7 @@ pub mod stored;
 pub mod strategic_initiative;
 pub mod ticket;
 pub mod trap;
+pub mod usage;
 pub mod workflow;
 
 pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};

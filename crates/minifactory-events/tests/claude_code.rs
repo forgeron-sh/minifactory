@@ -214,3 +214,32 @@ fn a_resent_export_counts_once_in_the_cost() {
     events.extend(adapter.parse(FIRST.as_bytes()).expect("parsed again"));
     assert_eq!(cost_of(&events).map(|cost| cost.output_tokens), Some(300));
 }
+
+#[test]
+fn the_requests_of_a_session_become_one_usage_record_per_model_that_sums_to_its_cost() {
+    use minifactory_events::usage::{Span, usage_event, usage_of};
+    use minifactory_model::usage::{Billing, BillingSource, Speed, session_cost};
+
+    let span = Span {
+        session: SESSION.to_owned(),
+        job: None,
+        mission: None,
+        account: Some("main".to_owned()),
+        provider: "anthropic".to_owned(),
+        billing: Billing::Subscription,
+    };
+    let events = replayed();
+    let records = usage_of(&events, &span);
+    assert!(!records.is_empty());
+    assert!(records.iter().all(|r| {
+        r.billing == Billing::Subscription
+            && r.billing_source == BillingSource::Account
+            && r.speed == Speed::Standard
+    }));
+    assert_eq!(session_cost(&records), cost_of(&events));
+    // A record becomes an event whose id depends only on the span it covers.
+    let first = usage_event(&records[0], "test://usage").expect("an event");
+    let again = usage_event(&records[0], "test://usage").expect("an event");
+    assert_eq!(first.id, again.id);
+    assert_eq!(first.session.as_deref(), Some(SESSION));
+}
