@@ -137,14 +137,14 @@ pub struct Question {
     pub assumption: Option<String>,
     /// Set when the routed agent passed the question on: it is then the human's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub declined: Option<Declined>,
+    pub declined: Option<Box<Declined>>,
     /// Where the answer goes, once the question is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<Destination>,
     /// The assumption that stood until the human contradicted it: `answer` is then theirs.
     /// Its time is when the work went on without an answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub superseded: Option<Answer>,
+    pub superseded: Option<Box<Answer>>,
 }
 
 /// The serde default of `blocking`: a question stored before DEC-0049 blocks.
@@ -559,7 +559,7 @@ impl Question {
                 by: Answerer::Human,
                 reference: None,
             }),
-            superseded: Some(assumed),
+            superseded: Some(Box::new(assumed)),
             ..self.clone()
         })
     }
@@ -638,11 +638,11 @@ impl Snapshot for Question {
                     return Err(Refusal::BlankReason { question });
                 }
                 check_time(*at)?;
-                next.declined = Some(Declined {
+                next.declined = Some(Box::new(Declined {
                     role,
                     reason: reason.clone(),
                     at: *at,
-                });
+                }));
             }
             // Taken before the match: the arm keeps the match exhaustive.
             QuestionEvent::Contradicted { .. } => {

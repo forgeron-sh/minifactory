@@ -1375,7 +1375,7 @@ fn a_superseded_answer_only_stands_under_the_humans_contradiction() {
     let issue = Err(SnapshotIssue::QuestionSuperseded { question: qst() });
     // Still assumed, or answered by the agent, with an assumption set aside.
     let mut still = question.clone();
-    still.superseded = question.answer.clone();
+    still.superseded = question.answer.clone().map(Box::new);
     assert_eq!(still.validate(), issue);
     contradicted.superseded.as_mut().unwrap().by = Answerer::Human;
     assert_eq!(contradicted.validate(), issue);
