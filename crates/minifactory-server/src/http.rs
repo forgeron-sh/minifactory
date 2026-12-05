@@ -75,6 +75,10 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/sync", get(sync))
+        .route(
+            "/p/{slug}/mcp",
+            post(mcp).get(mcp_no_stream).delete(mcp_no_stream),
+        )
         .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
         .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
         .route("/p/{slug}/logs/{session}", post(append_log).get(log))
@@ -100,6 +104,26 @@ async fn sync(
         .max_message_size(limits.max_message)
         .max_frame_size(limits.max_message)
         .on_upgrade(move |socket| crate::sync::run(socket, project, caller, limits)))
+}
+
+/// MCP: the same tokens, then one JSON-RPC message in and one out. A notification is
+/// acknowledged with 202 and no body, as the streamable HTTP transport asks.
+async fn mcp(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(match crate::mcp::handle(&project, caller, &bytes).await {
+        Some(message) => Json(message).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    })
+}
+
+/// The endpoint opens no server-initiated stream and keeps no session to end.
+async fn mcp_no_stream() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
 }
 
 /// Runs a call on the server's own database off the async workers.
