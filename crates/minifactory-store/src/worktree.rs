@@ -177,6 +177,22 @@ impl Store {
             .collect())
     }
 
+    /// Every untracked, not ignored file of `dir`, one path each: a folder is listed by
+    /// the files in it, so that a collision is found at the file.
+    pub(crate) fn untracked_files(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
+        let listed = self.git_output_in(
+            dir,
+            &[],
+            "ls-files",
+            &["--others", "--exclude-standard", "-z"],
+        )?;
+        Ok(listed
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Whether the mission's branch tip was merged into the main worktree's branch: that
     /// branch holds a merge commit whose non-first parent is the tip. The main worktree is
     /// asked, not this one, which may be the mission's own.

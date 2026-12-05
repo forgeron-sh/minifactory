@@ -23,7 +23,9 @@ pub use crate::client::{BoardRead, Entry, Head, Logged};
 use crate::client::{Client, ClientError, Outcome, Sync};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
-pub use minifactory_store::{MissionWorktree, Removal, StoreError, fit_folder};
+pub use minifactory_store::{
+    MissionWorktree, Prepared, PreparedMerge, Removal, StoreError, fit_folder,
+};
 
 impl From<ClientError> for StoreError {
     fn from(err: ClientError) -> Self {

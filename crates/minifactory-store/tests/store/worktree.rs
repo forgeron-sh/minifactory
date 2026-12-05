@@ -310,15 +310,13 @@ fn merged_mission_worktree() -> (Repo, PathBuf) {
     let added = repo.store().add_mission_worktree(mis()).unwrap();
     commit_in(&added.path, "work.txt");
     repo.store().remove_mission_worktree(mis()).unwrap();
-    // What the old local merge made: a merge commit whose second parent is the branch.
-    repo.git(&[
-        "merge",
-        "--no-ff",
-        "-q",
-        "-m",
-        "merge",
-        "minifactory/MIS-0030",
-    ]);
+    match repo.store().prepare_merge(mis()).unwrap() {
+        minifactory_store::Prepared::Ready(merge) => {
+            repo.store().move_base(&merge).unwrap();
+            repo.store().remove_merge_worktree(mis()).unwrap();
+        }
+        minifactory_store::Prepared::AlreadyMerged => panic!("expected a merge"),
+    }
     let again = repo.store().add_mission_worktree(mis()).unwrap();
     (repo, again.path)
 }
