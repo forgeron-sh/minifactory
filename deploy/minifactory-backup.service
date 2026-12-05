@@ -10,7 +10,8 @@ Group=minifactory
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 # `backup` needs an empty target, so each run gets its own dated directory.
 ExecStart=/bin/sh -c 'exec /usr/local/bin/minifactory-server --data /var/lib/minifactory backup /var/backups/minifactory/$(date +%%Y%%m%%d-%%H%%M%%S)'
-ReadWritePaths=/var/backups/minifactory
+# The data directory too: SQLite opens a database in WAL mode with write access, even to read it.
+ReadWritePaths=/var/backups/minifactory /var/lib/minifactory
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

@@ -25,7 +25,7 @@ COPY --from=duckdb /duckdb /usr/local/bin/duckdb
 # An empty directory the nonroot user owns, so a fresh named volume mounted on it is
 # writable and `init /data` accepts it.
 COPY --from=duckdb --chown=65532:65532 /data /data
-COPY dist/minifactory-server-${TARGETARCH} /usr/local/bin/minifactory-server
+COPY --chmod=0755 dist/minifactory-server-${TARGETARCH} /usr/local/bin/minifactory-server
 # The data directory is a volume, filled by `init` at run time: never part of the image.
 VOLUME /data
 WORKDIR /data

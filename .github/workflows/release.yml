@@ -44,7 +44,7 @@ jobs:
         # per-architecture gcc is needed.
         run: |
           rustup target add ${{ matrix.target }}
-          python3 -m pip install --quiet ziglang cargo-zigbuild
+          python3 -m pip install --quiet --break-system-packages ziglang cargo-zigbuild
       - name: Build
         run: cargo zigbuild --release --locked -p minifactory-server --target ${{ matrix.target }}
       - name: Check that the binary is static
