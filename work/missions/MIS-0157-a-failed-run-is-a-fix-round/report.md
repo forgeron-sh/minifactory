@@ -31,4 +31,5 @@ None of DEC-0093's code is removed here: the local merge and the reviewer's reru
 
 - No test calls GitHub: the real App and a real failed run are not exercised, and the manual run on a scratch repository is still to do.
 - If the host refuses the rewrite of the change's text after the round is written, the round stands and the old text stays until the next round; the failure is said once on stderr.
+- After a round, runs at the head that already ended the last checks are ignored (`judged_heads`) until the host shows the new push, so the old failed run opens no second round (`the_old_head_after_a_finished_round_waits_for_the_push_and_opens_no_round`). The Activity tab and the ticket's last findings show a failed run's failures after the last round.
 - A review that starts on a mission in `review` after a round is MIS-0158's: until the reviewer starts only on a passing head, the existing orchestrator does not wait for `checks`.

@@ -2065,3 +2065,37 @@ fn live_shows_the_newest_ended_session_when_the_mission_has_several() {
         "{screen}"
     );
 }
+
+#[test]
+fn a_mission_stopped_by_a_failed_run_after_the_last_round_shows_its_failures() {
+    use super::ticket::last_findings;
+    use crate::read::EventLine;
+    use minifactory_model::{Finding, MissionEvent, MissionId, Verdict};
+    use minifactory_store::Record;
+    let mission = MissionId::new(1);
+    let line = |event| EventLine {
+        at: Timestamp::from_unix_seconds(1),
+        head: String::new(),
+        actor: None,
+        record: Record::Event(event),
+    };
+    let failure = Finding {
+        title: "Check failed: test".to_owned(),
+        body: String::new(),
+    };
+    // Newest first, with an older verdict that must not be the one read.
+    let events = [
+        line(MissionEvent::ChecksFailed {
+            mission,
+            fixes: Vec::new(),
+            findings: vec![failure.clone()],
+        }),
+        line(MissionEvent::Verdict {
+            mission,
+            verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
+        }),
+    ];
+    assert_eq!(last_findings(&events), Some(&[failure][..]));
+}

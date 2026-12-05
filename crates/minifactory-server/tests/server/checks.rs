@@ -633,3 +633,25 @@ async fn the_server_alone_writes_a_failure() {
     assert!(refused.is_err());
     assert_eq!(state(project).await, MissionState::Checks);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_head_after_a_finished_round_waits_for_the_push_and_opens_no_round() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        HEAD,
+        2,
+        &[("test", log("test", "boom"))],
+    )
+    .await;
+    finish_round(project).await;
+    assert_eq!(state(project).await, MissionState::Checks);
+
+    // The host still shows the head that failed: nothing new yet.
+    assert_eq!(look(project, &backend, None).await.unwrap(), Seen::Pending);
+    assert_eq!(board(project).await.mission().round, 1);
+    assert_eq!(state(project).await, MissionState::Checks);
+}

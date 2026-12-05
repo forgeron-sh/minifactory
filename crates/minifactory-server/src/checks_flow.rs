@@ -150,6 +150,35 @@ fn last_recorded<'a>(history: &'a [Logged], run: &CheckRun) -> Option<&'a CheckR
     })
 }
 
+/// The heads whose runs already moved the mission out of `checks`, once or more.
+fn judged_heads(history: &[Logged]) -> Vec<Head> {
+    let mut judged = Vec::new();
+    let mut since = Vec::new();
+    for logged in history {
+        if let Recorded::Event(Event::Mission(event)) = &logged.record {
+            match event {
+                MissionEvent::ChecksRecorded { run, .. } => since.push(run.head.clone()),
+                MissionEvent::ChecksPassed { .. } | MissionEvent::ChecksFailed { .. } => {
+                    judged.append(&mut since);
+                }
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::HumanRequested { .. }
+                | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Held { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Abandoned { .. }
+                | MissionEvent::Conflicted { .. } => {}
+            }
+        }
+    }
+    judged
+}
+
 async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, CodeError> + Send + 'static,
 ) -> Result<T, FlowError> {
@@ -189,6 +218,11 @@ pub async fn refresh(
         blocking(move || backend_call.runs(&repository_owned, &asked)).await?;
     if seen.is_some_and(|seen| *seen != head) {
         return Ok(Seen::OtherHead);
+    }
+    // A round just finished: until the host shows the new push, the head is still the one
+    // whose runs already ended the last checks, and those runs say nothing new.
+    if judged_heads(&history).contains(&head) {
+        return Ok(Seen::Pending);
     }
     // Checked again here, whatever the backend lists: a run at another head says nothing.
     let runs: Vec<CheckRun> = runs
