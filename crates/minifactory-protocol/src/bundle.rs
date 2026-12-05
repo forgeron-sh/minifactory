@@ -47,14 +47,16 @@ impl Bundle {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, BundleError> {
-        let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or(BundleError::Magic)?;
+        let mut rest = bytes
+            .strip_prefix(MAGIC.as_slice())
+            .ok_or(BundleError::Magic)?;
         let mut files = Vec::new();
         while !rest.is_empty() {
             let index = files.len();
             let truncated = BundleError::Truncated { index };
             let (length, after) = rest.split_first_chunk::<4>().ok_or(truncated.clone())?;
-            let length = usize::try_from(u32::from_le_bytes(*length))
-                .map_err(|_| BundleError::TooLarge)?;
+            let length =
+                usize::try_from(u32::from_le_bytes(*length)).map_err(|_| BundleError::TooLarge)?;
             let (path, after) = after.split_at_checked(length).ok_or(truncated.clone())?;
             let path = std::str::from_utf8(path).map_err(|_| BundleError::Path { index })?;
             let (size, after) = after.split_first_chunk::<8>().ok_or(truncated.clone())?;

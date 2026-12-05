@@ -177,7 +177,9 @@ impl Server {
         check_slug(slug)?;
         let database = self.database()?;
         if Self::project_exists(&database, slug)? {
-            return Err(Refusal::bad_request(format!("project {slug} already exists")));
+            return Err(Refusal::bad_request(format!(
+                "project {slug} already exists"
+            )));
         }
         Project::create(&self.project_dir(slug))
             .map_err(|err| Refusal::internal(err.to_string()))?;
@@ -266,7 +268,9 @@ impl Server {
             .prepare_cached("SELECT id, kind, revoked FROM tokens WHERE hash = ?1")
             .and_then(|mut statement| {
                 statement
-                    .query_row([hash(secret)], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                    .query_row([hash(secret)], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })
                     .optional()
             })
             .map_err(sql)?;

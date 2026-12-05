@@ -42,7 +42,9 @@ impl Readers {
             .pop();
         let connection = match taken {
             Some(connection) => connection,
-            None => db::open_reader(&self.path).map_err(|err| Refusal::internal(err.to_string()))?,
+            None => {
+                db::open_reader(&self.path).map_err(|err| Refusal::internal(err.to_string()))?
+            }
         };
         let answer = read(&connection);
         if let Ok(mut idle) = self.idle.lock()
@@ -228,7 +230,13 @@ impl Project {
                 .and_then(|mut statement| {
                     statement
                         .query_map([drive.to_string()], |row| {
-                            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                            ))
                         })?
                         .collect()
                 })

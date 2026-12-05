@@ -12,8 +12,8 @@ use minifactory_model::{
     Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
 };
 use minifactory_protocol::{
-    Allocate, Allocated, Append, Bundle, Command, Create, Entity, GroupWrite, Kind,
-    Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
+    Allocate, Allocated, Append, Bundle, Command, Create, Entity, GroupWrite, Kind, Numbering,
+    Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{mpsc, oneshot};
@@ -42,6 +42,10 @@ impl Caller {
 
 /// A write on a project.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a write is built once and moved once into the writer's channel"
+)]
 pub enum Work {
     Command(Command),
     Save {
@@ -64,7 +68,9 @@ pub enum Done {
     Saved(Saved),
     /// The log's size after the append. A log takes no `syncId`: it is a stream kept
     /// beside its session, not a change of the project's state.
-    Logged { bytes: u64 },
+    Logged {
+        bytes: u64,
+    },
 }
 
 struct Job {
@@ -276,7 +282,11 @@ impl State<'_> {
         } else {
             Err(Refusal::model(format!(
                 "{id} was never allocated: its counter's last is {}",
-                last.map_or_else(|| "nothing".to_owned(), |last| id_of(Kind::of(id.kind()), last).map_or_else(|_| last.to_string(), |id| id.to_string()))
+                last.map_or_else(
+                    || "nothing".to_owned(),
+                    |last| id_of(Kind::of(id.kind()), last)
+                        .map_or_else(|_| last.to_string(), |id| id.to_string())
+                )
             )))
         }
     }
@@ -335,7 +345,9 @@ impl State<'_> {
                     number_of(id),
                     sequence,
                     mission,
-                    json(entity).map_err(|err| rusqlite::Error::ToSqlConversionFailure(err.to_string().into()))?,
+                    json(entity).map_err(|err| rusqlite::Error::ToSqlConversionFailure(
+                        err.to_string().into()
+                    ))?,
                 ])
             })
             .map_err(sql)?;
@@ -349,7 +361,9 @@ impl State<'_> {
                     sync_id,
                     id.to_string(),
                     sequence,
-                    json(record).map_err(|err| rusqlite::Error::ToSqlConversionFailure(err.to_string().into()))?,
+                    json(record).map_err(|err| rusqlite::Error::ToSqlConversionFailure(
+                        err.to_string().into()
+                    ))?,
                     actor.to_string(),
                     self.caller.token,
                     time,
@@ -548,7 +562,9 @@ impl State<'_> {
             return Err(Refusal::not_found(format!("{id} does not exist")));
         };
         if found.cleaned.is_some() {
-            return Err(Refusal::model(format!("{drive} is cleaned: nothing is saved to it")));
+            return Err(Refusal::model(format!(
+                "{drive} is cleaned: nothing is saved to it"
+            )));
         }
         if !found.may_save(actor) {
             return Err(Refusal::forbidden(format!(
