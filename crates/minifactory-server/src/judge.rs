@@ -458,7 +458,11 @@ pub(crate) fn fold_settings(
         match settings.apply(&event) {
             Ok(next) => settings = next,
             Err(SettingsRefusal::FixedGate { .. }) => {}
-            Err(err @ (SettingsRefusal::NotHuman { .. } | SettingsRefusal::OutOfRange { .. })) => {
+            Err(
+                err @ (SettingsRefusal::NotHuman { .. }
+                | SettingsRefusal::OutOfRange { .. }
+                | SettingsRefusal::UnknownResearchPeriod { .. }),
+            ) => {
                 return Err(internal(&err));
             }
         }

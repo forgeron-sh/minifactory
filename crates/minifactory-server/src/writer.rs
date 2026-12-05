@@ -1238,9 +1238,9 @@ impl State<'_> {
         };
         current.apply(&event).map_err(|err| match err {
             SettingsRefusal::NotHuman { .. } => Refusal::forbidden(err.to_string()),
-            SettingsRefusal::FixedGate { .. } | SettingsRefusal::OutOfRange { .. } => {
-                Refusal::model(err.to_string())
-            }
+            SettingsRefusal::FixedGate { .. }
+            | SettingsRefusal::OutOfRange { .. }
+            | SettingsRefusal::UnknownResearchPeriod { .. } => Refusal::model(err.to_string()),
         })?;
         let sync_id = self.next_sync_id()?;
         let text = json(&event)?;

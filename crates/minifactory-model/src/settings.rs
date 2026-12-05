@@ -12,6 +12,7 @@ use thiserror::Error;
 use crate::entity::ModelName;
 use crate::gate::{Gate, Policy};
 use crate::progress::{MAX_FIX_ROUNDS, Timestamp};
+use crate::research::{Periods, ResearchKind};
 use crate::role::Role;
 
 /// The roles whose model and effort Settings holds.
@@ -167,6 +168,10 @@ pub struct Settings {
     pub flow: Flow,
     #[serde(default)]
     pub gates: BTreeMap<Gate, Policy>,
+    /// Days a finding of each research kind is trusted (DEC-0071). Staleness is never
+    /// stored, so a change here takes effect on the next read.
+    #[serde(default)]
+    pub research: Periods,
 }
 
 /// One thing Settings holds, set to a value.
@@ -187,6 +192,8 @@ pub enum Setting {
     TranscriptDays(u32),
     QuestionDelayDays(u32),
     Gate(Gate, Policy),
+    /// The days a finding of this kind is trusted, at least 1.
+    ResearchPeriod(ResearchKind, u32),
 }
 
 /// An event on the Settings record: who changed what, and when.
@@ -211,6 +218,30 @@ pub enum SettingsRefusal {
         field: &'static str,
         reason: &'static str,
     },
+    #[error(
+        "unknown research period key {key:?}: the keys are {}",
+        research_period_keys()
+    )]
+    UnknownResearchPeriod { key: String },
+}
+
+const RESEARCH_PERIOD_PREFIX: &str = "research.period.";
+
+fn research_period_keys() -> String {
+    ResearchKind::ALL
+        .into_iter()
+        .map(|kind| format!("{RESEARCH_PERIOD_PREFIX}{kind}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The research kind a `research.period.<kind>` key names.
+pub fn research_period_kind(key: &str) -> Result<ResearchKind, SettingsRefusal> {
+    key.strip_prefix(RESEARCH_PERIOD_PREFIX)
+        .and_then(|kind| ResearchKind::ALL.into_iter().find(|k| k.as_str() == kind))
+        .ok_or_else(|| SettingsRefusal::UnknownResearchPeriod {
+            key: key.to_owned(),
+        })
 }
 
 impl Settings {
@@ -290,6 +321,15 @@ impl Settings {
             Setting::QuestionDelayDays(days) => {
                 positive("question delay", u64::from(*days))?;
                 next.flow.question_delay_days = *days;
+            }
+            Setting::ResearchPeriod(kind, days) => {
+                positive("research period", u64::from(*days))?;
+                match kind {
+                    ResearchKind::Benchmark => next.research.benchmark = *days,
+                    ResearchKind::Survey => next.research.survey = *days,
+                    ResearchKind::Study => next.research.study = *days,
+                    ResearchKind::Watch => next.research.watch = *days,
+                }
             }
             Setting::Gate(gate, policy) => {
                 if gate.is_fixed() && *policy != Policy::Human {
