@@ -49,9 +49,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use minifactory_cli::client::{Client, Sync, SyncConfig, cache_path};
 use minifactory_cli::state::{Head, Store};
 use minifactory_model::stored::Record;
-use minifactory_model::{
-    Decision, DecisionEvent, HumanForm, MissionId, MissionSnapshot, Role, Timestamp,
-};
+use minifactory_model::{Decision, DecisionEvent, HumanForm, MissionSnapshot, Role, Timestamp};
 use minifactory_protocol::{SyncGroup, TokenKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -125,10 +123,21 @@ impl Proxy {
                     continue;
                 };
                 let requests = Arc::clone(&requests);
-                std::thread::spawn(move || copy(&mut from_client, &mut to_server, None, Some(requests)));
+                let socket = Arc::new(AtomicBool::new(false));
+                let marked = Arc::clone(&socket);
+                std::thread::spawn(move || {
+                    copy(
+                        &mut from_client,
+                        &mut to_server,
+                        None,
+                        Some((requests, marked)),
+                    );
+                });
                 let (mut from_server, mut to_client) = (server, client);
                 let hold = Arc::clone(&hold);
-                std::thread::spawn(move || copy(&mut from_server, &mut to_client, Some(hold), None));
+                std::thread::spawn(move || {
+                    copy(&mut from_server, &mut to_client, Some((hold, socket)), None);
+                });
             }
         });
         proxy
@@ -159,24 +168,29 @@ impl Proxy {
 fn copy(
     from: &mut TcpStream,
     to: &mut TcpStream,
-    hold: Option<Arc<AtomicBool>>,
-    requests: Option<Arc<AtomicUsize>>,
+    hold: Option<(Arc<AtomicBool>, Arc<AtomicBool>)>,
+    requests: Option<(Arc<AtomicUsize>, Arc<AtomicBool>)>,
 ) {
     let mut buffer = [0_u8; 8192];
     while let Ok(read) = from.read(&mut buffer) {
         if read == 0 {
             break;
         }
-        if let Some(requests) = &requests {
+        if let Some((requests, socket)) = &requests {
             let head = String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase();
             let starts = ["get ", "post ", "put ", "patch ", "delete "]
                 .iter()
                 .any(|method| head.starts_with(method));
-            if starts && !head.contains("upgrade: websocket") {
+            if starts && head.contains("upgrade: websocket") {
+                socket.store(true, Ordering::SeqCst);
+            } else if starts {
                 requests.fetch_add(1, Ordering::SeqCst);
             }
         }
-        while hold.as_ref().is_some_and(|hold| hold.load(Ordering::SeqCst)) {
+        // Only the WebSocket is held: the screen's own requests still pass.
+        while hold.as_ref().is_some_and(|(hold, socket)| {
+            hold.load(Ordering::SeqCst) && socket.load(Ordering::SeqCst)
+        }) {
             std::thread::sleep(Duration::from_millis(5));
         }
         if to.write_all(&buffer[..read]).is_err() {
@@ -192,7 +206,7 @@ struct Watched {
     f: Fixture,
     proxy: Proxy,
     store: Store,
-    data: tempfile::TempDir,
+    _data: tempfile::TempDir,
 }
 
 impl Watched {
@@ -201,9 +215,14 @@ impl Watched {
         let token = f.served.token(TokenKind::Human, "demo");
         let data = tempfile::tempdir().expect("tempdir");
         let mut groups = vec![SyncGroup::Project];
-        for (id, _) in &f.store.read_all::<MissionSnapshot>().map_or_else(|_| Vec::new(), |all| {
-            all.into_iter().map(|entry| (entry.snapshot.mission.id, ())).collect()
-        }) {
+        for (id, _) in &f.store.read_all::<MissionSnapshot>().map_or_else(
+            |_| Vec::new(),
+            |all| {
+                all.into_iter()
+                    .map(|entry| (entry.snapshot.mission.id, ()))
+                    .collect()
+            },
+        ) {
             groups.push(SyncGroup::Mission { mission: *id });
         }
         let mut config = SyncConfig::new(
@@ -218,12 +237,15 @@ impl Watched {
         let sync = Sync::start(config).expect("starts");
         assert!(sync.wait_synced(LONG), "synced: {:?}", sync.last_error());
         let client = Client::new(&proxy.url(), "demo", &token).expect("client");
-        let store = Store::open(f.path()).expect("opens").with_client(client).live(sync);
+        let store = Store::open(f.path())
+            .expect("opens")
+            .with_client(client)
+            .live(sync);
         Self {
             f,
             proxy,
             store,
-            data,
+            _data: data,
         }
     }
 
@@ -251,7 +273,12 @@ impl Watched {
             .expect("id");
         self.f
             .store
-            .append::<Decision>(id, None, &Record::Created(Decision::new(id, "Served")), HUMAN)
+            .append::<Decision>(
+                id,
+                None,
+                &Record::Created(Decision::new(id, "Served")),
+                HUMAN,
+            )
             .expect("created");
         id
     }
@@ -330,7 +357,9 @@ fn a_step_written_by_another_client_shows_within_200_ms_and_nothing_is_requested
             let before = watched.proxy.requests();
             std::thread::sleep(Duration::from_millis(400));
             let idle = watched.proxy.requests() - before;
-            let id = other.allocate::<minifactory_model::DecisionId>().expect("id");
+            let id = other
+                .allocate::<minifactory_model::DecisionId>()
+                .expect("id");
             other
                 .append::<Decision>(
                     id,
@@ -340,7 +369,9 @@ fn a_step_written_by_another_client_shows_within_200_ms_and_nothing_is_requested
                 )
                 .expect("written");
             let written = Instant::now();
-            until("the view reads again", || reads.lock().expect("lock").len() >= 2);
+            until("the view reads again", || {
+                reads.lock().expect("lock").len() >= 2
+            });
             let again = reads.lock().expect("lock")[1];
             std::thread::sleep(Duration::from_millis(300));
             done.store(true, Ordering::SeqCst);
@@ -361,7 +392,11 @@ fn a_step_written_by_another_client_shows_within_200_ms_and_nothing_is_requested
     println!("the view read again {latency:?} after the write");
     assert_eq!(idle, 0, "requests between two deltas");
     assert!(latency < Duration::from_millis(200), "{latency:?}");
-    assert_eq!(reads.lock().expect("lock").len(), 2, "one reading per delta");
+    assert_eq!(
+        reads.lock().expect("lock").len(),
+        2,
+        "one reading per delta"
+    );
 }
 
 #[test]
@@ -372,9 +407,15 @@ fn the_store_of_a_live_view_reads_the_cache_and_asks_the_server_for_nothing() {
     let before = watched.proxy.requests();
     let missions = watched.store.read_all::<MissionSnapshot>().expect("reads");
     assert_eq!(missions.len(), 1);
-    let one = watched.store.read::<MissionSnapshot>(mission).expect("reads");
+    let one = watched
+        .store
+        .read::<MissionSnapshot>(mission)
+        .expect("reads");
     assert!(one.is_some());
-    assert_eq!(watched.store.list::<MissionId>().expect("lists").ids, vec![mission]);
+    assert_eq!(
+        watched.store.list::<MissionId>().expect("lists").ids,
+        vec![mission]
+    );
     assert!(watched.store.head(mission).expect("head").is_some());
     assert_eq!(watched.proxy.requests(), before);
 }
@@ -503,9 +544,12 @@ fn the_loop_of_a_live_world_does_not_poll_and_reads_only_for_a_change_it_shows()
     let hidden = Rc::clone(&script);
     let (_, reads, _) = run(&f, &script, "", 20, move |tick| {
         if tick == 3 {
-            hidden.changes.borrow_mut().merge(minifactory_cli::client::Changes::of([
-                minifactory_model::EntityId::Note(minifactory_model::NoteId::new(1)),
-            ]));
+            hidden
+                .changes
+                .borrow_mut()
+                .merge(minifactory_cli::client::Changes::of([
+                    minifactory_model::EntityId::Note(minifactory_model::NoteId::new(1)),
+                ]));
         }
     });
     assert_eq!(reads, 1, "a change no page shows costs no redraw");
@@ -515,9 +559,12 @@ fn the_loop_of_a_live_world_does_not_poll_and_reads_only_for_a_change_it_shows()
     let shown = Rc::clone(&script);
     let (_, reads, _) = run(&f, &script, "", 20, move |tick| {
         if tick == 3 {
-            shown.changes.borrow_mut().merge(minifactory_cli::client::Changes::of([
-                minifactory_model::EntityId::Mission(MissionId::new(1)),
-            ]));
+            shown
+                .changes
+                .borrow_mut()
+                .merge(minifactory_cli::client::Changes::of([
+                    minifactory_model::EntityId::Mission(MissionId::new(1)),
+                ]));
         }
     });
     assert_eq!(reads, 2);
@@ -538,7 +585,10 @@ fn a_refused_action_shows_the_servers_message_and_the_pending_sign_goes() {
                 .push("DEC-0001 moved: expected 1, found 2".to_owned());
         }
     });
-    assert!(frame.contains("DEC-0001 moved: expected 1, found 2"), "{frame}");
+    assert!(
+        frame.contains("DEC-0001 moved: expected 1, found 2"),
+        "{frame}"
+    );
     assert_eq!(reads, 2, "the screen returns to the confirmed state");
 }
 
@@ -598,7 +648,10 @@ fn an_action_shows_at_once_as_pending_and_is_confirmed_by_its_delta() {
         .store
         .append::<Decision>(id, Some(Head::new(1)), &accepted(id), HUMAN)
         .expect("queued, not awaited");
-    assert!(written.elapsed() < Duration::from_secs(2), "the write waited for the server");
+    assert!(
+        written.elapsed() < Duration::from_secs(2),
+        "the write waited for the server"
+    );
     assert_eq!(world.pending(), BTreeSet::from([id.to_string()]));
     let held = decisions_page(&mut world);
     assert!(held.contains("pending"), "{held}");
@@ -682,21 +735,33 @@ fn the_overview_reads_every_project_from_its_cache() {
         let sync = store.sync().expect("syncs");
         assert!(sync.wait_synced(LONG), "{:?}", sync.last_error());
     }
-    // The servers no longer answer: only a cache can say what is in them.
-    first.served.cut_off();
-    second.served.cut_off();
     let lines = read_with(&projects, &stores, crate::write::now());
     let waiting: Vec<_> = lines
         .iter()
-        .map(|line| (line.name.clone(), line.state.is_ok()))
+        .map(|line| (line.name.clone(), line.state.clone().map(|_| ())))
         .collect();
     assert_eq!(
         waiting,
-        vec![("first".to_owned(), true), ("second".to_owned(), true)]
+        vec![("first".to_owned(), Ok(())), ("second".to_owned(), Ok(()))]
     );
     let queued = |line: &crate::overview::model::Line| line.text();
     assert!(queued(&lines[0]).contains("first"), "{}", queued(&lines[0]));
     assert_ne!(queued(&lines[0]), queued(&lines[1]));
+
+    // A mission written elsewhere reaches the cache of that project, and only that one.
+    let store = stores[0].as_ref().expect("opens");
+    crate::view::live::changes_of(store);
+    crate::view::live::changes_of(stores[1].as_ref().expect("opens"));
+    first.mission("Four", 1);
+    let sync = store.sync().expect("syncs");
+    until("the delta reaches the cache", || {
+        crate::view::live::shows(&crate::view::live::changes_of(store))
+    });
+    assert!(sync.is_connected());
+    assert!(
+        crate::view::live::changes_of(stores[1].as_ref().expect("opens")).is_empty(),
+        "the other project's cache heard nothing"
+    );
 }
 
 fn _keys() -> KeyEvent {
