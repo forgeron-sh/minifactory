@@ -1,7 +1,7 @@
 +++
 id = "MIS-0239"
 title = "Settings: `minifactory settings show` and `set` on the client, human only, with gate policies validated by the server"
-status = "draft"
+status = "ready"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0109", "DEC-0110"]
