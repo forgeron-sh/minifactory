@@ -687,6 +687,61 @@ fn warehoused(project: &Project) -> Vec<(String, u64, String, String, Option<Str
         .collect()
 }
 
+/// The part of JSON Schema the registered schemas use: `required`, `type` and `enum`.
+fn conforms(schema: &serde_json::Value, data: &serde_json::Value) -> Result<(), String> {
+    let object = data.as_object().ok_or("data is not an object")?;
+    for key in schema["required"].as_array().into_iter().flatten() {
+        let key = key.as_str().unwrap();
+        if !object.contains_key(key) {
+            return Err(format!("`{key}` is missing"));
+        }
+    }
+    for (key, value) in object {
+        let Some(property) = schema["properties"].get(key) else {
+            return Err(format!("`{key}` is not in the schema"));
+        };
+        let typed = match property["type"].as_str() {
+            Some("string") => value.is_string(),
+            Some("integer") => value.is_u64() || value.is_i64(),
+            Some(other) => return Err(format!("`{key}` has the unsupported type {other}")),
+            None => true,
+        };
+        if !typed {
+            return Err(format!("`{key}` is {value}"));
+        }
+        if let Some(allowed) = property["enum"].as_array()
+            && !allowed.contains(value)
+        {
+            return Err(format!("`{key}` is {value}, not one of {allowed:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_events_of_a_run_are_registered_and_match_their_schemas() {
+    let (opened, fake, backend) = in_checks().await;
+    fake.answer(
+        HEAD,
+        vec![run(2, HEAD, &[("check", Pending), ("lint", Failed)])],
+    );
+    look(&opened.project, &backend, None).await.unwrap();
+    let table = opened
+        .project
+        .warehouse()
+        .query("select type, cast(data as varchar) from events where source like 'checks://%'")
+        .unwrap();
+    assert_eq!(table.rows.len(), 3, "{:?}", table.rows);
+    for row in &table.rows {
+        let name = row[0].as_str().unwrap();
+        let known = minifactory_model::event::registered(name)
+            .unwrap_or_else(|| panic!("{name} is emitted but not registered"));
+        let schema: serde_json::Value = serde_json::from_str(known.schema).unwrap();
+        let data: serde_json::Value = serde_json::from_str(row[1].as_str().unwrap()).unwrap();
+        conforms(&schema, &data).unwrap_or_else(|why| panic!("{name}: {why}: {data}"));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_with_four_jobs_enters_the_warehouse_as_five_events_once() {
     let (opened, fake, backend) = in_checks().await;
