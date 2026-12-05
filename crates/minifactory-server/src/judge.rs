@@ -389,3 +389,32 @@ pub fn initiative_drive(
         })
     }
 }
+
+/// The Settings the rows of `settings_events` fold to, in order. A row that sets a fixed
+/// gate to anything but `human` can only come from a hand edit: it is skipped, so the gate
+/// reads as `human` (DEC-0074). Any other row that no longer applies is the server's
+/// failure to answer.
+pub(crate) fn fold_settings(
+    rows: &[String],
+) -> Result<minifactory_model::Settings, minifactory_protocol::Refusal> {
+    use minifactory_model::SettingsRefusal;
+    let internal = |err: &dyn std::fmt::Display| {
+        minifactory_protocol::Refusal::internal(format!("a settings event: {err}"))
+    };
+    let mut settings = minifactory_model::Settings::default();
+    for row in rows {
+        let event: minifactory_model::SettingsEvent =
+            serde_json::from_str(row).map_err(|err| internal(&err))?;
+        match settings.apply(&event) {
+            Ok(next) => settings = next,
+            Err(SettingsRefusal::FixedGate { .. }) => {}
+            Err(err @ (SettingsRefusal::NotHuman { .. } | SettingsRefusal::OutOfRange { .. })) => {
+                return Err(internal(&err));
+            }
+        }
+    }
+    Ok(settings)
+}
+
+#[cfg(test)]
+mod tests;

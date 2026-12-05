@@ -73,6 +73,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/allocate", post(allocate))
         .route("/p/{slug}/create_with_drive", post(create_with_drive))
         .route("/p/{slug}/activate", post(activate))
+        .route("/p/{slug}/change_settings", post(change_settings))
         .route("/p/{slug}/clean_drive", post(clean_drive))
         .route("/p/{slug}/end_session", post(end_session))
         .route("/p/{slug}/entity/{id}", get(entity))
@@ -81,6 +82,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/events", post(events))
         .route("/p/{slug}/github", post(github_webhook))
         .route("/p/{slug}/sync_id", get(sync_id))
+        .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/sync", get(sync))
         .route(
             "/p/{slug}/mcp",
@@ -282,6 +284,24 @@ async fn activate(
     bytes: Bytes,
 ) -> Answer {
     command(server, headers, slug, bytes, Command::Activate).await
+}
+
+async fn change_settings(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::ChangeSettings).await
+}
+
+async fn settings(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.settings().await?).into_response())
 }
 
 async fn clean_drive(

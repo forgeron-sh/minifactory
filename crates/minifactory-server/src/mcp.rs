@@ -74,6 +74,7 @@ async fn query(project: &Project, query: Query) -> Result<Value, Refusal> {
         }
         Query::Entities { kind } => content(&project.entities(kind).await?, false),
         Query::History { id } => content(&project.history(id).await?, false),
+        Query::Settings => content(&project.settings().await?, false),
         Query::SyncId => content(
             &minifactory_protocol::SyncId {
                 sync_id: project.sync_id().await?,

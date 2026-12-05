@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
-use minifactory_protocol::{Bundle, Entity, Kind, Logged, Recorded, Refusal, SaveInfo, Versioned};
+use minifactory_protocol::{
+    Bundle, Entity, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead, Versioned,
+};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::blobs::{Blobs, DiskBlobs};
@@ -304,6 +306,25 @@ impl Project {
                 .prepare_cached("SELECT last FROM sync WHERE one = 1")
                 .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
                 .map_err(sql)
+        })
+        .await
+    }
+
+    /// The factory's Settings: the fold of every change, and how many there are.
+    pub async fn settings(&self) -> Result<SettingsRead, Refusal> {
+        self.read(|connection| {
+            let rows: Vec<String> = connection
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            Ok(SettingsRead {
+                sequence: u64::try_from(rows.len()).unwrap_or(u64::MAX),
+                settings: crate::judge::fold_settings(&rows)?,
+            })
         })
         .await
     }

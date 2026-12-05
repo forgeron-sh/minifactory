@@ -2,7 +2,7 @@
 
 use minifactory_model::{
     Drive, DriveId, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
-    Timestamp,
+    Setting, Settings, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +86,14 @@ pub struct Activate {
     pub drive: Option<Drive>,
 }
 
+/// Changes one setting of the factory (DEC-0074). The human's alone: the server refuses
+/// any other actor, and a fixed gate set to anything but `human`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSettings {
+    pub actor: Role,
+    pub setting: Setting,
+}
+
 /// Cleans the drive read at `sequence`: its content is gone for good (DEC-0014). The
 /// server checks the rules of a clean against the missions that own the drive.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +128,7 @@ pub enum Command {
     Allocate(Allocate),
     CreateWithDrive(CreateWithDrive),
     Activate(Activate),
+    ChangeSettings(ChangeSettings),
     CleanDrive(CleanDrive),
 }
 
@@ -190,6 +199,15 @@ pub enum Query {
     Entities { kind: Kind },
     History { id: EntityId },
     SyncId,
+    Settings,
+}
+
+/// The factory's Settings and the number of changes they hold. Settings are no entity: a
+/// project has exactly one record, so it has no number (DEC-0074).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsRead {
+    pub sequence: u64,
+    pub settings: Settings,
 }
 
 /// An entity and the number of records it holds.
