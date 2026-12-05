@@ -12,9 +12,10 @@ mod refusal;
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
-    Allocate, Allocated, Append, Command, Create, CreateProject, GroupWrite, Logged, MintToken,
-    Minted, Numbering, ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved, ServerCommand,
-    SyncId, TokenKind, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Command, Create, CreateProject, CreateWithDrive,
+    EndSession, GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query,
+    RevokeToken, Revoked, SaveInfo, Saved, ServerCommand, SyncId, TokenKind, Version, Versioned,
+    Written,
 };
 pub use refusal::Refusal;
 

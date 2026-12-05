@@ -1,0 +1,102 @@
+//! The transport: blocking HTTP with the bearer token and the protocol version on every
+//! request, and the server's refusals read back as [`Refusal`].
+
+use std::time::Duration;
+
+use minifactory_protocol::{PROTOCOL_VERSION, Refusal, VERSION_HEADER};
+use serde::de::DeserializeOwned;
+
+use super::ClientError;
+
+/// How long a request waits for the server before it is reported as unreachable.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone)]
+pub struct Http {
+    agent: ureq::Agent,
+    url: String,
+    authorization: String,
+}
+
+impl Http {
+    pub fn new(url: &str, token: &str) -> Result<Self, ClientError> {
+        let url = url.trim_end_matches('/').to_owned();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(ClientError::bad(format!(
+                "{url} is not an http or https address"
+            )));
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            // A refusal is an answer to read, not an error of the transport.
+            .http_status_as_error(false)
+            .timeout_global(Some(TIMEOUT))
+            .build()
+            .into();
+        Ok(Self {
+            agent,
+            url,
+            authorization: format!("Bearer {token}"),
+        })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// One request: a GET without a body, a POST with one. The answer's bytes when the
+    /// status is 2xx, else the server's refusal.
+    pub fn bytes(&self, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>, ClientError> {
+        let address = format!("{}{path}", self.url);
+        let unreachable = |err: ureq::Error| ClientError::Unreachable {
+            url: self.url.clone(),
+            cause: err.to_string(),
+        };
+        let mut response = match body {
+            None => self
+                .agent
+                .get(&address)
+                .header("authorization", &self.authorization)
+                .header(VERSION_HEADER, PROTOCOL_VERSION.to_string())
+                .call(),
+            Some(body) => self
+                .agent
+                .post(&address)
+                .header("authorization", &self.authorization)
+                .header(VERSION_HEADER, PROTOCOL_VERSION.to_string())
+                .send(&body[..]),
+        }
+        .map_err(unreachable)?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(256 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|err| ClientError::Unreachable {
+                url: self.url.clone(),
+                cause: err.to_string(),
+            })?;
+        if (200..300).contains(&status) {
+            return Ok(bytes);
+        }
+        match serde_json::from_slice::<Refusal>(&bytes) {
+            Ok(refusal) => Err(ClientError::Refused(refusal)),
+            Err(_) => Err(ClientError::NotAServer {
+                url: self.url.clone(),
+                cause: format!("it answered {status} to {path}"),
+            }),
+        }
+    }
+
+    pub fn json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<T, ClientError> {
+        let bytes = self.bytes(path, body)?;
+        serde_json::from_slice(&bytes).map_err(|err| ClientError::NotAServer {
+            url: self.url.clone(),
+            cause: format!("its answer to {path} does not parse: {err}"),
+        })
+    }
+}
