@@ -3590,6 +3590,7 @@ fn a_contradiction_event_has_a_name_and_round_trips() {
     };
     let text = serde_json::to_string(&event).unwrap();
     assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+}
 
 // MIS-0158: the human gate after a valid review, and the merge that closes a done mission.
 
