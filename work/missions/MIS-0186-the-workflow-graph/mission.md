@@ -1,7 +1,7 @@
 +++
 id = "MIS-0186"
 title = "Checks: a workflow file laid out as stages from `needs`, with matrix and `if`, as a pure function"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0078", "DEC-0064", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084", "DEC-0106", "DEC-0107", "DEC-0109"]
@@ -10,12 +10,14 @@ context = [
   "work/decisions/DEC-0078-the-checks-page-and-the-pull-request-of-a-mission.md",
   "work/decisions/DEC-0106-the-event-warehouse-of-a-project-lives-on-its-server.md",
   "docs/prototypes/factory-shell.py",
-  "crates/minifactory-model/src/change.rs",
+  ".github/workflows/ci.yml",
 ]
 touches = [
-  "crates/minifactory-cli/src/view/**",
-  "crates/minifactory-cli/src/status.rs",
-  "crates/minifactory-cli/tests/**",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/workflow.rs",
+  "crates/minifactory-model/src/workflow/**",
+  "crates/minifactory-model/Cargo.toml",
+  "Cargo.lock",
 ]
 drives = []
 +++
@@ -57,4 +59,5 @@ Each milestone is a commit, tests first.
 
 - This slice comes from MIS-0130; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Depends on MIS-0123 (framed file, board), MIS-0127 (recorded runs, code backend) and MIS-0150 (the view on the cache). The `checks` source of DEC-0090 is not built: DEC-0106 sends check runs by webhook, and MIS-0154 puts them in the warehouse.
-- A YAML parser is a new dependency if the workspace has none: give its reason.
+- A YAML parser is a new dependency if the workspace has none: give its reason. Declare it in the model's own `Cargo.toml`, not the workspace's: MIS-0146 runs in parallel and owns the root `Cargo.toml`.
+- The layout is pure and lives in the model, as `workflow.rs`; the tests read `ci.yml` and the fixtures with `include_str!`, so the model still does no I/O. Drawing it is MIS-0187's.
