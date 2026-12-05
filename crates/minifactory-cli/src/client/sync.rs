@@ -402,11 +402,14 @@ impl Sync {
     /// Asks for `groups` from now on, and again after each reconnection. A cache that
     /// holds other groups is bootstrapped from nothing, as the cache decides.
     pub fn set_groups(&self, groups: Vec<SyncGroup>) -> Result<(), SyncError> {
+        // The cache lock first, as the connection takes them: the other order could leave
+        // this call and a reconnecting thread each holding what the other waits for.
+        let cache = lock(&self.shared.cache);
         let mut held = lock(&self.shared.groups);
         if *held == groups {
             return Ok(());
         }
-        let message = lock(&self.shared.cache).bootstrap(&groups)?;
+        let message = cache.bootstrap(&groups)?;
         *held = groups;
         self.shared.update(|state| state.synced = false);
         self.outgoing.send(message).ok();

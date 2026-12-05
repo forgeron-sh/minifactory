@@ -35,3 +35,7 @@ All in `crates/minifactory-cli/src/view/live_tests.rs` and `crates/minifactory-c
 - Local gates: `cargo fmt` and `cargo test -p minifactory-cli`. Clippy and the workspace run are left to CI.
 
 Searches run: `git grep -n "fn poll\|refresh" crates/minifactory-cli/src/view*` found the read loop in `view.rs` (`event_loop_on`) and `App::refresh`; the first stays for a world that is not live (tests, a project without a data directory), the second is unchanged.
+
+## Fix round
+
+The review found that `set_groups` took the groups lock before the cache lock while a connection takes them the other way round, which could freeze the view when a new mission widens the groups during a reconnection. `set_groups` now takes the cache first. Not changed, on purpose: writes that name no entity (groups, drives) show no pending sign until confirmed, as the cache's replay already says; the redraw filter stays by kind of entity, as written above.
