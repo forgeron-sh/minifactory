@@ -4,6 +4,7 @@
 //! in any future server.
 
 pub mod alert;
+pub mod change;
 pub mod debt;
 pub mod defect;
 pub mod drive;
@@ -26,6 +27,10 @@ pub mod stored;
 pub mod trap;
 pub mod workflow;
 
+pub use change::{
+    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeText, Checks, ChecksOutcome,
+    FailedJob, Head, Mergeability, Rounds, change_text, mission_branch,
+};
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,
     check_path,
