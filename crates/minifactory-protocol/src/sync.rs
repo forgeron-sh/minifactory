@@ -37,7 +37,9 @@ impl SyncGroup {
             | Entity::Note(_)
             | Entity::Trap(_)
             | Entity::Alert(_)
-            | Entity::Initiative(_) => None,
+            | Entity::Initiative(_)
+            | Entity::Delivery(_)
+            | Entity::StrategicInitiative(_) => None,
         };
         match self {
             SyncGroup::Project => !matches!(entity, Entity::Milestone(_) | Entity::Fix(_)),

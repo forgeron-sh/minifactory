@@ -51,7 +51,13 @@ impl Kind {
                 | EntityId::Trap(_)
                 | EntityId::Alert(_),
             ) => Self::Note,
-            Ok(EntityId::Milestone(_) | EntityId::Fix(_)) | Err(_) => Self::Other,
+            Ok(
+                EntityId::Milestone(_)
+                | EntityId::Fix(_)
+                | EntityId::Delivery(_)
+                | EntityId::StrategicInitiative(_),
+            )
+            | Err(_) => Self::Other,
         }
     }
 

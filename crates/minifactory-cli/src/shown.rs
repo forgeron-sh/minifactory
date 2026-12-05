@@ -92,6 +92,30 @@ impl Shown for Initiative {
     }
 }
 
+impl Shown for minifactory_model::Delivery {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.goal)
+    }
+}
+
+impl Shown for minifactory_model::StrategicInitiative {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.why)
+    }
+}
+
 impl Shown for Drive {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.name)
@@ -219,6 +243,8 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Trap => "traps",
         EntityKind::Alert => "alerts",
         EntityKind::Initiative => "initiatives",
+        EntityKind::Delivery => "deliveries",
+        EntityKind::StrategicInitiative => "strategic-initiatives",
     }
 }
 
@@ -635,7 +661,9 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Initiative => format!("minifactory list {}", plural(kind)),
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => format!("minifactory list {}", plural(kind)),
     }
 }
 

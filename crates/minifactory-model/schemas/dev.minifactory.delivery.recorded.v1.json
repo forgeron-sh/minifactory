@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.delivery.recorded.v1",
+  "title": "A commit of a delivery's ref in the store, as `minifactory log --json` prints it",
+  "type": "object",
+  "required": [
+    "entity",
+    "event",
+    "head",
+    "record"
+  ],
+  "properties": {
+    "entity": {
+      "type": "string",
+      "description": "The entity's identifier."
+    },
+    "event": {
+      "type": "string",
+      "description": "`created`, or the name of the model's event."
+    },
+    "head": {
+      "type": "string",
+      "description": "The commit that holds the record."
+    },
+    "actor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Who wrote the commit."
+    },
+    "record": {
+      "type": "object",
+      "description": "The record of the commit, in the store's own format."
+    }
+  }
+}
