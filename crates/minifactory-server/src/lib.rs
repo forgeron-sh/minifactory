@@ -4,3 +4,12 @@
 //! a human gate.
 
 pub mod judge;
+pub mod blobs;
+mod db;
+pub mod error;
+pub mod project;
+pub mod writer;
+
+pub use error::ServerError;
+pub use project::Project;
+pub use writer::{Caller, Done, Work};

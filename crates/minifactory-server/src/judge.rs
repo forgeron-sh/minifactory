@@ -13,7 +13,7 @@ use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Board, Change, Decision, Drive, EntityId, FixSnapshot, Group, Initiative, MilestoneSnapshot,
-    MissionSnapshot, Question, Refusal, Role, Session, Snapshot, SnapshotIssue,
+    MissionSnapshot, NumberedId, Question, Refusal, Role, Session, Snapshot, SnapshotIssue,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -137,6 +137,23 @@ macro_rules! append_fn {
     };
 }
 by_kind!(append_fn);
+
+macro_rules! numbered_fn {
+    ($($variant:ident: $snapshot:ty),+ $(,)?) => {
+        /// The definition under the number `number` of its kind, as the writer allocates it.
+        pub fn numbered(definition: Definition, number: u32) -> Definition {
+            match definition {
+                $(Definition::$variant(definition) => Definition::$variant(
+                    <$snapshot as Stored>::numbered(
+                        definition,
+                        <<$snapshot as Stored>::Id as NumberedId>::from_number(number),
+                    ),
+                ),)+
+            }
+        }
+    };
+}
+by_kind!(numbered_fn);
 
 /// One record a group writes, and the entity's snapshot after it.
 #[derive(Debug, Clone, PartialEq)]

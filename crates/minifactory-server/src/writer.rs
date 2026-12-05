@@ -1,0 +1,627 @@
+//! One writer per project (DEC-0104, DEC-0108): a dedicated OS thread owns the project's
+//! only write connection and takes jobs from a bounded channel, one at a time, each in
+//! one SQLite transaction, each answered on a oneshot. Async handlers never touch SQLite:
+//! they send a job and wait. The order jobs are taken in is the order of `syncId`.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use minifactory_model::{
+    Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
+};
+use minifactory_protocol::{
+    Allocate, Allocated, Append, Bundle, Command, Create, Entity, GroupWrite, Kind,
+    Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Versioned, Written,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::blobs::Blobs;
+use crate::judge::{self, JudgeError};
+
+/// How many jobs wait for a project's writer before a sender waits too.
+const QUEUE: usize = 256;
+
+/// Who sent a request: the id of its token, kept with every event, and its kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    pub token: String,
+    pub kind: TokenKind,
+}
+
+impl Caller {
+    pub fn new(token: impl Into<String>, kind: TokenKind) -> Self {
+        Self {
+            token: token.into(),
+            kind,
+        }
+    }
+}
+
+/// A write on a project.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Work {
+    Command(Command),
+    Save {
+        drive: DriveId,
+        actor: Role,
+        bundle: Bundle,
+    },
+    Log {
+        session: SessionId,
+        actor: Role,
+        bytes: Vec<u8>,
+    },
+}
+
+/// What an accepted write did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Done {
+    Written(Written),
+    Allocated(Allocated),
+    Saved(Saved),
+    /// The log's size after the append. A log takes no `syncId`: it is a stream kept
+    /// beside its session, not a change of the project's state.
+    Logged { bytes: u64 },
+}
+
+struct Job {
+    caller: Caller,
+    work: Work,
+    reply: oneshot::Sender<Result<Done, Refusal>>,
+}
+
+/// The way to a project's writer thread. The thread ends once every handle is dropped.
+#[derive(Clone)]
+pub struct WriterHandle {
+    sender: mpsc::Sender<Job>,
+}
+
+impl WriterHandle {
+    /// Starts the writer thread of the database `connection` was opened on.
+    pub(crate) fn spawn(
+        name: &str,
+        path: PathBuf,
+        connection: Connection,
+        blobs: Arc<dyn Blobs>,
+    ) -> std::io::Result<Self> {
+        let (sender, mut receiver) = mpsc::channel::<Job>(QUEUE);
+        std::thread::Builder::new()
+            .name(format!("writer {name}"))
+            .spawn(move || {
+                let mut writer = Writer {
+                    path,
+                    connection,
+                    blobs,
+                };
+                while let Some(job) = receiver.blocking_recv() {
+                    let answer = writer.run(&job.caller, job.work);
+                    // The caller may have gone, its connection cut: the write stands,
+                    // and a client that sends it again is answered by the model.
+                    job.reply.send(answer).ok();
+                }
+            })?;
+        Ok(Self { sender })
+    }
+
+    pub async fn run(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
+        let (reply, answer) = oneshot::channel();
+        self.sender
+            .send(Job {
+                caller,
+                work,
+                reply,
+            })
+            .await
+            .map_err(|_| Refusal::internal("the project's writer has stopped"))?;
+        answer
+            .await
+            .map_err(|_| Refusal::internal("the project's writer stopped during the write"))?
+    }
+}
+
+struct Writer {
+    path: PathBuf,
+    connection: Connection,
+    blobs: Arc<dyn Blobs>,
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+fn refused(err: JudgeError) -> Refusal {
+    Refusal::model(err.to_string())
+}
+
+/// The number of an identifier, as its text prints it.
+pub(crate) fn number_of(id: EntityId) -> u32 {
+    id.to_string()
+        .rsplit('-')
+        .next()
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The identifier of number `number` of `kind`.
+pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
+    format!("{}-{number:04}", kind.entity_kind().prefix())
+        .parse()
+        .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))
+}
+
+/// The human gate (DEC-0010, DEC-0104): a record whose actor is the human needs a token
+/// that may act as the human, whatever path writes it.
+fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
+    if actor.is_human() && !caller.kind.may_act_as_human() {
+        return Err(Refusal::forbidden(format!(
+            "a {} token cannot write as the human (DEC-0010)",
+            caller.kind.as_str()
+        )));
+    }
+    Ok(())
+}
+
+impl Writer {
+    fn run(&mut self, caller: &Caller, work: Work) -> Result<Done, Refusal> {
+        let path = self.path.clone();
+        let internal =
+            move |err: rusqlite::Error| Refusal::internal(format!("{}: {err}", path.display()));
+        let blobs = Arc::clone(&self.blobs);
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(&internal)?;
+        let written = State { tx, blobs, caller };
+        let (done, save) = match work {
+            Work::Command(Command::Create(create)) => (written.create(create)?, None),
+            Work::Command(Command::Append(append)) => (written.append(append)?, None),
+            Work::Command(Command::Group(group)) => (written.group(group)?, None),
+            Work::Command(Command::Allocate(allocate)) => (written.allocate(allocate)?, None),
+            Work::Save {
+                drive,
+                actor,
+                bundle,
+            } => written.save(drive, actor, &bundle)?,
+            Work::Log {
+                session,
+                actor,
+                bytes,
+            } => (written.log(session, actor, &bytes)?, None),
+        };
+        let State { tx, blobs, .. } = written;
+        if let Err(err) = tx.commit() {
+            // The files of a save the database does not record are taken back, so no
+            // reader finds them.
+            if let Some((drive, save)) = save {
+                blobs.remove_save(drive, save).ok();
+            }
+            return Err(internal(err));
+        }
+        Ok(done)
+    }
+}
+
+/// One job's transaction: dropped without a commit, it writes nothing.
+struct State<'a> {
+    tx: Transaction<'a>,
+    blobs: Arc<dyn Blobs>,
+    caller: &'a Caller,
+}
+
+fn sql(err: rusqlite::Error) -> Refusal {
+    Refusal::internal(err.to_string())
+}
+
+fn json<T: serde::Serialize>(value: &T) -> Result<String, Refusal> {
+    serde_json::to_string(value).map_err(|err| Refusal::internal(err.to_string()))
+}
+
+impl State<'_> {
+    fn next_sync_id(&self) -> Result<u64, Refusal> {
+        self.tx
+            .prepare_cached("UPDATE sync SET last = last + 1 WHERE one = 1 RETURNING last")
+            .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
+            .map_err(sql)
+    }
+
+    fn counter(&self, kind: Kind) -> Result<Option<u32>, Refusal> {
+        self.tx
+            .prepare_cached("SELECT last FROM counters WHERE kind = ?1")
+            .and_then(|mut statement| {
+                statement
+                    .query_row([kind.entity_kind().prefix()], |row| row.get(0))
+                    .optional()
+            })
+            .map_err(sql)
+    }
+
+    fn set_counter(&self, kind: Kind, last: u32) -> Result<(), Refusal> {
+        self.tx
+            .prepare_cached(
+                "INSERT INTO counters (kind, last) VALUES (?1, ?2)
+                 ON CONFLICT (kind) DO UPDATE SET last = excluded.last",
+            )
+            .and_then(|mut statement| statement.execute(params![kind.entity_kind().prefix(), last]))
+            .map(|_| ())
+            .map_err(sql)
+    }
+
+    /// The next number of `kind`, recorded as handed out.
+    fn take_number(&self, kind: Kind) -> Result<u32, Refusal> {
+        let next = self
+            .counter(kind)?
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or_else(|| {
+                Refusal::model(format!(
+                    "no {} identifier is left",
+                    kind.entity_kind().as_str()
+                ))
+            })?;
+        self.set_counter(kind, next)?;
+        Ok(next)
+    }
+
+    /// Refuses the creation of `id` unless its kind's counter handed it out, as the git
+    /// store does: otherwise a later allocation would hand out a number in use.
+    fn check_allocated(&self, id: EntityId) -> Result<(), Refusal> {
+        let last = self.counter(Kind::of(id.kind()))?;
+        if last.is_some_and(|last| number_of(id) <= last) {
+            Ok(())
+        } else {
+            Err(Refusal::model(format!(
+                "{id} was never allocated: its counter's last is {}",
+                last.map_or_else(|| "nothing".to_owned(), |last| id_of(Kind::of(id.kind()), last).map_or_else(|_| last.to_string(), |id| id.to_string()))
+            )))
+        }
+    }
+
+    fn load(&self, id: EntityId) -> Result<Option<(u64, Entity)>, Refusal> {
+        let row: Option<(u64, String)> = self
+            .tx
+            .prepare_cached("SELECT sequence, snapshot FROM entities WHERE id = ?1")
+            .and_then(|mut statement| {
+                statement
+                    .query_row([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .optional()
+            })
+            .map_err(sql)?;
+        row.map(|(sequence, snapshot)| {
+            serde_json::from_str(&snapshot)
+                .map(|entity| (sequence, entity))
+                .map_err(|err| Refusal::internal(format!("{id}: {err}")))
+        })
+        .transpose()
+    }
+
+    fn sequence(&self, id: EntityId) -> Result<u64, Refusal> {
+        Ok(self.load(id)?.map_or(0, |(sequence, _)| sequence))
+    }
+
+    /// Writes one record and the snapshot after it.
+    fn put(
+        &self,
+        sync_id: u64,
+        sequence: u64,
+        entity: &Entity,
+        record: &Recorded,
+        actor: Role,
+        time: u64,
+    ) -> Result<(), Refusal> {
+        let id = entity.id();
+        // A board reads its fix items by their mission: no other kind is on a board
+        // without its mission listing it.
+        let mission = if let Entity::Fix(fix) = entity {
+            Some(fix.item.mission.to_string())
+        } else {
+            None
+        };
+        self.tx
+            .prepare_cached(
+                "INSERT INTO entities (id, kind, number, sequence, mission, snapshot)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (id) DO UPDATE SET sequence = excluded.sequence,
+                     mission = excluded.mission, snapshot = excluded.snapshot",
+            )
+            .and_then(|mut statement| {
+                statement.execute(params![
+                    id.to_string(),
+                    id.kind().prefix(),
+                    number_of(id),
+                    sequence,
+                    mission,
+                    json(entity).map_err(|err| rusqlite::Error::ToSqlConversionFailure(err.to_string().into()))?,
+                ])
+            })
+            .map_err(sql)?;
+        self.tx
+            .prepare_cached(
+                "INSERT INTO events (sync_id, id, sequence, record, actor, token, time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )
+            .and_then(|mut statement| {
+                statement.execute(params![
+                    sync_id,
+                    id.to_string(),
+                    sequence,
+                    json(record).map_err(|err| rusqlite::Error::ToSqlConversionFailure(err.to_string().into()))?,
+                    actor.to_string(),
+                    self.caller.token,
+                    time,
+                ])
+            })
+            .map(|_| ())
+            .map_err(sql)
+    }
+
+    fn create(&self, create: Create) -> Result<Done, Refusal> {
+        gate(self.caller, create.actor)?;
+        let kind = create.definition.kind();
+        let definition = match create.numbering {
+            Numbering::Next => {
+                let number = self.take_number(kind)?;
+                judge::numbered(create.definition, number)
+            }
+            Numbering::Allocated => {
+                self.check_allocated(create.definition.id())?;
+                create.definition
+            }
+        };
+        let id = definition.id();
+        if self.load(id)?.is_some() {
+            return Err(Refusal::model(format!("{id} already exists")));
+        }
+        let entity = judge::create(&definition, create.actor).map_err(refused)?;
+        let sync_id = self.next_sync_id()?;
+        self.put(
+            sync_id,
+            1,
+            &entity,
+            &Recorded::Created(definition),
+            create.actor,
+            now(),
+        )?;
+        Ok(Done::Written(Written {
+            sync_id,
+            entities: vec![Versioned {
+                sequence: 1,
+                entity,
+            }],
+        }))
+    }
+
+    fn append(&self, append: Append) -> Result<Done, Refusal> {
+        gate(self.caller, append.actor)?;
+        let id = append.id;
+        let (sequence, current) = self
+            .load(id)?
+            .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
+        if sequence != append.sequence {
+            return Err(Refusal::Moved {
+                id,
+                expected: append.sequence,
+                current: sequence,
+            });
+        }
+        let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        let sync_id = self.next_sync_id()?;
+        let sequence = sequence.saturating_add(1);
+        self.put(
+            sync_id,
+            sequence,
+            &entity,
+            &Recorded::Event(append.event),
+            append.actor,
+            now(),
+        )?;
+        Ok(Done::Written(Written {
+            sync_id,
+            entities: vec![Versioned { sequence, entity }],
+        }))
+    }
+
+    /// The board of `mission`, read in this transaction: the mission, the milestones its
+    /// plan lists, and every fix item whose mission it is, as the git store reads it.
+    fn board(&self, mission: minifactory_model::MissionId) -> Result<Board, Refusal> {
+        let id = EntityId::Mission(mission);
+        let Some((_, Entity::Mission(snapshot))) = self.load(id)? else {
+            return Err(Refusal::not_found(format!("{id} does not exist")));
+        };
+        let mut milestones: Vec<MilestoneSnapshot> = Vec::new();
+        for milestone in &snapshot.mission.milestones {
+            // A listed milestone that does not exist is left out, so the plan check
+            // names it.
+            if let Some((_, Entity::Milestone(found))) =
+                self.load(EntityId::Milestone(*milestone))?
+            {
+                milestones.push(found);
+            }
+        }
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT snapshot FROM entities WHERE mission = ?1 ORDER BY number")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([mission.to_string()], |row| row.get(0))?
+                    .collect()
+            })
+            .map_err(sql)?;
+        let mut fixes = Vec::new();
+        for row in rows {
+            match serde_json::from_str::<Entity>(&row) {
+                Ok(Entity::Fix(fix)) => fixes.push(fix),
+                Ok(other) => {
+                    return Err(Refusal::internal(format!(
+                        "{} is listed as a fix item of {mission}",
+                        other.id()
+                    )));
+                }
+                Err(err) => return Err(Refusal::internal(format!("{mission}: {err}"))),
+            }
+        }
+        Board::from_snapshots(snapshot, milestones, fixes)
+            .map_err(|err| Refusal::model(err.to_string()))
+    }
+
+    fn group(&self, group: GroupWrite) -> Result<Done, Refusal> {
+        gate(self.caller, group.actor)?;
+        let board = self.board(group.mission)?;
+        for version in &group.read {
+            let current = self.sequence(version.id)?;
+            if current != version.sequence {
+                return Err(Refusal::Moved {
+                    id: version.id,
+                    expected: version.sequence,
+                    current,
+                });
+            }
+        }
+        for change in group.changes.changes() {
+            if let Change::NewFix(item) = change {
+                let id = EntityId::Fix(item.id);
+                self.check_allocated(id)?;
+                if self.load(id)?.is_some() {
+                    return Err(Refusal::model(format!("{id} already exists")));
+                }
+            }
+        }
+        let records = judge::group(&board, &group.changes).map_err(refused)?;
+        let sync_id = self.next_sync_id()?;
+        let time = now();
+        let mut latest: BTreeMap<EntityId, Versioned> = BTreeMap::new();
+        let mut order = Vec::new();
+        for written in records {
+            let sequence = match latest.get(&written.id) {
+                Some(versioned) => versioned.sequence,
+                None => self.sequence(written.id)?,
+            }
+            .saturating_add(1);
+            self.put(
+                sync_id,
+                sequence,
+                &written.entity,
+                &written.record,
+                group.actor,
+                time,
+            )?;
+            if !order.contains(&written.id) {
+                order.push(written.id);
+            }
+            latest.insert(
+                written.id,
+                Versioned {
+                    sequence,
+                    entity: written.entity,
+                },
+            );
+        }
+        let entities = order
+            .into_iter()
+            .filter_map(|id| latest.remove(&id))
+            .collect();
+        Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {
+        let number = self.take_number(allocate.kind)?;
+        let id = id_of(allocate.kind, number)?;
+        let sync_id = self.next_sync_id()?;
+        Ok(Done::Allocated(Allocated { sync_id, id }))
+    }
+
+    /// A drive save: judged against its drive (who may save it, its layout, its caps of
+    /// DEC-0018) before any file is written, then written whole under its number.
+    fn save(
+        &self,
+        drive: DriveId,
+        actor: Role,
+        bundle: &Bundle,
+    ) -> Result<(Done, Option<(DriveId, u64)>), Refusal> {
+        gate(self.caller, actor)?;
+        let id = EntityId::Drive(drive);
+        let Some((_, Entity::Drive(found))) = self.load(id)? else {
+            return Err(Refusal::not_found(format!("{id} does not exist")));
+        };
+        if found.cleaned.is_some() {
+            return Err(Refusal::model(format!("{drive} is cleaned: nothing is saved to it")));
+        }
+        if !found.may_save(actor) {
+            return Err(Refusal::forbidden(format!(
+                "{actor} may not save {drive}: only its writers and the human save it"
+            )));
+        }
+        let entries: Vec<DriveEntry> = bundle
+            .files
+            .iter()
+            .map(|file| DriveEntry::file(file.path.clone(), &file.bytes))
+            .collect();
+        let issues = found.content_issues(&entries);
+        if !issues.is_empty() {
+            let shown: Vec<String> = issues.iter().map(ToString::to_string).collect();
+            return Err(Refusal::model(format!("{drive}: {}", shown.join("; "))));
+        }
+        let save: u64 = self
+            .tx
+            .prepare_cached("SELECT COALESCE(MAX(save), 0) + 1 FROM saves WHERE drive = ?1")
+            .and_then(|mut statement| statement.query_row([drive.to_string()], |row| row.get(0)))
+            .map_err(sql)?;
+        let files = u64::try_from(entries.len()).unwrap_or(u64::MAX);
+        let bytes = entries
+            .iter()
+            .fold(0_u64, |total, entry| total.saturating_add(entry.size));
+        let sync_id = self.next_sync_id()?;
+        let time = now();
+        self.tx
+            .prepare_cached(
+                "INSERT INTO saves (drive, save, files, bytes, actor, token, time, sync_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )
+            .and_then(|mut statement| {
+                statement.execute(params![
+                    drive.to_string(),
+                    save,
+                    files,
+                    bytes,
+                    actor.to_string(),
+                    self.caller.token,
+                    time,
+                    sync_id
+                ])
+            })
+            .map_err(sql)?;
+        self.blobs
+            .write_save(drive, save, bundle)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        Ok((
+            Done::Saved(Saved {
+                sync_id,
+                save: SaveInfo {
+                    save,
+                    files,
+                    bytes,
+                    actor,
+                    time,
+                },
+            }),
+            Some((drive, save)),
+        ))
+    }
+
+    fn log(&self, session: SessionId, actor: Role, bytes: &[u8]) -> Result<Done, Refusal> {
+        gate(self.caller, actor)?;
+        let id = EntityId::Session(session);
+        let Some((_, Entity::Session(_))) = self.load(id)? else {
+            return Err(Refusal::not_found(format!("{id} does not exist")));
+        };
+        let size = self
+            .blobs
+            .append_log(session, bytes)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        Ok(Done::Logged { bytes: size })
+    }
+}
