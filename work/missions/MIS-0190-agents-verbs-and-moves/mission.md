@@ -27,6 +27,8 @@ touches = [
   "crates/minifactory-cli/src/orchestrate.rs",
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/decision.rs",
   "crates/minifactory-cli/src/help.rs",
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
