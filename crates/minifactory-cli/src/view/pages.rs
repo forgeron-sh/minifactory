@@ -442,8 +442,8 @@ pub const fn mission_glyph(state: MissionState) -> Icon {
     match state {
         MissionState::Draft => Icon::Draft,
         MissionState::Ready => Icon::Ready,
-        MissionState::Running => Icon::Running,
-        MissionState::Review => Icon::Review,
+        MissionState::Running | MissionState::Checks => Icon::Running,
+        MissionState::Review | MissionState::Human => Icon::Review,
         MissionState::Done => Icon::Done,
         MissionState::Problem => Icon::Problem,
         MissionState::Held => Icon::Held,
@@ -497,10 +497,11 @@ pub const fn mission_column(state: MissionState) -> Option<MissionColumn> {
     match state {
         MissionState::Draft => Some(MissionColumn::Draft),
         MissionState::Ready => Some(MissionColumn::Ready),
-        MissionState::Running | MissionState::Problem | MissionState::Held => {
-            Some(MissionColumn::InProgress)
-        }
-        MissionState::Review => Some(MissionColumn::InReview),
+        MissionState::Running
+        | MissionState::Checks
+        | MissionState::Problem
+        | MissionState::Held => Some(MissionColumn::InProgress),
+        MissionState::Review | MissionState::Human => Some(MissionColumn::InReview),
         MissionState::Done => Some(MissionColumn::Done),
         MissionState::Abandoned => None,
     }
@@ -597,7 +598,9 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
             MissionState::Draft => "to validate".to_owned(),
             MissionState::Problem => "needs a decision".to_owned(),
             MissionState::Abandoned => "abandoned".to_owned(),
+            MissionState::Checks => "checks running".to_owned(),
             MissionState::Review => "in review".to_owned(),
+            MissionState::Human => "waits for a human".to_owned(),
             MissionState::Running
                 if snapshot
                     .orphans

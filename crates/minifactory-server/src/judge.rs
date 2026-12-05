@@ -12,9 +12,9 @@ use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Board, Change, Decision, Delivery, Drive, EntityId, FixSnapshot, Group, Initiative,
-    MilestoneSnapshot, MissionSnapshot, NumberedId, Question, Refusal, Role, Session, Snapshot,
-    SnapshotIssue, StrategicInitiative,
+    Authorizes, Board, Change, Decision, DecisionEvent, Delivery, DeliveryEvent, Drive, EntityId,
+    FixSnapshot, Group, Initiative, MilestoneSnapshot, MissionSnapshot, NumberedId, Question,
+    Refusal, Role, Session, Snapshot, SnapshotIssue, StrategicEvent, StrategicInitiative,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -140,6 +140,28 @@ macro_rules! append_fn {
     };
 }
 by_kind!(append_fn);
+
+/// The `draft → planned` move that accepting `decision` makes, if it is a plan decision
+/// (DEC-0068): the record it authorizes and the event to append to it.
+pub fn plan_move(decision: &Decision, event: &Event) -> Option<(EntityId, Event)> {
+    if !matches!(event, Event::Decision(DecisionEvent::Accepted { .. })) {
+        return None;
+    }
+    let authorizes = decision.authorizes?;
+    let moved = match authorizes {
+        Authorizes::Delivery(delivery) => Event::Delivery(DeliveryEvent::Planned {
+            delivery,
+            decision: decision.id,
+        }),
+        Authorizes::StrategicInitiative(initiative) => {
+            Event::StrategicInitiative(StrategicEvent::Planned {
+                initiative,
+                decision: decision.id,
+            })
+        }
+    };
+    Some((authorizes.entity(), moved))
+}
 
 macro_rules! numbered_fn {
     ($($variant:ident: $snapshot:ty),+ $(,)?) => {

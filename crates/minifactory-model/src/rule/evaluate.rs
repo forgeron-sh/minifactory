@@ -132,7 +132,9 @@ fn taken(rule: &Rule, note: EntityId, facts: &Facts) -> bool {
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => true,
             MissionState::Done | MissionState::Abandoned => false,

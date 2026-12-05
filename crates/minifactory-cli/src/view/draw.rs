@@ -263,7 +263,8 @@ pub(super) const fn mission_tone(state: MissionState) -> Tone {
     match state {
         MissionState::Draft | MissionState::Ready => Tone::Dim,
         MissionState::Running => Tone::Yellow,
-        MissionState::Review => Tone::Violet,
+        MissionState::Checks => Tone::Yellow,
+        MissionState::Review | MissionState::Human => Tone::Violet,
         MissionState::Done => Tone::Green,
         MissionState::Problem => Tone::Red,
         MissionState::Held => Tone::Orange,

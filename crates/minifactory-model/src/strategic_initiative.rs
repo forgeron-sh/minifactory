@@ -145,6 +145,12 @@ pub enum StrategicEvent {
     Dropped {
         initiative: StrategicInitiativeId,
     },
+    /// A new target, the human's to set: an agent records readings and never moves the
+    /// goal they are read against.
+    Retargeted {
+        initiative: StrategicInitiativeId,
+        target: i64,
+    },
     /// A reading of the measure: the one event an agent may write.
     Measured {
         initiative: StrategicInitiativeId,
@@ -161,6 +167,7 @@ impl StrategicEvent {
             | StrategicEvent::ReviewRequested { initiative }
             | StrategicEvent::Achieved { initiative }
             | StrategicEvent::Dropped { initiative }
+            | StrategicEvent::Retargeted { initiative, .. }
             | StrategicEvent::Measured { initiative, .. } => *initiative,
         }
     }
@@ -173,7 +180,7 @@ impl StrategicEvent {
             StrategicEvent::ReviewRequested { .. } => Some(StrategicStatus::Review),
             StrategicEvent::Achieved { .. } => Some(StrategicStatus::Achieved),
             StrategicEvent::Dropped { .. } => Some(StrategicStatus::Dropped),
-            StrategicEvent::Measured { .. } => None,
+            StrategicEvent::Retargeted { .. } | StrategicEvent::Measured { .. } => None,
         }
     }
 }
@@ -220,6 +227,24 @@ impl Snapshot for StrategicInitiative {
             });
             return Ok(next);
         }
+        if let StrategicEvent::Retargeted { target, .. } = event {
+            return match self.status {
+                StrategicStatus::Achieved | StrategicStatus::Dropped => {
+                    Err(Refusal::MoveOutOfOrder {
+                        entity,
+                        status: self.status.as_str(),
+                        got: "retargeted",
+                    })
+                }
+                StrategicStatus::Draft
+                | StrategicStatus::Planned
+                | StrategicStatus::Active
+                | StrategicStatus::Review => Ok(Self {
+                    target: *target,
+                    ..self.clone()
+                }),
+            };
+        }
         let Some(to) = event.status() else {
             return Ok(self.clone());
         };
@@ -236,6 +261,7 @@ impl Snapshot for StrategicInitiative {
             | StrategicEvent::ReviewRequested { .. }
             | StrategicEvent::Achieved { .. }
             | StrategicEvent::Dropped { .. }
+            | StrategicEvent::Retargeted { .. }
             | StrategicEvent::Measured { .. } => self.plan,
         };
         Ok(Self {

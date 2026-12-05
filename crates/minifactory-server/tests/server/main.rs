@@ -9,11 +9,15 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod github;
+#[cfg(test)]
 mod http;
 #[cfg(test)]
 mod judge;
 #[cfg(test)]
 mod mcp;
+#[cfg(test)]
+mod plans;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]

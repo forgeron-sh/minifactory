@@ -8,7 +8,10 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{DecisionId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId};
+use crate::id::{
+    DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
+    StrategicInitiativeId,
+};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
 use crate::rule::RuleName;
 
@@ -58,6 +61,24 @@ impl FromStr for DecisionStatus {
     }
 }
 
+/// The record whose `draft → planned` a plan decision authorizes: accepting the decision
+/// is what moves it (DEC-0068).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Authorizes {
+    Delivery(DeliveryId),
+    StrategicInitiative(StrategicInitiativeId),
+}
+
+impl Authorizes {
+    pub const fn entity(self) -> EntityId {
+        match self {
+            Authorizes::Delivery(id) => EntityId::Delivery(id),
+            Authorizes::StrategicInitiative(id) => EntityId::StrategicInitiative(id),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub id: DecisionId,
@@ -65,6 +86,9 @@ pub struct Decision {
     pub status: DecisionStatus,
     /// The reasoning, in markdown, written once when the decision is proposed.
     pub body: String,
+    /// Set on a plan decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorizes: Option<Authorizes>,
 }
 
 impl Decision {
@@ -75,6 +99,16 @@ impl Decision {
             title: title.into(),
             status: DecisionStatus::Proposed,
             body: String::new(),
+            authorizes: None,
+        }
+    }
+
+    /// The decision as the plan of `record`.
+    #[must_use]
+    pub fn authorizing(self, record: Authorizes) -> Self {
+        Self {
+            authorizes: Some(record),
+            ..self
         }
     }
 

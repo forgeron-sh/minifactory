@@ -120,7 +120,10 @@ pub const fn place(facts: Facts) -> Section {
         MissionState::Draft | MissionState::Problem | MissionState::Held => Section::Waiting,
         // `running` says an agent is at work: with no session it ended mid-way.
         MissionState::Running if !live_session => Section::Waiting,
-        MissionState::Running | MissionState::Review => Section::Running,
+        MissionState::Running
+        | MissionState::Checks
+        | MissionState::Review
+        | MissionState::Human => Section::Running,
         MissionState::Ready if live_session => Section::Running,
         MissionState::Ready => Section::Queued,
         MissionState::Done | MissionState::Abandoned if queue_takes => Section::Queued,
@@ -358,7 +361,9 @@ fn milestone_counts(
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => {}
         }
@@ -419,7 +424,9 @@ fn missions_and_finished(
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => {}
         }
