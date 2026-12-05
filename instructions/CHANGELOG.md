@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.1.0 (2026-12-05)
+
+A removed test is accepted by `minifactory check mission` when the report lists it under "Tests removed" with a reason, and the report format names that section.
+
+Added:
+- `implement-mission`: the "Tests removed" item in `references/report-format.md`, before Dependencies: one line per removed test, naming it and giving the reason. `minifactory check mission` reads the section by its heading.
+
+Expected effect: fewer branches that dodge the check by their name.
+
+Measure: missions whose report holds a "Tests removed" section against missions where `check mission` failed on a removed test.
+
 ## 4.0.0 (2026-12-05)
 
 The reviewer starts only when the host's checks passed at the head, and runs nothing (DEC-0064, DEC-0085). What counts as evidence for a block changes, so the version is major.

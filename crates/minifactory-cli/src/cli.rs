@@ -97,15 +97,16 @@ pub enum Command {
         #[arg(short = 'f', long)]
         follow: bool,
     },
-    /// Write AGENTS.md at the root of the working tree from the accepted decisions. `agents
-    /// list` prints each agent with its kind, trigger, model and last run; `agents <name>
-    /// --help` says what one is for.
+    /// Every agent and what each one does. `agents list` prints each agent with its kind,
+    /// trigger, model and last run; `agents <name> --help` says what one is for, and `run`,
+    /// `instructions`, `status` and `history` work the same for each. `agents file` writes
+    /// AGENTS.md at the root of the working tree from the accepted decisions.
     Agents {
-        /// Write nothing; exit 1 when AGENTS.md is missing or differs from what would be
-        /// written.
+        /// With `file`: write nothing; exit 1 when AGENTS.md is missing or differs from what
+        /// would be written.
         #[arg(long)]
         check: bool,
-        /// `list`, or the name of an agent and what to ask of it.
+        /// `file`, `list`, or the name of an agent and what to ask of it.
         #[arg(
             value_name = "WORDS",
             trailing_var_arg = true,
@@ -178,6 +179,9 @@ pub enum Command {
     /// Create an initiative, or activate, finish or abandon one (DEC-0048).
     #[command(subcommand)]
     Initiative(InitiativeCommand),
+    /// Write research, or list and show it with how stale it is (DEC-0071).
+    #[command(subcommand)]
+    Research(ResearchCommand),
     /// Create a mission from a plan, or pass one of its human gates.
     #[command(subcommand)]
     Mission(MissionCommand),
@@ -318,6 +322,14 @@ pub enum RulesCommand {
     Check,
 }
 
+/// Whether `agents` writes `AGENTS.md`: `file` without `--check`, which the trailing words
+/// may hold when it comes after the first word.
+fn writes_file(check: bool, words: &[String]) -> bool {
+    !check
+        && words.first().is_some_and(|word| word == "file")
+        && !words.iter().any(|word| word == "--check")
+}
+
 impl Command {
     /// Whether this command writes (DEC-0035), so that a malformed role marker is
     /// refused before it runs. One exhaustive match: a new command must be classed here.
@@ -331,7 +343,7 @@ impl Command {
             | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
-            Command::Agents { check, words } => words.is_empty() && !check,
+            Command::Agents { check, words } => writes_file(*check, words),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -353,6 +365,10 @@ impl Command {
                 | InitiativeCommand::Done { .. }
                 | InitiativeCommand::Abandon { .. } => true,
                 InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
+            },
+            Command::Research(command) => match command {
+                ResearchCommand::New { .. } => true,
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -438,7 +454,7 @@ impl Command {
             | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
-            Command::Agents { check, words } => *check || !words.is_empty(),
+            Command::Agents { check, words } => !writes_file(*check, words),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -461,6 +477,10 @@ impl Command {
                 InitiativeCommand::Activate { .. }
                 | InitiativeCommand::Done { .. }
                 | InitiativeCommand::Abandon { .. } => false,
+            },
+            Command::Research(command) => match command {
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => true,
+                ResearchCommand::New { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -1059,6 +1079,41 @@ pub enum DecisionCommand {
         /// The accepted decision that replaces it.
         #[arg(long, value_name = "DEC-ID")]
         by: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ResearchCommand {
+    /// Write a finding with the sources it rests on, as the caller: human or agent.
+    New {
+        /// benchmark, survey, study or watch: it sets how long the finding is trusted.
+        #[arg(long, value_name = "KIND")]
+        kind: String,
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// What was found, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        finding: String,
+        /// A page or document outside the repository, given once for each.
+        #[arg(long = "web", value_name = "URL", allow_hyphen_values = true)]
+        web: Vec<String>,
+        /// A file or directory of the repository, given once for each.
+        #[arg(long = "path", value_name = "PATH", allow_hyphen_values = true)]
+        paths: Vec<String>,
+        /// Another entity of the project, such as other research, given once for each.
+        #[arg(long = "entry", value_name = "ID", allow_hyphen_values = true)]
+        entries: Vec<String>,
+    },
+    /// One entry: its finding, its sources and the findings a recheck replaced.
+    Show {
+        #[arg(value_name = "RES-ID")]
+        id: String,
+    },
+    /// The entries, with their kind, their age and whether they are stale and why.
+    List {
+        /// Only the stale ones.
+        #[arg(long)]
+        stale: bool,
     },
 }
 

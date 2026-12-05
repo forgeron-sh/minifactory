@@ -9,7 +9,6 @@ mod folder;
 mod git;
 mod hash;
 pub mod layout;
-mod merge;
 mod worktree;
 
 use std::fmt;
@@ -19,7 +18,6 @@ use gix::ObjectId;
 
 pub use error::StoreError;
 pub use folder::{File, fit_folder, folder_error, make_writable, read_folder, remove};
-pub use merge::{Prepared, PreparedMerge};
 pub use minifactory_model::stored::{Record, RecordOf, Stored};
 pub use worktree::{MissionWorktree, Removal};
 

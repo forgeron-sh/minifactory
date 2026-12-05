@@ -228,19 +228,19 @@ fn one_accepted() -> Repo {
 #[test]
 fn agents_in_each_form_says_it_wrote_and_then_that_the_file_is_current() {
     let repo = one_accepted();
-    let plain = run_form(&repo.path, "plain", &["agents"]);
+    let plain = run_form(&repo.path, "plain", &["agents", "file"]);
     assert!(
         lines(&plain)[0].starts_with("agents ") && lines(&plain)[0].ends_with("AGENTS.md wrote 1"),
         "{}",
         plain.stdout
     );
-    let check = run_form(&repo.path, "plain", &["agents", "--check"]);
+    let check = run_form(&repo.path, "plain", &["agents", "file", "--check"]);
     assert!(
         check.stdout.starts_with("agents ") && check.stdout.ends_with("AGENTS.md current 1\n"),
         "{}",
         check.stdout
     );
-    let human = run_form(&repo.path, "human", &["agents", "--check"]);
+    let human = run_form(&repo.path, "human", &["agents", "file", "--check"]);
     assert!(
         human.stdout.starts_with("✓ ")
             && human
@@ -249,7 +249,7 @@ fn agents_in_each_form_says_it_wrote_and_then_that_the_file_is_current() {
         "{}",
         human.stdout
     );
-    let written = run_form(&repo.path, "human", &["agents"]);
+    let written = run_form(&repo.path, "human", &["agents", "file"]);
     assert!(
         lines(&written)[0].ends_with("AGENTS.md written  1 accepted decisions"),
         "{}",

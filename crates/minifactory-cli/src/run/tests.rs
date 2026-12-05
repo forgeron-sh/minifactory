@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use minifactory_model::flow::Hold;
-use minifactory_model::{MAX_FIX_ROUNDS, Mission, MissionState};
+use minifactory_model::{MAX_FIX_ROUNDS, Mission, MissionSnapshot, MissionState};
 
 use super::*;
 
