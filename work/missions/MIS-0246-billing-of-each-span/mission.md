@@ -1,7 +1,7 @@
 +++
 id = "MIS-0246"
 title = "Usage: the `claude-code` adapter says, for each span, whether a subscription covered it, with fast mode and extra usage as metered spans"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0112", "DEC-0090", "DEC-0087"]
@@ -9,10 +9,13 @@ context = [
   "CLAUDE.md",
   "work/decisions/DEC-0112-every-usage-is-recorded-in-tokens-with-its-billing-and-valued-from-a-price-table.md",
   "work/missions/MIS-0245-usage-records-prices-and-valuation/mission.md",
-  "crates/minifactory-events/src/lib.rs"
+  "work/decisions/DEC-0113-claude-cloud-is-claude-code-started-with-cloud-and-the-session-reports-itself.md",
+  "crates/minifactory-events/src/usage.rs",
+  "crates/minifactory-events/src/claude_code_source.rs"
 ]
 touches = [
   "crates/minifactory-events/**",
+  "catalog/prices.toml",
   "crates/minifactory-model/src/usage.rs",
   "crates/minifactory-model/src/usage/**",
   "crates/minifactory-cli/src/events.rs",
