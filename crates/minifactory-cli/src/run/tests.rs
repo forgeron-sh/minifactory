@@ -584,6 +584,8 @@ fn turns() -> Vec<(MissionState, u8, Turn)> {
     for round in 1..=MAX_FIX_ROUNDS {
         turns.push((MissionState::Running, round, Turn::Agent(Role::Fixer)));
     }
+    turns.push((MissionState::Checks, 0, Turn::Human));
+    turns.push((MissionState::Human, 0, Turn::Human));
     turns.push((MissionState::Problem, MAX_FIX_ROUNDS, Turn::Human));
     turns.push((MissionState::Abandoned, MAX_FIX_ROUNDS, Turn::Closed));
     for round in 0..=MAX_FIX_ROUNDS {

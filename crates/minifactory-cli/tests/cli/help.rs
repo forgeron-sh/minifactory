@@ -101,6 +101,7 @@ fn with_an_agent_role_the_agents_circle_comes_first() {
                 "review",
                 "fix",
                 "question",
+                "report",
                 "drive"
             ],
             "{role}"

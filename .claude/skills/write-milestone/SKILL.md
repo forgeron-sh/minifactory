@@ -46,3 +46,15 @@ N. **<Outcome>, tests first.** <What exists at the end, observable.> <Names, sig
 - [ ] The proof is tests written first that fail before the code. "It compiles" is not a proof.
 - [ ] At least one checklist line depends on this milestone.
 - [ ] Every file it needs is inside the mission's `touches`, including every caller of a function whose signature it changes, found by search, tests included.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

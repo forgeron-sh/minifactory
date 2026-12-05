@@ -1626,15 +1626,22 @@ fn the_tabs_of_a_mission_ticket_put_phases_first_while_running_or_in_review_and_
     let f = super::pages_tests::every_state();
     let snapshot = read(&f.store, f.now).expect("reads");
     for state in MissionState::ALL {
-        let mission = snapshot
+        // The git store never reaches `checks` or `human`, which only the server writes.
+        let Some(mission) = snapshot
             .missions
             .values()
             .find(|mission| mission.state == state)
-            .unwrap_or_else(|| panic!("no mission is {state:?}"));
+        else {
+            assert!(matches!(state, MissionState::Checks | MissionState::Human));
+            continue;
+        };
         let ticket =
             super::ticket::Ticket::open(&snapshot, &mission.mission.id.to_string()).expect("opens");
         let expected = match state {
-            MissionState::Running | MissionState::Review => PHASES_FIRST,
+            MissionState::Running
+            | MissionState::Checks
+            | MissionState::Review
+            | MissionState::Human => PHASES_FIRST,
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Done

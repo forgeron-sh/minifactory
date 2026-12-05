@@ -1130,7 +1130,9 @@ impl App {
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Done
             | MissionState::Problem
             | MissionState::Held

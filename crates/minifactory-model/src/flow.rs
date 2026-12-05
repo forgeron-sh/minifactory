@@ -12,6 +12,7 @@ use std::slice;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::change::ChangeId;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
@@ -29,8 +30,12 @@ pub enum MissionState {
     /// The coder works on milestones or on a merge round, or the fixer on a round of fix
     /// items.
     Running,
+    /// The change is open and the host's checks run on its head (DEC-0064).
+    Checks,
     /// Waiting for the reviewer's verdict.
     Review,
+    /// The review is valid and a human's approval merges the change (DEC-0064).
+    Human,
     /// The reviewer found it valid.
     Done,
     /// Refused after the last round of fix: a human decides.
@@ -48,7 +53,9 @@ impl MissionState {
             MissionState::Draft => "draft",
             MissionState::Ready => "ready",
             MissionState::Running => "running",
+            MissionState::Checks => "checks",
             MissionState::Review => "review",
+            MissionState::Human => "human",
             MissionState::Done => "done",
             MissionState::Problem => "problem",
             MissionState::Abandoned => "abandoned",
@@ -58,11 +65,13 @@ impl MissionState {
 }
 
 impl MissionState {
-    pub const ALL: [MissionState; 8] = [
+    pub const ALL: [MissionState; 10] = [
         MissionState::Draft,
         MissionState::Ready,
         MissionState::Running,
+        MissionState::Checks,
         MissionState::Review,
+        MissionState::Human,
         MissionState::Done,
         MissionState::Problem,
         MissionState::Abandoned,
@@ -86,7 +95,9 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "draft",
             "ready",
             "running",
+            "checks",
             "review",
+            "human",
             "done",
             "problem",
             "abandoned",
@@ -204,6 +215,18 @@ pub enum MissionEvent {
     Started { mission: MissionId },
     /// The last milestone, or the last fix item of a round, is done.
     ReviewRequested { mission: MissionId },
+    /// The server opened the mission's change on the code host: its checks run at the
+    /// change's head (DEC-0064, DEC-0107).
+    ChangeOpened {
+        mission: MissionId,
+        change: ChangeId,
+    },
+    /// The host's checks passed at the change's head: the reviewer may start.
+    ChecksPassed { mission: MissionId },
+    /// The review is valid and the mission goes through a human before it merges.
+    HumanRequested { mission: MissionId },
+    /// A human approved the change, which merges it.
+    HumanApproved { mission: MissionId },
     /// The reviewer's verdict. A `not valid` one that opens a round lists the fix items
     /// of that round in the order of the findings (DEC-0031); the one after the last
     /// round keeps the findings (DEC-0032). Both lists are empty otherwise, and a verdict
@@ -249,6 +272,10 @@ pub enum MissionStep {
     Validated,
     Started,
     ReviewRequested,
+    ChangeOpened,
+    ChecksPassed,
+    HumanRequested,
+    HumanApproved,
     Verdict,
     Resolved,
     Held,
@@ -263,6 +290,10 @@ impl MissionStep {
             MissionStep::Validated => "validation",
             MissionStep::Started => "start",
             MissionStep::ReviewRequested => "review request",
+            MissionStep::ChangeOpened => "change opening",
+            MissionStep::ChecksPassed => "checks passing",
+            MissionStep::HumanRequested => "human request",
+            MissionStep::HumanApproved => "human approval",
             MissionStep::Verdict => "verdict",
             MissionStep::Resolved => "resolution",
             MissionStep::Held => "hold",
@@ -285,6 +316,10 @@ impl MissionEvent {
             MissionEvent::Validated { mission }
             | MissionEvent::Started { mission }
             | MissionEvent::ReviewRequested { mission }
+            | MissionEvent::ChangeOpened { mission, .. }
+            | MissionEvent::ChecksPassed { mission }
+            | MissionEvent::HumanRequested { mission }
+            | MissionEvent::HumanApproved { mission }
             | MissionEvent::Verdict { mission, .. }
             | MissionEvent::Resolved { mission, .. }
             | MissionEvent::Held { mission, .. }
@@ -299,6 +334,10 @@ impl MissionEvent {
             MissionEvent::Validated { .. } => MissionStep::Validated,
             MissionEvent::Started { .. } => MissionStep::Started,
             MissionEvent::ReviewRequested { .. } => MissionStep::ReviewRequested,
+            MissionEvent::ChangeOpened { .. } => MissionStep::ChangeOpened,
+            MissionEvent::ChecksPassed { .. } => MissionStep::ChecksPassed,
+            MissionEvent::HumanRequested { .. } => MissionStep::HumanRequested,
+            MissionEvent::HumanApproved { .. } => MissionStep::HumanApproved,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
             MissionEvent::Resolved { .. } => MissionStep::Resolved,
             MissionEvent::Held { .. } => MissionStep::Held,
@@ -392,6 +431,18 @@ impl Snapshot for MissionSnapshot {
                 merge_fix = None;
                 (MissionState::Review, self.round, None)
             }
+            (MissionState::Review, MissionEvent::ChangeOpened { .. }) => {
+                (MissionState::Checks, self.round, None)
+            }
+            (MissionState::Checks, MissionEvent::ChecksPassed { .. }) => {
+                (MissionState::Review, self.round, None)
+            }
+            (MissionState::Review, MissionEvent::HumanRequested { .. }) => {
+                (MissionState::Human, self.round, None)
+            }
+            (MissionState::Human, MissionEvent::HumanApproved { .. }) => {
+                (MissionState::Done, self.round, None)
+            }
             // The only way back from done: a merge that conflicted. The verdict that
             // follows the round is the reviewer's, so no path leads from here to done
             // without one.
@@ -425,7 +476,9 @@ impl Snapshot for MissionSnapshot {
             (
                 MissionState::Ready
                 | MissionState::Running
+                | MissionState::Checks
                 | MissionState::Review
+                | MissionState::Human
                 | MissionState::Done,
                 MissionEvent::Held { reason, next, .. },
             ) => {
@@ -442,7 +495,9 @@ impl Snapshot for MissionSnapshot {
                 MissionState::Draft
                 | MissionState::Ready
                 | MissionState::Running
+                | MissionState::Checks
                 | MissionState::Review
+                | MissionState::Human
                 | MissionState::Held
                 | MissionState::Problem,
                 MissionEvent::Abandoned { .. },
@@ -533,6 +588,53 @@ impl Snapshot for MissionSnapshot {
                 | MissionState::Abandoned
                 | MissionState::Held,
                 MissionEvent::Conflicted { .. },
+            )
+            | (
+                MissionState::Checks,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::HumanRequested { .. }
+                | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Conflicted { .. },
+            )
+            | (
+                MissionState::Human,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::ChecksPassed { .. }
+                | MissionEvent::HumanRequested { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Conflicted { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::ChangeOpened { .. } | MissionEvent::HumanRequested { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::ChecksPassed { .. } | MissionEvent::HumanApproved { .. },
             ) => {
                 return Err(refused());
             }
@@ -563,7 +665,9 @@ impl Snapshot for MissionSnapshot {
                 MissionState::Draft
                 | MissionState::Ready
                 | MissionState::Running
+                | MissionState::Checks
                 | MissionState::Review
+                | MissionState::Human
                 | MissionState::Done
                 | MissionState::Problem
                 | MissionState::Abandoned,
@@ -854,7 +958,9 @@ impl Board {
         let missing = match state {
             MissionState::Running if round == 0 => None,
             MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Done
             | MissionState::Problem
             | MissionState::Abandoned => self.mission.round_fixes.iter().find(|id| {
@@ -912,11 +1018,13 @@ impl Board {
             MissionState::Abandoned => None,
             // The review is requested once every milestone, and every item of the round,
             // is done; a verdict changes neither.
-            MissionState::Review | MissionState::Done | MissionState::Problem => {
-                unfinished_milestone()
-                    .or_else(unfinished_item)
-                    .map(unfinished)
-            }
+            MissionState::Checks
+            | MissionState::Review
+            | MissionState::Human
+            | MissionState::Done
+            | MissionState::Problem => unfinished_milestone()
+                .or_else(unfinished_item)
+                .map(unfinished),
         }
     }
 
@@ -1225,6 +1333,10 @@ impl Board {
             MissionEvent::ReviewRequested { .. } => self.check_ready_for_review()?,
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
+            | MissionEvent::ChangeOpened { .. }
+            | MissionEvent::ChecksPassed { .. }
+            | MissionEvent::HumanRequested { .. }
+            | MissionEvent::HumanApproved { .. }
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }
@@ -1259,7 +1371,9 @@ impl Board {
             MissionState::Running => Ok(()),
             state @ (MissionState::Draft
             | MissionState::Ready
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Done
             | MissionState::Problem
             | MissionState::Abandoned

@@ -265,6 +265,33 @@ pub enum Command {
     /// The local warehouse of events (DEC-0090), under the user's data directory.
     #[command(subcommand)]
     Events(EventsCommand),
+    /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
+    /// run it at any time. It never fails the session: when the report cannot be written,
+    /// it prints why and exits 0.
+    Report(ReportArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ReportArgs {
+    /// context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed,
+    /// tool-missing, search-cost, environment or other.
+    #[arg(long, value_name = "KIND")]
+    pub kind: minifactory_model::friction::ReportKind,
+    /// What happened, in one sentence, checkable.
+    #[arg(long, allow_hyphen_values = true)]
+    pub observed: String,
+    /// What you did instead.
+    #[arg(long, allow_hyphen_values = true)]
+    pub workaround: Option<String>,
+    /// Files read, commands run, retries, minutes.
+    #[arg(long, allow_hyphen_values = true)]
+    pub cost: Option<String>,
+    /// Event ids, commands, paths, decision ids.
+    #[arg(long, allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// A hypothesis, apart from what you observed.
+    #[arg(long = "suspected-cause", allow_hyphen_values = true)]
+    pub suspected_cause: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -391,6 +418,7 @@ impl Command {
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } | EventsCommand::Ingest => false,
             },
+            Command::Report(_) => false,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
             },
@@ -490,6 +518,8 @@ impl Command {
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } | EventsCommand::Ingest => true,
             },
+            // Friction is the steward's to report too.
+            Command::Report(_) => true,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => true,
             },

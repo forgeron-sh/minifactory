@@ -32,3 +32,15 @@ You work one fix brief, all its items, in its order. The next review checks the 
 9. Run the repository's checks once on the final commit: format, lint with warnings denied, and `cargo test --workspace --no-fail-fast`. Write the result to `notes/checks.md` in the mission folder: the commit, each command, the passed, failed and ignored counts per test binary, the wall time. A failing test that an open notebook note names as flaky is rerun alone once, and both results are written. A commit after the record that only adds or changes tests is followed by the test binaries it touched, not by a new full run.
 10. Write `fix-round-N.md` in the mission folder, in the shape the repository uses: what was wrong, what changed, the tests and how they fail on the reviewed commit, what you decided, the commands, what was not done. Add the list of every commit since the reviewed head, the siblings and side effects you checked per item, and a "Notebook candidates" section. Every claim is measured.
 11. Push. Stay open.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

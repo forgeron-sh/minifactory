@@ -129,7 +129,9 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => stop("the mission is not closed", board),
         },

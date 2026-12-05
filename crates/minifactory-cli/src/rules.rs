@@ -116,7 +116,9 @@ fn facts(store: &Store) -> Result<Facts, Failure> {
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held
             | MissionState::Abandoned => None,

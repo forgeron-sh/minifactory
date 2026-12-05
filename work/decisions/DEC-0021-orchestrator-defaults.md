@@ -2,7 +2,7 @@
 id = "DEC-0021"
 title = "Orchestrator: merges only a valid verdict on green checks, one session at a time, in the foreground on the human's machine"
 status = "accepted"
-amended_by = ["DEC-0102", "DEC-0103"]
+amended_by = ["DEC-0102", "DEC-0103", "DEC-0110"]
 kind = "architecture"
 +++
 
