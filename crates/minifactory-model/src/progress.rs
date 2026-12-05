@@ -16,11 +16,12 @@ use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
     DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
-    QuestionId, SessionId, WorkItemId,
+    QuestionId, ResearchId, SessionId, WorkItemId,
 };
 use crate::initiative::InitiativeStatus;
 use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
+use crate::research::ResearchError;
 use crate::role::Role;
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
@@ -375,6 +376,8 @@ pub enum Refusal {
     BlankReason { question: QuestionId },
     #[error("{question} states no assumption, so it cannot become assumed")]
     NothingAssumed { question: QuestionId },
+    #[error("{question} is not assumed: only an assumption is contradicted, an answer stands")]
+    QuestionNotAssumed { question: QuestionId },
     /// A session is lost only once its last heartbeat is stale; times are in seconds
     /// since the Unix epoch.
     /// Notes are named by [`EntityId`], and `event` by what it does, so every note type
@@ -420,6 +423,11 @@ pub enum Refusal {
         note: EntityId,
         at: Timestamp,
         written: Timestamp,
+    },
+    #[error("{research}: {error}")]
+    ResearchRefused {
+        research: ResearchId,
+        error: ResearchError,
     },
     #[error("{note} is already at the project scope")]
     NoteAlreadyProject { note: EntityId },
@@ -538,6 +546,10 @@ pub enum SnapshotIssue {
     QuestionBlankAnswer { question: QuestionId },
     #[error("{question} is answered before it was asked")]
     QuestionAnsweredBefore { question: QuestionId },
+    #[error(
+        "{question} keeps a superseded assumption that is not an assumption the human contradicted"
+    )]
+    QuestionSuperseded { question: QuestionId },
     /// A note breaks a rule of its writing. Notes are named by [`EntityId`] so every note
     /// type reuses these variants.
     #[error("{note}: {error}")]

@@ -22,14 +22,14 @@ toml.workspace = true
 thiserror.workspace = true
 # The scrubber's secret patterns, after gitleaks' rules: linear-time matching, so a
 # long payload cannot stall ingest. The Rust project's own crate. MIT or Apache-2.0.
-regex = "1"
+regex = "=1.13.2"
 # Joinable identifiers become an HMAC-SHA256 under a key of the warehouse, so they still
 # join without being readable. RustCrypto's audited implementations, at matching digest
 # versions. MIT or Apache-2.0.
-sha2 = "0.11"
-hmac = "0.13"
+sha2 = "=0.11.3"
+hmac = "=0.13.0"
 # The random bits of a ULID and of the warehouse's HMAC key. Already in the tree.
-getrandom = "0.4"
+getrandom = "=0.4.3"
 
 [dev-dependencies]
 # Each test works in a warehouse of its own, in a directory removed afterwards.

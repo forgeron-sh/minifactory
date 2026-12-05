@@ -33,66 +33,66 @@ serde_json.workspace = true
 # The client's HTTP (DEC-0108): blocking, with rustls for https servers. MIT or Apache-2.0.
 # Without its default provider, aws-lc-rs, which needs a C toolchain the Windows check
 # does not have: the ring provider below is installed instead, as the server does.
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # The TLS provider of the client: ring builds without cmake. ISC and Apache-2.0 for ring,
 # MIT or Apache-2.0 for rustls.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 # The blocking WebSocket client of the sync thread (DEC-0105, DEC-0108), over a plain or
 # a rustls stream the client opens itself, so the TLS provider stays ring. MIT or Apache-2.0.
-tungstenite = "0.28"
+tungstenite = "=0.28.0"
 # The roots that stream trusts, the ones ureq already trusts, so the tree gains no crate.
 # CDLA-Permissive-2.0, certificates only.
-webpki-roots = "1"
+webpki-roots = "=1.0.12"
 # The client's typed errors, as the code rules ask of libraries.
 thiserror.workspace = true
 # The per-project cache of the sync engine (DEC-0105, DEC-0108): the same bundled SQLite
 # as the server. MIT; SQLite is public domain.
-rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "=0.43.0", features = ["bundled", "fallible_uint"] }
 # The human's token, kept in the system's credential store (DEC-0109): the keychain on
 # macOS, the credential manager on Windows, the kernel keyring on Linux. MIT or Apache-2.0.
-keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "linux-native"] }
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native", "linux-native"] }
 # Reads the plan `mission new --from` takes: TOML, as the missions of this repository are.
 toml.workspace = true
 # The line diff of `diff`: unified hunks with correct merging are easy to get wrong by
 # hand. Apache-2.0, no dependency of its own with only the `text` feature.
-similar = { version = "2", default-features = false, features = ["text"] }
+similar = { version = "=2.7.0", default-features = false, features = ["text"] }
 # The full-screen view of `view` (DEC-0027): widgets, layout and the test backend that
 # lets the drawing be tested without a terminal. Only the crossterm backend is built.
 # MIT.
-ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
 # Raw mode, the alternate screen and key events, on Linux, macOS and Windows. The same
 # version ratatui's backend uses, so the tree holds one copy. MIT.
-crossterm = "0.29"
+crossterm = "=0.29.0"
 
 # The display width of a screen line: a double-width character takes two columns, so a
 # line cut by characters can still wrap (NB-0201). Already in the dependency tree through
 # ratatui, at this version. MIT or Apache-2.0.
-unicode-width = "0.2"
+unicode-width = "=0.2.3"
 
 # The random bytes of an agent session id. Already in the dependency tree through
 # gix-utils, so no new crate. MIT or Apache-2.0.
-getrandom = "0.4"
+getrandom = "=0.4.3"
 
 [target.'cfg(unix)'.dependencies]
 # Signals the process group of a session that timed out, with no unsafe code. Already in
 # the dependency tree through tempfile. `system` gives the machine's name (uname) that a
 # session records as its host, also without unsafe code.
-rustix = { version = "1", features = ["process", "system", "event"] }
+rustix = { version = "=1.1.6", features = ["process", "system", "event"] }
 # Catches an interrupt while a session runs, so run outlives it and passes it on.
-signal-hook = "0.3"
+signal-hook = "=0.3.18"
 
 [target.'cfg(unix)'.dev-dependencies]
 # The pseudo-terminal `view`'s test runs the binary on, and the signals it sends, with no
 # unsafe code. Already a dependency above and in the tree, so no new crate.
-rustix = { version = "1", features = ["pty", "termios", "process"] }
+rustix = { version = "=1.1.6", features = ["pty", "termios", "process"] }
 
 [dev-dependencies]
 # The server the client tests talk to, started in the test process (DEC-0109).
 minifactory-server = { path = "../minifactory-server" }
 # Runs that server's async side.
-tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "net"] }
 # Runs the compiled binary, as a human or an agent would, in the end-to-end tests.
-assert_cmd = "2"
+assert_cmd = "=2.2.2"
 # Each test works in its own repositories, in a directory removed afterwards.
 tempfile.workspace = true
 

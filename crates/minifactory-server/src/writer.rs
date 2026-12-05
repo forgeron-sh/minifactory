@@ -17,8 +17,8 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
     CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest, ExportedEvent,
-    ExportedSave, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind,
-    Versioned, Written,
+    ExportedSave, ExportedSetting, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved,
+    TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -90,6 +90,8 @@ pub enum Import {
     Begin(ExportManifest),
     /// Events in the export's order, each kept with its actor, token and time.
     Events(Vec<ExportedEvent>),
+    /// The Settings events in order, each kept with its actor, token and time.
+    Settings(Vec<ExportedSetting>),
     /// One save of a drive, with its files.
     Save { meta: ExportedSave, bundle: Bundle },
     /// A session's whole log.
@@ -1403,6 +1405,9 @@ impl State<'_> {
             (Import::Events(events), Some(manifest)) => {
                 Ok((self.import_events(&manifest, events)?, None))
             }
+            (Import::Settings(rows), Some(manifest)) => {
+                Ok((self.import_settings(&manifest, rows)?, None))
+            }
             (Import::Save { meta, bundle }, Some(manifest)) => {
                 let saved = self.import_save(&manifest, &meta, &bundle)?;
                 Ok((saved, Some((meta.drive, meta.save))))
@@ -1430,7 +1435,11 @@ impl State<'_> {
                 Ok((self.import_finish(&manifest, &snapshots)?, None))
             }
             (
-                Import::Events(_) | Import::Save { .. } | Import::Log { .. } | Import::Finish(_),
+                Import::Events(_)
+                | Import::Settings(_)
+                | Import::Save { .. }
+                | Import::Log { .. }
+                | Import::Finish(_),
                 None,
             ) => Err(Refusal::internal("an import step ran outside an import")),
         }
@@ -1446,7 +1455,14 @@ impl State<'_> {
             )));
         }
         if restart {
-            for table in ["events", "entities", "saves", "counters", "mutations"] {
+            for table in [
+                "events",
+                "entities",
+                "saves",
+                "counters",
+                "mutations",
+                "settings_events",
+            ] {
                 self.tx
                     .execute(&format!("DELETE FROM {table}"), [])
                     .map_err(sql)?;
@@ -1550,6 +1566,47 @@ impl State<'_> {
         Ok(Done::Imported { accepted })
     }
 
+    /// Writes the Settings events as they were written, in the export's order. They are
+    /// folded once, in the final check, against the record the manifest carries.
+    fn import_settings(
+        &self,
+        manifest: &ExportManifest,
+        rows: Vec<ExportedSetting>,
+    ) -> Result<Done, Refusal> {
+        let accepted = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+        let mut next = self.count("settings_events")?;
+        for row in rows {
+            next = next.saturating_add(1);
+            if row.sequence != next {
+                return Err(Refusal::model(format!(
+                    "settings event {} comes where {next} is due",
+                    row.sequence
+                )));
+            }
+            if row.sync_id == 0 || row.sync_id > manifest.last_sync_id {
+                return Err(Refusal::model(format!(
+                    "settings event {}: syncId {} is outside the export's 1 to {}",
+                    row.sequence, row.sync_id, manifest.last_sync_id
+                )));
+            }
+            self.tx
+                .execute(
+                    "INSERT INTO settings_events (sequence, sync_id, event, actor, token, time)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        row.sequence,
+                        row.sync_id,
+                        row.event,
+                        row.actor.as_str(),
+                        row.token,
+                        row.time
+                    ],
+                )
+                .map_err(sql)?;
+        }
+        Ok(Done::Imported { accepted })
+    }
+
     fn import_save(
         &self,
         manifest: &ExportManifest,
@@ -1623,6 +1680,27 @@ impl State<'_> {
                 "the import holds {saves} saves, the export {}",
                 manifest.saves
             )));
+        }
+        let settings = self.count("settings_events")?;
+        if settings != manifest.settings {
+            return Err(Refusal::model(format!(
+                "the import holds {settings} settings events, the export {}",
+                manifest.settings
+            )));
+        }
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        if judge::fold_settings(&rows)? != manifest.settings_record {
+            return Err(Refusal::model(
+                "the settings the import makes differ from the export's: they were altered",
+            ));
         }
         if events != manifest.events || held != manifest.entities {
             return Err(Refusal::model(format!(

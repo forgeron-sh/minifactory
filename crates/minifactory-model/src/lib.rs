@@ -26,6 +26,7 @@ pub mod plain_note;
 pub mod product;
 pub mod progress;
 pub mod question;
+pub mod research;
 pub mod review;
 pub mod risk;
 pub mod role;
@@ -67,7 +68,8 @@ pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
     IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId,
-    QuestionId, RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
+    QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId,
+    next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{
@@ -77,6 +79,10 @@ pub use progress::{
 pub use question::{
     Answer, Answerer, Declined, Destination, MAX_OPTIONS, Question, QuestionError, QuestionEvent,
     QuestionState, Route,
+};
+pub use research::{
+    Changed, Periods, Research, ResearchError, ResearchEvent, ResearchKind, Revision, StaleReason,
+    Staleness, stale_among,
 };
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{
