@@ -246,6 +246,7 @@ impl Fixture {
         self.store
             .append::<Question>(id, None, &Record::Created(question), human)
             .expect("asked");
+        self.declined(id);
         id
     }
 
@@ -403,6 +404,26 @@ impl Fixture {
         id
     }
 
+    /// The author passed the question on, so it reaches the Inbox (DEC-0066).
+    fn declined(&self, id: QuestionId) {
+        let entry = self
+            .store
+            .read::<Question>(id)
+            .expect("read")
+            .expect("the question");
+        self.store
+            .append::<Question>(
+                id,
+                Some(entry.head),
+                &Record::Event(minifactory_model::QuestionEvent::Declined {
+                    at: at(self.now.as_unix_seconds() - 4),
+                    reason: "no record covers it".to_owned(),
+                }),
+                Role::Author,
+            )
+            .expect("declined");
+    }
+
     pub fn ask(&self, mission: MissionId, session: SessionId, text: &str) -> QuestionId {
         let id = self
             .store
@@ -426,6 +447,7 @@ impl Fixture {
                 crate::drive::role_of(crate::actor::Actor::Human),
             )
             .expect("asked");
+        self.declined(id);
         id
     }
 
@@ -461,6 +483,7 @@ impl Fixture {
                 crate::drive::role_of(crate::actor::Actor::Human),
             )
             .expect("asked");
+        self.declined(id);
         id
     }
 

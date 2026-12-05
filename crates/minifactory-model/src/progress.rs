@@ -365,6 +365,14 @@ pub enum Refusal {
     },
     #[error("{question}: an answer cannot be blank")]
     BlankAnswer { question: QuestionId },
+    #[error("{question}: the agent it is routed to answers or declines it; it is not routed now")]
+    QuestionNotRouted { question: QuestionId },
+    #[error("{question}: an answer from the record names the reference it read")]
+    BlankReference { question: QuestionId },
+    #[error("{question}: declining says why the record cannot answer")]
+    BlankReason { question: QuestionId },
+    #[error("{question} states no assumption, so it cannot become assumed")]
+    NothingAssumed { question: QuestionId },
     /// A session is lost only once its last heartbeat is stale; times are in seconds
     /// since the Unix epoch.
     /// Notes are named by [`EntityId`], and `event` by what it does, so every note type
