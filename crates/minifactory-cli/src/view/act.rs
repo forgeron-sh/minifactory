@@ -10,58 +10,24 @@ use crate::output::Output;
 
 /// One act on one item, with the text it needs. It is the act of an existing command: the
 /// view shows [`Act::command`] before it runs, and [`Act::run`] calls the function that
-/// command calls.
+/// command calls. `ChangeSetting` is Enter on a row of the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
-    Answer {
-        id: String,
-        text: String,
-    },
-    Ready {
-        id: String,
-    },
-    Accept {
-        id: String,
-    },
-    Reject {
-        id: String,
-    },
-    Release {
-        id: String,
-    },
-    Resolve {
-        id: String,
-        resolution: Resolution,
-    },
-    Hold {
-        id: String,
-        reason: String,
-    },
-    Activate {
-        id: String,
-    },
-    Finish {
-        id: String,
-    },
-    AbandonInitiative {
-        id: String,
-    },
-    Acknowledge {
-        id: String,
-    },
-    AcceptRisk {
-        id: String,
-    },
-    Close {
-        id: String,
-    },
-    AbandonMission {
-        id: String,
-    },
-    /// Enter on a row of the Settings page.
-    ChangeSetting {
-        setting: minifactory_model::Setting,
-    },
+    Answer { id: String, text: String },
+    Ready { id: String },
+    Accept { id: String },
+    Reject { id: String },
+    Release { id: String },
+    Resolve { id: String, resolution: Resolution },
+    Hold { id: String, reason: String },
+    Activate { id: String },
+    Finish { id: String },
+    AbandonInitiative { id: String },
+    Acknowledge { id: String },
+    AcceptRisk { id: String },
+    Close { id: String },
+    AbandonMission { id: String },
+    ChangeSetting { setting: minifactory_model::Setting },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
