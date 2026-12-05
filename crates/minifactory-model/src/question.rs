@@ -284,7 +284,10 @@ impl Question {
             return None;
         }
         match (routed_role(&self.scope()), &self.declined) {
-            (Some(role), None) if self.role != role => Some(Route::Agent(role)),
+            // The human's own question and the author's own go straight to the human.
+            (Some(role), None) if !self.role.is_human() && self.role != role => {
+                Some(Route::Agent(role))
+            }
             (Some(_) | None, _) => Some(Route::Human),
         }
     }

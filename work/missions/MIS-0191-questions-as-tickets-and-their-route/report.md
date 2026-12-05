@@ -20,3 +20,5 @@ Decisions of the slice:
 - Server: `only_the_author_answers_from_the_record_or_declines`, `a_declined_question_is_the_humans_and_the_author_cannot_answer_it_again`, `no_role_assumes_a_question_by_hand`. Pass.
 - Run locally: `minifactory-model` (all pass), the server's `questions` tests, the binary's unit tests (only `events::tests::every_builtin_view_answers_on_an_empty_warehouse` fails, the `duckdb` binary is missing here), and the CLI integration suite. In the full suite 17 tests about signals and interrupts failed under load; the two I re-ran alone pass, and the merge round test that did depend on this change was fixed and passes. Clippy is left to CI.
 - `minifactory check mission MIS-0191` passes.
+
+Review (one pass): a question asked as the human goes straight to the human, fixed with a test. Left as is: no orchestrator step starts an author session for a routed question and the author's instructions do not yet name `question answer --from-record` and `question decline`; both are "Close, instructions and the Inbox", which the mission assigns to MIS-0193, so a routed question waits until that slice lands.

@@ -1067,6 +1067,10 @@ fn a_question_outside_a_mission_and_the_authors_own_go_to_the_human() {
     project.mission = None;
     project.blocking = false;
     assert_eq!(project.route(), Some(Route::Human));
+    let mut by_human = open();
+    by_human.role = Role::Human(HumanForm::Terminal);
+    by_human.blocking = false;
+    assert_eq!(by_human.route(), Some(Route::Human));
     let by_author = asked_by(Role::Author, "Which?", Vec::new()).unwrap();
     assert_eq!(by_author.route(), Some(Route::Human));
 }
