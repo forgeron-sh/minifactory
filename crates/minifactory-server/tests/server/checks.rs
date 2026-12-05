@@ -79,13 +79,6 @@ impl CodeBackend for Fake {
     fn base(&self, _: &str) -> Result<String, CodeError> {
         Ok("main".to_owned())
     }
-    fn changed_paths(
-        &self,
-        _: &str,
-        _: &str,
-    ) -> Result<minifactory_model::research::Changed, CodeError> {
-        Ok(Default::default())
-    }
 }
 
 fn run(number: u64, head: &str, jobs: &[(&str, minifactory_model::RunState)]) -> CheckRun {

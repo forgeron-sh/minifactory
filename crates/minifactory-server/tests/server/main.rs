@@ -5,6 +5,8 @@ mod architecture;
 #[cfg(test)]
 mod backup;
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod binary;
 #[cfg(test)]
 mod checks;
@@ -32,8 +34,6 @@ mod product;
 mod questions;
 #[cfg(test)]
 mod research;
-#[cfg(test)]
-mod research_changes;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]

@@ -497,7 +497,7 @@ fn a_stored_claim_holds_a_code_link_or_a_link_to_a_fix_item_or_a_milestone() {
         }
         refused.push(entity(&format!("{}-0001", kind.prefix())));
     }
-    assert_eq!(refused.len(), 1 + 18);
+    assert_eq!(refused.len(), 1 + 19);
     for link in refused {
         let defect =
             stored(|defect| defect.claims = vec![claim(link.clone(), Role::Coder, WRITTEN)]);
@@ -739,7 +739,7 @@ fn a_fix_claim_links_code_a_fix_item_or_a_milestone() {
             refused.push(entity(&format!("{}-0001", kind.prefix())));
         }
     }
-    assert_eq!(refused.len(), 19);
+    assert_eq!(refused.len(), 20);
     for link in refused {
         assert_eq!(
             open().apply(&claim_event(Role::Fixer, link.clone())),
