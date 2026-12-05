@@ -248,7 +248,7 @@ impl Store {
         // cannot delete a file from one. Only what is under the drives' folder is touched.
         let drives = path.join(crate::layout::LOCAL_DIR).join("drives");
         if std::fs::symlink_metadata(&drives).is_ok() {
-            crate::drive::make_writable(&drives)?;
+            crate::folder::make_writable(&drives)?;
         }
         let target = path.to_string_lossy().into_owned();
         // Git refuses a worktree with untracked files unless forced. Nothing tracked is

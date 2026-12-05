@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, EntityKind, Mission, MissionId, MissionSnapshot};
-use minifactory_store::{Store, StoreError};
+use minifactory_store::StoreError;
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -191,8 +192,8 @@ fn unsaved_drive(
         }
         let folder = drive::folder(inside, drive_id)?;
         let since = drive::restored_at(inside, drive_id)?;
-        let changes =
-            drive::unsaved(inside, &folder, since).map_err(|err| Failure::store(what, &err))?;
+        let changes = drive::unsaved(inside, drive_id, &folder, since)
+            .map_err(|err| Failure::store(what, &err))?;
         if !changes.is_empty() {
             return Err(Failure::new(
                 what,

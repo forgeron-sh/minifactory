@@ -1,12 +1,12 @@
 //! How the project is set up, as data: what the warning line under the project row is
 //! made of (DEC-0098). Every fact is read by
-//! the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page
+//! the code the commands use (`init`, `run --dry-run`, `rules check`), so the page
 //! and the commands cannot disagree. Pure of the screen, so it is tested without one.
 
 use std::path::Path;
 
+use crate::state::Store;
 use minifactory_model::Role;
-use minifactory_store::Store;
 
 use crate::failure::Failure;
 
@@ -44,10 +44,8 @@ pub struct Section {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Project {
     pub sections: Vec<Section>,
-    /// The project has no authority, or one `sync` refuses.
-    pub no_authority: bool,
-    /// The refs of this clone the authority is not known to hold.
-    pub unsent: usize,
+    /// This clone is not a project of a server, or its server cannot be reached.
+    pub no_server: bool,
     /// The roles `run` could not launch now.
     pub cannot_run: Vec<Role>,
 }
@@ -55,16 +53,14 @@ pub struct Project {
 impl Project {
     /// One per fault the warning line speaks of.
     pub fn count(&self) -> usize {
-        usize::from(self.no_authority) + usize::from(self.unsent > 0) + self.cannot_run.len()
+        usize::from(self.no_server) + self.cannot_run.len()
     }
 
     /// The warning line under the project selector, without its `! `: the
-    /// first fault in the order authority, unsent writes, roles, and how many more follow.
+    /// first fault in the order server, roles, and how many more follow.
     pub fn warning(&self) -> Option<String> {
-        let (first, size) = if self.no_authority {
-            ("no authority".to_owned(), 1)
-        } else if self.unsent > 0 {
-            (format!("{} unsent", self.unsent), 1)
+        let (first, size) = if self.no_server {
+            ("no server".to_owned(), 1)
         } else {
             let roles = match self.cannot_run.as_slice() {
                 [] => return None,
@@ -213,57 +209,27 @@ fn checks(store: &Store, root: &Path) -> Item {
     }
 }
 
-/// The authority, and what this clone has not sent it. Also whether there is one.
-fn authority(store: &Store) -> (Section, bool, usize) {
-    let mut items = Vec::new();
-    let mut unsent = 0;
-    let named = match store.authority() {
-        None => {
-            items.push(Item::new(
-                "Authority",
-                "none",
-                State::Missing,
-                Some("minifactory init --authority <remote>"),
-            ));
-            None
-        }
-        Some(_) => match crate::sync::authority(store) {
-            Ok(remote) => {
-                items.push(Item::new("Authority", remote.clone(), State::Done, None));
-                Some(remote)
-            }
-            Err(failure) => {
-                let (why, fix) = why_and_fix(&failure);
-                items.push(Item::refused("Authority", &why, fix.as_deref()));
-                None
-            }
+/// The server of the project, and whether it answers. Also whether there is a problem.
+fn server(store: &Store) -> (Section, bool) {
+    let item = match store.client() {
+        Err(_) => Item::new(
+            "Server",
+            "none",
+            State::Missing,
+            Some("minifactory project add <url>"),
+        ),
+        Ok(client) => match client.sync_id() {
+            Ok(_) => Item::new("Server", client.url().to_owned(), State::Done, None),
+            Err(err) => Item::unread("Server", crate::state::StoreError::from(err)),
         },
     };
-    if let Some(remote) = &named {
-        match store.unsent(remote) {
-            Ok(refs) => {
-                unsent = refs.len();
-                items.push(if refs.is_empty() {
-                    Item::new("Unsent", "0 unsent", State::Done, None)
-                } else {
-                    Item::new(
-                        "Unsent",
-                        format!("{} unsent", refs.len()),
-                        State::Missing,
-                        Some("minifactory sync"),
-                    )
-                });
-            }
-            Err(err) => items.push(Item::unread("Unsent", err)),
-        }
-    }
+    let failed = !matches!(item.state, State::Done);
     (
         Section {
-            title: "Authority",
-            items,
+            title: "Server",
+            items: vec![item],
         },
-        named.is_none(),
-        unsent,
+        failed,
     )
 }
 
@@ -369,12 +335,11 @@ fn rules(store: &Store) -> Section {
 /// Reads the page for `store`. `agent` is the place of `agent.toml`, resolved once by the
 /// caller from the environment. An item that cannot be read says so and the others go on.
 pub fn read(store: &Store, agent_file: Result<&Path, &str>) -> Project {
-    let (authority, no_authority, unsent) = authority(store);
+    let (server, no_server) = server(store);
     let (agent, cannot_run) = agent(store, agent_file);
     Project {
-        sections: vec![configuration(store), authority, agent, rules(store)],
-        no_authority,
-        unsent,
+        sections: vec![configuration(store), server, agent, rules(store)],
+        no_server,
         cannot_run,
     }
 }

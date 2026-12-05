@@ -7,10 +7,9 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 47] = [
+pub(crate) const WRITING: [&[&str]; 46] = [
     &["init"],
     &["agents"],
-    &["sync"],
     &["checks"],
     &["decision", "propose", "--title", "T", "--body", BODY],
     &["decision", "accept", "DEC-0001"],
@@ -121,38 +120,11 @@ fn refused(repo: &Repo, value: &str, args: &[&str]) {
     assert_eq!(state_of(&repo.path), before, "{value:?} {args:?} wrote");
 }
 
-/// `sync` under a malformed marker, in a repository whose authority holds its refs:
-/// neither side moves.
-fn sync_refused(value: &str) {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    step(
-        &pair.a,
-        &["decision", "propose", "--title", "Open", "--body", BODY],
-    );
-    step(&pair.a, &["sync"]);
-    let authority = Pair::refs(&pair.authority);
-    assert!(!authority.is_empty(), "the authority holds no ref");
-    let repo_state = state_of(&pair.a);
-    let run = run_as(&pair.a, value, &["sync"]);
-    let line = run.assert_one_line_refusal();
-    assert!(
-        line.contains(&format!("MINIFACTORY_ROLE={value:?}")),
-        "{value:?}: {line}"
-    );
-    assert_eq!(Pair::refs(&pair.authority), authority, "sync pushed");
-    assert_eq!(state_of(&pair.a), repo_state, "sync wrote");
-}
-
 #[test]
 fn every_command_that_writes_refuses_a_malformed_marker_and_writes_nothing() {
     let repo = repository();
     for args in WRITING {
-        if args == ["sync"] {
-            sync_refused("Coder");
-        } else {
-            refused(&repo, "Coder", args);
-        }
+        refused(&repo, "Coder", args);
     }
 }
 

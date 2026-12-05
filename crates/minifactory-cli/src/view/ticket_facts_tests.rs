@@ -475,7 +475,12 @@ fn the_activity_of_a_mission_is_in_sentences_newest_first_with_the_time_and_the_
             .iter()
             .enumerate()
             .skip(after)
-            .find(|(_, row)| row.contains(&format!("{sentence}  {time}  {}", &head[..7])))
+            .find(|(_, row)| {
+                row.contains(&format!(
+                    "{sentence}  {time}  {}",
+                    &head[..head.len().min(7)]
+                ))
+            })
             .unwrap_or_else(|| panic!("{sentence} after row {after}:\n{screen}"));
         after = found.0 + 1;
     }
@@ -508,7 +513,7 @@ fn a_line_of_activity_clips_its_sentence_and_keeps_the_time_and_the_commit_from_
         .cloned()
         .expect("the held event");
     let fields: Vec<&str> = held.split(' ').collect();
-    let (time, head) = (fields[3], &fields[4][..7]);
+    let (time, head) = (fields[3], &fields[4][..fields[4].len().min(7)]);
     let mut app = opened(&f, '4', &id.to_string());
     press_all(&mut app, tabs(1));
     // 96 columns: the card is inset by one and the properties take 30, which leaves the

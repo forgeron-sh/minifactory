@@ -407,7 +407,6 @@ fn mission_ready_refuses_a_plan_with_issues_naming_them() {
     let refused = repo.run(&["mission", "ready", "MIS-0001"]);
     let line = refused.assert_one_line_error();
     assert!(line.contains("position 2"), "{line}");
-    assert!(line.contains("MIL-0002"), "{line}");
     assert_eq!(refs(&repo.path), before);
 }
 

@@ -3,7 +3,6 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
@@ -240,21 +239,22 @@ fn the_terminal_is_restored_after_a_result_an_error_and_a_panic() {
     assert!(restored(&out), "{out:?}");
 }
 
+/// What the server has written so far: its sync id moves with every write.
 pub(super) fn refs(f: &Fixture) -> String {
-    let output = Command::new("git")
-        .args(["for-each-ref", "--format=%(refname) %(objectname)"])
-        .current_dir(f.store.workdir().expect("workdir"))
-        .output()
-        .expect("git");
-    assert!(output.status.success());
-    String::from_utf8(output.stdout).expect("utf8")
+    let id = f
+        .store
+        .client()
+        .expect("a server")
+        .sync_id()
+        .expect("its sync id");
+    id.to_string()
 }
 
 #[test]
 fn a_scripted_session_of_keys_writes_nothing_to_the_store() {
     let f = seeded();
     let before = refs(&f);
-    assert!(before.contains("refs/minifactory/"), "{before}");
+    assert_ne!(before, "0", "the fixture wrote");
     let mut terminal = Terminal::new(TestBackend::new(110, 36)).expect("terminal");
     let mut input = Script(VecDeque::from(
         [

@@ -302,7 +302,7 @@ pub trait World {
     fn saved_views(&mut self, snapshot: &Snapshot) -> SavedViews {
         SavedViews::open(
             saved::path(),
-            minifactory_store::Store::discover(&snapshot.repository)
+            crate::state::Store::discover(&snapshot.repository)
                 .ok()
                 .as_ref(),
         )
@@ -314,7 +314,7 @@ pub trait World {
     fn settings(&mut self, snapshot: &Snapshot) -> Settings {
         Settings::open(
             settings::path(),
-            minifactory_store::Store::discover(&snapshot.repository)
+            crate::state::Store::discover(&snapshot.repository)
                 .ok()
                 .as_ref(),
         )
@@ -510,7 +510,7 @@ pub(crate) struct Live<'a> {
 
 impl<'a> Live<'a> {
     pub(crate) fn new(
-        store: &'a minifactory_store::Store,
+        store: &'a crate::state::Store,
         actor: crate::actor::Actor,
         file: Result<std::path::PathBuf, String>,
         raised: &'a dyn Fn() -> Raised,
@@ -578,7 +578,7 @@ impl World for Live<'_> {
                 .file()
                 .clone()
                 .map(|file| file.with_file_name(settings::FILE)),
-            minifactory_store::Store::discover(&snapshot.repository)
+            crate::state::Store::discover(&snapshot.repository)
                 .ok()
                 .as_ref(),
         )

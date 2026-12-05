@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use minifactory_model::{Board, EntityId, Role};
+use minifactory_model::{Board, EntityId, Role, Timestamp};
 
 /// How many records an entity holds: what a writer gives back to append after what it
 /// read, and what the server compares to refuse a write on an entity that moved.
@@ -46,10 +46,10 @@ pub struct Entry<S> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logged<R> {
     pub head: Head,
-    /// Seconds since the Unix epoch, by the server's clock.
-    pub time: u64,
+    /// When it was written, by the server's clock.
+    pub at: Timestamp,
     pub record: R,
-    pub actor: Role,
+    pub actor: Option<Role>,
     /// The id of the token that wrote it.
     pub token: String,
 }

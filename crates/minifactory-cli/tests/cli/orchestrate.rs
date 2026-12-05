@@ -19,8 +19,7 @@ const CHECKS: &str = ".minifactory/checks.toml";
 /// then acts by role. `AGENT_CODER` is `all` (every milestone, then a commit), `none`,
 /// `ask`, `half` (the first milestone's tests written, then it ends), `rest` (resumes
 /// that first milestone and finishes the mission), `hang` (waits for an interrupt, touching `AGENT_TRAP`), `sleep`, `signal`
-/// (ends by an interrupt of its own) or `corrupt` (points the mission's ref at a commit
-/// of an empty tree, then exits 0). The reviewer
+/// (ends by an interrupt of its own). The reviewer
 /// takes the first line of the file `AGENT_VERDICTS`, `valid` when it is empty. The
 /// fixer handles the next fix item, one per round. It prints nothing of its own.
 const AGENT: &str = r#"#!/bin/sh
@@ -120,11 +119,6 @@ main() {
             ;;
         sleep) sleep 300 ;;
         signal) kill -INT $$ ;;
-        corrupt)
-            tree=$(git mktree < /dev/null) || exit 85
-            commit=$(git commit-tree "$tree" -m "not an entity") || exit 86
-            git update-ref "refs/minifactory/missions/$mission" "$commit" || exit 87
-            ;;
         hang)
             sleep 300 &
             # A graceful stop takes a moment, as a real agent's does: `run` reads the
@@ -263,6 +257,10 @@ impl Fx {
             ("AGENT_STATE", self.state.clone()),
             ("AGENT_VERDICTS", self.state.join("verdicts")),
             ("AGENT_TRAP", self.state.join("trap")),
+            (
+                "MINIFACTORY_TOKEN",
+                PathBuf::from(token_of(&self.repo.path).unwrap_or_default()),
+            ),
         ]
     }
 
@@ -641,7 +639,7 @@ fn an_interrupt_stops_the_session_and_the_run() {
     use std::os::unix::process::CommandExt;
     let fx = Fx::new();
     let trap = fx.state.join("trap");
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&fx.repo.path);
     command
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -707,7 +705,7 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
     for signal in ["INT", "TERM", "HUP"] {
         let fx = Fx::new();
         let trap = fx.state.join("trap");
-        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        let child = crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
@@ -757,7 +755,7 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
     let mut missing = Vec::new();
     for round in 0..20 {
         let fx = Fx::new();
-        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        let child = crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
@@ -800,7 +798,7 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
 fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
     use std::os::unix::process::CommandExt;
     let output = output_with_deadline(
-        std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        crate::common::bin(&fx.repo.path)
             .current_dir(&fx.repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
@@ -893,40 +891,6 @@ fn a_draft_is_a_stop_before_any_session() {
     assert!(fx.sessions().is_empty());
     assert!(fx.log().is_empty());
     assert!(!fx.worktree().exists(), "a worktree was made for a draft");
-}
-
-#[test]
-fn a_mission_ref_damaged_by_the_coder_is_a_stop_that_keeps_the_coder_step() {
-    let fx = Fx::new();
-    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &[]);
-    assert_stop(&run, "MIS-0001", "minifactory show MIS-0001");
-    // The coder step was said before the failure, and is not lost.
-    let _ = line_with(&run, &["coder"]);
-    assert_eq!(fx.launched(), ["coder"]);
-}
-
-#[test]
-fn a_mission_ref_damaged_by_the_coder_gives_a_stop_and_the_coder_step_in_json() {
-    let fx = Fx::new();
-    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &["--json"]);
-    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
-    let json = run.json();
-    assert_eq!(json["merged"], false, "{json}");
-    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001", "{json}");
-    assert!(
-        json["stop"]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("MIS-0001"),
-        "{json}"
-    );
-    let steps = json["steps"].as_array().unwrap();
-    assert!(
-        steps
-            .iter()
-            .any(|step| step.as_str().unwrap().contains("coder")),
-        "{json}"
-    );
 }
 
 #[test]
@@ -1037,76 +1001,6 @@ fn a_stop_with_json_says_why_in_one_value() {
 }
 
 // MIS-0056 milestone 2: the merge step of `orchestrate` says what the push did.
-
-/// A bare authority as `origin`, the repository's authority, whose HEAD names the base.
-fn authority_on_base(fx: &Fx) -> PathBuf {
-    let bare = fx.repo.outside().join("authority.git");
-    std::fs::create_dir_all(&bare).unwrap();
-    git(&bare, &["init", "-q", "--bare"]);
-    fx.repo
-        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    let set = fx.repo.run(&["init", "--authority", "origin"]);
-    assert_eq!(set.code, 0, "{}", set.stderr);
-    let base = fx.repo.git(&["symbolic-ref", "--short", "HEAD"]);
-    fx.repo.git(&["push", "-q", "origin", &base]);
-    git(
-        &bare,
-        &["symbolic-ref", "HEAD", &format!("refs/heads/{base}")],
-    );
-    bare
-}
-
-#[test]
-fn the_push_lines_follow_the_merge_line_and_the_mission_branch_reaches_the_authority() {
-    let fx = Fx::new();
-    let bare = authority_on_base(&fx);
-    let run = fx.run_mission(&[], &[]);
-    assert_merged(&fx, &run);
-    let base = fx.repo.git(&["symbolic-ref", "--short", "HEAD"]);
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 5, "{}", run.stdout);
-    assert!(lines[2].starts_with("merged MIS-0001 into"), "{}", lines[2]);
-    assert_eq!(lines[3], "pushed minifactory/MIS-0001 origin");
-    assert_eq!(
-        lines[4],
-        format!(
-            "unpushed {base} origin it is the default branch; git push origin {base} publishes it"
-        )
-    );
-    assert_eq!(
-        git(&bare, &["rev-parse", "refs/heads/minifactory/MIS-0001"]),
-        fx.repo
-            .git(&["rev-parse", "refs/heads/minifactory/MIS-0001"])
-    );
-}
-
-#[test]
-fn a_push_the_authority_refuses_is_a_warning_on_stderr_and_the_mission_is_merged() {
-    let fx = Fx::new();
-    let bare = authority_on_base(&fx);
-    let tree = git(&bare, &["hash-object", "-t", "tree", "-w", "--stdin"]);
-    let other = git(&bare, &["commit-tree", &tree, "-m", "another history"]);
-    git(
-        &bare,
-        &["update-ref", "refs/heads/minifactory/MIS-0001", &other],
-    );
-    let run = fx.run_mission(&[], &[]);
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(fx.mission().state, MissionState::Done);
-    assert!(
-        run.stdout.contains("merged MIS-0001 into"),
-        "{}",
-        run.stdout
-    );
-    let warnings: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(warnings.len(), 1, "{:?}", run.stderr);
-    assert!(
-        warnings[0].contains("minifactory/MIS-0001 not pushed to origin:")
-            && warnings[0].ends_with("; git push origin minifactory/MIS-0001"),
-        "{}",
-        warnings[0]
-    );
-}
 
 // MIS-0072: a stop is said once in the human form, whatever the length of its reason.
 

@@ -3,9 +3,10 @@
 //! mission's touches match (DEC-0015). It writes nothing. A note that cannot be read is
 //! always listed with its reason: a finding silently dropped is what DEC-0005 warns of.
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, EntityKind, MissionId, MissionSnapshot, glob};
-use minifactory_store::{Store, StoreError, StrayReason};
+use minifactory_store::StoreError;
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -196,25 +197,6 @@ pub(crate) fn find(store: &Store) -> Result<Option<DriveId>, Failure> {
             }
         }
     }
-    // A ref the store skips is a drive that cannot be read too, after those that were
-    // listed.
-    let unreadable = unreadable.or_else(|| {
-        // A name the layout would not produce is never read as a drive, so it cannot be
-        // the notebook; the other reasons might hide it.
-        listing
-            .strays
-            .iter()
-            .find(|stray| match stray.reason {
-                StrayReason::Misnamed => false,
-                StrayReason::Symbolic | StrayReason::OtherEntity | StrayReason::Unreadable => true,
-            })
-            .map(|stray| {
-                (
-                    stray.reference.clone(),
-                    shown::stray_reason(stray.reason).to_owned(),
-                )
-            })
-    });
     match unreadable {
         None => Ok(None),
         Some((which, reason)) => Err(Failure::new(

@@ -1,5 +1,6 @@
 //! `minifactory status`: what waits on a human, in the Inbox's order (DEC-0083).
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::alert::{Alert, AlertStatus};
 use minifactory_model::flow::Hold;
@@ -8,7 +9,6 @@ use minifactory_model::{
     Decision, DecisionStatus, Initiative, InitiativeStatus, MissionId, MissionSnapshot,
     MissionState, Question, QuestionState, Timestamp,
 };
-use minifactory_store::Store;
 use serde_json::json;
 
 use crate::failure::Failure;
@@ -173,7 +173,6 @@ fn waiting<S: Shown>(
     let listing = store
         .list::<S::Id>()
         .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
-    strays.extend(listing.strays.into_iter().map(|stray| stray.reference));
     for id in listing.ids {
         let entry = match store.read::<S>(id) {
             Ok(Some(entry)) => entry,
@@ -190,7 +189,7 @@ fn waiting<S: Shown>(
             let since = match own.since {
                 Some(since) => since,
                 None => store
-                    .written_at(entry.head)
+                    .written_at::<S>(id, entry.head)
                     .map_err(|err| crate::shown::unreadable(&id, &err))?,
             };
             found.push(Waiting {

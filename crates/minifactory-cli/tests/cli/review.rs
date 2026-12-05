@@ -255,85 +255,6 @@ fn a_review_or_fix_step_the_model_refuses_names_the_expected_step_and_writes_not
     refused("reviewer", &["review", "valid", "MIS-0001"], &["running"]);
 }
 
-/// Puts a commit that holds no snapshot on top of a fix item's ref, with git alone.
-fn break_latest(dir: &std::path::Path, reference: &str) {
-    let head = git(dir, &["rev-parse", reference]);
-    let blob = git(dir, &["hash-object", "-w", "--", "tests/a.rs"]);
-    let tree = {
-        let listing = format!("100644 blob {blob}\tstate.json\n");
-        let mut child = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .arg("mktree")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        std::io::Write::write_all(&mut child.stdin.take().unwrap(), listing.as_bytes()).unwrap();
-        String::from_utf8(child.wait_with_output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_owned()
-    };
-    let commit = git(dir, &["commit-tree", &tree, "-p", &head, "-m", "broken"]);
-    git(dir, &["update-ref", reference, &commit]);
-}
-
-#[test]
-fn nothing_advances_a_mission_while_one_of_its_fix_items_cannot_be_read() {
-    let repo = Repo::new();
-    in_review(&repo.path);
-    reviewer(
-        &repo,
-        &[
-            "review",
-            "not-valid",
-            "MIS-0001",
-            "--finding",
-            "one",
-            "--finding",
-            "two",
-        ],
-    );
-    break_latest(&repo.path, "refs/minifactory/fixes/FIX-0002");
-    fixer(&repo, &["fix", "start", "FIX-0001"]);
-    // FIX-0001 looks like the round's last item: its done would request the review.
-    let before = refs(&repo.path);
-    let refused = run_as(&repo.path, "fixer", &["fix", "done", "FIX-0001"]);
-    let line = refused.assert_one_line_error();
-    assert!(line.contains("FIX-0002"), "{line}");
-    assert_eq!(refs(&repo.path), before);
-    assert_eq!(
-        repo.run(&["show", "MIS-0001", "--json"]).json()["state"],
-        "running"
-    );
-}
-
-#[test]
-fn a_valid_verdict_is_refused_while_a_fix_item_cannot_be_read() {
-    let repo = Repo::new();
-    in_review(&repo.path);
-    reviewer(
-        &repo,
-        &[
-            "review",
-            "not-valid",
-            "MIS-0001",
-            "--finding",
-            "one",
-            "--finding",
-            "two",
-        ],
-    );
-    fix_all(&repo.path, &["FIX-0001", "FIX-0002"]);
-    break_latest(&repo.path, "refs/minifactory/fixes/FIX-0002");
-    let before = refs(&repo.path);
-    let refused = run_as(&repo.path, "reviewer", &["review", "valid", "MIS-0001"]);
-    let line = refused.assert_one_line_error();
-    assert!(line.contains("FIX-0002"), "{line}");
-    assert_eq!(refs(&repo.path), before);
-}
-
 /// DEC-0031: a round of two items, opened through the binary.
 fn round_of_two(repo: &Repo) {
     in_review(&repo.path);
@@ -370,37 +291,6 @@ fn a_round_records_its_fix_items_in_the_verdict_and_the_snapshot() {
     let event = &verdict["record"]["event"]["verdict"];
     assert_eq!(event["fixes"], json!(["FIX-0001", "FIX-0002"]));
     assert!(event.get("findings").is_none(), "{event}");
-}
-
-#[test]
-fn a_deleted_fix_item_stops_the_fixer_and_the_board_naming_it() {
-    let repo = Repo::new();
-    round_of_two(&repo);
-    repo.git(&["update-ref", "-d", "refs/minifactory/fixes/FIX-0002"]);
-    let before = refs(&repo.path);
-    let args: [(&str, &[&str]); 2] = [
-        ("fixer", &["fix", "start", "FIX-0001"]),
-        ("fixer", &["show", "MIS-0001"]),
-    ];
-    for (role, args) in args {
-        let run = run_as(&repo.path, role, args);
-        let line = run.assert_one_line_error();
-        assert!(line.contains("FIX-0002"), "{line}");
-        assert_eq!(refs(&repo.path), before);
-    }
-}
-
-#[test]
-fn a_fix_item_deleted_after_the_review_was_requested_stops_the_verdict() {
-    let repo = Repo::new();
-    round_of_two(&repo);
-    fix_all(&repo.path, &["FIX-0001", "FIX-0002"]);
-    repo.git(&["update-ref", "-d", "refs/minifactory/fixes/FIX-0002"]);
-    let before = refs(&repo.path);
-    let run = run_as(&repo.path, "reviewer", &["review", "valid", "MIS-0001"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("FIX-0002"), "{line}");
-    assert_eq!(refs(&repo.path), before);
 }
 
 #[test]

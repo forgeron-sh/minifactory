@@ -1,14 +1,9 @@
-//! The repository and its settings that the CLI keeps: where the store writes, and which
-//! remote is the authority it synchronizes with.
+//! The repository and its settings that the CLI keeps: where it is, and what its own
+//! config holds.
 
-use std::cell::Cell;
 use std::path::Path;
 
-use crate::lock::LOCK_WAIT;
 use crate::{Store, StoreError};
-
-/// The git config key that names the authority remote.
-pub const AUTHORITY_KEY: &str = "minifactory.authority";
 
 impl Store {
     /// Opens the repository that holds `dir`, looking in its parents as git does.
@@ -16,11 +11,7 @@ impl Store {
         let repo = gix::discover(dir.as_ref()).map_err(|err| StoreError::NoRepository {
             reason: err.to_string(),
         })?;
-        Ok(Self {
-            repo,
-            holds_lock: Cell::new(false),
-            lock_wait: LOCK_WAIT,
-        })
+        Ok(Self { repo })
     }
 
     /// The directory that holds the refs every worktree shares, the store's among them.
@@ -95,45 +86,19 @@ impl Store {
             .collect()
     }
 
-    /// The authority recorded in the repository's config, if any. It is a remote's name,
-    /// unless someone edited the config by hand: the caller checks it is one.
-    pub fn authority(&self) -> Option<String> {
-        self.repo
-            .config_snapshot()
-            .string(AUTHORITY_KEY)
-            .map(|value| value.to_string())
+    /// What the repository's own config holds under `key`, `None` when it holds nothing.
+    /// The repository's own config alone: a global config is not this project's.
+    pub fn config_value(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let value = self.git_output(
+            "config",
+            &["--local", "--default", "", "--get", "--end-of-options", key],
+        )?;
+        let value = value.trim_end();
+        Ok((!value.is_empty()).then(|| value.to_owned()))
     }
 
-    /// Records `remote` as the authority, in the repository's own config. The store names
-    /// its tracking refs after the remote, so only a configured remote's name is accepted:
-    /// a URL or a path would make every fetch fail while pushes still went through.
-    pub fn set_authority(&self, remote: &str) -> Result<(), StoreError> {
-        let remotes = self.remotes();
-        if !remotes.iter().any(|name| name == remote) {
-            return Err(StoreError::NotARemote {
-                name: remote.to_owned(),
-                remotes,
-            });
-        }
-        // The repository's own config alone: a global config that names the same remote
-        // is not this repository's, and a clone that lacks that file would lose it.
-        let local = self.git_output(
-            "config",
-            &[
-                "--local",
-                "--default",
-                "",
-                "--get",
-                "--end-of-options",
-                AUTHORITY_KEY,
-            ],
-        )?;
-        if local.trim_end() == remote {
-            return Ok(());
-        }
-        self.run_git(
-            "config",
-            &["--local", "--end-of-options", AUTHORITY_KEY, remote],
-        )
+    /// Records `value` under `key` in the repository's own config.
+    pub fn set_config_value(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        self.run_git("config", &["--local", "--end-of-options", key, value])
     }
 }

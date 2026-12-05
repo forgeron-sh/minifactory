@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::state::Store;
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use minifactory_model::Timestamp;
-use minifactory_store::Store;
 use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::Backend;

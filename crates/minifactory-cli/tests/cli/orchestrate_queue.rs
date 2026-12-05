@@ -135,35 +135,6 @@ fn missions_validated_in_number_order_merge_in_number_order() {
 }
 
 #[test]
-fn a_mission_whose_ref_the_coder_damaged_is_not_held_and_the_queue_goes_on() {
-    let fx = Fx::new();
-    fx.add_mission(true);
-    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &[]);
-    assert_failed(&run);
-    assert!(
-        summary(&run, "MIS-0001").contains("not-held"),
-        "{}",
-        run.stdout
-    );
-    // MIS-0002 has its own line, whatever became of it.
-    let _ = summary(&run, "MIS-0002");
-}
-
-#[test]
-fn the_json_of_a_queue_with_a_damaged_mission_has_both_missions_and_not_held_first() {
-    let fx = Fx::new();
-    fx.add_mission(true);
-    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &["--json"]);
-    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
-    let json = run.json();
-    let missions = json["missions"].as_array().unwrap();
-    assert_eq!(missions.len(), 2, "{json}");
-    assert_eq!(missions[0]["mission"], "MIS-0001", "{json}");
-    assert_eq!(missions[0]["result"], "not_held", "{json}");
-    assert_eq!(missions[1]["mission"], "MIS-0002", "{json}");
-}
-
-#[test]
 fn with_json_the_run_prints_one_value() {
     let fx = Fx::new();
     fx.add_mission(true);
@@ -274,7 +245,7 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
     let fx = Fx::new();
     fx.add_mission(true);
     let trap = fx.state.join("trap");
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    let mut command = crate::common::bin(&fx.repo.path);
     command
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -334,7 +305,7 @@ fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupte
         let fx = Fx::new();
         fx.add_mission(true);
         let output = output_with_deadline(
-            std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            crate::common::bin(&fx.repo.path)
                 .current_dir(&fx.repo.path)
                 .env_remove("MINIFACTORY_ROLE")
                 .env_remove("MINIFACTORY_SESSION")
@@ -445,7 +416,7 @@ fn a_mission_validated_while_the_run_goes_is_carried_too() {
     let fx = Fx::new();
     fx.add_mission(false);
     // The coder of MIS-0001 waits for the file `go`, so the run is on its first mission.
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&fx.repo.path)
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")
@@ -477,16 +448,6 @@ fn a_mission_validated_while_the_run_goes_is_carried_too() {
     assert!(stdout.contains("mission MIS-0002 merged"), "{stdout}");
 }
 
-#[test]
-fn a_mission_a_stop_left_ready_is_not_carried_again() {
-    // The coder damages the mission's ref: the hold cannot be written, the mission stays
-    // as it is, and the run must not take it again.
-    let fx = Fx::new();
-    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &[]);
-    assert_failed(&run);
-    assert_eq!(fx.coders(), ["MIS-0001"]);
-}
-
 // MIS-0056 milestone 3: a done mission whose branch is merged is not carried again.
 
 /// `minifactory view --all` for the one project of `fx`, as its line.
@@ -500,7 +461,7 @@ fn overview_line(fx: &Fx) -> String {
         ),
     )
     .unwrap();
-    let mut command = minifactory(&fx.repo.outside());
+    let mut command = minifactory(&fx.repo.path);
     command.envs(fx.envs()).args(["view", "--all"]);
     let output = command.timeout(WAIT).output().unwrap();
     assert!(output.status.success(), "{:?}", output);

@@ -174,6 +174,7 @@ fn lines(run: &Run) -> Vec<&str> {
 fn ref_map(repo: &Repo) -> BTreeMap<String, String> {
     refs(&repo.path)
         .into_iter()
+        .filter(|line| !line.starts_with("sync "))
         .map(|line| {
             let (name, target) = line.split_once(' ').unwrap();
             (name.to_owned(), target.to_owned())
@@ -252,8 +253,8 @@ fn a_file_the_model_refuses_exits_1_on_one_line_naming_the_file_and_the_cause() 
 
 #[test]
 fn in_a_bare_repository_rules_check_exits_1() {
-    let pair = Pair::new();
-    let run = run(&pair.authority, &["rules", "check"]);
+    let bare = Repo::bare();
+    let run = run(&bare.path, &["rules", "check"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("bare repository"), "{line}");
 }
@@ -756,7 +757,7 @@ title = "A question waited a mission"
     }
     let questions: Vec<String> = ref_map(&repo)
         .into_keys()
-        .filter(|name| name.contains("/questions/QST-"))
+        .filter(|name| name.contains("/qst/QST-"))
         .collect();
     assert_eq!(questions.len(), 2, "{questions:?}");
     let written = store
@@ -897,26 +898,6 @@ fn run_json(repo: &Repo, args: &[&str]) -> Value {
     let run = repo.run(args);
     assert_eq!(run.code, 0, "{}", run.stderr);
     run.json()
-}
-
-#[test]
-fn a_proposal_that_cannot_be_written_is_named_and_the_command_still_succeeds() {
-    let repo = repo();
-    set_rules(&repo, ALERT_RULE);
-    // A stale lock on the alert's ref makes its creation fail.
-    let lock = repo.path.join(".git/refs/minifactory/alerts");
-    std::fs::create_dir_all(&lock).unwrap();
-    std::fs::write(lock.join("ALR-0001.lock"), "").unwrap();
-    let run = run(&repo.path, &defect_args("critical", "project"));
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let out = lines(&run);
-    assert_eq!(out[0], "defect DEF-0001 open project It breaks");
-    assert_eq!(out.len(), 2, "{}", run.stdout);
-    assert!(
-        out[1].starts_with("note rule critical-defect failed: "),
-        "{}",
-        run.stdout
-    );
 }
 
 #[test]
@@ -1196,34 +1177,13 @@ fn review_valid_of_a_mission_with_no_links_changes_no_note_and_prints_no_fixed_l
     assert!(json.get("fixed").is_none(), "{json}");
     assert_eq!(repo.run(&["show", &note, "--json"]).json()["state"], "open");
     assert_eq!(
-        ref_map(&repo).get("refs/minifactory/debts/DBT-0001"),
-        before.get("refs/minifactory/debts/DBT-0001")
+        ref_map(&repo).get("entity/dbt/DBT-0001"),
+        before.get("entity/dbt/DBT-0001")
     );
     let text = Repo::new();
     in_review(&text.path);
     let run = run_as(&text.path, "reviewer", &["review", "valid", "MIS-0001"]);
     assert_eq!(run.stdout, "review MIS-0001 valid done\n");
-}
-
-#[test]
-fn a_note_that_cannot_be_set_fixed_is_named_and_the_verdict_stands() {
-    let repo = rule_mission();
-    step(&repo.path, &["mission", "ready", "MIS-0001"]);
-    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
-    run_milestone(&repo.path, "MIL-0001", "tests");
-    let lock = repo.path.join(".git/refs/minifactory/debts");
-    std::fs::write(lock.join("DBT-0002.lock"), "").unwrap();
-    let run = run_as(&repo.path, "reviewer", &["review", "valid", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let out = lines(&run);
-    assert_eq!(out[0], "review MIS-0001 valid done");
-    assert!(out.contains(&"fixed DBT-0001"), "{}", run.stdout);
-    assert!(
-        out.iter()
-            .any(|line| line.starts_with("note DBT-0002 not fixed: ")),
-        "{}",
-        run.stdout
-    );
 }
 
 #[test]
@@ -1382,4 +1342,32 @@ fn without_a_steward_table_the_text_and_the_json_have_no_steward() {
             .get("steward")
             .is_none()
     );
+}
+
+// MIS-0226: checkpoints are files that `rules check` validates.
+
+const CHECKPOINT: &str = "name = \"check time\"\nview = \"per_day\"\nrecommendation = \"Split the slowest check.\"\n[thresholds]\ngreen = 5.0\norange = 10.0\n";
+
+#[test]
+fn a_valid_checkpoint_is_listed_by_rules_check() {
+    let repo = Repo::new();
+    write_file(&repo.path, "rules/inspection/check-time.toml", CHECKPOINT);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("checkpoint check time view per_day ok"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_checkpoint_naming_an_unknown_view_fails_rules_check_naming_the_file_and_the_view() {
+    let repo = Repo::new();
+    let text = CHECKPOINT.replace("per_day", "no_such_view");
+    write_file(&repo.path, "rules/inspection/check-time.toml", &text);
+    let run = repo.run(&["rules", "check"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("rules/inspection/check-time.toml"), "{line}");
+    assert!(line.contains("no_such_view"), "{line}");
 }

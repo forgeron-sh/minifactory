@@ -14,10 +14,10 @@ mod tools;
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
-    Activate, Allocate, Allocated, Append, ChangeSettings, Command, Create, CreateProject,
-    CreateWithDrive, EndSession, EventsAck, EventsBatch, GroupWrite, Logged, MintToken, Minted,
-    Numbering, ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved, ServerCommand,
-    SettingsRead, SyncId, TokenKind, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,
+    CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, GroupWrite, Logged,
+    MintToken, Minted, Numbering, ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved,
+    ServerCommand, SettingsRead, SyncId, TokenKind, Version, Versioned, Written,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};
