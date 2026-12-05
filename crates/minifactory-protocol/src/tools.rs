@@ -157,6 +157,7 @@ mod tests {
     fn a_tool_name_is_the_serde_tag_of_its_message() {
         let command = Command::Allocate(Allocate {
             kind: Kind::Decision,
+            ticket_type: None,
         });
         let value = serde_json::to_value(&command).unwrap();
         assert_eq!(value["command"], command.tool());
@@ -170,7 +171,8 @@ mod tests {
         assert_eq!(
             call,
             Some(Ok(Call::Command(Box::new(Command::Allocate(Allocate {
-                kind: Kind::Decision
+                kind: Kind::Decision,
+                ticket_type: None,
             })))))
         );
         assert_eq!(
@@ -199,6 +201,7 @@ mod tests {
         }
         let allocate = Command::Allocate(Allocate {
             kind: Kind::Decision,
+            ticket_type: None,
         });
         let tool = TOOLS.iter().find(|tool| tool.name == allocate.tool());
         assert_eq!(tool.map(|tool| tool.writes), Some(true));

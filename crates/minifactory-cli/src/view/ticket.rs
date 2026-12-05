@@ -44,12 +44,7 @@ impl Kind {
             Ok(EntityId::Question(_)) => Self::Question,
             Ok(EntityId::Initiative(_)) => Self::Initiative,
             Ok(
-                EntityId::Debt(_)
-                | EntityId::Defect(_)
-                | EntityId::Risk(_)
-                | EntityId::Note(_)
-                | EntityId::Trap(_)
-                | EntityId::Alert(_),
+                EntityId::Note(_) | EntityId::Trap(_),
             ) => Self::Note,
             Ok(
                 EntityId::Milestone(_)

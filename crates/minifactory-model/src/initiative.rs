@@ -75,10 +75,7 @@ fn check(title: &str, goal: &str) -> Result<(), NoteError> {
 fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
     for (index, link) in links.iter().enumerate() {
         match link.kind() {
-            EntityKind::Note
-            | EntityKind::Trap
-            | EntityKind::Question
-            | EntityKind::Ticket => {}
+            EntityKind::Note | EntityKind::Trap | EntityKind::Question | EntityKind::Ticket => {}
             EntityKind::Mission
             | EntityKind::Milestone
             | EntityKind::Fix

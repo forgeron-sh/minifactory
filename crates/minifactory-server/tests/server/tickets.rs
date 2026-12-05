@@ -228,3 +228,20 @@ async fn each_type_numbers_from_its_own_counter_under_its_own_prefix() {
     let listed = opened.project.entities(Kind::Ticket).await.unwrap();
     assert_eq!(listed.len(), 8);
 }
+
+/// DEC-0109: the four note kinds were not migrated into tickets, so a project written
+/// before them is refused with the schema message and no row of those kinds is ever read.
+#[test]
+fn a_project_of_the_schema_before_the_ticket_types_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo");
+    minifactory_server::Project::create(&path).unwrap();
+    let state = rusqlite::Connection::open(path.join("state.sqlite")).unwrap();
+    state.pragma_update(None, "user_version", 5).unwrap();
+    drop(state);
+    let refused = minifactory_server::Project::open("demo", &path)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(refused.contains("schema version 5"), "{refused}");
+}

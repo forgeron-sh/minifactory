@@ -3,14 +3,16 @@
 
 use super::*;
 use crate::flow::{MissionSnapshot, MissionState};
-use crate::id::{EntityId, MilestoneId, MissionId, NoteId, QuestionId, SessionId, TicketId, TrapId};
+use crate::id::{
+    EntityId, MilestoneId, MissionId, NoteId, QuestionId, SessionId, TicketId, TrapId,
+};
 use crate::note::{NoteAuthor, NoteLink};
 use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::Question;
-use crate::ticket::{Properties, Source, Ticket, TicketStatus, TicketType};
 use crate::role::{HumanForm, Role};
 use crate::session::{Ending, Session, SessionEnd};
+use crate::ticket::{Properties, Source, Ticket, TicketStatus, TicketType};
 use crate::trap::Trap;
 
 // ---------------------------------------------------------------------------------
@@ -877,7 +879,10 @@ fn the_facts_of_an_alert_give_its_level_rule_links_and_whether_it_is_open() {
         assert_eq!(facts.links, [eid("DBT-0002"), eid("DBT-0001")]);
         assert_eq!(facts.code_paths, ["a.rs"]);
         assert_eq!(facts.written_at, at(1_000));
-        assert_eq!((facts.severity, facts.effort, facts.blocking), (None, None, None));
+        assert_eq!(
+            (facts.severity, facts.effort, facts.blocking),
+            (None, None, None)
+        );
     }
 }
 
@@ -1134,7 +1139,9 @@ fn counted(rule: Rule, facts: &Facts) -> Vec<EntityId> {
 }
 
 fn debts(ns: &[u32]) -> Vec<EntityId> {
-    ns.iter().map(|n| EntityId::Ticket(TicketId::new(TicketType::Debt, *n))).collect()
+    ns.iter()
+        .map(|n| EntityId::Ticket(TicketId::new(TicketType::Debt, *n)))
+        .collect()
 }
 
 #[test]

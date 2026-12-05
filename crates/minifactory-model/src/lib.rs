@@ -67,10 +67,9 @@ pub use flow::{
 };
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
-    ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId,
-    EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
-    NumberedId, ProductId, QuestionId, ResearchId, SessionId, StrategicInitiativeId,
-    TicketId, TrapId, WorkItemId, next,
+    ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
+    IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId, QuestionId,
+    ResearchId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{

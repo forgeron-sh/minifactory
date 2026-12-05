@@ -560,21 +560,16 @@ impl Command {
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
-                | NoteCommand::Claim { .. }
-                | NoteCommand::Fix { .. }
-                | NoteCommand::Mitigate { .. }
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
-                | NoteCommand::MoveToProject { .. }
-                | NoteCommand::Accept { .. }
-                | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. } => false,
+                | NoteCommand::MoveToProject { .. } => false,
             },
         }
     }
 }
 
-/// The six note types of DEC-0046 that `note write` takes.
+/// What `note write` takes: the two notes that remain, and the tickets (DEC-0065) the four
+/// retired note types became, which it keeps writing until `ticket` does (MIS-0184).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum NoteType {
     Debt,
@@ -583,9 +578,11 @@ pub enum NoteType {
     Note,
     Trap,
     Alert,
+    Task,
+    Request,
 }
 
-/// The seven types `notes` reads: the six of `note write`, and the question (DEC-0049),
+/// The types `notes` reads: those of `note write`, and the question (DEC-0049),
 /// which is asked with `question ask`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ListedType {
@@ -596,6 +593,8 @@ pub enum ListedType {
     Trap,
     Alert,
     Question,
+    Task,
+    Request,
 }
 
 impl ListedType {
@@ -608,6 +607,8 @@ impl ListedType {
             ListedType::Note => Some(NoteType::Note),
             ListedType::Trap => Some(NoteType::Trap),
             ListedType::Alert => Some(NoteType::Alert),
+            ListedType::Task => Some(NoteType::Task),
+            ListedType::Request => Some(NoteType::Request),
             ListedType::Question => None,
         }
     }
@@ -632,10 +633,10 @@ pub struct NotesArgs {
     /// Only the notes with a code link that one of this mission's touches matches.
     #[arg(long = "for", value_name = "MIS-ID", allow_hyphen_values = true)]
     pub mission: Option<String>,
-    /// Debt: urgent, high, medium or low.
+    /// Every ticket type: urgent, high, medium or low.
     #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
     pub priority: Option<String>,
-    /// Debt and defect: XS, S, M, L or XL.
+    /// Debt, defect and task: XS, S, M, L or XL.
     #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
     pub effort: Option<String>,
     /// Defect and risk: critical, high, medium or low.
@@ -658,7 +659,7 @@ pub struct NotesArgs {
 /// What `note write` takes. Each type requires exactly its own property options.
 #[derive(Debug, Args)]
 pub struct NoteWrite {
-    /// debt, defect, risk, note, trap or alert.
+    /// debt, defect, risk, alert, task, request, note or trap.
     #[arg(value_name = "TYPE")]
     pub kind: NoteType,
     /// One line, at most 120 characters.
@@ -673,10 +674,10 @@ pub struct NoteWrite {
     /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
     #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
     pub links: Vec<String>,
-    /// Debt: urgent, high, medium or low.
+    /// Every ticket type: urgent, high, medium or low.
     #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
     pub priority: Option<String>,
-    /// Debt and defect: XS, S, M, L or XL.
+    /// Debt, defect and task: XS, S, M, L or XL.
     #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
     pub effort: Option<String>,
     /// Defect and risk: critical, high, medium or low.
@@ -695,27 +696,9 @@ pub struct NoteWrite {
 
 #[derive(Debug, Subcommand)]
 pub enum NoteCommand {
-    /// Write a note of one of the six types, at a scope, from an agent session or as the human.
+    /// Write a note or a ticket, at a scope, from an agent session or as the human.
     Write(NoteWrite),
-    /// Claim that a debt or a defect is fixed, with a link to the fix. The reviewer sets it fixed.
-    Claim {
-        #[arg(value_name = "ID")]
-        id: String,
-        /// A code link, or the identifier of the fix item or milestone that fixed it.
-        #[arg(long, value_name = "LINK", allow_hyphen_values = true)]
-        link: String,
-    },
-    /// Set a debt or a defect fixed.
-    Fix {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Set a risk mitigated.
-    Mitigate {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Set a debt, a defect, a risk or a trap obsolete, with the reason.
+    /// Set a trap obsolete, with the reason.
     Obsolete {
         #[arg(value_name = "ID")]
         id: String,
@@ -729,21 +712,6 @@ pub enum NoteCommand {
     },
     /// Move any note to the project scope.
     MoveToProject {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Accept a risk. A human gate.
-    Accept {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Acknowledge a raised alert. A human gate.
-    Acknowledge {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Close an acknowledged alert. A human gate.
-    Close {
         #[arg(value_name = "ID")]
         id: String,
     },

@@ -2,15 +2,11 @@
 //! are written by one macro from the list of `Stored` types, so a kind added to the
 //! model is one more line here and nothing else (DEC-0105).
 
-use minifactory_model::alert::Alert;
 use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
 use minifactory_model::research::Research;
-use minifactory_model::risk::Risk;
 use minifactory_model::stored::Stored;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
@@ -29,7 +25,7 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            pub const ALL: [Kind; 21] = [$(Kind::$variant,)+];
+            pub const ALL: [Kind; 17] = [$(Kind::$variant,)+];
 
             pub const fn entity_kind(self) -> EntityKind {
                 match self {
@@ -114,12 +110,8 @@ kinds! {
     Drive: Drive,
     Session: Session,
     Question: Question,
-    Debt: Debt,
-    Defect: Defect,
-    Risk: Risk,
     Note: Note,
     Trap: Trap,
-    Alert: Alert,
     Initiative: Initiative,
     Delivery: Delivery,
     StrategicInitiative: StrategicInitiative,

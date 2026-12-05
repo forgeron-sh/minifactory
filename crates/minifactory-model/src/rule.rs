@@ -155,8 +155,8 @@ impl NoteType {
     }
 
     /// The words of the type's statuses, from the type's own list. A ticket type also has
-/// `open`, the word its notes had: any status but `done` and `won't do`, so a rule file
-/// written for the notes keeps its selection.
+    /// `open`, the word its notes had: any status but `done` and `won't do`, so a rule file
+    /// written for the notes keeps its selection.
     pub fn statuses(self) -> Vec<&'static str> {
         use crate::plain_note::NoteStatus;
         use crate::question::QuestionState;

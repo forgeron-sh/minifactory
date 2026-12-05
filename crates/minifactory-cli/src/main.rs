@@ -311,15 +311,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
-            NoteCommand::Claim { id, link } => note::claim(&id, &link),
-            NoteCommand::Fix { id } => note::fix(&id),
-            NoteCommand::Mitigate { id } => note::mitigate(&id),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
             NoteCommand::Archive { id } => note::archive(&id),
             NoteCommand::MoveToProject { id } => note::move_to_project(&id),
-            NoteCommand::Accept { id } => note::accept(&id),
-            NoteCommand::Acknowledge { id } => note::acknowledge(&id),
-            NoteCommand::Close { id } => note::close(&id),
         },
     }
 }

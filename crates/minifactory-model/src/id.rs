@@ -389,7 +389,9 @@ impl FromStr for TicketId {
                     .strip_prefix(ticket_type.prefix())
                     .is_some_and(|rest| rest.starts_with('-'))
             })
-            .ok_or_else(|| IdError::new("ticket", input, "expected DEF, ALR, RSK, DBT, TSK or REQ"))?;
+            .ok_or_else(|| {
+                IdError::new("ticket", input, "expected DEF, ALR, RSK, DBT, TSK or REQ")
+            })?;
         let number = parse_numbered("ticket", ticket_type.prefix(), input)?;
         Ok(Self::new(ticket_type, number))
     }
@@ -540,7 +542,9 @@ impl FromStr for EntityId {
             EntityKind::StrategicInitiative => {
                 EntityId::StrategicInitiative(StrategicInitiativeId(number))
             }
-            EntityKind::Ticket => return Err(IdError::new("entity", input, "expected a known prefix")),
+            EntityKind::Ticket => {
+                return Err(IdError::new("entity", input, "expected a known prefix"));
+            }
             EntityKind::Research => EntityId::Research(ResearchId(number)),
             EntityKind::Bench => EntityId::Bench(BenchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),

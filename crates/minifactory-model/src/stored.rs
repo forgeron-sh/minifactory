@@ -8,9 +8,9 @@ use crate::product::Product;
 use crate::research::Research;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
-    NoteId, ProductId, ResearchId, StrategicEvent, StrategicInitiative,
-    StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
+    ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId, ProductId,
+    ResearchId, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus,
+    Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
