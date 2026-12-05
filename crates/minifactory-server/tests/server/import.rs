@@ -37,6 +37,8 @@ fn manifest(events: u64, entities: u64) -> ExportManifest {
         events,
         entities,
         saves: 0,
+        settings: 0,
+        settings_record: Default::default(),
     }
 }
 
@@ -223,4 +225,121 @@ async fn events_out_of_order_are_refused() {
         .await
         .unwrap_err();
     assert!(refused.to_string().contains("out of order"), "{refused}");
+}
+
+/// A project with three Settings changes: a role model, a gate policy and the budget.
+async fn project_with_settings() -> (tempfile::TempDir, Arc<Project>) {
+    use minifactory_model::{AgentRole, Gate, ModelName, Policy, Setting};
+    use minifactory_protocol::ChangeSettings;
+    let (dir, project) = started();
+    let human = Caller::new("tok-human", TokenKind::Human);
+    for setting in [
+        Setting::Model(AgentRole::Coder, "opus".parse::<ModelName>().unwrap()),
+        Setting::Gate(Gate::TriageTicket, Policy::Auto),
+        Setting::MonthlyBudget(Some(5000)),
+    ] {
+        let work = Work::Command(Command::ChangeSettings(ChangeSettings {
+            actor: HUMAN,
+            setting,
+        }));
+        project.write(human.clone(), work).await.unwrap();
+    }
+    (dir, project)
+}
+
+/// What the export of `project` says about its Settings, and the events it holds.
+async fn exported_settings(
+    project: &Project,
+) -> (ExportManifest, Vec<minifactory_protocol::ExportedSetting>) {
+    let state = project.export_state().await.unwrap();
+    let rows = project
+        .export_settings(state.manifest.last_sync_id)
+        .await
+        .unwrap();
+    (state.manifest, rows)
+}
+
+#[tokio::test]
+async fn settings_travel_with_an_export_and_read_back_the_same() {
+    let (_source_dir, source) = project_with_settings().await;
+    let (manifest, rows) = exported_settings(&source).await;
+    assert_eq!(manifest.settings, 3);
+    let (_dir, target) = started();
+    import(&target, owner(), Import::Begin(manifest))
+        .await
+        .unwrap();
+    import(&target, owner(), Import::Settings(rows.clone()))
+        .await
+        .unwrap();
+    import(&target, owner(), Import::Finish(Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(
+        target.settings().await.unwrap(),
+        source.settings().await.unwrap()
+    );
+    assert_eq!(
+        exported_settings(&target).await.1,
+        rows,
+        "the events keep their sequence, actor, token and time"
+    );
+}
+
+#[tokio::test]
+async fn a_project_with_no_settings_exports_a_count_of_zero_and_imports_the_defaults() {
+    let (_source_dir, source) = started();
+    let (manifest, rows) = exported_settings(&source).await;
+    assert_eq!(manifest.settings, 0);
+    assert!(rows.is_empty());
+    let (_dir, target) = started();
+    import(&target, owner(), Import::Begin(manifest))
+        .await
+        .unwrap();
+    import(&target, owner(), Import::Settings(rows))
+        .await
+        .unwrap();
+    import(&target, owner(), Import::Finish(Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(target.settings().await.unwrap().sequence, 0);
+}
+
+#[tokio::test]
+async fn settings_altered_after_the_export_are_refused_and_the_project_stays_importing() {
+    let (_source_dir, source) = project_with_settings().await;
+    let (manifest, mut rows) = exported_settings(&source).await;
+    rows[2].event = rows[2].event.replace("5000", "9000");
+    assert_ne!(rows[2].event, exported_settings(&source).await.1[2].event);
+    let (_dir, target) = started();
+    import(&target, owner(), Import::Begin(manifest))
+        .await
+        .unwrap();
+    import(&target, owner(), Import::Settings(rows))
+        .await
+        .unwrap();
+    let refused = import(&target, owner(), Import::Finish(Vec::new()))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("settings"), "{refused}");
+    // Still importing: a write other than an import step is refused.
+    let write = Work::Command(Command::ChangeSettings(
+        minifactory_protocol::ChangeSettings {
+            actor: HUMAN,
+            setting: minifactory_model::Setting::FixRounds(1),
+        },
+    ));
+    let human = Caller::new("tok-human", TokenKind::Human);
+    let refused = target.write(human, write).await.unwrap_err();
+    assert!(refused.to_string().contains("importing"), "{refused}");
+}
+
+#[test]
+fn a_manifest_written_before_settings_travelled_reads_as_no_settings() {
+    let old = r#"{"schema":5,"last_sync_id":0,"counters":{},"events":0,"entities":0,"saves":0}"#;
+    let manifest: ExportManifest = serde_json::from_str(old).unwrap();
+    assert_eq!(manifest.settings, 0);
+    assert_eq!(
+        manifest.settings_record,
+        minifactory_model::Settings::default()
+    );
 }
