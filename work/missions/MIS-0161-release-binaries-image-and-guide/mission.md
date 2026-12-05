@@ -1,7 +1,7 @@
 +++
 id = "MIS-0161"
 title = "Self-hosting: static binaries, a container image, a systemd unit and `docs/self-hosting.md`"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]
@@ -29,7 +29,7 @@ drives = []
 
 ## Objective
 
-This mission delivers the release workflow, `deploy/` and the self-hosting guide. It is one slice of the feature below, first written as one mission, MIS-0148, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0147, MIS-0160 merged first.
+This mission delivers the release workflow, `deploy/` and the self-hosting guide. It is one slice of the feature below, first written as one mission, MIS-0148, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0147, MIS-0160 merged first, and both are on `main`. The server's `init`, `project create`, `token mint` and `backup` already exist; the CLI's `project add` and `login` too, and `login` must come before `project add`. DuckDB is an external binary (`duckdb` on `PATH`), so the image and the guide carry it.
 
 The feature as a whole, of which this slice does only its own milestones:
 

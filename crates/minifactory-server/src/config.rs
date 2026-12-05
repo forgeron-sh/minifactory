@@ -1,11 +1,15 @@
 //! `server.toml`: where `serve` listens, and the certificate it serves HTTPS with.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
 
+use std::time::Duration;
+
+use crate::checks_flow::ChecksSettings;
 use crate::server::CONFIG;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -18,6 +22,19 @@ pub struct Config {
     /// missions keep their local flow.
     #[serde(default)]
     pub github: Option<GithubApp>,
+    /// Per project, by slug.
+    #[serde(default)]
+    pub projects: BTreeMap<String, ProjectSection>,
+}
+
+/// What `server.toml` says of one project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectSection {
+    /// The jobs of the host's checks that gate the project's changes; without any, every
+    /// job does. It moves into Settings with MIS-0128.
+    #[serde(default)]
+    pub gate: Vec<String>,
 }
 
 /// The GitHub App the server acts as (DEC-0102, DEC-0107). Whoever controls the server
@@ -32,6 +49,14 @@ pub struct GithubApp {
     /// The API's address; only a GitHub Enterprise server or a test changes it.
     #[serde(default = "default_api")]
     pub api: String,
+    /// The secret the webhook at `/p/<slug>/github` is signed with. Without one the
+    /// route is off.
+    #[serde(default)]
+    pub webhook_secret: Option<String>,
+    /// Seconds between reads of the checks of every open change, for a server the host
+    /// cannot reach. Without it only webhooks are heard.
+    #[serde(default)]
+    pub poll: Option<u64>,
 }
 
 fn default_api() -> String {
@@ -72,6 +97,27 @@ impl Config {
             return Err(ConfigError::PlainOutsideLoopback(self.listen));
         }
         Ok(())
+    }
+
+    /// What the server needs to read checks.
+    pub fn checks(&self) -> ChecksSettings {
+        ChecksSettings {
+            secret: self
+                .github
+                .as_ref()
+                .and_then(|github| github.webhook_secret.clone()),
+            poll: self
+                .github
+                .as_ref()
+                .and_then(|github| github.poll)
+                .filter(|seconds| *seconds > 0)
+                .map(Duration::from_secs),
+            gates: self
+                .projects
+                .iter()
+                .map(|(slug, section)| (slug.clone(), section.gate.clone()))
+                .collect(),
+        }
     }
 
     /// The configuration of a data directory, with its TLS paths made absolute.

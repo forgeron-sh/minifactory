@@ -5,6 +5,8 @@ mod backup;
 #[cfg(test)]
 mod binary;
 #[cfg(test)]
+mod checks;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod deliveries;
@@ -19,7 +21,11 @@ mod mcp;
 #[cfg(test)]
 mod plans;
 #[cfg(test)]
+mod settings;
+#[cfg(test)]
 mod sync;
+#[cfg(test)]
+mod tickets;
 #[cfg(test)]
 mod tokens;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0226"
 title = "Friction: the mailbox grouping reports, and checkpoints as files checked by `rules check`"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0091", "DEC-0090", "DEC-0073", "DEC-0086", "DEC-0087", "DEC-0092", "DEC-0065", "DEC-0079"]
@@ -36,6 +36,11 @@ touches = [
   "crates/minifactory-cli/src/orchestrate.rs",
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/checkpoints.rs",
+  "crates/minifactory-cli/src/rules.rs",
+  "crates/minifactory-cli/src/events.rs",
+  "crates/minifactory-cli/src/output.rs",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/**",

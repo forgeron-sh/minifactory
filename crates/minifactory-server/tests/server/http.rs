@@ -430,6 +430,7 @@ fn serve_refuses_plain_http_off_loopback_before_it_listens() {
         github: None,
         listen: "0.0.0.0:0".parse().unwrap(),
         tls: None,
+        projects: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let refused = runtime

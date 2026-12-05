@@ -6,6 +6,7 @@
 pub mod backup;
 pub mod blobs;
 pub mod change_flow;
+pub mod checks_flow;
 pub mod code;
 pub mod config;
 mod db;

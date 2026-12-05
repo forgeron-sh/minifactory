@@ -1,12 +1,15 @@
 +++
 id = "MIS-0183"
 title = "Tickets: the six ticket types with one status line in the model and on the server, note kinds of those types removed"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0046", "DEC-0050", "DEC-0074", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
 context = [
   "CLAUDE.md",
+  "work/plan.md",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/delivery.rs",
   "work/decisions/DEC-0065-work-to-do-is-a-ticket.md",
   "work/decisions/DEC-0067-notes-are-retired.md",
   "crates/minifactory-model/src/note.rs",
@@ -36,6 +39,24 @@ touches = [
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/id/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/event/registry.rs",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/initiative.rs",
+  "crates/minifactory-model/schemas/dev.minifactory.ticket.recorded.v1.json",
+  "crates/minifactory-store/src/layout.rs",
+  "crates/minifactory-store/src/transport.rs",
+  "crates/minifactory-store/tests/store/group.rs",
+  "crates/minifactory-cli/src/note.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/search.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/review.rs",
+  "crates/minifactory-cli/src/view/ticket.rs",
+  "crates/minifactory-events/src/cli_source.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
 ]
@@ -76,7 +97,8 @@ Each milestone is a commit, tests first.
 ## Checklist
 
 - [ ] `ticket` refuses to set `planned`, `in progress` or `done` by hand, for each of the six types, shown by a test per type.
-- [ ] `git grep -n "Defect\|Debt\|Risk\|Alert" crates/minifactory-model/src/note*` hits nothing.
+- [ ] The server judges tickets: any role writes one, the human alone leaves triage or says won't do, and no role moves `planned`, `in progress` or `done`, one test per type.
+- [ ] Deferred to the follow-up: `git grep -n "Defect\|Debt\|Risk\|Alert" crates/minifactory-model/src/note*` hits nothing.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
@@ -96,3 +118,12 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
+
+## Refreshed on 2026-12-05 against main
+
+MIS-0177 is merged, and it is the only slice this one depends on in `work/plan.md`. MIS-0127 (mission states) and MIS-0128 (gate policies) are not needed for the model: `flow::MissionState` already exists, and the steward's right to leave triage waits for MIS-0180. This slice is the model, the protocol and the server, as MIS-0177 was; the CLI waits for MIS-0147 PR 2.
+
+- **Provisional identifier.** A ticket is `TKT-NNNN`, one counter, its type a field. DEC-0065 gives each type its prefix (`DEF`, `ALR`, `RSK`, `DBT`, `TSK`, `REQ`), but `DEF`, `DBT`, `RSK` and `ALR` still name the notes the CLI uses. The follow-up that removes those notes gives the tickets their prefixes and counters.
+- **Deferred to that follow-up, after MIS-0147 PR 2 and DEC-0110:** removing `Defect`, `Debt`, `Risk` and `Alert` from the notes (the checklist line with `git grep`), and every CLI command. The kept notes are untouched here.
+- **Not here, MIS-0184:** the `closes` field of a mission and the writer that appends `Followed` when a mission changes state. The model gives it `TicketStatus::following` and `Ticket::follow`; the server refuses `Followed` to every role until then.
+- **Dropped by DEC-0109:** the migration of existing notes, so milestone 2 is the protocol and the server only.

@@ -149,6 +149,7 @@ async fn run() -> Result<()> {
                     .context("the GitHub App in server.toml")?;
                 server.set_code_backend(Arc::new(backend));
             }
+            server.set_checks(config.checks());
             let server = Arc::new(server);
             let scheme = if config.tls.is_some() {
                 "https"

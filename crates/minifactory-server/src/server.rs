@@ -17,6 +17,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use crate::change_flow;
+use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
@@ -45,6 +46,15 @@ listen = "127.0.0.1:8080"
 # app_id = 123456
 # installation_id = 7890123
 # private_key = "github-app.pem"
+# The secret of the webhook the App sends to https://<this server>/p/<project>/github
+# (check_run, check_suite and pull_request events). Without it the route is off.
+# webhook_secret = "a long random string"
+# Seconds between reads of the checks, for a server GitHub cannot reach.
+# poll = 30
+
+# The jobs that gate a project's changes; without this section every job does.
+# [projects.<slug>]
+# gate = ["check"]
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -69,6 +79,7 @@ pub struct Server {
     projects: Mutex<HashMap<String, Arc<Project>>>,
     /// The code host the server opens changes on, if the configuration names one.
     code: Option<Arc<dyn CodeBackend>>,
+    checks: ChecksSettings,
 }
 
 fn now() -> i64 {
@@ -165,6 +176,7 @@ impl Server {
             database: Mutex::new(database),
             projects: Mutex::new(HashMap::new()),
             code: None,
+            checks: ChecksSettings::default(),
         })
     }
 
@@ -177,6 +189,30 @@ impl Server {
     /// repository then gets the changes its missions are waiting for.
     pub fn set_code_backend(&mut self, backend: Arc<dyn CodeBackend>) {
         self.code = Some(backend);
+    }
+
+    /// How the checks of changes are read, before the server is shared.
+    pub fn set_checks(&mut self, checks: ChecksSettings) {
+        self.checks = checks;
+    }
+
+    pub fn checks(&self) -> &ChecksSettings {
+        &self.checks
+    }
+
+    pub fn code(&self) -> Option<&Arc<dyn CodeBackend>> {
+        self.code.as_ref()
+    }
+
+    /// The repository a project's code is on, if it names one.
+    pub fn repository(&self, slug: &str) -> Result<Option<String>, Refusal> {
+        self.database()?
+            .query_row(
+                "SELECT repository FROM projects WHERE slug = ?1",
+                [slug],
+                |row| row.get(0),
+            )
+            .map_err(sql)
     }
 
     pub fn sync_limits(&self) -> SyncLimits {
@@ -398,6 +434,15 @@ impl Server {
             repository,
             tokio::runtime::Handle::try_current(),
         ) {
+            if let Some(every) = self.checks.poll {
+                checks_flow::poll(
+                    Arc::clone(&project),
+                    Arc::clone(backend),
+                    repository.clone(),
+                    self.checks.gates.get(slug).cloned().unwrap_or_default(),
+                    every,
+                );
+            }
             change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));

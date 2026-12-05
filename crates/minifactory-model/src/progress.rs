@@ -531,6 +531,12 @@ pub enum SnapshotIssue {
     NoteBackwards { note: EntityId },
     #[error("{note}: its status and its record of who set it disagree")]
     NoteStatusRecord { note: EntityId },
+    /// A ticket whose source contradicts its author.
+    #[error("{ticket}: {error}")]
+    TicketSource {
+        ticket: EntityId,
+        error: crate::ticket::TicketError,
+    },
     #[error("{note} was set by {role}: only a reviewer or the human sets it")]
     NoteRecordRole { note: EntityId, role: Role },
     #[error("{note} is obsolete with no reason")]

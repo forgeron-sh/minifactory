@@ -14,7 +14,7 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     Authorizes, Board, Change, Decision, DecisionEvent, Delivery, DeliveryEvent, Drive, EntityId,
     FixSnapshot, Group, Initiative, MilestoneSnapshot, MissionSnapshot, NumberedId, Question,
-    Refusal, Role, Session, Snapshot, SnapshotIssue, StrategicEvent, StrategicInitiative,
+    Refusal, Role, Session, Snapshot, SnapshotIssue, StrategicEvent, StrategicInitiative, Ticket,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -101,6 +101,7 @@ macro_rules! by_kind {
             Initiative: Initiative,
             Delivery: Delivery,
             StrategicInitiative: StrategicInitiative,
+            Ticket: Ticket,
         }
     };
 }
@@ -363,7 +364,8 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Alert(_)
         | Definition::Initiative(_)
         | Definition::Delivery(_)
-        | Definition::StrategicInitiative(_) => {
+        | Definition::StrategicInitiative(_)
+        | Definition::Ticket(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",
@@ -387,3 +389,32 @@ pub fn initiative_drive(
         })
     }
 }
+
+/// The Settings the rows of `settings_events` fold to, in order. A row that sets a fixed
+/// gate to anything but `human` can only come from a hand edit: it is skipped, so the gate
+/// reads as `human` (DEC-0074). Any other row that no longer applies is the server's
+/// failure to answer.
+pub(crate) fn fold_settings(
+    rows: &[String],
+) -> Result<minifactory_model::Settings, minifactory_protocol::Refusal> {
+    use minifactory_model::SettingsRefusal;
+    let internal = |err: &dyn std::fmt::Display| {
+        minifactory_protocol::Refusal::internal(format!("a settings event: {err}"))
+    };
+    let mut settings = minifactory_model::Settings::default();
+    for row in rows {
+        let event: minifactory_model::SettingsEvent =
+            serde_json::from_str(row).map_err(|err| internal(&err))?;
+        match settings.apply(&event) {
+            Ok(next) => settings = next,
+            Err(SettingsRefusal::FixedGate { .. }) => {}
+            Err(err @ (SettingsRefusal::NotHuman { .. } | SettingsRefusal::OutOfRange { .. })) => {
+                return Err(internal(&err));
+            }
+        }
+    }
+    Ok(settings)
+}
+
+#[cfg(test)]
+mod tests;

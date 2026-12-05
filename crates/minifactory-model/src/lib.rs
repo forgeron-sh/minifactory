@@ -13,6 +13,7 @@ pub mod entity;
 pub mod event;
 pub mod flow;
 pub mod friction;
+pub mod gate;
 pub mod glob;
 pub mod id;
 pub mod initiative;
@@ -25,14 +26,17 @@ pub mod risk;
 pub mod role;
 pub mod rule;
 pub mod session;
+pub mod settings;
 pub mod stored;
 pub mod strategic_initiative;
+pub mod ticket;
 pub mod trap;
 pub mod workflow;
 
 pub use change::{
-    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeText, Checks, ChecksOutcome,
-    FailedJob, Head, Mergeability, Rounds, change_text, mission_branch,
+    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
+    CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
+    mission_branch,
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{
@@ -52,10 +56,11 @@ pub use flow::{
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,
     state_names,
 };
+pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
     IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId,
-    RiskId, SessionId, StrategicInitiativeId, TrapId, WorkItemId, next,
+    RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{
@@ -65,4 +70,11 @@ pub use progress::{
 pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
+pub use settings::{
+    AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
+    SettingsRefusal,
+};
 pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
+pub use ticket::{
+    Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
+};

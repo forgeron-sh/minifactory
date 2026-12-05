@@ -4,7 +4,7 @@
 //!
 //! Calls block: the flow runs them off the async workers.
 
-use minifactory_model::{ChangeId, ChangeText, Checks, Head, Mergeability};
+use minifactory_model::{ChangeId, ChangeRuns, ChangeText, Checks, Head, Mergeability};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -56,6 +56,10 @@ pub trait CodeBackend: Send + Sync {
 
     /// The checks at the change's head now. A failed job carries the end of its log.
     fn checks(&self, repository: &str, change: &ChangeId) -> Result<Checks, CodeError>;
+
+    /// The runs of the checks at the change's head now, with their jobs: those at an older
+    /// head are not listed (DEC-0085).
+    fn runs(&self, repository: &str, change: &ChangeId) -> Result<ChangeRuns, CodeError>;
 
     /// Merges the change by squash, only if its branch still is at `head`.
     fn merge(&self, repository: &str, change: &ChangeId, head: &Head) -> Result<(), CodeError>;

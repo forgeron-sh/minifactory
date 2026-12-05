@@ -1,7 +1,7 @@
 +++
 id = "MIS-0156"
 title = "Flow: check runs reach the server by signed webhook or by poll, at the head only, and a passing run moves the mission to review"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]
@@ -24,6 +24,10 @@ touches = [
   "crates/minifactory-model/src/progress/**",
   "crates/minifactory-model/src/change.rs",
   "crates/minifactory-model/src/change/**",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/flow/**",
+  "crates/minifactory-store/src/group.rs",
+  "crates/minifactory-cli/src/view/ticket.rs",
   "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
