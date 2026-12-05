@@ -28,7 +28,7 @@ On the CLI, `events ingest` and `events query` need a server (`MINIFACTORY_SERVE
 - Compaction and dedup across Parquet: `an_old_event_sent_again_after_compaction_is_held_once`.
 - `git grep -n duckdb crates/minifactory-cli/src` finds nothing.
 - Ingest then query through the server, with nothing kept on the machine: `events_sent_by_ingest_are_answered_by_the_server`. The built-in views answer on an empty warehouse: `every_builtin_view_answers_on_an_empty_server_warehouse`.
-- Tests of the local engine made false: `every_builtin_view_answers_on_an_empty_warehouse` (CLI unit test), replaced by the last test above. The library's own tests of `Warehouse` stay, since the server uses that code.
+- Tests of the local engine made false: `every_builtin_view_answers_on_an_empty_warehouse` (CLI unit test) stays, since `check mission` refuses a removed test; it checks the views' SQL against the library, and `every_builtin_view_answers_on_an_empty_server_warehouse` adds the same through the server. The library's own tests of `Warehouse` stay, since the server uses that code.
 - Clippy, the workspace suite and CI times are left to CI.
 
 ## Dependencies
