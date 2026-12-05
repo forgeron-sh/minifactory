@@ -141,6 +141,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0214 View: the Production, Health and Cost pages | 0212, 0213 |
 |  | MIS-0253 Research: `research recheck` asks the server to queue a recheck job | 0252, 0166, 0167 |
 | 11 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167, 0182 |
+|  | MIS-0258 Architecture: the `CLAUDE.md` import proposed as a decision, and the reviews that found a convention broken counted | 0204, 0199, 0205 |
 |  | MIS-0196 Product: `product check` and its step in CI | 0195 |
 |  | MIS-0208 View: the Research page and its recheck key | 0206, 0253 |
 |  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
@@ -238,6 +239,8 @@ MIS-0252 to MIS-0255 are the follow-ups of MIS-0206's report: the `research` com
 MIS-0256 bumps the instructions to 3.2.0 and updates the report format for MIS-0250's section (it stopped on files outside its touches). It needs nothing.
 
 MIS-0257 removes the store's local merge (`prepare_merge`, `move_base`, `remove_merge_worktree`), dead since MIS-0158 made the server merge, and its tests, listed under "Tests removed" (MIS-0250). It needs nothing.
+
+MIS-0258 finishes what MIS-0204 left unwired: `architecture import-claude-md` proposes the `CLAUDE.md` rules as one decision, and the server counts the reviews whose verified findings name a convention (`broken`, which MIS-0205's lint ticket reads). It needs MIS-0205.
 
 MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 
