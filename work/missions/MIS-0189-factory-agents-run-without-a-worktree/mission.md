@@ -1,7 +1,7 @@
 +++
 id = "MIS-0189"
 title = "Agents: `agents <name> run` for factory agents on the project root, with no worktree or branch"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0092", "DEC-0091", "DEC-0051", "DEC-0010", "DEC-0011"]
@@ -10,7 +10,6 @@ context = [
   "work/decisions/DEC-0092-minifactory-agents-lists-and-runs-every-agent.md",
   "crates/minifactory-cli/src/agents.rs",
   "crates/minifactory-cli/src/instructions.rs",
-  "crates/minifactory-cli/src/run.rs",
 ]
 touches = [
   "crates/minifactory-model/src/role.rs",
@@ -21,17 +20,7 @@ touches = [
   "crates/minifactory-cli/src/agents.rs",
   "crates/minifactory-cli/src/agents/**",
   "crates/minifactory-cli/src/instructions.rs",
-  "crates/minifactory-cli/src/run.rs",
-  "crates/minifactory-cli/src/run/**",
-  "crates/minifactory-cli/src/session.rs",
-  "crates/minifactory-cli/src/orchestrate.rs",
-  "crates/minifactory-cli/src/orchestrate/**",
-  "crates/minifactory-cli/src/cli.rs",
-  "crates/minifactory-cli/src/help.rs",
-  "crates/minifactory-cli/instructions/**",
-  "crates/minifactory-cli/tests/**",
-  "docs/getting-started.md",
-  ".github/workflows/ci.yml",
+  "crates/minifactory-cli/tests/cli/agents.rs",
 ]
 drives = []
 +++
@@ -62,11 +51,11 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **`run` for factory agents.** The session machinery of `run` without a mission or worktree; the steward moved onto it; a mission agent refused with the command to use.
+1. **`run` for factory agents.** The verb `agents <name> run`: a mission agent refused with the command to use, an agent with no skill saying so, and a factory agent with a skill asking for a job on the project root (DEC-0110: nothing runs on this machine, so the job is the server's to queue and a runner's to execute). Until the queue exists (MIS-0166, MIS-0167) the request is refused with "queue not available yet", as `run` is. The runner that executes such a job on the project root, with no worktree or branch, is MIS-0170's.
 
 ## Checklist
 
-- [ ] `agents steward run` starts a session on the project root, logs it, and leaves no worktree or branch, shown by a test with the fake agent; `agents coder run` fails naming `minifactory run <MIS-ID>`, shown by a test.
+- [ ] `agents coder run` fails naming `minifactory run <MIS-ID>`, `agents inspection run` says it has no skill yet, and `agents steward run` says the queue is not available yet and writes nothing, each shown by a test.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
@@ -85,3 +74,7 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
+
+## Since DEC-0110
+
+`run` never executes on the machine it is typed on, and neither does `agents <name> run`. The local session machinery this mission was to reuse is gone with MIS-0147's third pull request. Starting a factory agent's session on the project root is the runner's work (MIS-0170); this slice delivers the verb and its refusals.
