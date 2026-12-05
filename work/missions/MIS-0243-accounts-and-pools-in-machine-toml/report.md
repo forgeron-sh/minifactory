@@ -23,4 +23,7 @@ None. Two existing tests changed: `slots = 3` of the second pool of the fixture 
 - Resolver: `an_alias_its_id_and_its_class_are_the_same_model`, `an_unknown_name_is_a_warning_not_a_refusal`.
 - Account limit: `two_pools_on_one_account_never_run_more_sessions_than_the_account_slots` (4 slots, two pools of 3, a fake agent).
 - A model as one row: `a_model_added_as_one_row_resolves_with_no_code_change`.
-- `cargo fmt` and the tests of `minifactory-model` and `minifactory-cli` pass in CI on the first push (868 model tests passed); clippy was left to CI by the project's rule.
+- `cargo fmt` and the new tests pass locally; the full tests of both crates and clippy are CI's, by the project's rule for local gates, and are read from the last CI run of the PR.
+- The catalog has no separate dated id for Opus: the id `claude-opus-5-5` is the full name, so the resolver test covers alias, id and class.
+- An implicit account has the provider `unknown`, which the server must not treat as a real provider.
+- The mission was set `ready` by this run, as asked by the coordinator.
