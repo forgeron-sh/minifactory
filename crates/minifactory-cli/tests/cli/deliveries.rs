@@ -177,7 +177,7 @@ fn each_agent_role_is_refused_each_delivery_move_with_the_gate_failure() {
         ] {
             let id = delivery_at(&store, from);
             let run = run_as(&repo.path, role, &["delivery", verb, &id.to_string()]);
-            let line = run.assert_one_line_refusal();
+            let line = run.assert_one_line_error();
             assert!(line.contains("human alone"), "{role} {verb}: {line}");
             let held = store.read::<Delivery>(id).unwrap().unwrap().snapshot.status;
             assert_eq!(held.as_str(), from, "{role} {verb} moved the delivery");
@@ -256,7 +256,7 @@ fn each_agent_role_is_refused_each_initiative_move_with_the_gate_failure() {
         ] {
             let id = initiative_at(&store, from);
             let run = run_as(&repo.path, role, &["initiative", verb, &id.to_string()]);
-            let line = run.assert_one_line_refusal();
+            let line = run.assert_one_line_error();
             assert!(line.contains("human alone"), "{role} {verb}: {line}");
             let held = store
                 .read::<Initiative>(id)
@@ -284,7 +284,7 @@ fn an_agent_measures_an_active_initiative_and_cannot_change_its_target() {
     assert_eq!(held.target, 100);
     for role in AGENTS {
         let run = run_as(&repo.path, role, &["initiative", "retarget", &id, "500"]);
-        let line = run.assert_one_line_refusal();
+        let line = run.assert_one_line_error();
         assert!(line.contains("human alone"), "{role}: {line}");
     }
     assert_eq!(initiative(&repo, 1).target, 100);
