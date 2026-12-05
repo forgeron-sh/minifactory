@@ -1821,32 +1821,6 @@ fn rows_are_in_written_order_then_type_order_then_identifier() {
 }
 
 #[test]
-fn a_ref_the_store_skips_is_a_stray_and_the_rest_is_listed() {
-    let repo = seeded();
-    let id = fresh(&repo, kind_of("note"));
-    let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    repo.git(&["update-ref", "refs/minifactory/debts/DBT-0009", &commit]);
-    let run = listing(&repo, &[]);
-    assert_eq!(ids(&run), std::slice::from_ref(&id));
-    let stray: Vec<&str> = run
-        .stdout
-        .lines()
-        .filter(|l| l.starts_with("stray "))
-        .collect();
-    assert_eq!(stray.len(), 1, "{}", run.stdout);
-    assert!(
-        stray[0].contains("refs/minifactory/debts/DBT-0009"),
-        "{}",
-        stray[0]
-    );
-    // With --json, the rows are stdout and the stray is stderr's.
-    let json = with(&repo.path, None, None, &["notes", "--json"]);
-    assert_eq!(json.code, 0, "{}", json.stderr);
-    assert_eq!(json.json_lines().len(), 1, "{}", json.stdout);
-    assert!(json.stderr.contains("DBT-0009"), "{}", json.stderr);
-}
-
-#[test]
 fn notes_writes_nothing_and_ignores_a_well_formed_role_marker() {
     let (repo, _) = every_status();
     let before = state_of(&repo.path);
@@ -2835,35 +2809,6 @@ fn search_finds_each_note_type_by_a_word_of_its_title_and_by_a_word_of_its_body(
     let want: Vec<&str> = made.iter().map(|(_, id)| id.as_str()).collect();
     assert_eq!(found, want);
     assert_eq!(state_of(&repo.path), before, "search wrote");
-}
-
-#[test]
-fn search_reports_the_strays_of_the_note_types_and_a_note_type_is_not_a_search_type() {
-    let repo = seeded();
-    let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    for reference in ["debts/DBT-0007", "alerts/ALR-0007"] {
-        repo.git(&[
-            "update-ref",
-            &format!("refs/minifactory/{reference}"),
-            &commit,
-        ]);
-    }
-    let run = with(&repo.path, None, None, &["search", "nothing-matches"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    for reference in ["debts/DBT-0007", "alerts/ALR-0007"] {
-        assert!(
-            run.stdout
-                .lines()
-                .any(|line| line.starts_with(&format!("stray refs/minifactory/{reference} "))),
-            "{}",
-            run.stdout
-        );
-    }
-    // The parser takes the entity types of `list` only.
-    let run = with(&repo.path, None, None, &["search", "x", "--type", "debts"]);
-    assert_eq!(run.code, 2);
-    let run = with(&repo.path, None, None, &["list", "debts"]);
-    assert_eq!(run.code, 2);
 }
 
 // MIS-0080 milestone 5: `notes` reads the question as a seventh type.

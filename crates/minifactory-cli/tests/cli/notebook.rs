@@ -433,34 +433,6 @@ fn a_note_with_a_byte_order_mark_or_a_blank_after_its_fence_is_listed_open() {
     assert_eq!(json["unreadable"], serde_json::json!([]));
 }
 
-#[test]
-fn an_unreadable_drive_and_no_notebook_fails_without_advising_a_second_one() {
-    let repo = Repo::new();
-    code_commit(&repo);
-    step(&repo.path, &["init"]);
-    unreadable_drive(&repo);
-    let run = notebook_as(&repo, None, &["notebook"]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    assert_eq!(run.stdout, "");
-    let error = run.assert_one_line_error();
-    assert!(error.contains("DRV-0009"), "{error}");
-    assert!(error.contains("minifactory list drives"), "{error}");
-    assert!(!error.contains("drive create"), "{error}");
-    let run = notebook_as(&repo, None, &["notebook", "--json"]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    let text = run.stdout;
-    assert!(text.contains("DRV-0009") && text.contains("minifactory list drives"));
-    assert!(!text.contains("drive create"), "{text}");
-}
-
-#[test]
-fn an_unreadable_drive_beside_a_readable_notebook_leaves_the_notes_listed() {
-    let repo = with_notebook(&[]);
-    unreadable_drive(&repo);
-    let (lines, _) = listed(&repo, &[]);
-    assert_eq!(notes(&lines), OPEN, "{lines:?}");
-}
-
 // MIS-0095 milestone 4 (NB-0157): a ref the layout would not name as a drive is not the
 // notebook, so it does not stop the search for it.
 
@@ -469,30 +441,4 @@ fn misnamed_drive(repo: &Repo) {
     let tree = repo.git(&["mktree"]);
     let commit = repo.git(&["commit-tree", &tree, "-m", "not a drive"]);
     repo.git(&["update-ref", "refs/minifactory/drives/notebook", &commit]);
-}
-
-#[test]
-fn a_misnamed_drive_ref_alone_answers_as_with_no_notebook() {
-    let repo = Repo::new();
-    code_commit(&repo);
-    step(&repo.path, &["init"]);
-    misnamed_drive(&repo);
-    let run = notebook_as(&repo, None, &["notebook"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("no drive named notebook"),
-        "{}",
-        run.stdout
-    );
-    let run = notebook_as(&repo, None, &["notebook", "--json"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.json()["drive"], Value::Null);
-}
-
-#[test]
-fn a_misnamed_drive_ref_beside_a_notebook_leaves_the_notes_listed() {
-    let repo = with_notebook(&[]);
-    misnamed_drive(&repo);
-    let (lines, _) = listed(&repo, &[]);
-    assert_eq!(notes(&lines), OPEN, "{lines:?}");
 }

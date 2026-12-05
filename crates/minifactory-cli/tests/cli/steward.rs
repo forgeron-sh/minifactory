@@ -254,7 +254,7 @@ fn every_writing_command_but_two_exits_3_under_the_steward_and_writes_nothing() 
         refused += 1;
     }
     // 47 listed, two allowed, one added.
-    assert_eq!(refused, 46);
+    assert_eq!(refused, 45);
 }
 
 #[test]

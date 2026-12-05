@@ -949,7 +949,11 @@ fn a_reviewer_or_an_author_session_saves_the_initiatives_drive_under_its_role() 
             ["DRV-0002: SES-0001 at its end"],
             "{role}"
         );
-        assert_eq!(saved_by(&setup.repo.path, INITIATIVE_CONTENT), role, "{role}");
+        assert_eq!(
+            saved_by(&setup.repo.path, INITIATIVE_CONTENT),
+            role,
+            "{role}"
+        );
         assert!(all_writable(&folder), "{role}");
     }
 }

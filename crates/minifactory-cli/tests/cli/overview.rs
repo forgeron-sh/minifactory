@@ -27,7 +27,12 @@ impl World {
         }
         let token = served
             .server
-            .mint(minifactory_protocol::TokenKind::Human, "world", &slugs, None)
+            .mint(
+                minifactory_protocol::TokenKind::Human,
+                "world",
+                &slugs,
+                None,
+            )
             .unwrap()
             .token;
         crate::common::remember_token(&served.url, &token);

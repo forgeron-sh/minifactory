@@ -314,7 +314,9 @@ fn a_drive_save_reads_back_identical_and_a_layout_break_is_refused() {
             bytes: b"# Report\n".to_vec(),
         }],
     };
-    let saved = client.save_drive(drive, &files, HUMAN, "first", None).unwrap();
+    let saved = client
+        .save_drive(drive, &files, HUMAN, "first", None)
+        .unwrap();
     assert_eq!(saved.save, 1);
     assert_eq!(saved.message, "first");
     assert_eq!(client.drive_saves(drive).unwrap().len(), 1);

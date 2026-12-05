@@ -109,7 +109,10 @@ fn one_drive_is_cleaned_and_its_folder_left() {
         line.ends_with(&drive_folder.display().to_string()),
         "{line}"
     );
-    assert!(line.starts_with("cleaned DRV-0001 1 "), "recorded at the last save: {line}");
+    assert!(
+        line.starts_with("cleaned DRV-0001 1 "),
+        "recorded at the last save: {line}"
+    );
     assert!(!left_of(&repo.path).contains(&content("DRV-0001")));
     // The folder is the user's: it is left as it was.
     assert_eq!(files_of(&drive_folder), before);

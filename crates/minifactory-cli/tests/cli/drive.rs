@@ -122,7 +122,11 @@ fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
             "drive create",
         );
     }
-    assert!(refs(&repo.path).iter().all(|line| line.starts_with("sync ")));
+    assert!(
+        refs(&repo.path)
+            .iter()
+            .all(|line| line.starts_with("sync "))
+    );
 }
 
 #[test]
@@ -518,7 +522,10 @@ fn a_plain_drive_row_has_head_files_and_bytes_before_its_title() {
     let text = repo.run(&["list", "drives"]).stdout;
     let rows: Vec<Vec<&str>> = text.lines().map(|line| line.split(' ').collect()).collect();
     assert_eq!(rows[0][0..2], ["drive", "DRV-0001"]);
-    assert_eq!(rows[0][3..], [&head[..head.len().min(7)], "1", "6", "notes"]);
+    assert_eq!(
+        rows[0][3..],
+        [&head[..head.len().min(7)], "1", "6", "notes"]
+    );
     // Never saved: no head, and no file.
     assert_eq!(rows[1][0..2], ["drive", "DRV-0002"]);
     assert_eq!(rows[1][3..], ["-", "0", "0", "empty", "drive"]);
@@ -556,7 +563,6 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     assert_eq!(shown["bytes"], 6);
     let text = repo.run(&["show", "DRV-0001"]).stdout;
     assert!(text.contains(&head), "{text}");
-
 }
 
 #[test]

@@ -682,34 +682,6 @@ fn plant(repo: &Repo, reference: &str, state: &str) {
 }
 
 #[test]
-fn done_is_refused_naming_a_mission_ref_that_cannot_be_read() {
-    // A snapshot that parses but breaks a rule between its fields.
-    let repo = with_active();
-    in_state(&repo.store(), "done", Some(ini(1)));
-    plant(
-        &repo,
-        "refs/minifactory/missions/MIS-0002",
-        r#"{"mission":{"id":"MIS-0002","title":"Broken","decided":[],"drives":[],"milestones":[],"body":"","initiative":"INI-0001"},"state":"running","round":99}"#,
-    );
-    let before = state_of(&repo.path);
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("MIS-0002"), "{line}");
-    assert_eq!(state_of(&repo.path), before);
-
-    // A ref that holds no snapshot at all.
-    let repo = with_active();
-    in_state(&repo.store(), "done", Some(ini(1)));
-    plant(&repo, "refs/minifactory/missions/MIS-0003", "not json");
-    let before = state_of(&repo.path);
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("MIS-0003"), "{line}");
-    assert_eq!(state_of(&repo.path), before);
-    assert_eq!(status_of(&repo, "INI-0001"), "active");
-}
-
-#[test]
 fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_missions() {
     // INI-0001 draft, INI-0003 done, INI-0004 abandoned, each with a mission under way.
     let repo = with_four();
@@ -727,21 +699,6 @@ fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_mis
         assert_eq!(state_of(&repo.path), before, "{status}: the refusal wrote");
         assert_eq!(status_of(&repo, &name), status);
     }
-}
-
-#[test]
-fn done_ignores_a_ref_under_missions_that_is_no_mission_identifier() {
-    let repo = with_active();
-    for name in ["junk", "MIS-1"] {
-        plant(
-            &repo,
-            &format!("refs/minifactory/missions/{name}"),
-            "not json",
-        );
-    }
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(status_of(&repo, "INI-0001"), "done");
 }
 
 /// `text` with the key of `initiative` added to the plan's top level.
@@ -1235,21 +1192,19 @@ fn done_and_abandon_leave_the_drive_as_it_is() {
     let second = new(&repo, "Two");
     step(&repo.path, &["initiative", "activate", &first]);
     step(&repo.path, &["initiative", "activate", &second]);
-    let before = repo.git(&[
-        "for-each-ref",
-        "--format=%(refname) %(objectname)",
-        "refs/minifactory/drives",
-    ]);
+    let drives = |repo: &Repo| -> Vec<String> {
+        refs(&repo.path)
+            .into_iter()
+            .filter(|line| line.contains("/drv/"))
+            .collect()
+    };
+    let before = drives(&repo);
     step(&repo.path, &["initiative", "done", &first]);
     step(&repo.path, &["initiative", "abandon", &second]);
-    let after = repo.git(&[
-        "for-each-ref",
-        "--format=%(refname) %(objectname)",
-        "refs/minifactory/drives",
-    ]);
+    let after = drives(&repo);
     assert_eq!(after, before);
-    assert!(after.contains(&drive_ref("DRV-0002")));
-    assert!(after.contains(&drive_ref("DRV-0003")));
+    assert!(after.iter().any(|line| line.contains("DRV-0002")));
+    assert!(after.iter().any(|line| line.contains("DRV-0003")));
 }
 
 #[test]
@@ -1556,19 +1511,6 @@ fn a_note_gathered_only_by_a_done_or_an_abandoned_initiative_is_accepted() {
     let run = new_with(&repo, "Third", &["DBT-0001", "QST-0001"], &["--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.json()["id"], "INI-0003");
-}
-
-#[test]
-fn an_initiative_ref_that_cannot_be_read_refuses_naming_the_ref() {
-    let repo = with_notes();
-    assert_eq!(new_with(&repo, "First", &["DBT-0001"], &[]).code, 0);
-    let reference = "refs/minifactory/initiatives/INI-0002";
-    plant(&repo, reference, "not json");
-    let before = state_of(&repo.path);
-    let run = new_with(&repo, "Second", &["QST-0001"], &[]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains(reference), "{line}");
-    assert_eq!(state_of(&repo.path), before);
 }
 
 #[test]

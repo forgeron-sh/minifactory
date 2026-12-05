@@ -146,10 +146,7 @@ fn gatherable(store: &Store, links: &[EntityId]) -> Result<(), Fault> {
                 "{} cannot be read, and may already gather one of the notes",
                 refs.join(", ")
             ),
-            Some(
-                "minifactory list initiatives shows why"
-                    .to_owned(),
-            ),
+            Some("minifactory list initiatives shows why".to_owned()),
         )
         .into());
     }
@@ -330,10 +327,7 @@ fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
                 "{} cannot be read, and may be a mission of {id} that is under way",
                 refs.join(", ")
             ),
-            Some(
-                "minifactory list missions shows why"
-                    .to_owned(),
-            ),
+            Some("minifactory list missions shows why".to_owned()),
         )
         .into());
     }

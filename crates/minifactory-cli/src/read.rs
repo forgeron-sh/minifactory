@@ -1618,9 +1618,6 @@ mod tests {
     #[test]
     fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
-        assert!(
-            line.ends_with("1 agent:reviewer"),
-            "{line}"
-        );
+        assert!(line.ends_with("1 agent:reviewer"), "{line}");
     }
 }

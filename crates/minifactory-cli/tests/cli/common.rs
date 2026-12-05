@@ -290,6 +290,16 @@ impl Repo {
         }
     }
 
+    /// The address of this repository's server, without a project.
+    pub fn server_url(&self) -> String {
+        self.served.url.clone()
+    }
+
+    /// The secret of a runner token for this repository's project.
+    pub fn runner_token(&self) -> String {
+        self.served.token(TokenKind::Runner, PROJECT)
+    }
+
     /// A directory outside any repository, next to this one.
     pub fn outside(&self) -> PathBuf {
         let path = self.dir.path().join("outside");
@@ -352,7 +362,10 @@ pub fn refs(path: &Path) -> Vec<String> {
     of::<minifactory_model::TrapId>(&store, &mut out);
     of::<minifactory_model::NoteId>(&store, &mut out);
     of::<minifactory_model::AlertId>(&store, &mut out);
-    out.push(format!("sync {}", store.client().unwrap().sync_id().unwrap()));
+    out.push(format!(
+        "sync {}",
+        store.client().unwrap().sync_id().unwrap()
+    ));
     out
 }
 
@@ -539,6 +552,8 @@ pub fn state_of(path: &Path) -> Vec<String> {
     collect(&path.join(".git"), &mut files);
     files.sort();
     state.extend(files);
+    // The state is on the server: what a command wrote shows in its entities.
+    state.extend(refs(path));
     state.push(git(
         path,
         &["status", "--porcelain", "--untracked-files=all"],

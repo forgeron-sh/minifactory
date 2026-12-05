@@ -603,7 +603,13 @@ impl Store {
         };
         let saved = self
             .client()?
-            .save_drive(id, &bundle, role, message, Some(expected.map_or(0, Head::sequence)))
+            .save_drive(
+                id,
+                &bundle,
+                role,
+                message,
+                Some(expected.map_or(0, Head::sequence)),
+            )
             .map_err(|err| match StoreError::from(err) {
                 StoreError::Conflict {
                     reference,

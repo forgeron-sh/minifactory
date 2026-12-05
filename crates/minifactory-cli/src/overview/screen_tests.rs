@@ -785,4 +785,3 @@ fn a_project_opened_from_view_all_after_init_has_no_warning_line() {
     assert!(!screen.contains("no server"), "{screen}");
     assert!(!screen.contains("unsent"), "{screen}");
 }
-

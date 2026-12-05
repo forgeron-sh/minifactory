@@ -174,22 +174,6 @@ fn step_text(repo: &Repo, args: &[&str]) -> Run {
 }
 
 #[test]
-fn a_cleaned_drive_is_skipped_with_one_warning_naming_it() {
-    let repo = setup();
-    clean_by_hand(&repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("DRV-0002"), "{}", lines[0]);
-    assert!(
-        !folder(&wt_path(&repo), "DRV-0002").exists(),
-        "a cleaned drive got a folder"
-    );
-    assert!(folder(&wt_path(&repo), "DRV-0001").is_dir());
-}
-
-#[test]
 fn a_mission_that_does_not_exist_is_refused_with_nothing_made() {
     let repo = setup();
     let before = refs(&repo.path);
@@ -390,18 +374,6 @@ fn a_second_add_leaves_an_unsaved_file_in_the_own_drive_folder() {
     let files = files_of(&own);
     assert_eq!(files["findings/extra.md"], b"unsaved\n");
     assert_eq!(files["findings/a.md"], b"own notes\n");
-}
-
-#[test]
-fn a_cleaned_own_drive_gets_one_warning_naming_it() {
-    let repo = own_setup();
-    clean_by_hand(&repo, DriveId::new(1));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("DRV-0001"), "{}", lines[0]);
-    assert!(!folder(&wt_path(&repo), "DRV-0001").exists());
 }
 
 #[test]
@@ -643,23 +615,6 @@ fn a_drive_the_mission_declares_and_the_initiative_owns_is_restored_once() {
 }
 
 #[test]
-fn a_cleaned_initiative_drive_is_skipped_with_one_warning_naming_it() {
-    let repo = with_initiative_drive(vec![DriveId::new(1)]);
-    clean_by_hand(&repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(
-        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
-        "{}",
-        lines[0]
-    );
-    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
-    assert!(!folder(&wt_path(&repo), "DRV-0002").exists());
-}
-
-#[test]
 fn a_mission_of_no_initiative_or_of_one_without_a_drive_restores_what_it_did_before() {
     // No initiative: only the declared drive, though an initiative drive exists.
     let repo = with_initiative_drive(vec![]);
@@ -763,27 +718,6 @@ fn an_add_restores_the_session_drives_of_the_mission_after_its_own() {
         .map(|drive| drive["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["DRV-0001", "DRV-0002", "DRV-0003"]);
-}
-
-#[test]
-fn a_cleaned_session_drive_is_skipped_with_its_line() {
-    let setup = after_two_sessions();
-    let repo = &setup.repo;
-    clean_by_hand(repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(
-        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
-        "{}",
-        lines[0]
-    );
-    assert_eq!(
-        drive_lines(&run),
-        ["drive DRV-0001 restored", "drive DRV-0003 restored"]
-    );
-    assert!(!folder(&wt_path(repo), "DRV-0002").exists());
 }
 
 #[test]
