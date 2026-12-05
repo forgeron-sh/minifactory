@@ -514,9 +514,14 @@ mod tests {
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "3.1.1");
+        assert_eq!(version, "3.2.0");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 3.2.0")
+                .is_some_and(|at| changelog.find("## 3.1.1").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 3.1.1")
@@ -552,6 +557,16 @@ mod tests {
                 .find("## 2.0.0")
                 .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
         );
+    }
+
+    #[test]
+    fn the_report_format_names_the_tests_removed_section_before_dependencies() {
+        let format =
+            include_str!("../../../.claude/skills/implement-mission/references/report-format.md");
+        let removed = format.find("**Tests removed.**");
+        let dependencies = format.find("**Dependencies.**");
+        assert!(removed.is_some_and(|at| dependencies.is_some_and(|dep| at < dep)));
+        assert!(format.contains("reads this section by its heading"));
     }
 
     /// The steward's two writes, and no other command of the writing kind in its
