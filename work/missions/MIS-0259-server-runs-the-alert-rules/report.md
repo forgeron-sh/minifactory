@@ -12,7 +12,11 @@ A rule file that does not parse is one line in `AlertRun::unreadable` and on std
 
 - The rules directory is the fixed place `<project>/rules/alerts`, not a field of a project config: the server has no per-project config that reaches the warehouse, and `server.toml` has no home for it that is not a larger change. A setting can be added when there is a second place to look.
 - The rules are read at each evaluation rather than watched for change, which is the same effect with no watcher.
-- No file outside the touches was edited.
+- No file outside the touches was edited, apart from the mission's own `status` (`ready`) and this report.
+
+## After the review
+
+Fixed: a coalesced extra pass reads the clock again, and a panic in an evaluation no longer leaves the phase running. Left: the slow-append test is timing based (a two billion row scan).
 
 ## Checklist
 

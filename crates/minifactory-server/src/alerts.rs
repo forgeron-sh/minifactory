@@ -152,10 +152,16 @@ impl Alerts {
         let spawned = std::thread::Builder::new()
             .name("alerts".to_owned())
             .spawn(move || {
+                let mut at = now_ms;
                 loop {
-                    match alerts.run(now_ms) {
-                        Ok(run) => alerts.say(run.unreadable),
-                        Err(err) => alerts.say(vec![err.to_string()]),
+                    // A panic in a rule must not leave the phase RUNNING, or no later
+                    // batch would ever evaluate.
+                    let done =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| alerts.run(at)));
+                    match done {
+                        Ok(Ok(run)) => alerts.say(run.unreadable),
+                        Ok(Err(err)) => alerts.say(vec![err.to_string()]),
+                        Err(_) => alerts.say(vec!["an evaluation panicked".to_owned()]),
                     }
                     if alerts
                         .phase
@@ -165,6 +171,12 @@ impl Alerts {
                         break;
                     }
                     alerts.phase.store(RUNNING, Ordering::Release);
+                    // The extra pass is for batches that came meanwhile: its window ends now.
+                    at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+                        .unwrap_or(at);
                 }
             });
         if let Err(err) = spawned {
