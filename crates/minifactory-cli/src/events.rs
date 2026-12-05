@@ -41,6 +41,27 @@ const BUILTIN_VIEWS: &[(&str, &str)] = &[
 const SOURCES_FORMAT: &str =
     "[source.<name>] tables with kind = \"cli\", for example [source.cli] kind = \"cli\"";
 
+/// The names `events query` answers: the builtin views and the files of the user's views
+/// directory. Without a configuration directory only the builtin ones exist.
+pub(crate) fn known_views() -> Vec<String> {
+    let mut names: Vec<String> = BUILTIN_VIEWS
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    if let Ok(places) = Places::from_env()
+        && let Ok(entries) = std::fs::read_dir(places.views())
+    {
+        for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+            if path.extension().is_some_and(|ext| ext == "sql")
+                && let Some(stem) = path.file_stem()
+            {
+                names.push(stem.to_string_lossy().into_owned());
+            }
+        }
+    }
+    names
+}
+
 /// `events query <view | sql>`.
 pub fn query(target: &str) -> Result<Output> {
     let places = Places::from_env()?;
