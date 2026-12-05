@@ -1,0 +1,69 @@
++++
+id = "MIS-0182"
+title = "View: the Settings page cycling gate policies and models"
+status = "draft"
+difficulty = "medium"
+model = "sonnet"
+decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]
+context = [
+  "CLAUDE.md",
+  "work/decisions/DEC-0074-factory-settings-gate-policies-and-preferences.md",
+  "work/decisions/DEC-0010-human-gates-have-one-actor.md",
+  "crates/minifactory-cli/src/actor.rs",
+  "crates/minifactory-cli/src/run.rs",
+  "docs/prototypes/factory-shell.py",
+]
+touches = [
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/tests/**",
+]
+drives = []
++++
+
+## Objective
+
+This mission delivers the page. It is one slice of the feature below, first written as one mission, MIS-0128, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0180 merged first.
+
+The feature as a whole, of which this slice does only its own milestones:
+
+> The factory's settings are spread over `agent.toml`, constants in code and decisions, and every gate needs the human every time. After this mission the factory's Settings are one record in the store, changed by the human only, whose changes are events: the model and effort of each role (author, coder, reviewer, fixer, product, bench, steward, inspection), the flow's numbers (fix rounds before the human, merge method, gating workflow, pull request label, sessions at once, steward and inspection intervals, monthly budget and its warning, transcript retention), and a policy per gate. One function decides, for a gate, its actor and a time, whether it passes now, waits, or passes at a deadline unless refused; every existing gate calls it. Accepting a decision, cutting a release and accepting a risk stay `human` whatever is written. `agent.toml` keeps only how to launch an agent on this machine. The Settings page under Factory shows the three blocks, Enter on a gate gives it the next policy, Enter on a role the next model, and Enter on a fixed gate says it is fixed.
+
+## Scope
+
+**Out of scope.**
+- The record, its command and `run` reading models from it: MIS-0180.
+- The gate policies on the merge: MIS-0181.
+- The gates whose records do not exist yet (triage a ticket, freeze and cut a release, start a trial): their missions call the policy function; this mission lists them in the record so Settings shows them.
+- The budget warning's display on Cost: MIS-0139.
+- Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is in scope: milestone 1 reads it from Settings and drops the `server.toml` key.
+
+**Accepted risks.**
+- A `veto` deadline is checked when the orchestrator or a command next reads the gate, not by a timer. Accepted: nothing waits on the minute, and the passage is recorded with the time it became due.
+
+## Milestones
+
+Each milestone is a commit, tests first.
+
+1. **The page.** Settings under Factory with titled blocks Agents, Flow and Gates (DEC-0081), the Enter acts, fixed gates marked.
+
+## Checklist
+
+- [ ] Enter on a gate row cycles `human → veto <default delay> → auto → human`, on a role row cycles the models, and on a fixed gate changes nothing and says so, shown by key tests that read the store after.
+- [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
+- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+
+## Notes for the coder
+
+- This slice comes from MIS-0128; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
+- Depends on MIS-0126 (start a delivery) and MIS-0127 (the merge and the human gate). The role `optimizer` of DEC-0073 is named `inspection` (DEC-0091).
+- Exists, reuse: `require_human` in `actor.rs`, the store's record and event pattern of `decision.rs`, the Preferences page MIS-0123 left for drawing patterns.
+
+## Since DEC-0109
+
+This mission was cut when the factory's state lived in git refs. DEC-0109 makes the project server the only store, and this section wins over the text above where they differ:
+
+- Where the text says store, git store, refs or a ref, read the project's server: entities and their writes are protocol commands judged by the server with the model (MIS-0146, MIS-0147), drives and logs are the server's files, and the CLI reaches them through its client. A new kind of entity is a variant of the model and the protocol, not new storage code.
+- Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
+- No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
+- A line about git-refs projects keeping their behaviour is void.
+- Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.

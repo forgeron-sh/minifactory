@@ -26,7 +26,7 @@ drives = []
 
 ## Objective
 
-`minifactory view` and `minifactory overview` read the git store again after a pause to see changes. After this mission, on a server project, both read the cache of MIS-0149 and redraw when a `delta` changes what the screen shows, with no polling, within 200 ms of the delta's arrival. An action taken in the view (DEC-0028) shows at once, marked pending until its `delta` confirms it, and returns to the previous state with the server's message if refused. On git-refs projects both commands behave as today.
+`minifactory view` and `minifactory overview` read the git store again after a pause to see changes. After this mission, on a server project, both read the cache of MIS-0164 (with MIS-0162 and MIS-0163) and redraw when a `delta` changes what the screen shows, with no polling, within 200 ms of the delta's arrival. An action taken in the view (DEC-0028) shows at once, marked pending until its `delta` confirms it, and returns to the previous state with the server's message if refused. On git-refs projects both commands behave as today.
 
 ## Scope
 
@@ -60,7 +60,7 @@ drives = []
 
 ## Notes for the coder
 
-- Read the report of MIS-0149 first, once merged: it says what the mission before this one built and measured. It is not in `context` because it does not exist when this mission is written.
+- Read the report of MIS-0164 (with MIS-0162 and MIS-0163) first, once merged: it says what the mission before this one built and measured. It is not in `context` because it does not exist when this mission is written.
 - Why `view.rs` and `overview/model.rs`: they hold the read loop that this mission replaces for server projects; the drawing code is reused unchanged.
 - The factory prototype is the reference for any new sign (DEC-0082); the pending sign reuses an existing icon if `view/icons.rs` has one for "in progress", and says which in the report.
 - Tests made false: none expected, since git-refs projects keep their read loop. Searches run: `git grep -n "fn poll\|refresh" crates/minifactory-cli/src/view*` to find the read loop; list the hits in the report.
