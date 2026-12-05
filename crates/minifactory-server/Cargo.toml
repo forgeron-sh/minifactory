@@ -20,7 +20,7 @@ anyhow.workspace = true
 # The binary's subcommands.
 clap.workspace = true
 # The HTTP server (DEC-0108). MIT.
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 # Serves HTTPS from the configured certificate (DEC-0104), with rustls and no OpenSSL so
 # the binary can stay static (DEC-0108). MIT.
 axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"] }
@@ -39,7 +39,7 @@ getrandom = "0.4"
 # The library's typed errors.
 thiserror.workspace = true
 # The async runtime of axum; the writer threads talk to it through its channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
 # Reads server.toml.
 toml.workspace = true
 
@@ -50,3 +50,6 @@ minifactory-store = { path = "../minifactory-store" }
 tempfile.workspace = true
 # The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
 ureq = { version = "3", default-features = false }
+# A blocking WebSocket client for the sync tests; the CLI will use the same one. MIT or
+# Apache-2.0.
+tungstenite = "0.28"

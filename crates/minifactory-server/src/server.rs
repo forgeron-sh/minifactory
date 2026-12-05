@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::db;
 use crate::error::ServerError;
 use crate::project::Project;
+use crate::sync::SyncLimits;
 use crate::writer::Caller;
 
 const DATABASE: &str = "server.sqlite";
@@ -52,6 +53,7 @@ impl Token {
 }
 
 pub struct Server {
+    sync: SyncLimits,
     data: PathBuf,
     database: Mutex<Connection>,
     projects: Mutex<HashMap<String, Arc<Project>>>,
@@ -146,10 +148,20 @@ impl Server {
         }
         let database = db::open_writer(&data.join(DATABASE), db::SERVER)?;
         Ok(Self {
+            sync: SyncLimits::default(),
             data: data.to_owned(),
             database: Mutex::new(database),
             projects: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Replaces the sync WebSocket's timings, before the server is shared.
+    pub fn set_sync_limits(&mut self, limits: SyncLimits) {
+        self.sync = limits;
+    }
+
+    pub fn sync_limits(&self) -> SyncLimits {
+        self.sync
     }
 
     pub fn data(&self) -> &Path {

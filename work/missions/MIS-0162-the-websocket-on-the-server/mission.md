@@ -1,7 +1,7 @@
 +++
 id = "MIS-0162"
 title = "Sync: the WebSocket at `/p/<slug>/sync` with bootstrap, mutate, delta broadcast and idempotent mutations, on the server"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]
@@ -15,6 +15,7 @@ touches = [
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",
+  "crates/minifactory-server/migrations/**",
   "crates/minifactory-server/Cargo.toml",
   "crates/minifactory-cli/Cargo.toml",
   "deny.toml",
@@ -56,7 +57,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - [ ] Two clients subscribed to a mission each receive the other's accepted mutation as a `delta` in `syncId` order, shown by a server test.
 - [ ] A `mutate` sent twice with the same client mutation id writes once and both sends get the same `delta`, shown by a server test.
 - [ ] A client that stops reading while 10,000 deltas are broadcast is disconnected and the writer's throughput does not drop, shown by a server test comparing it with no such client.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
+- [ ] `cargo fmt` and the touched crates' tests pass; clippy and the workspace run are left to CI, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output, and gives the time from a write's call to its return and to its confirmation, and the server's memory per idle connection with 1,000 connections.
 
 ## Notes for the coder
