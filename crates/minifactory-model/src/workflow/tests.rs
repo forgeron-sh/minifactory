@@ -238,3 +238,70 @@ fn needs_of_the_wrong_kind_are_refused() {
         })
     );
 }
+
+fn values_of(graph: &Graph, job: &str) -> Vec<Vec<(String, String)>> {
+    graph
+        .stages
+        .iter()
+        .flatten()
+        .filter(|node| node.job == job)
+        .map(|node| node.values.clone())
+        .collect()
+}
+
+fn pair(name: &str, value: &str) -> (String, String) {
+    (name.to_owned(), value.to_owned())
+}
+
+#[test]
+fn a_matrix_of_includes_only_runs_each_entry() {
+    let text = "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - os: linux\n          - os: mac\n";
+    let graph = graph(text);
+    assert_eq!(
+        values_of(&graph, "a"),
+        vec![vec![pair("os", "linux")], vec![pair("os", "mac")]]
+    );
+}
+
+#[test]
+fn an_include_never_extends_what_an_earlier_include_added() {
+    // GitHub's own example: banana stands alone, then banana with a cat stands alone too.
+    let text = "jobs:\n  a:\n    strategy:\n      matrix:\n        fruit: [apple]\n        include:\n          - fruit: banana\n          - fruit: banana\n            animal: cat\n";
+    let graph = graph(text);
+    assert_eq!(
+        values_of(&graph, "a"),
+        vec![
+            vec![pair("fruit", "apple")],
+            vec![pair("fruit", "banana")],
+            vec![pair("fruit", "banana"), pair("animal", "cat")],
+        ]
+    );
+}
+
+#[test]
+fn an_include_from_an_expression_leaves_the_matrix_to_the_run() {
+    let text = "jobs:\n  a:\n    strategy:\n      matrix:\n        os: [linux]\n        include: ${{ fromJSON(inputs.more) }}\n";
+    let graph = graph(text);
+    let a = node(&graph, "a");
+    assert_eq!(
+        a.unexpanded.as_deref(),
+        Some("${{ fromJSON(inputs.more) }}")
+    );
+}
+
+#[test]
+fn a_need_written_twice_draws_one_line() {
+    let text = "jobs:\n  a:\n    steps: []\n  b:\n    needs: [a, a]\n";
+    assert_eq!(graph(text).lines.len(), 1);
+}
+
+#[test]
+fn a_job_key_that_is_not_a_name_is_refused_with_it() {
+    assert_eq!(
+        parse("jobs:\n  [a]: {}\n"),
+        Err(WorkflowError::Field {
+            job: "[a]".to_owned(),
+            field: "jobs",
+        })
+    );
+}

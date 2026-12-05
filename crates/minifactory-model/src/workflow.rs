@@ -116,7 +116,10 @@ pub fn parse(text: &str) -> Result<Workflow, WorkflowError> {
     let mut parsed = Vec::with_capacity(jobs.len());
     for (id, body) in jobs {
         let Some(id) = scalar(id) else {
-            return Err(WorkflowError::NoJobs);
+            return Err(WorkflowError::Field {
+                job: self::text(id),
+                field: "jobs",
+            });
         };
         parsed.push(job(id, body)?);
     }
@@ -397,6 +400,10 @@ fn job(id: String, body: &Yaml) -> Result<Job, WorkflowError> {
         Some(Yaml::Hash(axes)) => matrix(axes).ok_or_else(|| wrong("matrix"))?,
         Some(value) => Matrix::Expression(scalar(value).ok_or_else(|| wrong("matrix"))?),
     };
+    // A need written twice is one need, and one line.
+    let mut needs: Vec<String> = needs;
+    let mut seen = std::collections::BTreeSet::new();
+    needs.retain(|need| seen.insert(need.clone()));
     Ok(Job {
         id,
         name,
@@ -419,8 +426,18 @@ fn matrix(axes: &yaml_rust2::yaml::Hash) -> Option<Matrix> {
     for (axis, values) in axes {
         let axis = scalar(axis)?;
         match axis.as_str() {
-            "include" => include = entries(values)?,
-            "exclude" => exclude = entries(values)?,
+            "include" | "exclude" => {
+                let Yaml::Array(_) = values else {
+                    // Entries from an expression are only known to the run.
+                    return Some(Matrix::Expression(text(values)));
+                };
+                let parsed = entries(values)?;
+                if axis == "include" {
+                    include = parsed;
+                } else {
+                    exclude = parsed;
+                }
+            }
             _ => {
                 let Yaml::Array(values) = values else {
                     // An axis from an expression is only known to the run.
@@ -443,6 +460,9 @@ fn matrix(axes: &yaml_rust2::yaml::Hash) -> Option<Matrix> {
         combinations.clear();
     }
     combinations.retain(|combination| !exclude.iter().any(|entry| matches(combination, entry)));
+    // An include extends only the combinations of the axes: one an earlier include added
+    // stands as its own job, as GitHub runs it.
+    let mut added: Vec<Combination> = Vec::new();
     for entry in include {
         let mut extended_any = false;
         for combination in &mut combinations {
@@ -464,9 +484,10 @@ fn matrix(axes: &yaml_rust2::yaml::Hash) -> Option<Matrix> {
             extended_any = true;
         }
         if !extended_any {
-            combinations.push(entry);
+            added.push(entry);
         }
     }
+    combinations.extend(added);
     Some(Matrix::Values(combinations))
 }
 
