@@ -42,15 +42,16 @@ fn an_event_sent_twice_is_held_once() {
     Project::create(&path).unwrap();
     let project = Project::open("demo", &path).unwrap();
     let warehouse = project.warehouse();
-    for event in [
+    let batch = [
         event(1, "test://a"),
         event(2, "test://a"),
         event(1, "test://b"),
-    ] {
-        warehouse.append(&event, MS).unwrap();
-    }
+    ];
+    let first = warehouse.append_batch(&batch, MS).unwrap();
+    assert_eq!((first.accepted, first.duplicates), (3, 0));
     assert_eq!(count(&project), 3);
-    warehouse.append(&event(1, "test://a"), MS).unwrap();
+    let again = warehouse.append_batch(&batch, MS).unwrap();
+    assert_eq!((again.accepted, again.duplicates), (0, 3));
     assert_eq!(count(&project), 3);
 }
 
@@ -63,7 +64,7 @@ fn the_events_are_still_there_after_a_restart() {
         let project = Project::open("demo", &path).unwrap();
         project
             .warehouse()
-            .append(&event(1, "test://a"), MS)
+            .append_batch(&[event(1, "test://a")], MS)
             .unwrap();
     }
     let project = Project::open("demo", &path).unwrap();
@@ -78,4 +79,50 @@ fn a_project_made_before_the_warehouse_gets_one_when_opened() {
     std::fs::remove_dir_all(path.join("warehouse")).unwrap();
     let project = Project::open("demo", &path).unwrap();
     assert_eq!(count(&project), 0);
+}
+
+/// The lines of every raw file: stored events, whatever a view would dedupe.
+fn stored_lines(path: &std::path::Path) -> usize {
+    let mut lines = 0;
+    for day in std::fs::read_dir(path.join("warehouse/raw")).unwrap() {
+        for file in std::fs::read_dir(day.unwrap().path()).unwrap() {
+            lines += std::fs::read_to_string(file.unwrap().path())
+                .unwrap()
+                .lines()
+                .count();
+        }
+    }
+    lines
+}
+
+#[test]
+fn a_batch_sent_twice_is_stored_once_even_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo");
+    Project::create(&path).unwrap();
+    let batch = [event(1, "test://a"), event(2, "test://a")];
+    {
+        let project = Project::open("demo", &path).unwrap();
+        project.warehouse().append_batch(&batch, MS).unwrap();
+    }
+    let project = Project::open("demo", &path).unwrap();
+    let again = project.warehouse().append_batch(&batch, MS).unwrap();
+    assert_eq!((again.accepted, again.duplicates), (0, 2));
+    assert_eq!(stored_lines(&path), 2);
+}
+
+#[test]
+fn an_invalid_event_is_refused_by_name_and_the_rest_is_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo");
+    Project::create(&path).unwrap();
+    let project = Project::open("demo", &path).unwrap();
+    let mut bad = event(1, "test://a");
+    bad.source = String::new();
+    let ack = project
+        .warehouse()
+        .append_batch(&[bad, event(2, "test://a")], MS)
+        .unwrap();
+    assert_eq!((ack.accepted, ack.refused.len()), (1, 1));
+    assert_eq!(stored_lines(&path), 1);
 }
