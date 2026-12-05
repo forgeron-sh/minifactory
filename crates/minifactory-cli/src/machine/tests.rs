@@ -42,7 +42,7 @@ kind = "local"
 agent = "codex"
 account = "claude-max"
 models = ["default"]
-slots = 3
+slots = 2
 "#;
 
 const NO_ACCOUNT: &str = r#"
@@ -93,11 +93,18 @@ fn a_machine_file_is_read_whole() {
     assert_eq!(machine.accounts.len(), 2);
     assert_eq!(machine.accounts[0].billing, Billing::Subscription);
     assert_eq!(machine.accounts[0].slots, Some(4));
-    assert_eq!(machine.accounts[1].slots, None, "a metered account may have no limit");
+    assert_eq!(
+        machine.accounts[1].slots, None,
+        "a metered account may have no limit"
+    );
     assert_eq!(machine.pools[0].account, "claude-max");
     assert_eq!(machine.pools[0].isolation, Isolation::Container);
     assert_eq!(machine.pools[0].tags, vec!["gpu", "arm64"]);
-    assert_eq!(machine.pools[1].isolation, Isolation::Worktree, "worktree by default");
+    assert_eq!(
+        machine.pools[1].isolation,
+        Isolation::Worktree,
+        "worktree by default"
+    );
     assert!(machine.pools[1].tags.is_empty());
 }
 
@@ -125,7 +132,13 @@ fn account_pool_isolation_and_billing_keys_are_each_refused_with_key_value_and_f
             "\"vm\"",
             "worktree or container",
         ),
-        ("slots = 4", "slots = 0", "account[0].slots", "0", "a whole number from 1"),
+        (
+            "slots = 4",
+            "slots = 0",
+            "account[0].slots",
+            "0",
+            "a whole number from 1",
+        ),
     ] {
         let message = refused(&changed(from, to));
         one_line(&message);
@@ -137,7 +150,10 @@ fn account_pool_isolation_and_billing_keys_are_each_refused_with_key_value_and_f
 
 #[test]
 fn a_pool_without_an_account_is_refused_when_accounts_are_declared() {
-    let message = refused(&changed("account = \"claude-max\"\nmodels = [\"default\"]", "models = [\"default\"]"));
+    let message = refused(&changed(
+        "account = \"claude-max\"\nmodels = [\"default\"]",
+        "models = [\"default\"]",
+    ));
     one_line(&message);
     assert!(message.contains("pool[1].account"), "{message}");
 }
@@ -159,7 +175,9 @@ fn a_machine_file_with_no_account_gives_each_pool_a_metered_account_of_its_own()
     assert_eq!(machine.pools[0].account, machine.accounts[0].name);
     let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default());
     assert!(
-        lines.iter().any(|l| l.contains("no [[account]]") && l.contains("metered")),
+        lines
+            .iter()
+            .any(|l| l.contains("no [[account]]") && l.contains("metered")),
         "{lines:?}"
     );
     let again = Machine::parse(&machine.to_toml(), &AGENTS).unwrap();
@@ -168,7 +186,11 @@ fn a_machine_file_with_no_account_gives_each_pool_a_metered_account_of_its_own()
 
 #[test]
 fn show_prints_each_account_with_its_slots_used_and_free_and_warns_on_unknown_models() {
-    let machine = Machine::parse(&changed("models = [\"default\"]", "models = [\"default\", \"opus\"]"), &AGENTS).unwrap();
+    let machine = Machine::parse(
+        &changed("models = [\"default\"]", "models = [\"default\", \"opus\"]"),
+        &AGENTS,
+    )
+    .unwrap();
     let used = [("claude-max".to_owned(), 1_u32)].into_iter().collect();
     let lines = machine.show_lines(&Catalog::bundled().unwrap(), &used);
     assert!(
@@ -177,11 +199,23 @@ fn show_prints_each_account_with_its_slots_used_and_free_and_warns_on_unknown_mo
             && l.contains("4 slots, 1 used, 3 free")),
         "{lines:?}"
     );
-    assert!(lines.iter().any(|l| l.starts_with("account claude-api") && l.contains("no slot limit")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("account claude-api") && l.contains("no slot limit"))
+    );
     let warnings: Vec<_> = lines.iter().filter(|l| l.starts_with("warning")).collect();
-    assert_eq!(warnings.len(), 1, "only `default` is not in the catalog: {lines:?}");
+    assert_eq!(
+        warnings.len(),
+        1,
+        "only `default` is not in the catalog: {lines:?}"
+    );
     assert!(warnings[0].contains("pool codex-local") && warnings[0].contains("default"));
-    assert!(lines.iter().any(|l| l.contains("isolation container") && l.contains("tags gpu, arm64")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("isolation container") && l.contains("tags gpu, arm64"))
+    );
 }
 
 #[test]
@@ -358,7 +392,7 @@ fn setup_builds_the_machine_from_answers() {
 #[test]
 fn setup_refuses_a_cloud_pool_as_the_file_does() {
     let message =
-        answers("laptop\nhttps://h/p/a\n5\n\n\n\ncloud-pool\ncloud\ndefault\nopus\n2\nn\n\n")
+        answers("laptop\nhttps://h/p/a\n5\n\n\n\ncloud-pool\ncloud\ndefault\nopus\n2\nn\n\n\n\n")
             .unwrap_err()
             .to_string();
     assert!(
