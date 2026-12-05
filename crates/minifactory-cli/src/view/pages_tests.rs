@@ -330,10 +330,7 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
     // A question that blocks nothing is still a question to the human: it comes with the
     // questions, after those a mission is blocked on, and before every other kind
     // (DEC-0083).
-    let free_at = ids
-        .iter()
-        .position(|id| *id == free)
-        .expect("listed");
+    let free_at = ids.iter().position(|id| *id == free).expect("listed");
     assert!(
         ids[..free_at].iter().all(|id| id.starts_with("QST-")),
         "{ids:?}"
