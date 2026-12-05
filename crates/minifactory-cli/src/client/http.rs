@@ -8,8 +8,12 @@ use serde::de::DeserializeOwned;
 
 use super::ClientError;
 
-/// How long a request waits for the server before it is reported as unreachable.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a connection waits to be made before the server is reported as unreachable.
+const CONNECT: Duration = Duration::from_secs(10);
+
+/// How long a whole request may take. Long, since a drive save of 50 MB is one request
+/// and a client that gave up after the server committed would save it twice.
+const REQUEST: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone)]
 pub struct Http {
@@ -29,7 +33,8 @@ impl Http {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             // A refusal is an answer to read, not an error of the transport.
             .http_status_as_error(false)
-            .timeout_global(Some(TIMEOUT))
+            .timeout_connect(Some(CONNECT))
+            .timeout_global(Some(REQUEST))
             .build()
             .into();
         Ok(Self {

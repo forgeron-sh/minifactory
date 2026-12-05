@@ -28,8 +28,12 @@ impl ClientError {
         ClientError::Refused(Refusal::not_found(message))
     }
 
-    /// Whether the server answered that what was asked for does not exist.
+    /// Whether the server answered that the entity or the log asked for does not exist.
+    /// A project that does not exist is not that: it is an error to report.
     pub fn is_not_found(&self) -> bool {
-        matches!(self, ClientError::Refused(Refusal::NotFound { .. }))
+        matches!(
+            self,
+            ClientError::Refused(Refusal::NotFound { message }) if !message.starts_with("project ")
+        )
     }
 }

@@ -246,7 +246,12 @@ async fn end_session(
     let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
     let mut command = None;
     let mut log = Vec::new();
+    let mut seen = Vec::new();
     for file in bundle.files {
+        if seen.contains(&file.path) {
+            return Err(Refusal::bad_request(format!("{:?} is given twice", file.path)).into());
+        }
+        seen.push(file.path.clone());
         match file.path.as_str() {
             "command" => {
                 command = Some(
