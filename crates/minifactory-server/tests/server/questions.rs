@@ -107,7 +107,7 @@ fn non_blocking() -> Entity {
 }
 
 #[test]
-fn only_the_human_writes_assumed_the_orchestrator_acting_for_them() {
+fn no_role_assumes_a_question_by_hand() {
     let entity = non_blocking();
     let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
     for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {

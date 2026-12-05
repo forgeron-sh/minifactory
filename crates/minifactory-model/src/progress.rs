@@ -373,6 +373,8 @@ pub enum Refusal {
     BlankReason { question: QuestionId },
     #[error("{question} states no assumption, so it cannot become assumed")]
     NothingAssumed { question: QuestionId },
+    #[error("{question} is not assumed: only an assumption is contradicted, an answer stands")]
+    QuestionNotAssumed { question: QuestionId },
     /// A session is lost only once its last heartbeat is stale; times are in seconds
     /// since the Unix epoch.
     /// Notes are named by [`EntityId`], and `event` by what it does, so every note type

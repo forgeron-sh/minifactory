@@ -183,6 +183,7 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Held { .. }
                 | MissionEvent::Released { .. }
                 | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Contradicted { .. }
                 | MissionEvent::Abandoned { .. } => true,
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
@@ -195,7 +196,7 @@ impl Stored for MissionSnapshot {
             },
         };
         (gate && !actor.is_human()).then_some(
-            "a mission is validated, resolved, held, released or abandoned by the human alone (DEC-0010)",
+            "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
 }
@@ -631,6 +632,7 @@ impl Stored for Question {
             answer: None,
             declined: None,
             destination: None,
+            superseded: None,
             ..definition
         }
     }
@@ -644,7 +646,8 @@ impl Stored for Question {
 
     /// The answer is the human's (DEC-0017), and a question asked as the human is the
     /// human's to write. The author answers from the record or declines what is routed to
-    /// it (DEC-0066); `Assumed` is derived from the delay, so no role writes it by hand.
+    /// it (DEC-0066). `Assumed` is derived from the delay and written by the orchestrator
+    /// for the human; a contradiction is the human's.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         match record {
             Record::Created(question) if !question.role.is_human() => None,
@@ -658,8 +661,11 @@ impl Stored for Question {
             ) => (actor != Role::Author).then_some(
                 "a routed question is answered from the record, or declined, by the author alone (DEC-0066)",
             ),
-            Record::Event(QuestionEvent::Assumed { .. }) => Some(
-                "a question becomes assumed when its delay passes: no role writes it by hand (DEC-0066)",
+            Record::Event(QuestionEvent::Assumed { .. }) => (!actor.is_human()).then_some(
+                "a question becomes assumed when its delay passes, written by the human alone: the orchestrator acts for them (DEC-0066)",
+            ),
+            Record::Event(QuestionEvent::Contradicted { .. }) => (!actor.is_human()).then_some(
+                "an assumption is contradicted by the human alone (DEC-0066)",
             ),
         }
     }

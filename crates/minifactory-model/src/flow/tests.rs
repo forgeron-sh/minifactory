@@ -3328,10 +3328,7 @@ fn contradict(id: &str) -> Declaration {
 
 #[test]
 fn a_contradiction_sends_a_reviewed_or_done_mission_back_to_running_in_a_new_round() {
-    for (name, board) in [
-        ("review", run(after_milestones())),
-        ("done", done_board()),
-    ] {
+    for (name, board) in [("review", run(after_milestones())), ("done", done_board())] {
         let (group, after) = board.declare(&contradict("FIX-0001")).unwrap();
         assert_eq!(
             group.changes(),

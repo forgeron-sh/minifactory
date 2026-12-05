@@ -784,6 +784,8 @@ fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
 fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
     let mut carried: Vec<MissionId> = Vec::new();
+    // What passed its delay while nobody ran is assumed before the queue is read.
+    crate::question::assume_due(&store)?;
     let mut next = next_of(&store, &carried)?;
     drop(store);
     if next.is_none() {
@@ -826,6 +828,7 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         }
         // Read again: a mission validated while this one ran is carried too.
         let store = crate::init::open()?;
+        crate::question::assume_due(&store)?;
         next = next_of(&store, &carried)?;
     }
     if interrupted && next.is_some() {

@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use crate::change::{ChangeId, CheckRun};
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
-use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, QuestionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, one_line,
@@ -276,6 +276,13 @@ pub enum MissionEvent {
         paths: Vec<String>,
         fix: FixId,
     },
+    /// The human contradicted an assumption the mission relied on (DEC-0066): it goes back
+    /// to running in a new round of fix whose only item is `fix`.
+    Contradicted {
+        mission: MissionId,
+        question: QuestionId,
+        fix: FixId,
+    },
 }
 
 /// What a mission event does, for refusals.
@@ -295,6 +302,7 @@ pub enum MissionStep {
     Released,
     Abandoned,
     Conflicted,
+    Contradiction,
 }
 
 impl MissionStep {
@@ -314,6 +322,7 @@ impl MissionStep {
             MissionStep::Released => "release",
             MissionStep::Abandoned => "abandonment",
             MissionStep::Conflicted => "conflict",
+            MissionStep::Contradiction => "contradiction",
         }
     }
 }
@@ -340,7 +349,8 @@ impl MissionEvent {
             | MissionEvent::Held { mission, .. }
             | MissionEvent::Released { mission }
             | MissionEvent::Abandoned { mission }
-            | MissionEvent::Conflicted { mission, .. } => *mission,
+            | MissionEvent::Conflicted { mission, .. }
+            | MissionEvent::Contradicted { mission, .. } => *mission,
         }
     }
 
@@ -360,6 +370,7 @@ impl MissionEvent {
             MissionEvent::Released { .. } => MissionStep::Released,
             MissionEvent::Abandoned { .. } => MissionStep::Abandoned,
             MissionEvent::Conflicted { .. } => MissionStep::Conflicted,
+            MissionEvent::Contradicted { .. } => MissionStep::Contradiction,
         }
     }
 }
@@ -476,6 +487,29 @@ impl Snapshot for MissionSnapshot {
                 return Err(Refusal::MergeRoundsExhausted {
                     mission: self.mission.id,
                     max: MAX_MERGE_ROUNDS,
+                });
+            }
+            // A contradicted assumption is a finding the reviewer could not have made: a
+            // round of fix, counted with the others.
+            (
+                MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done,
+                MissionEvent::Contradicted { fix, .. },
+            ) if self.round < MAX_FIX_ROUNDS => {
+                round_fixes = vec![*fix];
+                (MissionState::Running, self.round.saturating_add(1), None)
+            }
+            (
+                MissionState::Checks
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done,
+                MissionEvent::Contradicted { .. },
+            ) => {
+                return Err(Refusal::FixRoundsExhausted {
+                    max: MAX_FIX_ROUNDS,
                 });
             }
             (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
@@ -607,6 +641,15 @@ impl Snapshot for MissionSnapshot {
                 | MissionState::Abandoned
                 | MissionState::Held,
                 MissionEvent::Conflicted { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::Contradicted { .. },
             )
             | (
                 MissionState::Checks,
@@ -819,6 +862,14 @@ pub enum Declaration {
     Conflict {
         base: String,
         paths: Vec<String>,
+        fix: FixId,
+        title: String,
+        body: String,
+    },
+    /// The human contradicted an assumption this mission relied on: `fix` is the only item
+    /// of the new round of fix, with its title and body.
+    Contradict {
+        question: QuestionId,
         fix: FixId,
         title: String,
         body: String,
@@ -1210,6 +1261,23 @@ impl Board {
             })],
             Declaration::Release => vec![Change::Mission(MissionEvent::Released { mission })],
             Declaration::Abandon => vec![Change::Mission(MissionEvent::Abandoned { mission })],
+            Declaration::Contradict {
+                question,
+                fix,
+                title,
+                body,
+            } => {
+                // The round the event opens: the item is created in it.
+                let round = self.mission.round.saturating_add(1);
+                vec![
+                    Change::Mission(MissionEvent::Contradicted {
+                        mission,
+                        question: *question,
+                        fix: *fix,
+                    }),
+                    Change::NewFix(FixItem::new(*fix, mission, round, title).with_body(body)),
+                ]
+            }
             Declaration::Conflict {
                 base,
                 paths,
@@ -1293,7 +1361,10 @@ impl Board {
             .collect();
         let mut listed: Vec<FixId> = Vec::new();
         for change in changes {
-            if let Change::Mission(MissionEvent::Conflicted { fix, .. }) = change {
+            if let Change::Mission(
+                MissionEvent::Conflicted { fix, .. } | MissionEvent::Contradicted { fix, .. },
+            ) = change
+            {
                 if listed.contains(fix) {
                     return Err(Refusal::FixListedTwice { item: *fix });
                 }
@@ -1374,7 +1445,8 @@ impl Board {
             | MissionEvent::Held { .. }
             | MissionEvent::Released { .. }
             | MissionEvent::Abandoned { .. }
-            | MissionEvent::Conflicted { .. } => {}
+            | MissionEvent::Conflicted { .. }
+            | MissionEvent::Contradicted { .. } => {}
         }
         self.mission = next;
         Ok(())

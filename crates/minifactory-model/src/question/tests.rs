@@ -1315,7 +1315,7 @@ fn contradicting_a_question_that_is_not_assumed_is_refused() {
     assert_eq!(assuming().apply(&event), Err(refused.clone()));
     let answered = assuming().apply(&answered(ASKED + 5, "yes")).unwrap();
     assert_eq!(answered.apply(&event), Err(refused.clone()));
-    let from_record = open().apply(&from_record(5)).unwrap();
+    let from_record = open().apply(&from_record(ASKED + 5)).unwrap();
     assert_eq!(from_record.apply(&event), Err(refused.clone()));
     // Once contradicted it is answered, so it cannot be contradicted twice.
     let once = assumed(&assuming(), ASKED + DAY).apply(&event).unwrap();

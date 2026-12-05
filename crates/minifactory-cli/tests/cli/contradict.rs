@@ -108,7 +108,10 @@ fn contradicting_an_assumption_sends_back_the_missions_that_relied_on_it_and_no_
     let after = read(&repo, "QST-0001");
     assert_eq!(after.state(), QuestionState::Answered);
     let answer = after.answer.unwrap();
-    assert_eq!((answer.by, answer.text.as_str()), (Answerer::Human, "drop the flag"));
+    assert_eq!(
+        (answer.by, answer.text.as_str()),
+        (Answerer::Human, "drop the flag")
+    );
     assert_eq!(after.superseded.unwrap().by, Answerer::Nobody);
 
     assert_eq!(state(&store, asker), (MissionState::Running, 1));
@@ -118,7 +121,11 @@ fn contradicting_an_assumption_sends_back_the_missions_that_relied_on_it_and_no_
     let item = store.read_board(naming).unwrap();
     let fixes = item.board().fixes();
     assert_eq!(fixes.len(), 1);
-    assert!(fixes.first().is_some_and(|fix| fix.item.title.contains("QST-0001")));
+    assert!(
+        fixes
+            .first()
+            .is_some_and(|fix| fix.item.title.contains("QST-0001"))
+    );
 }
 
 #[test]

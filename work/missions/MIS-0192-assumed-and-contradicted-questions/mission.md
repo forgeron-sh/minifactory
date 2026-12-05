@@ -1,7 +1,7 @@
 +++
 id = "MIS-0192"
 title = "Questions: assumed past a delay, contradicted later with the missions that relied on them sent back"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0065", "DEC-0017", "DEC-0049", "DEC-0053", "DEC-0010", "DEC-0083"]
@@ -10,8 +10,10 @@ context = [
   "work/decisions/DEC-0066-a-question-is-a-ticket.md",
   "work/decisions/DEC-0065-work-to-do-is-a-ticket.md",
   "crates/minifactory-model/src/question.rs",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/flow.rs",
   "crates/minifactory-cli/src/question.rs",
-  "crates/minifactory-cli/src/run.rs",
+  "crates/minifactory-cli/src/orchestrate.rs",
 ]
 touches = [
   "crates/minifactory-model/src/question.rs",
@@ -21,6 +23,12 @@ touches = [
   "crates/minifactory-model/src/note.rs",
   "crates/minifactory-model/src/note/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/settings/**",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/flow/**",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/stored.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/question.rs",
@@ -33,6 +41,7 @@ touches = [
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/write-mission/**",
@@ -83,6 +92,10 @@ Each milestone is a commit, tests first.
 - This slice comes from MIS-0132; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Depends on MIS-0129 (tickets) and MIS-0128 (the delay lives in Settings).
 - Exists, reuse: `question.rs` in model and CLI (DEC-0017, DEC-0049), the run refusal on a blocking question.
+
+## Refreshed against main (2026-12-05)
+
+MIS-0191 is merged (PR 154): `Question` has `assumption`, the `Assumed` event and its state, and the server refuses `Assumed` to every role. This slice lets the human write it (the orchestrator acts for them, as for a merge round) and adds `Contradicted`. A mission "relied on" a question when it asked it or lists it in its `links`, and ran from the time it was asked. Contradicting sends it from checks, review, human or done to running in a new round of fix (counted with the others); a merged mission is reported, not reopened.
 
 ## Since DEC-0109
 
