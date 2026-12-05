@@ -147,6 +147,25 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
             plain(format!("{who}: checks run {} is {}", run.run, run.state()))
         }
         MissionEvent::ChecksPassed { .. } => plain(format!("{who}: the checks passed")),
+        MissionEvent::ChecksFailed {
+            fixes, findings, ..
+        } => {
+            let text = if !fixes.is_empty() {
+                format!(
+                    "{who}: the checks failed, a fix round of {}",
+                    counted(fixes.len(), "item")
+                )
+            } else {
+                format!(
+                    "{who}: the checks failed after the last round, {}",
+                    counted(findings.len(), "failure")
+                )
+            };
+            Sentence {
+                text,
+                mood: Mood::Bad,
+            }
+        }
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
         MissionEvent::Verdict {
