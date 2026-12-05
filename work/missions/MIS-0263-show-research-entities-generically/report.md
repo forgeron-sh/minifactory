@@ -8,6 +8,8 @@ The detail lives in `research_detail` in `read.rs` and rides the existing detail
 
 No file outside the touches changed, so no widening was needed.
 
+The human form prints the detail text and not the fields, so the replaced findings are in that text as `replaced <date> <finding>` lines, proven by the unit test `the_human_detail_of_research_lists_the_replaced_findings`. The review found this gap and it was fixed in the one fix round.
+
 ## Checklist
 
 - `show RES-0001` and `research show RES-0001` print the same text with sources and history: `show_and_research_show_print_the_same_sources_and_history` (`cargo test -p minifactory-cli --test cli research`: 6 passed, 0 failed).

@@ -568,13 +568,21 @@ fn research_detail(
     fields.insert("checked".to_owned(), json!(utc(research.checked)));
     fields.insert("sources".to_owned(), json!(names));
     fields.insert("history".to_owned(), json!(history));
-    let line = format!(
+    // The human form prints this text and not the fields, so the history is in it too.
+    let mut lines = vec![format!(
         "{} checked {} sources {}",
         research.kind,
         utc(research.checked),
         names.join(", ")
-    );
-    (line, fields)
+    )];
+    lines.extend(research.history.iter().map(|revision| {
+        format!(
+            "replaced {} {}",
+            utc(revision.checked),
+            revision.finding.replace('\n', " ")
+        )
+    }));
+    (lines.join("\n"), fields)
 }
 
 /// One field of an entity as plain lines: `<key> <value>`, one line for each item of a
@@ -1667,5 +1675,36 @@ mod tests {
     fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
         assert!(line.ends_with("1 agent:reviewer"), "{line}");
+    }
+
+    /// The human form prints only this text, so the replaced findings must be in it.
+    #[test]
+    fn the_human_detail_of_research_lists_the_replaced_findings() {
+        use minifactory_model::ResearchId;
+        use minifactory_model::research::{Research, ResearchKind, Revision, Source};
+        let source = || Source::Path {
+            path: "crates".to_owned(),
+        };
+        let mut research = Research::new(
+            ResearchId::new(1),
+            "Speed",
+            "Now.",
+            ResearchKind::Benchmark,
+            vec![source()],
+            Role::Human(HumanForm::Terminal),
+            Timestamp::from_unix_seconds(2_000_000),
+            Vec::new(),
+        )
+        .unwrap();
+        research.history.push(Revision {
+            finding: "Before.".to_owned(),
+            sources: vec![source()],
+            checked: Timestamp::from_unix_seconds(1_000_000),
+            by: Role::Human(HumanForm::Terminal),
+        });
+        let (line, _) = super::research_detail(&research);
+        assert!(line.contains("sources crates"), "{line}");
+        assert!(line.contains("replaced"), "{line}");
+        assert!(line.contains("Before."), "{line}");
     }
 }
