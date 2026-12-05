@@ -17,6 +17,7 @@ touches = [
   "instructions/CHANGELOG.md",
   "crates/minifactory-cli/src/instructions.rs",
   ".claude/skills/implement-mission/references/report-format.md",
+  "crates/minifactory-cli/tests/instructions_version.rs",
 ]
 drives = []
 +++
