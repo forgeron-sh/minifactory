@@ -48,6 +48,8 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
         "Inbox",
         "Initiatives",
         "Decisions",
+        "Knowledge",
+        "Product",
         "Build",
         "Missions",
         "Factory",
@@ -64,11 +66,11 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let blank = |row: usize| rows[row].trim().is_empty();
     assert_eq!(at[2], at[1] + 2, "{screen}");
     assert!(blank(at[1] + 1), "{screen}");
-    for title in [4, 6, 10] {
+    for title in [4, 6, 8, 12] {
         assert!(blank(at[title] - 1), "{}:\n{screen}", order[title]);
     }
     // Preferences is the last page, above the counts.
-    assert!(at[10] < row_of(&rows, "running"), "{screen}");
+    assert!(at[12] < row_of(&rows, "running"), "{screen}");
 
     // At the smallest height the blank rows go first, and every page stays.
     let short = screen_of(&render(&app, 120, 20, false));
@@ -85,7 +87,7 @@ fn keys_1_to_0_open_the_built_pages_and_say_when_a_page_is_not_built_yet() {
         ('2', Some(Page::Inbox)),
         ('3', Some(Page::Initiatives)),
         ('4', None),
-        ('5', None),
+        ('5', Some(Page::Product)),
         ('6', None),
         ('7', Some(Page::Missions)),
         ('8', None),

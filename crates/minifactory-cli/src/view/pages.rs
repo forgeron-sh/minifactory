@@ -18,6 +18,7 @@ pub enum Page {
     Inbox,
     Initiatives,
     Decisions,
+    Product,
     Missions,
     Sessions,
     Drives,
@@ -26,11 +27,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Home,
         Self::Inbox,
         Self::Initiatives,
         Self::Decisions,
+        Self::Product,
         Self::Missions,
         Self::Sessions,
         Self::Drives,
@@ -54,6 +56,7 @@ impl Page {
             Self::Inbox => Icon::Needs,
             Self::Initiatives => Icon::Initiative,
             Self::Decisions => Icon::Decision,
+            Self::Product => Icon::File,
             Self::Missions => Icon::Running,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
@@ -69,6 +72,7 @@ impl Page {
             | Self::Inbox
             | Self::Initiatives
             | Self::Decisions
+            | Self::Product
             | Self::Drives
             | Self::Settings
             | Self::Preferences => false,
@@ -82,6 +86,11 @@ impl Page {
             Self::Inbox => Some(inbox_count(snapshot)),
             Self::Initiatives => Some(snapshot.ledger.initiatives.len()),
             Self::Decisions => Some(snapshot.ledger.decisions.len()),
+            Self::Product => snapshot
+                .ledger
+                .product
+                .as_ref()
+                .map(|product| product.features.len()),
             Self::Missions => Some(snapshot.missions.len()),
             Self::Sessions => Some(snapshot.sessions.len()),
             Self::Drives => Some(snapshot.ledger.drives.len()),
@@ -170,7 +179,7 @@ pub const SLOTS: [Slot; 29] = [
     ticket_type("Debt"),
     ticket_type("Tasks"),
     ticket_type("Requests"),
-    slot("Product", Group::Knowledge, Some('5'), None),
+    slot("Product", Group::Knowledge, Some('5'), Some(Page::Product)),
     slot("Architecture", Group::Knowledge, None, None),
     slot("Shaping", Group::Discovery, Some('6'), None),
     slot("Research", Group::Discovery, None, None),
@@ -395,7 +404,22 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
             "question" => item
                 .mission
                 .map_or_else(|| "question".to_owned(), |mission| mission.to_string()),
-            "decision" => "proposed".to_owned(),
+            "decision" => snapshot
+                .ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id.to_string() == item.row.id)
+                .and_then(|decision| decision.template.as_ref())
+                .map_or_else(
+                    || "proposed".to_owned(),
+                    |template| {
+                        format!(
+                            "proposed {} {}",
+                            template.kind.as_str(),
+                            template.size.as_str()
+                        )
+                    },
+                ),
             "mission" => match (state, &item.held) {
                 ("draft", _) => "draft to validate".to_owned(),
                 (_, Some(hold)) => format!("held: {}", hold.reason),

@@ -1,14 +1,14 @@
 //! MIS-0197 milestone 1: the Decision and Delta tabs, the kind and size of a decision on its
 //! row and in the Inbox, and the Product page, drawn on ratatui's test backend.
 
+use minifactory_model::decision::{DecisionKind, Size, Template};
 use minifactory_model::knowledge::Draft;
 use minifactory_model::product::{Content, EntryId, Feature, FeatureStatus, Identity, Term};
-use minifactory_model::{
-    Authorizes, Decision, DecisionId, DecisionKind, DeliveryId, Role, Size, Template,
-};
+use minifactory_model::{Authorizes, Decision, DecisionId, DeliveryId, Role};
 use minifactory_store::Record;
 
 use super::act::Act;
+use super::act_tests::typed;
 use super::app::App;
 use super::ledger::decisions;
 use super::look::Look;
@@ -235,7 +235,7 @@ fn the_product_page_opens_on_features_and_tab_steps_through_the_three_sections()
         .run(&f.store, Actor::Human)
         .expect("accepted");
     let mut app = app_of(&f);
-    for event in super::tests::typed(&keys_to(Page::Product)) {
+    for event in typed(&keys_to(Page::Product)) {
         app.press(event);
     }
     assert_eq!(app.page, Page::Product);
@@ -269,7 +269,7 @@ fn the_product_page_opens_on_features_and_tab_steps_through_the_three_sections()
 fn the_product_page_of_a_project_with_no_product_says_so() {
     let f = seeded();
     let mut app = app_of(&f);
-    for event in super::tests::typed(&keys_to(Page::Product)) {
+    for event in typed(&keys_to(Page::Product)) {
         app.press(event);
     }
     assert!(screen(&app).contains("Nothing here yet."));

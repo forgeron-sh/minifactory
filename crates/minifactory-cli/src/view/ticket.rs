@@ -92,7 +92,8 @@ impl Kind {
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
             Self::Initiative => &["Overview", "Gathers", "Missions"],
-            Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
+            Self::Decision => &["Decision", "Delta"],
+            Self::Question | Self::Note | Self::Other => &["Text"],
         }
     }
 
