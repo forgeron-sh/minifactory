@@ -9,9 +9,9 @@ use minifactory_model::{
 
 use crate::layout;
 use crate::read::BoardRead;
-use crate::stored::{Record, RecordOf, Stored};
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{Record, RecordOf, Stored};
 
 /// The commits written so far for one entity of a group.
 struct Chain<S> {
@@ -107,6 +107,15 @@ impl Store {
         group: &Group,
         actor: Role,
     ) -> Result<BoardRead, StoreError> {
+        // Before the model, as `append` checks a record's gate before applying it.
+        for change in group.changes() {
+            if let Some(reason) = minifactory_model::stored::change_refused_for(change, actor) {
+                return Err(StoreError::WrongRecord {
+                    reference: layout::entity_ref(change.entity()),
+                    reason,
+                });
+            }
+        }
         let after = read.board().apply(group)?;
         // After the model, so its refusal is the one reported.
         if let Some(mission) = advanced(group)

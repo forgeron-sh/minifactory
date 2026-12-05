@@ -16,10 +16,10 @@ use minifactory_model::{
 };
 
 use crate::layout::{self, Named};
-use crate::stored::{Record, Stored};
 use crate::transport::Flagged;
 use crate::write::{Move, role_in_last_paragraph};
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{Record, Stored};
 
 /// The directory git keeps its own files in: a drive holding one is refused, so it is
 /// listed as one entry and never walked.

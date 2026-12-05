@@ -1,17 +1,19 @@
-//! What an entity's ref holds: a record per commit and the snapshot after it.
+//! What is stored of an entity: a record per write and the snapshot after it, and the
+//! checks every writer runs before writing one. They do no I/O, so the git store and
+//! the server call the same ones (DEC-0104).
 
-use minifactory_model::alert::{Alert, AlertStatus};
-use minifactory_model::debt::{Debt, DebtStatus};
-use minifactory_model::defect::{Defect, DefectStatus};
-use minifactory_model::plain_note::{Note, NoteStatus};
-use minifactory_model::risk::{Risk, RiskStatus};
-use minifactory_model::trap::{Trap, TrapStatus};
-use minifactory_model::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
-use minifactory_model::{
-    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
-    InitiativeEvent, InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot,
-    Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Role, Session,
-    SessionId, Snapshot,
+use crate::alert::{Alert, AlertEvent, AlertStatus};
+use crate::debt::{Debt, DebtEvent, DebtStatus};
+use crate::defect::{Defect, DefectEvent, DefectStatus};
+use crate::plain_note::{Note, NoteEvent, NoteStatus};
+use crate::risk::{Risk, RiskEvent, RiskStatus};
+use crate::trap::{Trap, TrapEvent, TrapStatus};
+use crate::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
+use crate::{
+    Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
+    FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
+    Question, QuestionEvent, QuestionId, Role, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -29,17 +31,17 @@ pub enum Record<D, E> {
 /// The record type of an entity's ref.
 pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>;
 
-/// A snapshot of the model that lives in a ref of its own.
+/// A snapshot of the model that is stored as an entity of its own.
 ///
-/// Only the store's thirteen types implement it. `append` trusts `written_alone`, `create`
+/// Only the model's fourteen types implement it. A writer trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
 /// ```compile_fail,E0277
+/// use minifactory_model::stored::{RecordOf, Stored};
 /// use minifactory_model::{
 ///     Milestone, MilestoneId, MilestoneSnapshot, Refusal, Snapshot, SnapshotIssue,
 /// };
-/// use minifactory_store::{RecordOf, Stored};
 /// use serde::{Deserialize, Serialize};
 ///
 /// #[derive(Clone, Serialize, Deserialize)]
@@ -65,35 +67,15 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 ///     fn definition_id(definition: &Milestone) -> MilestoneId {
 ///         definition.id
 ///     }
+///     fn numbered(definition: Milestone, id: MilestoneId) -> Milestone {
+///         Milestone { id, ..definition }
+///     }
 ///     fn create(definition: Milestone) -> Self {
 ///         Bypass(MilestoneSnapshot::new(definition))
 ///     }
 ///     fn written_alone(_: &RecordOf<Self>) -> bool {
 ///         true
 ///     }
-/// }
-/// ```
-///
-/// The store's own types still go through `append`, `read`, `history` and `replay`:
-///
-/// ```no_run
-/// use minifactory_model::{MilestoneId, MilestoneSnapshot, Role};
-/// use minifactory_store::{Head, RecordOf, Store, StoreError};
-///
-/// fn step(
-///     store: &Store,
-///     id: MilestoneId,
-///     head: Head,
-///     record: &RecordOf<MilestoneSnapshot>,
-/// ) -> Result<Head, StoreError> {
-///     store.append::<MilestoneSnapshot>(id, Some(head), record, Role::Coder)
-/// }
-///
-/// fn latest(store: &Store, id: MilestoneId) -> Result<bool, StoreError> {
-///     let read = store.read::<MilestoneSnapshot>(id)?;
-///     let replayed = store.replay::<MilestoneSnapshot>(id)?;
-///     let history = store.history::<MilestoneSnapshot>(id)?;
-///     Ok(read.is_some() == replayed.is_some() && !history.is_empty())
 /// }
 /// ```
 pub trait Stored:
@@ -106,10 +88,14 @@ pub trait Stored:
 
     fn definition_id(definition: &Self::Definition) -> Self::Id;
 
+    /// The definition under the identifier `id`: a writer that allocates the number in
+    /// the transaction that creates (DEC-0104) names the entity itself.
+    fn numbered(definition: Self::Definition, id: Self::Id) -> Self::Definition;
+
     /// The snapshot right after creation, before any event.
     fn create(definition: Self::Definition) -> Self;
 
-    /// Whether `append` may write the record on its own. A record that changes what a
+    /// Whether a record may be written on its own. A record that changes what a
     /// mission's board decides is written only by a group on that board, so that every
     /// rule between entities applies to it (DEC-0009).
     fn written_alone(record: &RecordOf<Self>) -> bool;
@@ -135,20 +121,20 @@ pub trait Stored:
 mod sealed {
     pub trait Sealed {}
 
-    impl Sealed for minifactory_model::MissionSnapshot {}
-    impl Sealed for minifactory_model::MilestoneSnapshot {}
-    impl Sealed for minifactory_model::FixSnapshot {}
-    impl Sealed for minifactory_model::Decision {}
-    impl Sealed for minifactory_model::Drive {}
-    impl Sealed for minifactory_model::Session {}
-    impl Sealed for minifactory_model::Question {}
-    impl Sealed for minifactory_model::debt::Debt {}
-    impl Sealed for minifactory_model::defect::Defect {}
-    impl Sealed for minifactory_model::risk::Risk {}
-    impl Sealed for minifactory_model::plain_note::Note {}
-    impl Sealed for minifactory_model::trap::Trap {}
-    impl Sealed for minifactory_model::alert::Alert {}
-    impl Sealed for minifactory_model::Initiative {}
+    impl Sealed for crate::MissionSnapshot {}
+    impl Sealed for crate::MilestoneSnapshot {}
+    impl Sealed for crate::FixSnapshot {}
+    impl Sealed for crate::Decision {}
+    impl Sealed for crate::Drive {}
+    impl Sealed for crate::Session {}
+    impl Sealed for crate::Question {}
+    impl Sealed for crate::debt::Debt {}
+    impl Sealed for crate::defect::Defect {}
+    impl Sealed for crate::risk::Risk {}
+    impl Sealed for crate::plain_note::Note {}
+    impl Sealed for crate::trap::Trap {}
+    impl Sealed for crate::alert::Alert {}
+    impl Sealed for crate::Initiative {}
 }
 
 impl Stored for MissionSnapshot {
@@ -163,6 +149,10 @@ impl Stored for MissionSnapshot {
         definition.id
     }
 
+    fn numbered(definition: Mission, id: MissionId) -> Mission {
+        Mission { id, ..definition }
+    }
+
     fn create(definition: Mission) -> Self {
         Self::new(definition)
     }
@@ -173,6 +163,28 @@ impl Stored for MissionSnapshot {
             Record::Created(_) => true,
             Record::Event(_) => false,
         }
+    }
+
+    /// The human's gates on a mission (DEC-0010): the model's `apply` has no actor, so
+    /// they are held here, for every writer and every path, a group's included.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) => false,
+            Record::Event(event) => match event {
+                MissionEvent::Validated { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Held { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Abandoned { .. } => true,
+                MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Conflicted { .. } => false,
+            },
+        };
+        (gate && !actor.is_human()).then_some(
+            "a mission is validated, resolved, held, released or abandoned by the human alone (DEC-0010)",
+        )
     }
 }
 
@@ -186,6 +198,10 @@ impl Stored for MilestoneSnapshot {
 
     fn definition_id(definition: &Milestone) -> MilestoneId {
         definition.id
+    }
+
+    fn numbered(definition: Milestone, id: MilestoneId) -> Milestone {
+        Milestone { id, ..definition }
     }
 
     fn create(definition: Milestone) -> Self {
@@ -214,6 +230,10 @@ impl Stored for FixSnapshot {
         definition.id
     }
 
+    fn numbered(definition: FixItem, id: FixId) -> FixItem {
+        FixItem { id, ..definition }
+    }
+
     fn create(definition: FixItem) -> Self {
         Self::new(definition)
     }
@@ -239,6 +259,10 @@ impl Stored for Decision {
         definition.id
     }
 
+    fn numbered(definition: Decision, id: DecisionId) -> Decision {
+        Decision { id, ..definition }
+    }
+
     /// A decision is created proposed whatever its definition says: only an event, which
     /// the CLI lets a human alone send, accepts it.
     fn create(definition: Decision) -> Self {
@@ -250,6 +274,21 @@ impl Stored for Decision {
         match record {
             Record::Created(_) | Record::Event(_) => true,
         }
+    }
+
+    /// Every event of a decision is the human's (DEC-0010).
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) => false,
+            Record::Event(
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Superseded { .. },
+            ) => true,
+        };
+        (gate && !actor.is_human()).then_some(
+            "a decision is accepted, rejected or superseded by the human alone (DEC-0010)",
+        )
     }
 }
 
@@ -263,6 +302,10 @@ impl Stored for Initiative {
 
     fn definition_id(definition: &Initiative) -> InitiativeId {
         definition.id
+    }
+
+    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
+        Initiative { id, ..definition }
     }
 
     /// An initiative is created draft whatever its definition says: only an event, which
@@ -315,6 +358,10 @@ impl Stored for Drive {
         definition.id
     }
 
+    fn numbered(definition: Drive, id: DriveId) -> Drive {
+        Drive { id, ..definition }
+    }
+
     fn create(definition: Drive) -> Self {
         definition
     }
@@ -324,6 +371,16 @@ impl Stored for Drive {
         match record {
             Record::Created(_) | Record::Event(_) => true,
         }
+    }
+
+    /// A drive's caps are the human's (DEC-0018).
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) | Record::Event(DriveEvent::Cleaned { .. }) => false,
+            Record::Event(DriveEvent::CapsChanged { .. }) => true,
+        };
+        (gate && !actor.is_human())
+            .then_some("a drive's caps are changed by the human alone (DEC-0018)")
     }
 
     fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
@@ -350,6 +407,10 @@ impl Stored for Session {
 
     fn definition_id(definition: &Session) -> SessionId {
         definition.id
+    }
+
+    fn numbered(definition: Session, id: SessionId) -> Session {
+        Session { id, ..definition }
     }
 
     /// A session is created as it starts, whatever its definition says of later
@@ -382,6 +443,10 @@ impl Stored for Question {
         definition.id
     }
 
+    fn numbered(definition: Question, id: QuestionId) -> Question {
+        Question { id, ..definition }
+    }
+
     /// A question is created as it is asked, whatever its definition says of an answer:
     /// only the event records one (DEC-0017).
     fn create(definition: Question) -> Self {
@@ -396,6 +461,18 @@ impl Stored for Question {
         match record {
             Record::Created(_) | Record::Event(_) => true,
         }
+    }
+
+    /// The answer is the human's (DEC-0017), and a question asked as the human is the
+    /// human's to write.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let human = match record {
+            Record::Created(question) => question.role.is_human(),
+            Record::Event(QuestionEvent::Answered { .. }) => true,
+        };
+        (human && !actor.is_human()).then_some(
+            "a question is answered, or asked as the human, by the human alone (DEC-0017)",
+        )
     }
 }
 
@@ -415,6 +492,10 @@ macro_rules! stored_note {
                 definition.id
             }
 
+            fn numbered(definition: $note, id: $id) -> $note {
+                $note { id, ..definition }
+            }
+
             /// A note is created in its first status, with no claim and no status record,
             /// whatever its definition says: only an event moves it, by a role the model
             /// allows (DEC-0046).
@@ -430,6 +511,18 @@ macro_rules! stored_note {
                 match record {
                     Record::Created(_) | Record::Event(_) => true,
                 }
+            }
+
+            /// A record that names the human as its author, or as the role of its step,
+            /// passes the human's gates of DEC-0046 in the model, so only the human
+            /// writes it.
+            fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+                let human = match record {
+                    Record::Created(note) => note.base.author.role.is_human(),
+                    Record::Event(event) => event_by(event).is_human(),
+                };
+                (human && !actor.is_human())
+                    .then_some("a note's record that names the human is written by the human alone (DEC-0010)")
             }
         }
     };
@@ -462,3 +555,86 @@ stored_note!(Alert, AlertId, {
     acknowledged: None,
     closed: None,
 });
+
+/// The role a note's event names as the one that took its step.
+trait NamedBy {
+    fn by(&self) -> Role;
+}
+
+fn event_by(event: &impl NamedBy) -> Role {
+    event.by()
+}
+
+impl NamedBy for DebtEvent {
+    fn by(&self) -> Role {
+        match self {
+            DebtEvent::FixClaimed { by, .. }
+            | DebtEvent::Fixed { by, .. }
+            | DebtEvent::Obsoleted { by, .. }
+            | DebtEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for DefectEvent {
+    fn by(&self) -> Role {
+        match self {
+            DefectEvent::FixClaimed { by, .. }
+            | DefectEvent::Fixed { by, .. }
+            | DefectEvent::Obsoleted { by, .. }
+            | DefectEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for RiskEvent {
+    fn by(&self) -> Role {
+        match self {
+            RiskEvent::Mitigated { by, .. }
+            | RiskEvent::Accepted { by, .. }
+            | RiskEvent::Obsoleted { by, .. }
+            | RiskEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for NoteEvent {
+    fn by(&self) -> Role {
+        match self {
+            NoteEvent::Archived { by, .. } | NoteEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for TrapEvent {
+    fn by(&self) -> Role {
+        match self {
+            TrapEvent::Obsoleted { by, .. } | TrapEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for AlertEvent {
+    fn by(&self) -> Role {
+        match self {
+            AlertEvent::Acknowledged { by, .. }
+            | AlertEvent::Closed { by, .. }
+            | AlertEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+/// Why a change of a group is refused to `actor`, by its entity's [`Stored::refused_for`]:
+/// a group passes the same gates as a record written alone.
+pub fn change_refused_for(change: &Change, actor: Role) -> Option<&'static str> {
+    match change {
+        Change::Mission(event) => {
+            MissionSnapshot::refused_for(&Record::Event(event.clone()), actor)
+        }
+        Change::Milestone(event) => {
+            MilestoneSnapshot::refused_for(&Record::Event(event.clone()), actor)
+        }
+        Change::Fix(event) => FixSnapshot::refused_for(&Record::Event(event.clone()), actor),
+        Change::NewFix(item) => FixSnapshot::refused_for(&Record::Created(item.clone()), actor),
+    }
+}

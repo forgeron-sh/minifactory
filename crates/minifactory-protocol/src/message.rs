@@ -1,0 +1,212 @@
+//! Commands, queries and their answers.
+
+use minifactory_model::{EntityId, Group, MissionId, Role};
+use serde::{Deserialize, Serialize};
+
+use crate::kinds::{Definition, Entity, Event, Kind, Recorded};
+
+/// How a creation gets its number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Numbering {
+    /// The server allocates the next number of the kind in the transaction that creates,
+    /// and writes it into the definition (DEC-0104).
+    #[default]
+    Next,
+    /// The definition names a number an earlier `allocate` handed out, for entities that
+    /// must be named before they exist, as a mission and the milestones of its plan.
+    Allocated,
+}
+
+/// Creates one entity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Create {
+    pub actor: Role,
+    #[serde(default)]
+    pub numbering: Numbering,
+    pub definition: Definition,
+}
+
+/// Writes one event on one entity, read at `sequence`: refused if the entity moved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Append {
+    pub actor: Role,
+    pub id: EntityId,
+    pub sequence: u64,
+    pub event: Event,
+}
+
+/// The sequence an entity was read at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Version {
+    pub id: EntityId,
+    pub sequence: u64,
+}
+
+/// Writes a group of changes on one mission's board, all or none (DEC-0009). Each entry
+/// of `read` is refused if its entity moved since.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupWrite {
+    pub actor: Role,
+    pub mission: MissionId,
+    pub changes: Group,
+    #[serde(default)]
+    pub read: Vec<Version>,
+}
+
+/// Hands out the next number of a kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allocate {
+    pub kind: Kind,
+}
+
+/// A write on one project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    Create(Create),
+    Append(Append),
+    Group(GroupWrite),
+    Allocate(Allocate),
+}
+
+/// Who holds a token (DEC-0104). Jobs come with MIS-0151.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenKind {
+    Owner,
+    Human,
+    Runner,
+}
+
+impl TokenKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TokenKind::Owner => "owner",
+            TokenKind::Human => "human",
+            TokenKind::Runner => "runner",
+        }
+    }
+
+    /// Whether the holder may write a record whose actor is the human (DEC-0010).
+    pub const fn may_act_as_human(self) -> bool {
+        match self {
+            TokenKind::Owner | TokenKind::Human => true,
+            TokenKind::Runner => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateProject {
+    pub slug: String,
+    /// The GitHub repository of the project's code, as `owner/name`.
+    #[serde(default)]
+    pub repository: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MintToken {
+    pub kind: TokenKind,
+    pub name: String,
+    /// The slugs of the projects the token reaches; ignored for an owner token, which
+    /// reaches every project.
+    #[serde(default)]
+    pub projects: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevokeToken {
+    pub id: String,
+}
+
+/// A write on the server itself, by the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum ServerCommand {
+    CreateProject(CreateProject),
+    MintToken(MintToken),
+    RevokeToken(RevokeToken),
+}
+
+/// A read on one project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "query", rename_all = "snake_case")]
+pub enum Query {
+    Entity { id: EntityId },
+    Entities { kind: Kind },
+    History { id: EntityId },
+    SyncId,
+}
+
+/// An entity and the number of records it holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Versioned {
+    pub sequence: u64,
+    pub entity: Entity,
+}
+
+/// What an accepted create, append or group wrote, under its `syncId`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Written {
+    pub sync_id: u64,
+    pub entities: Vec<Versioned>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allocated {
+    pub sync_id: u64,
+    pub id: EntityId,
+}
+
+/// One record of an entity's history, with who wrote it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Logged {
+    pub sync_id: u64,
+    pub sequence: u64,
+    pub actor: Role,
+    /// The id of the token that wrote it (DEC-0104).
+    pub token: String,
+    /// Seconds since the Unix epoch, by the server's clock.
+    pub time: u64,
+    pub record: Recorded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncId {
+    pub sync_id: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Minted {
+    pub id: String,
+    /// The secret, shown once: the server keeps only its hash.
+    pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revoked {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectCreated {
+    pub slug: String,
+}
+
+/// One save of a drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveInfo {
+    pub save: u64,
+    pub files: u64,
+    pub bytes: u64,
+    pub actor: Role,
+    pub time: u64,
+}
+
+/// What an accepted save wrote, under its `syncId`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub sync_id: u64,
+    pub save: SaveInfo,
+}

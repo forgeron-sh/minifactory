@@ -39,8 +39,9 @@ jobs:
           fetch-depth: ${{ (startsWith(github.head_ref, 'claude/') && contains(github.head_ref, 'mis-')) && '0' || '2' }}
 
       # One job, scoped to what changed: the crates depend on one another as
-      # model <- store <- cli and model <- events <- cli, so a change tests its crate
-      # and those above it. A change to the workspace or the CI tests everything; a
+      # model <- store <- cli, model <- events <- cli and model <- protocol <- server
+      # (whose tests also compare it with the store), so a change tests its crate and
+      # those above it. A change to the workspace or the CI tests everything; a
       # change outside the code (work/, docs/) runs nothing.
       - name: Scope
         id: scope
@@ -48,12 +49,14 @@ jobs:
           if files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
           echo "$files" | sed 's/^/changed: /'
           has() { echo "$files" | grep -qE "$1"; }
-          model=false; store=false; events=false; cli=false
+          model=false; store=false; events=false; cli=false; protocol=false; server=false
           if [ "$files" = ALL ] || has '^(Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/workflows/|deny\.toml|clippy\.toml|rustfmt\.toml)'; then
-            model=true; store=true; events=true; cli=true
+            model=true; store=true; events=true; cli=true; protocol=true; server=true
           fi
-          has '^crates/minifactory-model/' && { model=true; store=true; events=true; cli=true; }
-          has '^crates/minifactory-store/' && { store=true; cli=true; }
+          has '^crates/minifactory-model/' && { model=true; store=true; events=true; cli=true; protocol=true; server=true; }
+          has '^crates/minifactory-store/' && { store=true; cli=true; server=true; }
+          has '^crates/minifactory-protocol/' && { protocol=true; server=true; }
+          has '^crates/minifactory-server/' && server=true
           has '^crates/minifactory-events/' && { events=true; cli=true; }
           has '^crates/minifactory-cli/' && cli=true
           # DEC-0086 stage 2: a pull request from a claude/* branch that names a mission,
@@ -63,8 +66,8 @@ jobs:
             claude/*) mission=$(printf '%s' "$GITHUB_HEAD_REF" | grep -oiE 'mis-[0-9]{4}' | head -n 1 | tr '[:lower:]' '[:upper:]') || mission= ;;
           esac
           rust=false
-          if $model || $store || $events || $cli || [ -n "$mission" ]; then rust=true; fi
-          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "events=$events"; echo "cli=$cli"; echo "mission=$mission"; } | tee -a "$GITHUB_OUTPUT"
+          if $model || $store || $events || $cli || $protocol || $server || [ -n "$mission" ]; then rust=true; fi
+          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "events=$events"; echo "cli=$cli"; echo "protocol=$protocol"; echo "server=$server"; echo "mission=$mission"; } | tee -a "$GITHUB_OUTPUT"
 
       # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
       # longer installs it on first use, so install it explicitly.
@@ -117,6 +120,15 @@ jobs:
         if: steps.scope.outputs.events == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-events
+      - name: Test the protocol
+        if: steps.scope.outputs.protocol == 'true'
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-protocol
+      # --nocapture: the timing of 1,000 appends is printed for the mission's report.
+      - name: Test the server
+        if: steps.scope.outputs.server == 'true'
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-server -- --nocapture
       - name: Test the binary's units
         if: steps.scope.outputs.cli == 'true'
         timeout-minutes: 12
@@ -159,4 +171,5 @@ jobs:
           RUSTFLAGS: -D warnings
         run: |
           rustup target add x86_64-pc-windows-gnu
-          cargo check --workspace --target x86_64-pc-windows-gnu
+          # The server builds C (SQLite, ring) and runs on Linux; no Windows linker here.
+          cargo check --workspace --exclude minifactory-server --target x86_64-pc-windows-gnu

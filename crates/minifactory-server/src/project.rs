@@ -1,0 +1,283 @@
+//! One project: its directory, its writer and its readers (DEC-0104).
+//!
+//! ```text
+//! <project>/state.sqlite             the authority: events, snapshots, counters, syncId
+//! <project>/blobs/drives/<DRV>/<n>/  the files of save n of a drive
+//! <project>/blobs/logs/<SES>.log     a session's log
+//! ```
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_protocol::{Bundle, Entity, Kind, Logged, Recorded, Refusal, SaveInfo, Versioned};
+use rusqlite::{Connection, OptionalExtension};
+
+use crate::blobs::{Blobs, DiskBlobs};
+use crate::db;
+use crate::error::ServerError;
+use crate::writer::{Caller, Done, Work, WriterHandle};
+
+const STATE: &str = "state.sqlite";
+const BLOBS: &str = "blobs";
+
+/// How many idle read connections a project keeps; more are opened under load and
+/// closed after.
+const IDLE_READERS: usize = 4;
+
+/// Read-only connections, used from `spawn_blocking` so a read never holds an async
+/// worker and never waits for the writer (WAL).
+struct Readers {
+    path: PathBuf,
+    idle: Mutex<Vec<Connection>>,
+}
+
+impl Readers {
+    fn with<T>(&self, read: impl FnOnce(&Connection) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        let taken = self
+            .idle
+            .lock()
+            .map_err(|_| Refusal::internal("the readers' pool is poisoned"))?
+            .pop();
+        let connection = match taken {
+            Some(connection) => connection,
+            None => {
+                db::open_reader(&self.path).map_err(|err| Refusal::internal(err.to_string()))?
+            }
+        };
+        let answer = read(&connection);
+        if let Ok(mut idle) = self.idle.lock()
+            && idle.len() < IDLE_READERS
+        {
+            idle.push(connection);
+        }
+        answer
+    }
+}
+
+pub struct Project {
+    writer: WriterHandle,
+    readers: Arc<Readers>,
+    blobs: Arc<dyn Blobs>,
+}
+
+fn sql(err: rusqlite::Error) -> Refusal {
+    Refusal::internal(err.to_string())
+}
+
+fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, Refusal> {
+    serde_json::from_str(text).map_err(|err| Refusal::internal(format!("{what}: {err}")))
+}
+
+fn role(text: &str) -> Result<Role, Refusal> {
+    text.parse()
+        .map_err(|err: minifactory_model::RoleError| Refusal::internal(err.to_string()))
+}
+
+impl Project {
+    /// Creates a project's directory and its database. Refuses a directory that exists.
+    pub fn create(dir: &Path) -> Result<(), ServerError> {
+        if dir.exists() {
+            return Err(ServerError::Refused(format!(
+                "{} already exists",
+                dir.display()
+            )));
+        }
+        let blobs = dir.join(BLOBS);
+        fs::create_dir_all(&blobs).map_err(ServerError::io(&blobs))?;
+        db::open_writer(&dir.join(STATE), db::PROJECT).map(drop)
+    }
+
+    /// Opens a project created by [`Project::create`] and starts its writer.
+    pub fn open(name: &str, dir: &Path) -> Result<Self, ServerError> {
+        let state = dir.join(STATE);
+        if !state.is_file() {
+            return Err(ServerError::Refused(format!(
+                "{} holds no project",
+                dir.display()
+            )));
+        }
+        let connection = db::open_writer(&state, db::PROJECT)?;
+        let blobs: Arc<dyn Blobs> = Arc::new(DiskBlobs::new(dir.join(BLOBS)));
+        let writer = WriterHandle::spawn(name, state.clone(), connection, Arc::clone(&blobs))
+            .map_err(ServerError::io(&state))?;
+        Ok(Self {
+            writer,
+            readers: Arc::new(Readers {
+                path: state,
+                idle: Mutex::new(Vec::new()),
+            }),
+            blobs,
+        })
+    }
+
+    /// Sends a write to the project's writer and waits for its answer.
+    pub async fn write(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
+        self.writer.run(caller, work).await
+    }
+
+    async fn read<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, Refusal> + Send + 'static,
+    ) -> Result<T, Refusal> {
+        let readers = Arc::clone(&self.readers);
+        tokio::task::spawn_blocking(move || readers.with(read))
+            .await
+            .map_err(|err| Refusal::internal(err.to_string()))?
+    }
+
+    pub async fn entity(&self, id: EntityId) -> Result<Option<Versioned>, Refusal> {
+        self.read(move |connection| {
+            let row: Option<(u64, String)> = connection
+                .prepare_cached("SELECT sequence, snapshot FROM entities WHERE id = ?1")
+                .and_then(|mut statement| {
+                    statement
+                        .query_row([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+                        .optional()
+                })
+                .map_err(sql)?;
+            row.map(|(sequence, snapshot)| {
+                parse::<Entity>(&id.to_string(), &snapshot)
+                    .map(|entity| Versioned { sequence, entity })
+            })
+            .transpose()
+        })
+        .await
+    }
+
+    /// Every entity of a kind, by number.
+    pub async fn entities(&self, kind: Kind) -> Result<Vec<Versioned>, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<(u64, String)> = connection
+                .prepare_cached(
+                    "SELECT sequence, snapshot FROM entities WHERE kind = ?1 ORDER BY number",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([kind.entity_kind().prefix()], |row| {
+                            Ok((row.get(0)?, row.get(1)?))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(sequence, snapshot)| {
+                    parse::<Entity>("an entity", &snapshot)
+                        .map(|entity| Versioned { sequence, entity })
+                })
+                .collect()
+        })
+        .await
+    }
+
+    /// Every record of an entity, from its creation.
+    pub async fn history(&self, id: EntityId) -> Result<Vec<Logged>, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<(u64, u64, String, String, String, u64)> = connection
+                .prepare_cached(
+                    "SELECT sync_id, sequence, actor, token, record, time FROM events
+                     WHERE id = ?1 ORDER BY sequence",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([id.to_string()], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                                row.get(5)?,
+                            ))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(sync_id, sequence, actor, token, record, time)| {
+                    Ok(Logged {
+                        sync_id,
+                        sequence,
+                        actor: role(&actor)?,
+                        token,
+                        time,
+                        record: parse::<Recorded>(&id.to_string(), &record)?,
+                    })
+                })
+                .collect()
+        })
+        .await
+    }
+
+    pub async fn sync_id(&self) -> Result<u64, Refusal> {
+        self.read(|connection| {
+            connection
+                .prepare_cached("SELECT last FROM sync WHERE one = 1")
+                .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
+                .map_err(sql)
+        })
+        .await
+    }
+
+    pub async fn saves(&self, drive: DriveId) -> Result<Vec<SaveInfo>, Refusal> {
+        self.read(move |connection| {
+            let rows: Vec<(u64, u64, u64, String, u64)> = connection
+                .prepare_cached(
+                    "SELECT save, files, bytes, actor, time FROM saves WHERE drive = ?1
+                     ORDER BY save",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([drive.to_string()], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                            ))
+                        })?
+                        .collect()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(save, files, bytes, actor, time)| {
+                    Ok(SaveInfo {
+                        save,
+                        files,
+                        bytes,
+                        actor: role(&actor)?,
+                        time,
+                    })
+                })
+                .collect()
+        })
+        .await
+    }
+
+    /// The files of one save, or `None` if the drive has no such save.
+    pub async fn save_files(&self, drive: DriveId, save: u64) -> Result<Option<Bundle>, Refusal> {
+        let recorded = self
+            .saves(drive)
+            .await?
+            .iter()
+            .any(|info| info.save == save);
+        if !recorded {
+            return Ok(None);
+        }
+        let blobs = Arc::clone(&self.blobs);
+        tokio::task::spawn_blocking(move || blobs.read_save(drive, save))
+            .await
+            .map_err(|err| Refusal::internal(err.to_string()))?
+            .map_err(|err| Refusal::internal(err.to_string()))
+    }
+
+    pub async fn log(&self, session: SessionId) -> Result<Option<Vec<u8>>, Refusal> {
+        let blobs = Arc::clone(&self.blobs);
+        tokio::task::spawn_blocking(move || blobs.read_log(session))
+            .await
+            .map_err(|err| Refusal::internal(err.to_string()))?
+            .map_err(|err| Refusal::internal(err.to_string()))
+    }
+}

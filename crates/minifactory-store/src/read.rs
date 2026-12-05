@@ -15,9 +15,9 @@ use minifactory_model::{
 use serde::de::DeserializeOwned;
 
 use crate::layout::{self, Named};
-use crate::stored::{Record, RecordOf, Stored};
 use crate::write::{WRITTEN_BY, role_in_last_paragraph};
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{Record, RecordOf, Stored};
 
 /// File names in the tree of every entity commit.
 pub(crate) const EVENT_FILE: &str = "event.json";

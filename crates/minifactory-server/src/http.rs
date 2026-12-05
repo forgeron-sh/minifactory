@@ -1,0 +1,463 @@
+//! The HTTP API (DEC-0105): one JSON route per command and query under `/p/<slug>/`, the
+//! owner's commands under `/server/`, drive files and logs up and down, and `/health`.
+//! Every route but `/health` needs a bearer token.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_protocol::{
+    Bundle, Command, CreateProject, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal,
+    RevokeToken, Revoked, SyncId, VERSION_HEADER,
+};
+use serde::de::DeserializeOwned;
+
+use crate::config::{Config, ConfigError};
+use crate::project::Project;
+use crate::server::Server;
+use crate::writer::{Caller, Done, Work};
+
+/// The largest body a route reads: a notebook save of 50 MB with its framing.
+const BODY_LIMIT: usize = 64 * 1024 * 1024;
+
+/// A refusal as an HTTP answer: its status, and the refusal as JSON.
+struct Refused(Refusal);
+
+impl From<Refusal> for Refused {
+    fn from(refusal: Refusal) -> Self {
+        Self(refusal)
+    }
+}
+
+const fn status(refusal: &Refusal) -> StatusCode {
+    match refusal {
+        Refusal::Model { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        Refusal::Moved { .. } => StatusCode::CONFLICT,
+        Refusal::Unauthorized { .. } => StatusCode::UNAUTHORIZED,
+        Refusal::Forbidden { .. } => StatusCode::FORBIDDEN,
+        Refusal::NotFound { .. } => StatusCode::NOT_FOUND,
+        Refusal::BadRequest { .. } | Refusal::Version { .. } => StatusCode::BAD_REQUEST,
+        Refusal::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        (status(&self.0), Json(self.0)).into_response()
+    }
+}
+
+type Answer = Result<Response, Refused>;
+
+/// The router of a server.
+pub fn router(server: Arc<Server>) -> Router {
+    Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/server/create_project", post(create_project))
+        .route("/server/mint_token", post(mint_token))
+        .route("/server/revoke_token", post(revoke_token))
+        .route("/p/{slug}/create", post(create))
+        .route("/p/{slug}/append", post(append))
+        .route("/p/{slug}/group", post(group))
+        .route("/p/{slug}/allocate", post(allocate))
+        .route("/p/{slug}/entity/{id}", get(entity))
+        .route("/p/{slug}/entities/{kind}", get(entities))
+        .route("/p/{slug}/history/{id}", get(history))
+        .route("/p/{slug}/sync_id", get(sync_id))
+        .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
+        .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
+        .route("/p/{slug}/logs/{session}", post(append_log).get(log))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .with_state(server)
+}
+
+/// Runs a call on the server's own database off the async workers.
+async fn blocking<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|err| Refusal::internal(err.to_string()))?
+}
+
+fn authorization(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
+/// A client that names a protocol version must name this server's (DEC-0105).
+fn check_version(headers: &HeaderMap) -> Result<(), Refusal> {
+    let Some(value) = headers.get(VERSION_HEADER) else {
+        return Ok(());
+    };
+    let text = value.to_str().unwrap_or_default().trim().to_owned();
+    if text.parse::<u32>() == Ok(PROTOCOL_VERSION) {
+        Ok(())
+    } else {
+        Err(Refusal::Version {
+            client: text,
+            server: PROTOCOL_VERSION,
+        })
+    }
+}
+
+/// The project a request names and who sent it.
+async fn reach(
+    server: &Arc<Server>,
+    headers: &HeaderMap,
+    slug: String,
+) -> Result<(Arc<Project>, Caller), Refusal> {
+    check_version(headers)?;
+    let authorization = authorization(headers);
+    let server = Arc::clone(server);
+    blocking(move || {
+        let token = server.authorize(authorization.as_deref(), &slug)?;
+        Ok((server.project(&slug)?, token.caller()))
+    })
+    .await
+}
+
+async fn owner(server: &Arc<Server>, headers: &HeaderMap) -> Result<String, Refusal> {
+    check_version(headers)?;
+    let authorization = authorization(headers);
+    let server = Arc::clone(server);
+    blocking(move || Ok(server.authorize_owner(authorization.as_deref())?.id)).await
+}
+
+fn body<T: DeserializeOwned>(bytes: &Bytes) -> Result<T, Refusal> {
+    serde_json::from_slice(bytes).map_err(|err| Refusal::bad_request(format!("the body: {err}")))
+}
+
+fn parsed<T: std::str::FromStr<Err: std::fmt::Display>>(
+    what: &str,
+    text: &str,
+) -> Result<T, Refusal> {
+    text.parse()
+        .map_err(|err| Refusal::bad_request(format!("{text:?} is no {what}: {err}")))
+}
+
+/// The `actor` of a request's query string: the role a save or a log is written as.
+fn actor(query: &HashMap<String, String>) -> Result<Role, Refusal> {
+    let text = query
+        .get("actor")
+        .ok_or_else(|| Refusal::bad_request("name the actor: ?actor=<role>"))?;
+    parsed("role", text)
+}
+
+fn done(done: Done) -> Response {
+    match done {
+        Done::Written(written) => Json(written).into_response(),
+        Done::Allocated(allocated) => Json(allocated).into_response(),
+        Done::Saved(saved) => Json(saved).into_response(),
+        Done::Logged { bytes } => Json(serde_json::json!({ "bytes": bytes })).into_response(),
+    }
+}
+
+/// A command, its body read only once the token is known to reach the project.
+async fn command<T: DeserializeOwned>(
+    server: Arc<Server>,
+    headers: HeaderMap,
+    slug: String,
+    bytes: Bytes,
+    wrap: fn(T) -> Command,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let command = wrap(body(&bytes)?);
+    Ok(done(project.write(caller, Work::Command(command)).await?))
+}
+
+async fn create(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::Create).await
+}
+
+async fn append(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::Append).await
+}
+
+async fn group(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::Group).await
+}
+
+async fn allocate(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::Allocate).await
+}
+
+async fn entity(
+    State(server): State<Arc<Server>>,
+    Path((slug, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let id: EntityId = parsed("identifier", &id)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let found = project
+        .entity(id)
+        .await?
+        .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
+    Ok(Json(found).into_response())
+}
+
+async fn entities(
+    State(server): State<Arc<Server>>,
+    Path((slug, kind)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let kind: Kind = serde_json::from_value(serde_json::Value::String(kind.clone()))
+        .map_err(|_| Refusal::bad_request(format!("{kind:?} is no kind of entity")))?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.entities(kind).await?).into_response())
+}
+
+async fn history(
+    State(server): State<Arc<Server>>,
+    Path((slug, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let id: EntityId = parsed("identifier", &id)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.history(id).await?).into_response())
+}
+
+async fn sync_id(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let sync_id = project.sync_id().await?;
+    Ok(Json(SyncId { sync_id }).into_response())
+}
+
+async fn save(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+    let work = Work::Save {
+        drive,
+        actor,
+        bundle,
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+async fn saves(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.saves(drive).await?).into_response())
+}
+
+async fn save_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive, save)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let save: u64 = parsed("save number", &save)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let bundle = project
+        .save_files(drive, save)
+        .await?
+        .ok_or_else(|| Refusal::not_found(format!("{drive} has no save {save}")))?;
+    let bytes = bundle
+        .encode()
+        .map_err(|err| Refusal::internal(err.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
+async fn append_log(
+    State(server): State<Arc<Server>>,
+    Path((slug, session)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let session: SessionId = parsed("session", &session)?;
+    let actor = actor(&query)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::Log {
+        session,
+        actor,
+        bytes: bytes.to_vec(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+async fn log(
+    State(server): State<Arc<Server>>,
+    Path((slug, session)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let session: SessionId = parsed("session", &session)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let bytes = project
+        .log(session)
+        .await?
+        .ok_or_else(|| Refusal::not_found(format!("{session} has no log")))?;
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], bytes).into_response())
+}
+
+async fn create_project(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    owner(&server, &headers).await?;
+    let request: CreateProject = body(&bytes)?;
+    let slug = request.slug.clone();
+    blocking(move || server.create_project(&request.slug, request.repository.as_deref())).await?;
+    Ok(Json(ProjectCreated { slug }).into_response())
+}
+
+async fn mint_token(State(server): State<Arc<Server>>, headers: HeaderMap, bytes: Bytes) -> Answer {
+    let by = owner(&server, &headers).await?;
+    let request: MintToken = body(&bytes)?;
+    let minted =
+        blocking(move || server.mint(request.kind, &request.name, &request.projects, Some(&by)))
+            .await?;
+    Ok(Json(minted).into_response())
+}
+
+async fn revoke_token(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    owner(&server, &headers).await?;
+    let request: RevokeToken = body(&bytes)?;
+    let id = request.id.clone();
+    blocking(move || server.revoke(&request.id)).await?;
+    Ok(Json(Revoked { id }).into_response())
+}
+
+/// Serves plain HTTP on `listener` until `shutdown` resolves. The caller checked the
+/// address: [`serve`] does, for the binary.
+pub async fn serve_plain(
+    listener: tokio::net::TcpListener,
+    server: Arc<Server>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    axum::serve(listener, router(server))
+        .with_graceful_shutdown(shutdown)
+        .await
+}
+
+/// Why `serve` stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum ServeError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error("{what}: {source}")]
+    Io {
+        what: String,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// Makes ring the process's TLS provider. Another part of the process may have installed
+/// it first, which is as good.
+#[expect(
+    deprecated,
+    reason = "ring builds without cmake and keeps the licence set of deny.toml; the server's TLS needs no post-quantum key exchange yet"
+)]
+fn install_ring() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
+}
+
+/// Serves `server` as its configuration says: HTTPS from its certificate, or plain HTTP
+/// on a loopback address only.
+pub async fn serve(
+    server: Arc<Server>,
+    config: &Config,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<SocketAddr, ServeError> {
+    config.check()?;
+    match &config.tls {
+        None => {
+            let listener =
+                tokio::net::TcpListener::bind(config.listen)
+                    .await
+                    .map_err(|source| ServeError::Io {
+                        what: format!("cannot listen on {}", config.listen),
+                        source,
+                    })?;
+            serve_plain(listener, server, shutdown)
+                .await
+                .map_err(|source| ServeError::Io {
+                    what: "serving".to_owned(),
+                    source,
+                })?;
+        }
+        Some(tls) => {
+            install_ring();
+            let rustls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&tls.cert, &tls.key)
+                .await
+                .map_err(|source| ServeError::Io {
+                    what: format!(
+                        "cannot read {} and {}",
+                        tls.cert.display(),
+                        tls.key.display()
+                    ),
+                    source,
+                })?;
+            let handle = axum_server::Handle::new();
+            let stopping = handle.clone();
+            tokio::spawn(async move {
+                shutdown.await;
+                stopping.graceful_shutdown(None);
+            });
+            axum_server::bind_rustls(config.listen, rustls)
+                .handle(handle)
+                .serve(router(server).into_make_service())
+                .await
+                .map_err(|source| ServeError::Io {
+                    what: "serving".to_owned(),
+                    source,
+                })?;
+        }
+    }
+    Ok(config.listen)
+}

@@ -22,6 +22,7 @@ pub mod risk;
 pub mod role;
 pub mod rule;
 pub mod session;
+pub mod stored;
 pub mod trap;
 pub mod workflow;
 

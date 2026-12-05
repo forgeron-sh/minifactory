@@ -20,9 +20,9 @@ use minifactory_model::{
 
 use crate::layout::{self, Named};
 use crate::read::{Entry, Holds, Stray, StrayReason};
-use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::Stored;
 
 /// What a fetch did to the local Minifactory refs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
