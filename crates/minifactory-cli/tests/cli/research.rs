@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use minifactory_model::research::{Research, ResearchKind, Source};
+use minifactory_model::research::{Research, ResearchKind, Revision, Source};
 use minifactory_model::{ResearchId, Timestamp};
 use minifactory_store::Record;
 
@@ -70,7 +70,8 @@ fn a_benchmark_is_written_and_shown_with_its_source() {
     assert!(shown.stdout.contains("crates/minifactory-server"));
     let json = repo.run(&["research", "show", "RES-0001", "--json"]).json();
     assert_eq!(json["sources"][0], "crates/minifactory-server");
-    assert_eq!(json["kind"], "benchmark");
+    assert_eq!(json["kind"], "research");
+    assert_eq!(json["research_kind"], "benchmark");
 }
 
 #[test]
@@ -141,4 +142,47 @@ fn list_prints_the_kind_the_age_and_the_staleness_on_one_line() {
             "{watch} watch 40d stale older than 30 days Rival moves\n{survey} survey 10d current Store options\n"
         )
     );
+}
+
+#[test]
+fn show_and_research_show_print_the_same_sources_and_history() {
+    let repo = repo();
+    let store = repo.store();
+    let id = store.allocate::<ResearchId>(HUMAN_ACTOR).unwrap();
+    let old = Revision {
+        finding: "Older finding.".to_owned(),
+        sources: vec![Source::Path {
+            path: "crates/old".to_owned(),
+        }],
+        checked: Timestamp::from_unix_seconds(1_000_000),
+        by: HUMAN_ACTOR,
+    };
+    let research = Research::new(
+        id,
+        "Sync speed",
+        "Current finding.",
+        ResearchKind::Benchmark,
+        vec![Source::Path {
+            path: "crates/minifactory-server".to_owned(),
+        }],
+        HUMAN_ACTOR,
+        Timestamp::from_unix_seconds(2_000_000),
+        vec![old],
+    )
+    .unwrap();
+    store
+        .append::<Research>(id, None, &Record::Created(research), HUMAN_ACTOR)
+        .unwrap();
+    let generic = repo.run(&["show", "RES-0001"]);
+    let alias = repo.run(&["research", "show", "RES-0001"]);
+    assert_eq!(generic.code, 0, "{}", generic.stderr);
+    assert!(generic.stdout.contains("sources crates/minifactory-server"));
+    assert!(generic.stdout.contains("replaced"));
+    assert!(generic.stdout.contains("Older finding."));
+    assert_eq!(generic.stdout, alias.stdout);
+    let json = repo.run(&["show", "RES-0001", "--json"]).json();
+    assert_eq!(json["sources"][0], "crates/minifactory-server");
+    assert_eq!(json["history"][0]["finding"], "Older finding.");
+    assert_eq!(json["kind"], "research");
+    assert_eq!(json["research_kind"], "benchmark");
 }
