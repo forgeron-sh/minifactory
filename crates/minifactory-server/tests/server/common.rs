@@ -250,6 +250,13 @@ pub fn cases() -> Vec<Case> {
             name: "decision",
             definition: Definition::Decision(decision(1)),
             events: vec![
+                // The human's gate, declared by an agent role.
+                (
+                    Event::Decision(DecisionEvent::Accepted {
+                        decision: DecisionId::new(1),
+                    }),
+                    Role::Coder,
+                ),
                 (
                     Event::Decision(DecisionEvent::Accepted {
                         decision: DecisionId::new(1),

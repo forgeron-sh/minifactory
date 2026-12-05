@@ -495,6 +495,8 @@ impl State<'_> {
                 });
             }
         }
+        let records = judge::group(&board, &group.changes, group.actor).map_err(refused)?;
+        // After the model, as the git store checks them, so its refusal is the one given.
         for change in group.changes.changes() {
             if let Change::NewFix(item) = change {
                 let id = EntityId::Fix(item.id);
@@ -504,7 +506,6 @@ impl State<'_> {
                 }
             }
         }
-        let records = judge::group(&board, &group.changes).map_err(refused)?;
         let sync_id = self.next_sync_id()?;
         let time = now();
         let mut latest: BTreeMap<EntityId, Versioned> = BTreeMap::new();

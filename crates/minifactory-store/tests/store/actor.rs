@@ -169,18 +169,18 @@ fn an_append_writes_the_actor_of_its_caller_for_a_creation_and_for_an_event() {
             id,
             Some(created),
             &Record::Event(DecisionEvent::Accepted { decision: id }),
-            Role::Reviewer,
+            HUMAN_ACTOR,
         )
         .unwrap();
-    history_signed_by(&repo, &ref_of(id), &[Role::Coder, Role::Reviewer]);
-    signed_by(&repo, &accepted.to_string(), Role::Reviewer);
+    history_signed_by(&repo, &ref_of(id), &[Role::Coder, HUMAN_ACTOR]);
+    signed_by(&repo, &accepted.to_string(), HUMAN_ACTOR);
     let actors: Vec<Option<Role>> = store
         .log::<Decision>(id)
         .unwrap()
         .iter()
         .map(|logged| logged.actor)
         .collect();
-    assert_eq!(actors, [Some(Role::Coder), Some(Role::Reviewer)]);
+    assert_eq!(actors, [Some(Role::Coder), Some(HUMAN_ACTOR)]);
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_writer_writes_the_actor_of_its_caller_on_every_path() {
             &Record::Event(DecisionEvent::Accepted {
                 decision: decision_id,
             }),
-            Role::Coder,
+            HUMAN_ACTOR,
         )
         .unwrap();
     writer.allocate::<DriveId>(Role::Author).unwrap();
@@ -323,20 +323,20 @@ fn a_writer_writes_the_actor_of_its_caller_on_every_path() {
     writer
         .create_mission_with_drive(&mission, &drive, Role::Coder)
         .unwrap();
-    // A group, as the reviewer: the mission's validation.
+    // A group: the mission's validation, the human's gate.
     let read = writer.store().read_board(mis(1)).unwrap();
     let group = read
         .board()
         .decide(&minifactory_model::Declaration::Validate)
         .unwrap();
-    writer.write_group(&read, &group, Role::Reviewer).unwrap();
+    writer.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     drop(writer);
     history_signed_by(&repo, &counter_ref(EntityKind::Mission), &[Role::Fixer]);
     history_signed_by(&repo, &counter_ref(EntityKind::Decision), &[Role::Fixer]);
-    history_signed_by(&repo, &ref_of(decision_id), &[Role::Reviewer, Role::Coder]);
+    history_signed_by(&repo, &ref_of(decision_id), &[Role::Reviewer, HUMAN_ACTOR]);
     history_signed_by(&repo, &counter_ref(EntityKind::Drive), &[Role::Author]);
     history_signed_by(&repo, &ref_of(drive_id), &[Role::Coder]);
-    history_signed_by(&repo, &ref_of(mis(1)), &[Role::Coder, Role::Reviewer]);
+    history_signed_by(&repo, &ref_of(mis(1)), &[Role::Coder, HUMAN_ACTOR]);
 }
 
 #[test]

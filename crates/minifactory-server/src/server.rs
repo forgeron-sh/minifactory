@@ -202,12 +202,24 @@ impl Server {
     ) -> Result<Minted, Refusal> {
         let mut database = self.database()?;
         let tx = database.transaction().map_err(sql)?;
+        let minted = Self::mint_in(&tx, kind, name, projects, created_by)?;
+        tx.commit().map_err(sql)?;
+        Ok(minted)
+    }
+
+    fn mint_in(
+        tx: &rusqlite::Transaction<'_>,
+        kind: TokenKind,
+        name: &str,
+        projects: &[String],
+        created_by: Option<&str>,
+    ) -> Result<Minted, Refusal> {
         let reached: &[String] = match kind {
             TokenKind::Owner => &[],
             TokenKind::Human | TokenKind::Runner => projects,
         };
         for slug in reached {
-            if !Self::project_exists(&tx, slug)? {
+            if !Self::project_exists(tx, slug)? {
                 return Err(Refusal::not_found(format!("project {slug} does not exist")));
             }
         }
@@ -225,7 +237,6 @@ impl Server {
             )
             .map_err(sql)?;
         }
-        tx.commit().map_err(sql)?;
         Ok(Minted { id, token })
     }
 
@@ -246,13 +257,17 @@ impl Server {
     /// Revokes every owner token and mints a new one: the way back from a lost owner
     /// token, for whoever holds the data directory.
     pub fn owner_reset(&self) -> Result<Minted, Refusal> {
-        self.database()?
-            .execute(
-                "UPDATE tokens SET revoked = ?1 WHERE kind = 'owner' AND revoked IS NULL",
-                [now()],
-            )
-            .map_err(sql)?;
-        self.mint(TokenKind::Owner, "owner", &[], None)
+        let mut database = self.database()?;
+        // One transaction: a failed mint must not leave the server without an owner.
+        let tx = database.transaction().map_err(sql)?;
+        tx.execute(
+            "UPDATE tokens SET revoked = ?1 WHERE kind = 'owner' AND revoked IS NULL",
+            [now()],
+        )
+        .map_err(sql)?;
+        let minted = Self::mint_in(&tx, TokenKind::Owner, "owner", &[], None)?;
+        tx.commit().map_err(sql)?;
+        Ok(minted)
     }
 
     /// The token a request presents, from its `Authorization` value. No token, an

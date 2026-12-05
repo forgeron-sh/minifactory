@@ -16,8 +16,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
-    Allocate, Append, Bundle, Command, Create, CreateProject, GroupWrite, Kind, MintToken,
-    PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
+    Bundle, Command, CreateProject, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal,
+    RevokeToken, Revoked, SyncId, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -164,13 +164,16 @@ fn done(done: Done) -> Response {
     }
 }
 
-async fn command(
+/// A command, its body read only once the token is known to reach the project.
+async fn command<T: DeserializeOwned>(
     server: Arc<Server>,
     headers: HeaderMap,
     slug: String,
-    command: Command,
+    bytes: Bytes,
+    wrap: fn(T) -> Command,
 ) -> Answer {
     let (project, caller) = reach(&server, &headers, slug).await?;
+    let command = wrap(body(&bytes)?);
     Ok(done(project.write(caller, Work::Command(command)).await?))
 }
 
@@ -180,8 +183,7 @@ async fn create(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let create: Create = body(&bytes)?;
-    command(server, headers, slug, Command::Create(create)).await
+    command(server, headers, slug, bytes, Command::Create).await
 }
 
 async fn append(
@@ -190,8 +192,7 @@ async fn append(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let append: Append = body(&bytes)?;
-    command(server, headers, slug, Command::Append(append)).await
+    command(server, headers, slug, bytes, Command::Append).await
 }
 
 async fn group(
@@ -200,8 +201,7 @@ async fn group(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let group: GroupWrite = body(&bytes)?;
-    command(server, headers, slug, Command::Group(group)).await
+    command(server, headers, slug, bytes, Command::Group).await
 }
 
 async fn allocate(
@@ -210,8 +210,7 @@ async fn allocate(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let allocate: Allocate = body(&bytes)?;
-    command(server, headers, slug, Command::Allocate(allocate)).await
+    command(server, headers, slug, bytes, Command::Allocate).await
 }
 
 async fn entity(
@@ -268,8 +267,8 @@ async fn save(
 ) -> Answer {
     let drive: DriveId = parsed("drive", &drive)?;
     let actor = actor(&query)?;
-    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
     let (project, caller) = reach(&server, &headers, slug).await?;
+    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
     let work = Work::Save {
         drive,
         actor,
@@ -343,16 +342,16 @@ async fn create_project(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let request: CreateProject = body(&bytes)?;
     owner(&server, &headers).await?;
+    let request: CreateProject = body(&bytes)?;
     let slug = request.slug.clone();
     blocking(move || server.create_project(&request.slug, request.repository.as_deref())).await?;
     Ok(Json(ProjectCreated { slug }).into_response())
 }
 
 async fn mint_token(State(server): State<Arc<Server>>, headers: HeaderMap, bytes: Bytes) -> Answer {
-    let request: MintToken = body(&bytes)?;
     let by = owner(&server, &headers).await?;
+    let request: MintToken = body(&bytes)?;
     let minted =
         blocking(move || server.mint(request.kind, &request.name, &request.projects, Some(&by)))
             .await?;
@@ -364,8 +363,8 @@ async fn revoke_token(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Answer {
-    let request: RevokeToken = body(&bytes)?;
     owner(&server, &headers).await?;
+    let request: RevokeToken = body(&bytes)?;
     let id = request.id.clone();
     blocking(move || server.revoke(&request.id)).await?;
     Ok(Json(Revoked { id }).into_response())

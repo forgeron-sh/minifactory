@@ -2,9 +2,13 @@
 //! unknown or a revoked one is unauthorized; a token reaches only its projects; and only
 //! a human or owner token writes a record whose actor is the human, alone or in a group.
 
-use minifactory_model::{Change, EntityId, Group, MissionEvent, Role};
+use minifactory_model::risk::RiskEvent;
+use minifactory_model::{
+    Change, DecisionEvent, DecisionId, EntityId, Group, MissionEvent, RiskId, Role,
+};
 use minifactory_protocol::{
-    Allocate, Command, Create, Definition, GroupWrite, Kind, Minted, Numbering, Refusal, TokenKind,
+    Allocate, Append, Command, Create, Definition, Event, GroupWrite, Kind, Minted, Numbering,
+    Refusal, TokenKind,
 };
 use minifactory_server::{Done, Server, Work};
 use tempfile::TempDir;
@@ -268,4 +272,118 @@ async fn the_owner_token_writes_as_the_human() {
         .caller();
     let project = data.server.project("demo").unwrap();
     project.write(owner, create_command(HUMAN)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_runner_cannot_pass_a_human_gate_by_naming_an_agent_role() {
+    let data = data();
+    let server = &data.server;
+    let runner = server
+        .mint(TokenKind::Runner, "laptop", &["demo".to_owned()], None)
+        .unwrap();
+    let as_runner = server
+        .authorize(Some(&bearer(&runner)), "demo")
+        .unwrap()
+        .caller();
+    let project = server.project("demo").unwrap();
+    project
+        .write(as_runner.clone(), create_command(Role::Author))
+        .await
+        .unwrap();
+    let before = project.sync_id().await.unwrap();
+
+    let accept = Work::Command(Command::Append(Append {
+        actor: Role::Author,
+        id: EntityId::Decision(DecisionId::new(1)),
+        sequence: 1,
+        event: Event::Decision(DecisionEvent::Accepted {
+            decision: DecisionId::new(1),
+        }),
+    }));
+    let refused = project.write(as_runner.clone(), accept).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("by the human alone"),
+        "{refused}"
+    );
+
+    // A step that names the human inside the record, written as a reviewer.
+    project
+        .write(
+            as_runner.clone(),
+            Work::Command(Command::Create(Create {
+                actor: Role::Reviewer,
+                numbering: Numbering::Next,
+                definition: Definition::Risk(risk(1)),
+            })),
+        )
+        .await
+        .unwrap();
+    let accepted_risk = Work::Command(Command::Append(Append {
+        actor: Role::Reviewer,
+        id: EntityId::Risk(RiskId::new(1)),
+        sequence: 1,
+        event: Event::Risk(RiskEvent::Accepted {
+            by: HUMAN,
+            at: t(1),
+        }),
+    }));
+    let refused = project
+        .write(as_runner.clone(), accepted_risk)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("by the human alone"),
+        "{refused}"
+    );
+
+    // A mission validated in a group declared by an agent role.
+    for kind in [Kind::Mission, Kind::Milestone] {
+        project
+            .write(
+                as_runner.clone(),
+                Work::Command(Command::Allocate(Allocate { kind })),
+            )
+            .await
+            .unwrap();
+    }
+    for definition in [
+        Definition::Mission(mission(1, &[1])),
+        Definition::Milestone(milestone(1, 1)),
+    ] {
+        project
+            .write(
+                as_runner.clone(),
+                Work::Command(Command::Create(Create {
+                    actor: Role::Author,
+                    numbering: Numbering::Allocated,
+                    definition,
+                })),
+            )
+            .await
+            .unwrap();
+    }
+    let after_setup = project.sync_id().await.unwrap();
+    let validate = Work::Command(Command::Group(GroupWrite {
+        actor: Role::Author,
+        mission: mis(1),
+        changes: Group::new(vec![Change::Mission(MissionEvent::Validated {
+            mission: mis(1),
+        })]),
+        read: Vec::new(),
+    }));
+    let refused = project.write(as_runner, validate).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("by the human alone"),
+        "{refused}"
+    );
+    assert_eq!(project.sync_id().await.unwrap(), after_setup);
+    assert_eq!(
+        project
+            .history(EntityId::Decision(DecisionId::new(1)))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(after_setup > before);
 }

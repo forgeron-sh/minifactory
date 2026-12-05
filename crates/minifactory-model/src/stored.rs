@@ -2,18 +2,18 @@
 //! checks every writer runs before writing one. They do no I/O, so the git store and
 //! the server call the same ones (DEC-0104).
 
-use crate::alert::{Alert, AlertStatus};
-use crate::debt::{Debt, DebtStatus};
-use crate::defect::{Defect, DefectStatus};
-use crate::plain_note::{Note, NoteStatus};
-use crate::risk::{Risk, RiskStatus};
-use crate::trap::{Trap, TrapStatus};
+use crate::alert::{Alert, AlertEvent, AlertStatus};
+use crate::debt::{Debt, DebtEvent, DebtStatus};
+use crate::defect::{Defect, DefectEvent, DefectStatus};
+use crate::plain_note::{Note, NoteEvent, NoteStatus};
+use crate::risk::{Risk, RiskEvent, RiskStatus};
+use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
 use crate::{
-    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
-    InitiativeEvent, InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot,
-    Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Role, Session,
-    SessionId, Snapshot,
+    Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
+    FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
+    Question, QuestionEvent, QuestionId, Role, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -164,6 +164,28 @@ impl Stored for MissionSnapshot {
             Record::Event(_) => false,
         }
     }
+
+    /// The human's gates on a mission (DEC-0010): the model's `apply` has no actor, so
+    /// they are held here, for every writer and every path, a group's included.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) => false,
+            Record::Event(event) => match event {
+                MissionEvent::Validated { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Held { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Abandoned { .. } => true,
+                MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Conflicted { .. } => false,
+            },
+        };
+        (gate && !actor.is_human()).then_some(
+            "a mission is validated, resolved, held, released or abandoned by the human alone (DEC-0010)",
+        )
+    }
 }
 
 impl Stored for MilestoneSnapshot {
@@ -253,6 +275,21 @@ impl Stored for Decision {
             Record::Created(_) | Record::Event(_) => true,
         }
     }
+
+    /// Every event of a decision is the human's (DEC-0010).
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) => false,
+            Record::Event(
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Superseded { .. },
+            ) => true,
+        };
+        (gate && !actor.is_human()).then_some(
+            "a decision is accepted, rejected or superseded by the human alone (DEC-0010)",
+        )
+    }
 }
 
 impl Stored for Initiative {
@@ -336,6 +373,16 @@ impl Stored for Drive {
         }
     }
 
+    /// A drive's caps are the human's (DEC-0018).
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let gate = match record {
+            Record::Created(_) | Record::Event(DriveEvent::Cleaned { .. }) => false,
+            Record::Event(DriveEvent::CapsChanged { .. }) => true,
+        };
+        (gate && !actor.is_human())
+            .then_some("a drive's caps are changed by the human alone (DEC-0018)")
+    }
+
     fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
         match record {
             Record::Created(drive) if drive.cleaned.is_some() => {
@@ -415,6 +462,18 @@ impl Stored for Question {
             Record::Created(_) | Record::Event(_) => true,
         }
     }
+
+    /// The answer is the human's (DEC-0017), and a question asked as the human is the
+    /// human's to write.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        let human = match record {
+            Record::Created(question) => question.role.is_human(),
+            Record::Event(QuestionEvent::Answered { .. }) => true,
+        };
+        (human && !actor.is_human()).then_some(
+            "a question is answered, or asked as the human, by the human alone (DEC-0017)",
+        )
+    }
 }
 
 /// The `Stored` impl of one of the six note types of DEC-0046, which differ only in their
@@ -453,6 +512,18 @@ macro_rules! stored_note {
                     Record::Created(_) | Record::Event(_) => true,
                 }
             }
+
+            /// A record that names the human as its author, or as the role of its step,
+            /// passes the human's gates of DEC-0046 in the model, so only the human
+            /// writes it.
+            fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+                let human = match record {
+                    Record::Created(note) => note.base.author.role.is_human(),
+                    Record::Event(event) => event_by(event).is_human(),
+                };
+                (human && !actor.is_human())
+                    .then_some("a note's record that names the human is written by the human alone (DEC-0010)")
+            }
         }
     };
 }
@@ -484,3 +555,86 @@ stored_note!(Alert, AlertId, {
     acknowledged: None,
     closed: None,
 });
+
+/// The role a note's event names as the one that took its step.
+trait NamedBy {
+    fn by(&self) -> Role;
+}
+
+fn event_by(event: &impl NamedBy) -> Role {
+    event.by()
+}
+
+impl NamedBy for DebtEvent {
+    fn by(&self) -> Role {
+        match self {
+            DebtEvent::FixClaimed { by, .. }
+            | DebtEvent::Fixed { by, .. }
+            | DebtEvent::Obsoleted { by, .. }
+            | DebtEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for DefectEvent {
+    fn by(&self) -> Role {
+        match self {
+            DefectEvent::FixClaimed { by, .. }
+            | DefectEvent::Fixed { by, .. }
+            | DefectEvent::Obsoleted { by, .. }
+            | DefectEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for RiskEvent {
+    fn by(&self) -> Role {
+        match self {
+            RiskEvent::Mitigated { by, .. }
+            | RiskEvent::Accepted { by, .. }
+            | RiskEvent::Obsoleted { by, .. }
+            | RiskEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for NoteEvent {
+    fn by(&self) -> Role {
+        match self {
+            NoteEvent::Archived { by, .. } | NoteEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for TrapEvent {
+    fn by(&self) -> Role {
+        match self {
+            TrapEvent::Obsoleted { by, .. } | TrapEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+impl NamedBy for AlertEvent {
+    fn by(&self) -> Role {
+        match self {
+            AlertEvent::Acknowledged { by, .. }
+            | AlertEvent::Closed { by, .. }
+            | AlertEvent::MovedToProject { by, .. } => *by,
+        }
+    }
+}
+
+/// Why a change of a group is refused to `actor`, by its entity's [`Stored::refused_for`]:
+/// a group passes the same gates as a record written alone.
+pub fn change_refused_for(change: &Change, actor: Role) -> Option<&'static str> {
+    match change {
+        Change::Mission(event) => {
+            MissionSnapshot::refused_for(&Record::Event(event.clone()), actor)
+        }
+        Change::Milestone(event) => {
+            MilestoneSnapshot::refused_for(&Record::Event(event.clone()), actor)
+        }
+        Change::Fix(event) => FixSnapshot::refused_for(&Record::Event(event.clone()), actor),
+        Change::NewFix(item) => FixSnapshot::refused_for(&Record::Created(item.clone()), actor),
+    }
+}

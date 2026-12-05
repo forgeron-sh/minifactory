@@ -9,7 +9,7 @@ use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
-use minifactory_model::stored::{Record, RecordOf, Stored};
+use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Board, Change, Decision, Drive, EntityId, FixSnapshot, Group, Initiative, MilestoneSnapshot,
@@ -183,7 +183,15 @@ impl Chains {
 /// entity's snapshot after it; or why the group is refused. The board applies the group
 /// first, with every rule between entities, as the store's `write_group` does; then each
 /// change is applied to its entity and validated, as the store writes each commit.
-pub fn group(board: &Board, group: &Group) -> Result<Vec<GroupRecord>, JudgeError> {
+pub fn group(board: &Board, group: &Group, actor: Role) -> Result<Vec<GroupRecord>, JudgeError> {
+    for change in group.changes() {
+        if let Some(reason) = change_refused_for(change, actor) {
+            return Err(JudgeError::Wrong {
+                id: change.entity(),
+                reason,
+            });
+        }
+    }
     board.apply(group)?;
     let mut chains = Chains::default();
     for change in group.changes() {

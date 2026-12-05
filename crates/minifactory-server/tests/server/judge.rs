@@ -228,7 +228,7 @@ fn groups_are_judged_as_the_store_judges_them() {
         .write_group(&read, &early, HUMAN)
         .unwrap_err()
         .to_string();
-    let server_refusal = judge::group(&board, &early).unwrap_err().to_string();
+    let server_refusal = judge::group(&board, &early, HUMAN).unwrap_err().to_string();
     assert_eq!(store_refusal, server_refusal);
 
     // The whole flow to a refusal that opens a round with one fix item, then the fix.
@@ -264,7 +264,7 @@ fn groups_are_judged_as_the_store_judges_them() {
     declarations.push(Declaration::Fix(FixEvent::Started { item: item.id }));
     for declaration in declarations {
         let group = board.decide(&declaration).unwrap();
-        let records = judge::group(&board, &group).unwrap();
+        let records = judge::group(&board, &group, HUMAN).unwrap();
         read = store.write_group(&read, &group, HUMAN).unwrap();
         board = board_after(&board, &records);
         assert_eq!(read.board(), &board, "after {declaration:?}");

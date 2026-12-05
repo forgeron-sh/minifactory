@@ -107,6 +107,15 @@ impl Store {
         group: &Group,
         actor: Role,
     ) -> Result<BoardRead, StoreError> {
+        // Before the model, as `append` checks a record's gate before applying it.
+        for change in group.changes() {
+            if let Some(reason) = minifactory_model::stored::change_refused_for(change, actor) {
+                return Err(StoreError::WrongRecord {
+                    reference: layout::entity_ref(change.entity()),
+                    reason,
+                });
+            }
+        }
         let after = read.board().apply(group)?;
         // After the model, so its refusal is the one reported.
         if let Some(mission) = advanced(group)

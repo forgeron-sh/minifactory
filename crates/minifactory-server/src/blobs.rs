@@ -84,6 +84,9 @@ impl Blobs for DiskBlobs {
                 .and_then(|()| handle.sync_all())
                 .map_err(ServerError::io(&path))?;
         }
+        // A save the database does not record, left by a process stopped between the
+        // rename and the commit: its number is free again.
+        self.remove_save(drive, save)?;
         fs::rename(&partial, &target).map_err(ServerError::io(&target))?;
         sync_dir(&parent)
     }

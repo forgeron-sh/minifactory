@@ -485,6 +485,10 @@ async fn a_save_reads_back_whole_and_a_bad_path_is_refused() {
             },
         ],
     };
+    // A save left on disk by a process stopped before its commit does not hold its number.
+    let orphan = opened.dir.path().join("demo/blobs/drives/DRV-0001/1");
+    std::fs::create_dir_all(&orphan).unwrap();
+    std::fs::write(orphan.join("stale.md"), "stale").unwrap();
     save(project, drive, bundle.clone()).await.unwrap();
     assert_eq!(project.save_files(drive, 1).await.unwrap(), Some(bundle));
     assert_eq!(project.save_files(drive, 2).await.unwrap(), None);

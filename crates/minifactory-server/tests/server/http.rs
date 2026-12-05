@@ -338,6 +338,9 @@ fn no_token_an_unknown_or_a_revoked_one_gets_401_and_another_project_403() {
     let _other = running.project("other", TokenKind::Human);
     let missing = running.send("GET", "/p/demo/sync_id", None, None);
     assert!(matches!(missing.refused(401), Refusal::Unauthorized { .. }));
+    // The token is checked before the body is read.
+    let unread = running.send("POST", "/p/demo/create", None, Some(b"{".to_vec()));
+    assert!(matches!(unread.refused(401), Refusal::Unauthorized { .. }));
     let unknown = running.get("/p/demo/sync_id", "mf_nobody");
     assert!(matches!(unknown.refused(401), Refusal::Unauthorized { .. }));
     let elsewhere = running.get("/p/other/sync_id", &token);
