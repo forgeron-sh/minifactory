@@ -1,7 +1,7 @@
 +++
 id = "MIS-0212"
 title = "Warehouse: the views behind Production and Health's exact measures"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0079", "DEC-0080", "DEC-0073", "DEC-0087", "DEC-0086", "DEC-0090", "DEC-0074", "DEC-0081", "DEC-0076"]

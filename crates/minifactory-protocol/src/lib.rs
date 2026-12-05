@@ -6,6 +6,7 @@
 
 mod bundle;
 mod export;
+mod job;
 mod kinds;
 mod message;
 mod refusal;
@@ -16,6 +17,7 @@ pub use bundle::{Bundle, BundleError, BundleFile};
 pub use export::{
     ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
 };
+pub use job::{Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Usage};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,
