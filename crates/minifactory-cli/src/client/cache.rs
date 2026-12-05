@@ -16,7 +16,7 @@ use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, EntityId, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionSnapshot, Question, Session, Snapshot, StrategicInitiative,
+    MissionSnapshot, Question, Session, Snapshot, StrategicInitiative, Ticket,
 };
 use minifactory_protocol::{
     ClientMessage, Command, Delta, Entity, Event, Numbering, Refusal, ServerMessage, SyncGroup,
@@ -385,7 +385,8 @@ fn replay(view: &mut BTreeMap<String, Cached>, command: &Command) {
         | Command::Allocate(_)
         | Command::CreateWithDrive(_)
         | Command::Activate(_)
-        | Command::CleanDrive(_) => {}
+        | Command::CleanDrive(_)
+        | Command::ChangeSettings(_) => {}
     }
 }
 
@@ -412,6 +413,7 @@ macro_rules! by_kind {
             Initiative: Initiative,
             Delivery: Delivery,
             StrategicInitiative: StrategicInitiative,
+            Ticket: Ticket,
         }
     };
 }
