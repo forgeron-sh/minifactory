@@ -1,7 +1,7 @@
 +++
 id = "MIS-0245"
 title = "Usage: the usage record with its billing, the price table, and valuation as a pure function"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0112", "DEC-0087", "DEC-0090", "DEC-0109"]
@@ -10,7 +10,9 @@ context = [
   "work/decisions/DEC-0112-every-usage-is-recorded-in-tokens-with-its-billing-and-valued-from-a-price-table.md",
   "work/decisions/DEC-0087-telemetry-exact-counts-first-classified-signals-second.md",
   "work/missions/MIS-0202-otlp-receiver-and-session-cost/mission.md",
-  "crates/minifactory-model/src/session.rs"
+  "crates/minifactory-model/src/session.rs",
+  "work/missions/MIS-0202-the-claude-code-source-and-session-cost/report.md",
+  "work/missions/MIS-0175-events-sent-from-a-spool/report.md"
 ]
 touches = [
   "crates/minifactory-model/src/usage.rs",
@@ -18,6 +20,7 @@ touches = [
   "crates/minifactory-model/src/session.rs",
   "crates/minifactory-model/src/session/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/event/registry.rs",
   "crates/minifactory-model/schemas/**",
   "catalog/prices.toml",
   "crates/minifactory-protocol/**",

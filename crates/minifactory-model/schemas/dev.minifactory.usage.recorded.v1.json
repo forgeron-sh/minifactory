@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.usage.recorded.v1",
+  "title": "The usage of one model, in one billing, at one speed, over a span of a session",
+  "type": "object",
+  "required": ["session", "at_ms", "provider", "model", "billing", "billing_source"],
+  "properties": {
+    "session": { "type": "string" },
+    "job": { "type": "string" },
+    "mission": { "type": "string" },
+    "at_ms": { "type": "integer", "description": "The end of the span, milliseconds since the epoch." },
+    "account": { "type": "string" },
+    "provider": { "type": "string" },
+    "model": { "type": "string" },
+    "speed": { "enum": ["standard", "fast"] },
+    "billing": { "enum": ["subscription", "metered"] },
+    "billing_source": { "enum": ["account", "reported"] },
+    "input": { "type": "integer", "minimum": 0 },
+    "output": { "type": "integer", "minimum": 0 },
+    "cache_read": { "type": "integer", "minimum": 0 },
+    "cache_write_5m": { "type": "integer", "minimum": 0 },
+    "cache_write_1h": { "type": "integer", "minimum": 0 },
+    "reported_cost_micros": { "type": "integer", "minimum": 0 },
+    "extra": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["unit", "milli_quantity"],
+        "properties": {
+          "unit": { "type": "string" },
+          "milli_quantity": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}
