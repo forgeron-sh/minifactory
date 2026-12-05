@@ -24,6 +24,7 @@ touches = [
   "crates/minifactory-model/tests/replay.rs",
   "crates/minifactory-cli/tests/cli/replay.rs",
   "crates/minifactory-cli/tests/cli/main.rs",
+  "crates/minifactory-cli/tests/cli/help.rs",
 ]
 drives = []
 +++
