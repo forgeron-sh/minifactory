@@ -53,7 +53,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Milestones
 
-1. **The server dispatches, `run` asks.** The answer "queue not available yet" that MIS-0147 gave `run` is replaced by the request below. After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --steward` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
+1. **The server dispatches, `run` asks.** The answer "queue not available yet" that MIS-0147 gave `run` is replaced by the request below. After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --triage` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
 
 ## Checklist
 

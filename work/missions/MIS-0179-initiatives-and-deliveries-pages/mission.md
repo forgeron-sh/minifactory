@@ -33,7 +33,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 **Out of scope.**
 - The two kinds, their moves and their gates: MIS-0177.
-- The commands and the steward: MIS-0178.
+- The commands: MIS-0178 and MIS-0238.
 - The decision template and deltas (gain, risk, size, delta): MIS-0133. Here the plan decision is the existing decision record with a field naming what it authorizes.
 - Pitches and the bet that creates a delivery: MIS-0138.
 - The cost of a delivery against its pitch's appetite: MIS-0139.
