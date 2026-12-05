@@ -6,12 +6,13 @@ use crate::alert::{Alert, AlertEvent, AlertStatus};
 use crate::debt::{Debt, DebtEvent, DebtStatus};
 use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
+use crate::product::Product;
 use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId, RiskId,
-    StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, Ticket,
-    TicketEvent, TicketId, TrapId,
+    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId,
+    ProductId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus,
+    Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -142,6 +143,7 @@ mod sealed {
     impl Sealed for crate::Delivery {}
     impl Sealed for crate::StrategicInitiative {}
     impl Sealed for crate::Ticket {}
+    impl Sealed for crate::product::Product {}
 }
 
 impl Stored for MissionSnapshot {
@@ -280,6 +282,8 @@ impl Stored for Decision {
     fn create(definition: Decision) -> Self {
         Decision {
             authorizes: definition.authorizes,
+            template: definition.template,
+            delta: definition.delta,
             ..Decision::new(definition.id, definition.title).with_body(definition.body)
         }
     }
@@ -291,7 +295,17 @@ impl Stored for Decision {
         }
     }
 
-    /// Every event of a decision is the human's (DEC-0010).
+    /// Only the server, accepting a decision whose delta went stale, returns it to draft.
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Event(DecisionEvent::Returned { .. }) => Some(
+                "a decision returns to draft when its acceptance finds a stale delta, not by a command",
+            ),
+            Record::Created(_) | Record::Event(_) => None,
+        }
+    }
+
+    /// Accepting, rejecting and superseding are the human's (DEC-0010).
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         let gate = match record {
             Record::Created(_) => false,
@@ -300,6 +314,10 @@ impl Stored for Decision {
                 | DecisionEvent::Rejected { .. }
                 | DecisionEvent::Superseded { .. },
             ) => true,
+            // A draft is rewritten by whoever proposed it; the server returns it to draft.
+            Record::Event(DecisionEvent::Redrafted { .. } | DecisionEvent::Returned { .. }) => {
+                false
+            }
         };
         (gate && !actor.is_human()).then_some(
             "a decision is accepted, rejected or superseded by the human alone (DEC-0010)",
@@ -469,6 +487,45 @@ impl Stored for StrategicInitiative {
         (gate && !actor.is_human()).then_some(
             "a strategic initiative is moved on by the human alone, once the draft exists (DEC-0010)",
         )
+    }
+}
+
+impl Stored for Product {
+    type Id = ProductId;
+    type Definition = Product;
+
+    fn id(&self) -> ProductId {
+        self.id
+    }
+
+    fn definition_id(definition: &Product) -> ProductId {
+        definition.id
+    }
+
+    fn numbered(definition: Product, id: ProductId) -> Product {
+        Product { id, ..definition }
+    }
+
+    /// A Product starts empty whatever its definition says: entries come from deltas.
+    fn create(definition: Product) -> Self {
+        Product::empty(definition.id)
+    }
+
+    /// The Product belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// No command writes the Product: the delta of a decision is applied when the decision
+    /// is accepted, in the same write (DEC-0068).
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Created(_) | Record::Event(_) => Some(
+                "the Product is written by accepting a decision that carries a delta (DEC-0068)",
+            ),
+        }
     }
 }
 

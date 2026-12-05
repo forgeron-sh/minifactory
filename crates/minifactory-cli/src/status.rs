@@ -150,6 +150,7 @@ struct Own {
 const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
     match status {
         DecisionStatus::Proposed => Some("accept or reject"),
+        DecisionStatus::Draft => Some("rewrite or reject"),
         DecisionStatus::Accepted | DecisionStatus::Rejected | DecisionStatus::Superseded => None,
     }
 }

@@ -293,6 +293,8 @@ pub enum Refusal {
         status: DecisionStatus,
         got: DecisionStatus,
     },
+    #[error("the Product refuses the delta: {0}")]
+    Product(#[from] crate::product::ProductRefusal),
     #[error("{decision} cannot be superseded by itself")]
     SupersededByItself { decision: DecisionId },
     #[error("{by} is {status}: only an accepted decision supersedes another")]
@@ -441,6 +443,17 @@ pub(crate) fn one_line(
 /// Deserialization checks the shape of a snapshot; these are the rules between fields.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SnapshotIssue {
+    #[error(
+        "{decision} has no {field}: a decision says what it gains, what it risks and how big it is"
+    )]
+    TemplateMissing {
+        decision: DecisionId,
+        field: &'static str,
+    },
+    #[error("{decision} carries a delta and no template")]
+    DeltaWithoutTemplate { decision: DecisionId },
+    #[error("the Product holds {entry} twice")]
+    EntryTwice { entry: crate::product::EntryId },
     #[error("{mission} is at round {round}, past the last round {max}", max = MAX_FIX_ROUNDS)]
     RoundOutOfRange { mission: MissionId, round: u8 },
     #[error("{milestone} is past tests written without a test hash")]

@@ -111,7 +111,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
         ],
         EntityKind::Fix => &["pending", "started", "done"],
-        EntityKind::Decision => &["proposed", "accepted", "rejected", "superseded"],
+        EntityKind::Decision => &["proposed", "draft", "accepted", "rejected", "superseded"],
         // A drive has no state: it is created and stays as it is.
         EntityKind::Drive => &[],
         // Computed by the reader from the time, not written (DEC-0016).
@@ -137,6 +137,8 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
             "wont_do",
         ],
+        // The Product has no state: its entries carry their own.
+        EntityKind::Product => &[],
     }
 }
 

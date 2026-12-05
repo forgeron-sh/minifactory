@@ -6,6 +6,7 @@
 pub mod alert;
 pub mod change;
 pub mod debt;
+pub mod decision;
 pub mod defect;
 pub mod delivery;
 pub mod drive;
@@ -17,9 +18,11 @@ pub mod gate;
 pub mod glob;
 pub mod id;
 pub mod initiative;
+pub mod knowledge;
 pub mod mission_check;
 pub mod note;
 pub mod plain_note;
+pub mod product;
 pub mod progress;
 pub mod question;
 pub mod risk;
@@ -59,8 +62,8 @@ pub use flow::{
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
-    IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId,
-    RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
+    IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId,
+    QuestionId, RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{

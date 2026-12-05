@@ -183,7 +183,10 @@ pub fn run(check: bool) -> Result<Output> {
 const fn is_accepted(status: DecisionStatus) -> bool {
     match status {
         DecisionStatus::Accepted => true,
-        DecisionStatus::Proposed | DecisionStatus::Rejected | DecisionStatus::Superseded => false,
+        DecisionStatus::Proposed
+        | DecisionStatus::Draft
+        | DecisionStatus::Rejected
+        | DecisionStatus::Superseded => false,
     }
 }
 
