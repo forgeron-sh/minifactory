@@ -53,13 +53,14 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Milestones
 
-1. **Jobs and leases on the server, tests first.** After each accepted write on a mission, the project's writer calls the model's next step and creates the job it calls for, in the same transaction, if none is queued or leased for that mission and role. A claim, with a runner token and an offer (agent tools, models, builds or not), picks in one transaction the oldest job of the highest priority it meets and returns a job token scoped to that job's mission and session, and a lease of 5 minutes. Heartbeats every 60 s renew it and report tokens, minutes and cost. An expired lease marks the session `lost` and requeues the job. No job is handed out once the project's budget for the period is spent, and the inbox says so. A runner ends a job with `done` or `failed`, the session's end and its log, in one command (DEC-0044). The protocol gains `claim`, `heartbeat` and `finish`.
+1. **Jobs and leases on the server, tests first.** The job takes its model and effort from the Settings record when the writer creates it: the role's model for the mission's difficulty (a fixed model, or one per difficulty, as MIS-0180's record holds them) and the role's effort, so a claim carries them and a later change of Settings does not move a job already queued or leased. After each accepted write on a mission, the project's writer calls the model's next step and creates the job it calls for, in the same transaction, if none is queued or leased for that mission and role. A claim, with a runner token and an offer (agent tools, models, builds or not), picks in one transaction the oldest job of the highest priority it meets and returns a job token scoped to that job's mission and session, and a lease of 5 minutes. Heartbeats every 60 s renew it and report tokens, minutes and cost. An expired lease marks the session `lost` and requeues the job. No job is handed out once the project's budget for the period is spent, and the inbox says so. A runner ends a job with `done` or `failed`, the session's end and its log, in one command (DEC-0044). The protocol gains `claim`, `heartbeat` and `finish`.
 
 ## Checklist
 
 - [ ] Twenty claims sent at once for five queued jobs give each job to exactly one runner and five claims get nothing, shown by a server test.
 - [ ] A job token can write the entities of its mission and session and nothing else, and cannot write a record whose actor is `human`, shown by server tests on an entity of another mission and on a gate.
 - [ ] A lease not renewed for 5 minutes requeues its job and marks its session `lost`, and a renewed one does not, shown by server tests with a controlled clock.
+- [ ] A job created for a `coder` mission of difficulty `high` carries the model and effort that Settings names for that role and difficulty; after `settings set` changes them, that job keeps its own and the next job created carries the new ones, shown by server tests.
 - [ ] A claim whose offer lacks the job's agent tool, model or build need gets another job or none, shown by a server test with three jobs of different needs.
 - [ ] Once the project's budget for the period is spent, claims get no job and the inbox holds one entry saying so, shown by a server test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
@@ -68,6 +69,7 @@ The feature as a whole, of which this slice does only its own milestones:
 ## Notes for the coder
 
 - This slice comes from MIS-0151; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
+- Moved here from MIS-0239 (DEC-0110): the CLI no longer chooses models, because `run` only asks; the model of a session is the model of its job. Read the Settings record's model fields from the report of MIS-0180.
 - Read the report of MIS-0146 first, once merged.
 - Why `next_step.rs`: `next_step` is the decision to move; it is pure and sits there since MIS-0147 removed `orchestrate` (DEC-0110). Move it, do not rewrite it.
 - MIS-0147 (all its pull requests, which remove `orchestrate`, `merge` and local `run`) and MIS-0157 and MIS-0158 (the flow this mission moves) must be merged first. MIS-0180 too: the budget and `dispatch` are read from Settings. If any is not, stop.
