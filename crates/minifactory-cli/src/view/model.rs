@@ -2,11 +2,11 @@
 //! the selection among their items, and the text to draw. No terminal here, so it is
 //! tested without one.
 
+use crate::state::Store;
 use minifactory_model::{
     Ending, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionEnd,
     SessionState, Timestamp,
 };
-use crate::state::Store;
 
 use crate::failure::Failure;
 use crate::run::{Turn, turn};
@@ -408,7 +408,7 @@ fn missions_and_finished(
         match entry.snapshot.state {
             MissionState::Done | MissionState::Abandoned => {
                 let at = store
-                    .written_at(entry.head)
+                    .written_at::<MissionSnapshot>(id, entry.head)
                     .map_err(|err| Failure::store(what, &err))?;
                 done.push(Finished {
                     snapshot: entry.snapshot,

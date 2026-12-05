@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use minifactory_model::drive::CleanRefusal;
-use minifactory_model::{BoardError, Refusal};
+use minifactory_model::{BoardError, ContentIssue, DriveId, Refusal, Role, Timestamp};
 use thiserror::Error;
 
 use crate::Head;
@@ -47,6 +47,44 @@ pub enum StoreError {
     /// breaks a rule of the model).
     #[error("{message}")]
     Server { message: String },
+    /// A role the drive does not let save or restore it.
+    #[error("{role} may not {action} {drive}: {rule}")]
+    DriveRefused {
+        drive: DriveId,
+        role: Role,
+        action: &'static str,
+        rule: String,
+    },
+    /// A drive's folder breaks the rules of DEC-0004; each issue names its file.
+    #[error("{what}: {}", .issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    DriveContent {
+        what: String,
+        issues: Vec<ContentIssue>,
+    },
+    /// A save whose folder was restored at a save the drive has since moved from:
+    /// nothing is merged, and nothing was written (DEC-0004, one writer at a time).
+    #[error(
+        "{reference} moved since the folder was restored at save {}: it is now at save {}, so nothing was saved",
+        shown_sequence(*.expected),
+        shown_sequence(*.actual)
+    )]
+    DriveMoved {
+        reference: String,
+        expected: Option<u64>,
+        actual: Option<u64>,
+    },
+    /// A save number past a drive's last save: saves are numbered from 1, and 0 is the
+    /// content before the first.
+    #[error("{drive} has no save {save}: it has {saves} save{}", if *.saves == 1 { "" } else { "s" })]
+    NoSuchSave {
+        drive: DriveId,
+        save: usize,
+        saves: usize,
+    },
+    /// A drive whose content a human cleaned (DEC-0014): nothing of it is saved,
+    /// restored or read again. `at` is in seconds since the Unix epoch.
+    #[error("{drive} was cleaned at {} (Unix seconds): its content is gone for good", .at.as_unix_seconds())]
+    DriveCleaned { drive: DriveId, at: Timestamp },
     /// A clean the rules of DEC-0014 refuse: nothing was written.
     #[error(transparent)]
     NotCleanable(#[from] CleanRefusal),
@@ -126,6 +164,37 @@ pub enum StoreError {
 impl StoreError {
     pub(crate) fn git(context: &'static str) -> impl FnOnce(gix::Error) -> Self {
         move |source| StoreError::Git { context, source }
+    }
+
+    /// Whether the error says what the server holds is wrong, as opposed to the server,
+    /// the repository or git failing: a read that reports the first kind goes on.
+    pub const fn is_about_content(&self) -> bool {
+        match self {
+            StoreError::Corrupt { .. } | StoreError::Missing { .. } | StoreError::Board(_) => true,
+            StoreError::Git { .. }
+            | StoreError::Refused(_)
+            | StoreError::Conflict { .. }
+            | StoreError::Server { .. }
+            | StoreError::NotCleanable(_)
+            | StoreError::Transport { .. }
+            | StoreError::Rejected { .. }
+            | StoreError::NoRepository { .. }
+            | StoreError::Unhashable { .. }
+            | StoreError::DriveFolder { .. }
+            | StoreError::DriveRefused { .. }
+            | StoreError::DriveContent { .. }
+            | StoreError::DriveMoved { .. }
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
+            | StoreError::WorktreeHeld { .. }
+            | StoreError::WorktreeDirty { .. }
+            | StoreError::MergeDetached
+            | StoreError::MergeOntoMissionBranch { .. }
+            | StoreError::MissionBranchMissing { .. }
+            | StoreError::MergeConflict { .. }
+            | StoreError::BaseDirty { .. }
+            | StoreError::BaseMoved { .. } => false,
+        }
     }
 
     pub(crate) fn corrupt(reference: &str, reason: impl Into<String>) -> Self {

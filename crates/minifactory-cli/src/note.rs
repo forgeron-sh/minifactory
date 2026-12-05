@@ -4,6 +4,7 @@
 //! marker check (DEC-0035); the human gates (accept, acknowledge, close and import) run
 //! `require_human` before the store is opened (DEC-0010).
 
+use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::alert::{Alert, AlertEvent};
 use minifactory_model::debt::{Debt, DebtEvent};
@@ -21,7 +22,6 @@ use minifactory_model::{
     SessionId, Timestamp,
 };
 use minifactory_store::{Record, StoreError, Stored};
-use crate::state::{Store, Writer};
 use serde_json::json;
 use std::str::FromStr;
 
@@ -850,11 +850,7 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
     let actor = Actor::from_env()?;
     let entity = checked(actor, input, mv, gate)?;
     let output = applied(&crate::init::open()?, actor, entity, mv)?;
-    Ok(if gate {
-        crate::sync::unsent(output)
-    } else {
-        output
-    })
+    Ok(if gate { output } else { output })
 }
 
 /// A human gate on a note on an opened store, for `actor`: what `minifactory view` calls

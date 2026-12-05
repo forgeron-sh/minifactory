@@ -29,6 +29,7 @@ mod orchestrate;
 mod output;
 mod overview;
 mod plan;
+mod project;
 mod question;
 mod read;
 mod review;
@@ -38,7 +39,6 @@ mod search;
 mod session;
 mod shown;
 mod status;
-mod sync;
 mod time;
 mod ui;
 mod view;
@@ -52,7 +52,7 @@ use clap::FromArgMatches;
 use clap::error::ErrorKind;
 use minifactory_model::Role;
 
-use minifactory_cli::{client, connection, state};
+use minifactory_cli::state;
 
 use crate::actor::Actor;
 use crate::cli::{
@@ -68,7 +68,6 @@ use crate::question::Asking;
 const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
-    minifactory_store::set_lock_hook(session::lock_hook);
     run(std::env::args_os())
 }
 
@@ -138,7 +137,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         }
     }
     match command {
-        Command::Init { authority } => init::run(authority.as_deref()),
+        Command::Init => init::run(),
+        Command::Project { command } => match command {
+            cli::ProjectCommand::Add { url } => project::add(&url),
+        },
+        Command::Login { url } => project::login(&url),
         Command::List {
             kind,
             state,
@@ -162,7 +165,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
-        Command::Sync => sync::run(),
         Command::Run {
             steward: true,
             timeout,

@@ -3,9 +3,9 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionStatus};
-use crate::state::Store;
 use serde_json::json;
 
 use crate::failure::Failure;

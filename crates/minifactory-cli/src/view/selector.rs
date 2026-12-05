@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use minifactory_model::Timestamp;
 use crate::state::Store;
+use minifactory_model::Timestamp;
 
 use crate::failure::Failure;
 use crate::overview::model::{open, read_all};

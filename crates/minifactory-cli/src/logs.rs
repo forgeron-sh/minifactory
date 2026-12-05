@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{EntityId, Session, SessionId, SessionState};
-use crate::state::Store;
 use serde_json::json;
 
 use crate::failure::Failure;

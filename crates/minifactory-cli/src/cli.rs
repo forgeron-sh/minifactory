@@ -24,13 +24,20 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Set up this repository for Minifactory: record the authority remote in its git config,
-    /// exclude /.minifactory/ from the code, write .minifactory/rules.toml when it is missing,
-    /// and create the project drive.
-    Init {
-        /// The name of a configured remote; `origin` when it exists and none is given.
-        #[arg(long, value_name = "REMOTE", allow_hyphen_values = true)]
-        authority: Option<String>,
+    /// Set up this repository for Minifactory: exclude /.minifactory/ from the code, write
+    /// .minifactory/rules.toml when it is missing, and create the project drive on the
+    /// project's server.
+    Init,
+    /// Connect this repository to a project of a Minifactory server (DEC-0109).
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommand,
+    },
+    /// Keep the token for a server in the system's credential store, read from stdin.
+    Login {
+        /// The server, `http(s)://host[:port]`.
+        #[arg(value_name = "URL")]
+        url: String,
     },
     /// List the entities of one type. With --json, one JSON object per line.
     List {
@@ -142,8 +149,6 @@ pub enum Command {
     /// Checks a mission's branch against what a program can decide (DEC-0086).
     #[command(subcommand)]
     Check(CheckCommand),
-    /// Fetch from the authority, then push to it.
-    Sync,
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
@@ -292,6 +297,17 @@ pub enum CheckCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum ProjectCommand {
+    /// Record a project's address in this repository's git config and in projects.toml,
+    /// once the server answers and speaks this CLI's protocol.
+    Add {
+        /// The project's address, `http(s)://host[:port]/p/<project>`.
+        #[arg(value_name = "URL")]
+        url: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum RulesCommand {
     /// What each rule would do now, one line for each proposal; writes nothing.
     Check,
@@ -303,9 +319,10 @@ impl Command {
     /// `view` is out: it reads the marker itself, after its terminal check.
     pub fn writes(&self) -> bool {
         match self {
-            Command::Init { .. }
+            Command::Init
+            | Command::Project { .. }
+            | Command::Login { .. }
             | Command::Checks
-            | Command::Sync
             | Command::Run { .. }
             | Command::Worktree { .. }
             | Command::Merge { .. }
@@ -401,9 +418,10 @@ impl Command {
     /// classed here.
     pub fn steward_may(&self) -> bool {
         match self {
-            Command::Init { .. }
+            Command::Init
+            | Command::Project { .. }
+            | Command::Login { .. }
             | Command::Checks
-            | Command::Sync
             | Command::Run { .. }
             | Command::Worktree { .. }
             | Command::Merge { .. }

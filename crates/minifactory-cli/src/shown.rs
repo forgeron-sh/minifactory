@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 
+use crate::state::Store;
 use minifactory_model::defect::Defect;
 use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::plain_note::Note;
@@ -14,9 +15,7 @@ use minifactory_model::{
     Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
     MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
-use minifactory_store::layout;
-use minifactory_store::{StoreError, Stored, StrayReason};
-use crate::state::{Store};
+use minifactory_store::{StoreError, Stored};
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
@@ -203,9 +202,24 @@ impl Shown for Alert {
     }
 }
 
-/// The plural a type is listed under, which is also its folder of refs.
+/// The plural a type is listed under.
 pub const fn plural(kind: EntityKind) -> &'static str {
-    layout::folder(kind)
+    match kind {
+        EntityKind::Mission => "missions",
+        EntityKind::Milestone => "milestones",
+        EntityKind::Fix => "fixes",
+        EntityKind::Decision => "decisions",
+        EntityKind::Drive => "drives",
+        EntityKind::Session => "sessions",
+        EntityKind::Question => "questions",
+        EntityKind::Debt => "debts",
+        EntityKind::Defect => "defects",
+        EntityKind::Risk => "risks",
+        EntityKind::Note => "notes",
+        EntityKind::Trap => "traps",
+        EntityKind::Alert => "alerts",
+        EntityKind::Initiative => "initiatives",
+    }
 }
 
 /// One entity on one line, and as a JSON object.
@@ -574,15 +588,6 @@ pub fn question_lines(question: &Question) -> String {
         }
     }
     lines.join("\n")
-}
-
-pub const fn stray_reason(reason: StrayReason) -> &'static str {
-    match reason {
-        StrayReason::Misnamed => "its name is not one the store writes",
-        StrayReason::Symbolic => "it is a symbolic ref",
-        StrayReason::OtherEntity => "it holds another entity",
-        StrayReason::Unreadable => "it holds no entity",
-    }
 }
 
 /// A model identifier, or a failure that names the input and the command to find one.

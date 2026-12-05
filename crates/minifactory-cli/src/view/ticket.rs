@@ -4,12 +4,12 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::state::{DriveSave, Store};
 use minifactory_model::{
     DriveId, EntityId, Finding, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
     MissionSnapshot, MissionState, Resolution, Role, Scope, SessionId, Verdict,
 };
-use minifactory_store::{Record};
-use crate::state::{DriveSave, Store};
+use minifactory_store::Record;
 
 use super::model::{Snapshot, detail};
 use super::pages::{SessionCard, sessions};

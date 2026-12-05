@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::state::Store;
 use minifactory_model::{Drive, DriveId, Layout, Role, Scope, SessionEvent};
-use minifactory_store::{Record};
-use crate::state::{Store};
+use minifactory_store::Record;
 
 use super::ledger_tests::graded;
 use super::project::{Project, State, read};

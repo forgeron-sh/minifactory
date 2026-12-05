@@ -119,6 +119,19 @@ impl Client {
         self.http.json(&self.path(rest), None)
     }
 
+    /// Whether the address answers as a Minifactory server: `/health` says `ok`.
+    pub fn health(&self) -> Result<(), ClientError> {
+        let bytes = self.http.bytes("/health", None)?;
+        if bytes.as_slice() == b"ok" {
+            Ok(())
+        } else {
+            Err(ClientError::NotAServer {
+                url: self.http.url().to_owned(),
+                cause: "/health does not say ok".to_owned(),
+            })
+        }
+    }
+
     /// The last `syncId` of the project. It also tells whether the server speaks this
     /// client's protocol and whether the token reaches the project.
     pub fn sync_id(&self) -> Result<u64, ClientError> {

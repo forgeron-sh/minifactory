@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
     BoardError, Decision, Declaration, Drive, DriveId, EntityKind, FixId, Group, Initiative,
@@ -9,7 +10,6 @@ use minifactory_model::{
     MissionState, Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
-use crate::state::{BoardRead, Store, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -232,7 +232,7 @@ pub fn new(path: &Path) -> Result<Output> {
 /// plan with issues names every one of them.
 pub fn board(store: &Store, id: MissionId, what: &str) -> Result<BoardRead, Fault> {
     store.read_board(id).map_err(|err| match err {
-        StoreError::Missing { reference } if reference == minifactory_store::layout::ref_of(id) => {
+        StoreError::Missing { reference } if reference == id.to_string() => {
             Fault::Stop(shown::missing(&id, EntityKind::Mission))
         }
         StoreError::Board(BoardError::Plan(issues)) => Fault::Stop(Failure::new(
@@ -301,7 +301,7 @@ fn gated(actor: Actor, command: &str, input: &str) -> Result<MissionId, Failure>
 
 pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission resolve", input)?;
-    resolve_of(&crate::init::open()?, id, resolution).map(crate::sync::unsent)
+    resolve_of(&crate::init::open()?, id, resolution)
 }
 
 /// [`resolve`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -335,7 +335,7 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
 
 pub fn abandon(input: &str) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission abandon", input)?;
-    abandon_of(&crate::init::open()?, id).map(crate::sync::unsent)
+    abandon_of(&crate::init::open()?, id)
 }
 
 /// [`abandon`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -421,7 +421,7 @@ fn held(actor: Actor, input: &str, reason: &str, next: &str) -> Result<MissionId
 
 pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
     let id = held(Actor::from_env()?, input, reason, next)?;
-    hold_of(&crate::init::open()?, id, reason, next).map(crate::sync::unsent)
+    hold_of(&crate::init::open()?, id, reason, next)
 }
 
 /// [`hold`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -467,7 +467,7 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
 
 pub fn release(input: &str) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission release", input)?;
-    release_of(&crate::init::open()?, id).map(crate::sync::unsent)
+    release_of(&crate::init::open()?, id)
 }
 
 /// [`release`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -527,7 +527,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
 
 pub fn ready(input: &str) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission ready", input)?;
-    ready_of(&crate::init::open()?, id).map(crate::sync::unsent)
+    ready_of(&crate::init::open()?, id)
 }
 
 /// [`ready`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -635,12 +635,6 @@ pub(crate) fn open_merge_round(
         // Checked first on an identifier no counter reaches, so a refused conflict
         // allocates nothing.
         read.board().decide(&declaration(FixId::new(u32::MAX)))?;
-        if let Some(reference) = writer.store().unreadable_items(id)?.into_iter().next() {
-            return Err(Fault::Store(StoreError::UnreadableItem {
-                reference,
-                mission: id,
-            }));
-        }
         let item = writer.allocate::<FixId>(role_of(actor))?;
         let group = read.board().decide(&declaration(item))?;
         writer.write_group(&read, &group, role_of(actor))?;

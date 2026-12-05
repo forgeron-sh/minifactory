@@ -13,13 +13,14 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveEvent, DriveId, FixSnapshot, Group, Initiative, InitiativeId, Mission, MissionId, MissionSnapshot, NumberedId,
-    Role, Scope, Session, SessionEvent, SessionId, Timestamp,
+    BoundState, Drive, DriveEntry, DriveEvent, DriveId, FixSnapshot, Group, Initiative,
+    InitiativeId, Mission, MissionId, MissionSnapshot, NumberedId, Role, Scope, Session,
+    SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{Bundle, BundleFile, Definition, Refusal};
 
-use crate::client::{Client, ClientError};
 pub use crate::client::{BoardRead, Entry, Head, Logged};
+use crate::client::{Client, ClientError};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
 pub use minifactory_store::{
@@ -38,9 +39,9 @@ impl From<ClientError> for StoreError {
                 expected: Some(expected),
                 actual: Some(current),
             },
-            ClientError::Refused(Refusal::NotFound { message }) => StoreError::Missing {
-                reference: message,
-            },
+            ClientError::Refused(Refusal::NotFound { message }) => {
+                StoreError::Missing { reference: message }
+            }
             ClientError::Refused(_)
             | ClientError::Unreachable { .. }
             | ClientError::NotAServer { .. }
@@ -98,7 +99,10 @@ pub enum LogKept {
     /// The file was missing or empty: the end is recorded alone.
     Nothing,
     /// The file exists but could not be read: the end is recorded alone.
-    Unreadable { file: PathBuf, cause: String },
+    Unreadable {
+        file: PathBuf,
+        cause: String,
+    },
 }
 
 /// The identifiers of one kind. The server lists what it holds, so nothing in a listing
@@ -201,6 +205,17 @@ impl Store {
         Ok(self.client()?.log::<S>(id)?)
     }
 
+    /// When the write that made `id` reach `head` was made, by the server's clock.
+    pub fn written_at<S: Stored>(&self, id: S::Id, head: Head) -> Result<Timestamp, StoreError> {
+        self.log::<S>(id)?
+            .into_iter()
+            .find(|logged| logged.head == head)
+            .map(|logged| logged.at)
+            .ok_or_else(|| StoreError::Missing {
+                reference: format!("{id} at {head}"),
+            })
+    }
+
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
         Ok(Listing {
             ids: self.client()?.list::<I>()?,
@@ -252,11 +267,9 @@ impl Store {
         drive: &Drive,
         actor: Role,
     ) -> Result<(Head, Head), StoreError> {
-        Ok(self.client()?.create_with_drive(
-            Definition::Mission(mission.clone()),
-            drive,
-            actor,
-        )?)
+        Ok(self
+            .client()?
+            .create_with_drive(Definition::Mission(mission.clone()), drive, actor)?)
     }
 
     /// Creates a session and its own drive, both or neither.
@@ -266,11 +279,9 @@ impl Store {
         drive: &Drive,
         actor: Role,
     ) -> Result<(Head, Head), StoreError> {
-        Ok(self.client()?.create_with_drive(
-            Definition::Session(session.clone()),
-            drive,
-            actor,
-        )?)
+        Ok(self
+            .client()?
+            .create_with_drive(Definition::Session(session.clone()), drive, actor)?)
     }
 
     /// Activates initiative `id` read at `head` and, with `drive`, creates its drive.
@@ -407,27 +418,29 @@ impl Store {
     }
 
     pub fn drive_size(&self, id: DriveId) -> Result<Option<DriveSize>, StoreError> {
-        Ok(self.client()?.drive_saves(id)?.last().map(|save| DriveSize {
-            files: usize::try_from(save.files).unwrap_or(usize::MAX),
-            bytes: save.bytes,
-        }))
+        Ok(self
+            .client()?
+            .drive_saves(id)?
+            .last()
+            .map(|save| DriveSize {
+                files: usize::try_from(save.files).unwrap_or(usize::MAX),
+                bytes: save.bytes,
+            }))
     }
 
     /// The drive `id`, once it exists, `role` may read it and it is not cleaned.
     fn readable_drive(&self, id: DriveId, role: Role) -> Result<Drive, StoreError> {
         let drive = self.drive(id)?;
         if !drive.may_restore(role) {
-            return Err(StoreError::Server {
-                message: format!("{role} may not read {id}: only its readers and the human do"),
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "read",
+                rule: "only its readers and the human do".to_owned(),
             });
         }
         if let Some(at) = drive.cleaned {
-            return Err(StoreError::Server {
-                message: format!(
-                    "{id} was cleaned at {} (Unix seconds): its content is gone for good",
-                    at.as_unix_seconds()
-                ),
-            });
+            return Err(StoreError::DriveCleaned { drive: id, at });
         }
         Ok(drive)
     }
@@ -460,11 +473,10 @@ impl Store {
         }
         let saves = self.client()?.drive_saves(id)?.len();
         if save > saves {
-            return Err(StoreError::Server {
-                message: format!(
-                    "{id} has no save {save}: it has {saves} save{}",
-                    if saves == 1 { "" } else { "s" }
-                ),
+            return Err(StoreError::NoSuchSave {
+                drive: id,
+                save,
+                saves,
             });
         }
         let bundle = self.client()?.drive_files(id, save as u64)?;
@@ -492,21 +504,19 @@ impl Store {
     ) -> Result<Saved, StoreError> {
         let drive = self.drive(id)?;
         if let Some(at) = drive.cleaned {
-            return Err(StoreError::Server {
-                message: format!(
-                    "{id} was cleaned at {} (Unix seconds): its content is gone for good",
-                    at.as_unix_seconds()
-                ),
-            });
+            return Err(StoreError::DriveCleaned { drive: id, at });
         }
         if !drive.may_save(role) {
-            return Err(StoreError::Server {
-                message: format!("{role} may not save {id}: only its writers and the human save it"),
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "save",
+                rule: "only its writers and the human save it".to_owned(),
             });
         }
         let actual = self.drive_head(id)?;
         if actual != expected {
-            return Err(StoreError::Conflict {
+            return Err(StoreError::DriveMoved {
                 reference: id.to_string(),
                 expected: expected.map(Head::sequence),
                 actual: actual.map(Head::sequence),
@@ -516,9 +526,9 @@ impl Store {
         let entries: Vec<DriveEntry> = read.iter().map(|file| file.entry.clone()).collect();
         let issues = drive.content_issues(&entries);
         if !issues.is_empty() {
-            let shown: Vec<String> = issues.iter().map(ToString::to_string).collect();
-            return Err(StoreError::Server {
-                message: format!("{id}: {}", shown.join("; ")),
+            return Err(StoreError::DriveContent {
+                what: id.to_string(),
+                issues,
             });
         }
         let files: BTreeMap<String, Vec<u8>> = read
@@ -675,12 +685,7 @@ impl Store {
         drive.may_clean(&self.owners_of(id)?, bound)?;
         let head = self.head(id)?;
         let saved = self.drive_head(id)?;
-        self.append::<Drive>(
-            id,
-            head,
-            &Record::Event(DriveEvent::Cleaned { at }),
-            actor,
-        )?;
+        self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }), actor)?;
         Ok(saved)
     }
 

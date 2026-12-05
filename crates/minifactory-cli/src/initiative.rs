@@ -1,13 +1,13 @@
 //! `minifactory initiative`: create an initiative (DEC-0048), and the human gates that
 //! move it. `show` and `list` are the generic reads, called from `main`.
 
+use crate::state::{Head, Store};
 use anyhow::Result;
 use minifactory_model::{
     Drive, DriveId, EntityId, EntityKind, Initiative, InitiativeEvent, InitiativeId,
     InitiativeStatus, MissionId, MissionSnapshot, MissionState, Role, Snapshot,
 };
-use minifactory_store::{Record};
-use crate::state::{Head, Store};
+use minifactory_store::Record;
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -225,7 +225,7 @@ fn gate_of(
 pub fn activate(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative activate", input)?;
-    activate_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    activate_of(&crate::init::open()?, actor, id)
 }
 
 /// [`activate`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -266,7 +266,7 @@ fn activate_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> 
 pub fn done(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative done", input)?;
-    done_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    done_of(&crate::init::open()?, actor, id)
 }
 
 /// [`done`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -309,7 +309,7 @@ fn is_mission_ref(reference: &str) -> bool {
     reference
         .strip_prefix(MISSIONS_FOLDER)
         .and_then(|name| name.parse::<MissionId>().ok())
-        .is_some_and(|mission| minifactory_store::layout::ref_of(mission) == reference)
+        .is_some_and(|mission| mission.to_string() == reference)
 }
 
 /// Refuses to finish an initiative while a mission naming it is under way. A mission ref
@@ -358,7 +358,7 @@ fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
 pub fn abandon(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative abandon", input)?;
-    abandon_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    abandon_of(&crate::init::open()?, actor, id)
 }
 
 /// [`abandon`] on an opened store, for `actor`: what `minifactory view` calls.

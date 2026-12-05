@@ -1,10 +1,10 @@
 //! `minifactory merge`: a done mission's branch is merged into the base in a temporary
 //! worktree, checked, and the base moved (DEC-0022, DEC-0023, DEC-0024).
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState};
 use minifactory_store::{Prepared, PreparedMerge, StoreError};
-use crate::state::{Store};
 use serde_json::{Value, json};
 
 use crate::actor::{Actor, require_human};
@@ -195,56 +195,10 @@ impl Steps for Real<'_> {
         Ok(())
     }
 
+    // The server holds the state, not the code: the human publishes branches with git.
     fn push(&mut self) -> Pushes {
-        push_to_authority(self.store, self.merge, self.id)
+        Pushes::default()
     }
-}
-
-/// Pushes the mission's branch, then the base, to the authority when one is set
-/// (DEC-0022). The base goes only when it is not the authority's default branch: that
-/// one is the human's (DEC-0021), and so it is when the default cannot be read. Each
-/// branch goes on its own, so a refusal of one stops neither the other nor the merge,
-/// whose base has moved: it is a warning that names the push to do by hand.
-fn push_to_authority(store: &Store, merge: &PreparedMerge, id: MissionId) -> Pushes {
-    let mut pushes = Pushes::default();
-    let Some(authority) = store.authority() else {
-        return pushes;
-    };
-    let base = merge.base.as_str();
-    let mission = format!("minifactory/{id}");
-    let push = |pushes: &mut Pushes, branch: &str| match store.push_branch(&authority, branch) {
-        Ok(()) => {
-            pushes.lines.push(format!("pushed {branch} {authority}"));
-            pushes.pushed.push(branch.to_owned());
-        }
-        Err(err) => pushes.warnings.push(format!(
-            "{branch} not pushed to {authority}: {}; git push {authority} {branch}",
-            cause(&err)
-        )),
-    };
-    push(&mut pushes, &mission);
-    match store.remote_default_branch(&authority) {
-        Ok(Some(default)) if default == base => pushes.lines.push(format!(
-            "unpushed {base} {authority} it is the default branch; git push {authority} {base} publishes it"
-        )),
-        Ok(None) => pushes.lines.push(format!(
-            "unpushed {base} {authority} its default branch cannot be read; git push {authority} {base} publishes it"
-        )),
-        Ok(Some(_)) => push(&mut pushes, base),
-        Err(err) => pushes.warnings.push(format!(
-            "{base} not pushed to {authority}: {}; git push {authority} {base}",
-            cause(&err)
-        )),
-    }
-    pushes
-}
-
-/// What a store error says, on one line.
-fn cause(err: &StoreError) -> String {
-    err.to_string()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// How far a merge got, in the order of its steps (DEC-0026).

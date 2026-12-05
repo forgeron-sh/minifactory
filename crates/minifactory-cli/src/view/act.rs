@@ -1,8 +1,8 @@
 //! What the view can do to an item: one act, as a value (DEC-0028).
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::Resolution;
-use crate::state::Store;
 
 use crate::actor::Actor;
 use crate::failure::Failure;
@@ -81,7 +81,6 @@ impl Act {
     /// says what was not sent, read on the store the act ran on.
     pub fn run(&self, store: &Store, actor: Actor) -> Result<Output> {
         self.carried(store, actor)
-            .map(|output| crate::sync::unsent_in(output, store))
     }
 
     fn carried(&self, store: &Store, actor: Actor) -> Result<Output> {

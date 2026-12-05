@@ -2,11 +2,11 @@
 //! Initiatives, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
+use crate::state::Store;
 use minifactory_model::{
     Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
     Timestamp,
 };
-use crate::state::Store;
 
 use super::icons::Icon;
 use super::model::{Snapshot, span};

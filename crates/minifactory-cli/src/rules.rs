@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
@@ -19,8 +20,7 @@ use minifactory_model::{
     AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
     Snapshot, Timestamp,
 };
-use minifactory_store::{Record};
-use crate::state::{Store, Writer};
+use minifactory_store::Record;
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
