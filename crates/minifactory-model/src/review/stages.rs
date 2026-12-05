@@ -157,17 +157,20 @@ pub enum StageResult {
     OutOfBudget,
 }
 
-/// What the stages' ends say of the review: a failed or out-of-budget stage is a failure.
-pub fn coverage(stages: &[StageResult], refuted: u32) -> Coverage {
+/// What the stages' ends say of the review: a failed or out-of-budget stage is a failure,
+/// and so is a launched stage that never reported, so `launched` is what the plans held.
+pub fn coverage(launched: usize, stages: &[StageResult], refuted: u32) -> Coverage {
     let count = |wanted: fn(&StageResult) -> bool| {
         u32::try_from(stages.iter().filter(|stage| wanted(stage)).count()).unwrap_or(u32::MAX)
     };
+    let missing = u32::try_from(launched.saturating_sub(stages.len())).unwrap_or(u32::MAX);
     Coverage {
         stages_run: count(|_| true),
         stages_failed: count(|stage| match stage {
             StageResult::Done => false,
             StageResult::Failed | StageResult::OutOfBudget => true,
-        }),
+        })
+        .saturating_add(missing),
         refuted,
     }
 }

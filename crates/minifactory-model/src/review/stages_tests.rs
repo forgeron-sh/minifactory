@@ -80,7 +80,7 @@ fn each_finding_gets_one_verifier_in_a_fresh_read_only_context() {
 
 #[test]
 fn a_failed_stage_makes_the_review_incomplete_never_valid() {
-    let coverage = coverage(&[StageResult::Done, StageResult::Failed], 0);
+    let coverage = coverage(2, &[StageResult::Done, StageResult::Failed], 0);
     assert_eq!(coverage.stages_run, 2);
     assert_eq!(coverage.stages_failed, 1);
     assert_eq!(verdict(&[], &coverage, false), ReviewVerdict::Incomplete);
@@ -88,7 +88,7 @@ fn a_failed_stage_makes_the_review_incomplete_never_valid() {
 
 #[test]
 fn an_out_of_budget_verifier_counts_as_failed() {
-    let coverage = coverage(&[StageResult::OutOfBudget], 0);
+    let coverage = coverage(1, &[StageResult::OutOfBudget], 0);
     assert_eq!(coverage.stages_failed, 1);
     assert_eq!(verdict(&[], &coverage, false), ReviewVerdict::Incomplete);
 }
@@ -121,4 +121,11 @@ fn two_defect_runs_wording_one_failure_differently_are_one_block() {
     second.lines = Lines::new(2, 4).unwrap();
     let merged = merge(&[], vec![first, second]).unwrap();
     assert_eq!(merged.len(), 1);
+}
+
+#[test]
+fn a_launched_stage_that_never_reported_makes_the_review_incomplete() {
+    let coverage = coverage(3, &[StageResult::Done], 0);
+    assert_eq!(coverage.stages_failed, 2);
+    assert_eq!(verdict(&[], &coverage, false), ReviewVerdict::Incomplete);
 }

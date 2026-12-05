@@ -10,7 +10,7 @@ use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::review::{DefectRuns, Stage};
 use minifactory_model::{
-    HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
+    Difficulty, HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
 };
 use minifactory_store::StoreError;
 use minifactory_store::layout::LOCAL_DIR;
@@ -192,17 +192,26 @@ impl Models {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReviewConfig {
     pub defect_runs: DefectRuns,
-    contract: Option<ModelName>,
-    defect: Option<ModelName>,
-    verifier: Option<ModelName>,
+    contract: Option<ModelEntry>,
+    defect: Option<ModelEntry>,
+    verify: Option<ModelEntry>,
 }
 
 impl ReviewConfig {
-    pub const fn model(&self, stage: Stage) -> Option<&ModelName> {
-        match stage {
+    pub const fn model(&self, stage: Stage, difficulty: Difficulty) -> Option<&ModelName> {
+        let entry = match stage {
             Stage::Contract => self.contract.as_ref(),
             Stage::Defect => self.defect.as_ref(),
-            Stage::Verifier => self.verifier.as_ref(),
+            Stage::Verifier => self.verify.as_ref(),
+        };
+        match entry {
+            None => None,
+            Some(ModelEntry::Any(name)) => Some(name),
+            Some(ModelEntry::ByDifficulty { low, medium, high }) => Some(match difficulty {
+                Difficulty::Low => low,
+                Difficulty::Medium => medium,
+                Difficulty::High => high,
+            }),
         }
     }
 
@@ -217,25 +226,15 @@ impl ReviewConfig {
                 }
                 "contract" => &mut review.contract,
                 "defect" => &mut review.defect,
-                "verifier" => &mut review.verifier,
+                "verify" => &mut review.verify,
                 _ => {
                     return Err(ConfigIssue::key(
                         &key,
-                        "is unknown: only defect_runs, contract, defect and verifier are read",
+                        "is unknown: only defect_runs, contract, defect and verify are read",
                     ));
                 }
             };
-            *slot = Some(match value {
-                toml::Value::String(text) => text
-                    .parse::<ModelName>()
-                    .map_err(|err| ConfigIssue::key(&key, format!("is not a model name: {err}")))?,
-                other => {
-                    return Err(ConfigIssue::key(
-                        &key,
-                        format!("must be a model name, not a {}", other.type_str()),
-                    ));
-                }
-            });
+            *slot = Some(ModelEntry::parse(&key, value)?);
         }
         Ok(review)
     }
@@ -243,14 +242,22 @@ impl ReviewConfig {
 
 /// `{ low, medium, high }`, each from 1 to 3.
 fn defect_runs(key: &str, value: &toml::Value) -> Result<DefectRuns, ConfigIssue> {
-    let toml::Value::Table(table) = value else {
-        return Err(ConfigIssue::key(
-            key,
-            format!(
-                "must be a table with low, medium and high, not a {}",
-                value.type_str()
-            ),
-        ));
+    let table = match value {
+        toml::Value::Table(table) => table,
+        toml::Value::Integer(runs) => {
+            let runs = u32::try_from(*runs).unwrap_or(u32::MAX);
+            return DefectRuns::new(runs, runs, runs)
+                .map_err(|err| ConfigIssue::key(key, err.to_string()));
+        }
+        other => {
+            return Err(ConfigIssue::key(
+                key,
+                format!(
+                    "must be a number, or a table with low, medium and high, not a {}",
+                    other.type_str()
+                ),
+            ));
+        }
     };
     if let Some(other) = table
         .keys()

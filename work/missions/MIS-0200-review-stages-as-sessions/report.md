@@ -5,7 +5,7 @@ Milestone 1 is three commits: tests of the plans, the plans in the model, and `[
 ## What was built
 
 - `minifactory-model` `review::stages`, pure: `finder_plan` gives one contract run (it reads the report) and the defect runs the difficulty asks, each in another file order and without the report. `verifier_plan` gives one fresh, read-only verifier per merged finding. `coverage` counts a failed or out-of-budget stage as failed, so `verdict` gives `incomplete`. `next` reruns an incomplete review once, then sends it to the human, and never makes it final.
-- `minifactory-cli` `run`: `[review]` in `agent.toml` with `defect_runs = { low, medium, high }` (each 1 to 3, default 1, 2, 3) and a model per stage (`contract`, `defect`, `verifier`). A stage with no model runs on the machine's own choice. A bad key is refused naming it.
+- `minifactory-cli` `run`: `[review]` in `agent.toml` as DEC-0086 words it: `defect_runs` as a number or `{ low, medium, high }` (each 1 to 3, default 1, 2, 3) and a model per stage (`contract`, `defect`, `verify`), each a name or a table by difficulty. A stage with no model runs on the machine's own choice. A bad key is refused naming it.
 
 ## Checklist
 
@@ -20,3 +20,7 @@ Milestone 1 is three commits: tests of the plans, the plans in the model, and `[
 - No session is launched: since DEC-0110 there is no orchestrator in the CLI, and the server has no runner yet (MIS-0167, MIS-0169). The plans and the rerun rule are what the runner will call. "Sessions logged with their stage" waits for that runner, as does the `Session` record gaining a stage.
 - No touch was widened.
 - Tests removed: none.
+
+## Review round
+
+One fix round after the one-pass review: `coverage` now takes the number of launched stages and counts one that never reported as failed, the stage key is `verify` as DEC-0086 names it, and `defect_runs` and the stage models accept the number and by-difficulty forms of the decision. Tests: 62 model review tests and 50 CLI `run::` tests pass.
