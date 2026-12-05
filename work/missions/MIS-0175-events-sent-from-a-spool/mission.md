@@ -1,7 +1,7 @@
 +++
 id = "MIS-0175"
 title = "Warehouse: events scrubbed on the machine, written to a spool and sent in batches, deduplicated by the server"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0106", "DEC-0090", "DEC-0104", "DEC-0105", "DEC-0109"]
@@ -20,6 +20,7 @@ touches = [
   "crates/minifactory-cli/src/events.rs",
   "crates/minifactory-cli/src/events/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/client/mod.rs",
   "Cargo.toml",
   "Cargo.lock",
   "deny.toml",

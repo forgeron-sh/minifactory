@@ -1986,6 +1986,7 @@ dependencies = [
  "axum-server",
  "clap",
  "getrandom 0.4.3",
+ "minifactory-events",
  "minifactory-model",
  "minifactory-protocol",
  "rusqlite",

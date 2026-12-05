@@ -266,3 +266,23 @@ pub struct Saved {
     pub sync_id: u64,
     pub save: SaveInfo,
 }
+
+/// A batch of scrubbed events from one machine's spool (DEC-0106). The client scrubs
+/// before it sends, so the server never receives a secret it would have to forget.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventsBatch {
+    pub events: Vec<minifactory_model::event::Envelope<serde_json::Value>>,
+}
+
+/// What the server did with a batch. Once the client has read it, the batch can leave
+/// the spool: a refused event would be refused again, so it is not kept.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EventsAck {
+    /// Events written.
+    pub accepted: u64,
+    /// Events whose `source` and `id` the warehouse already held, so a batch resent after
+    /// a cut connection counts once.
+    pub duplicates: u64,
+    /// One line per event the envelope's validation refused.
+    pub refused: Vec<String>,
+}

@@ -17,4 +17,6 @@ mod sync;
 #[cfg(test)]
 mod tokens;
 #[cfg(test)]
+mod warehouse;
+#[cfg(test)]
 mod writer;
