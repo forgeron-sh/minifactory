@@ -6,6 +6,7 @@ use minifactory_model::flow::Hold;
 use minifactory_model::{Difficulty, HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
 
 use super::*;
+use minifactory_model::{QuestionEvent, Snapshot as _};
 
 const AGENTS: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];
 
@@ -1112,6 +1113,8 @@ fn question_of(number: u32, session: SessionId, answered: bool) -> Question {
         question.answer = Some(minifactory_model::Answer {
             text: "This one".to_owned(),
             at: Timestamp::from_unix_seconds(NOW - 30),
+            by: minifactory_model::Answerer::Human,
+            reference: None,
         });
     }
     question
@@ -2218,4 +2221,37 @@ mod readiness {
             );
         }
     }
+}
+
+// MIS-0191 milestone 2: a blocking question stops the role until the routed agent or the
+// human answers it.
+
+#[test]
+fn a_blocking_question_stops_the_role_until_the_author_or_the_human_answers() {
+    let open = question_of(1, ses(1), false);
+    assert_eq!(
+        waiting_on(std::slice::from_ref(&open), mis(1), Role::Coder).map(|q| q.id),
+        Some(open.id)
+    );
+    let from_record = QuestionEvent::AnsweredFromRecord {
+        at: Timestamp::from_unix_seconds(NOW - 10),
+        text: "keep it".to_owned(),
+        reference: "DEC-0017".to_owned(),
+    };
+    let by_author = open.apply(&from_record).unwrap();
+    assert!(waiting_on(&[by_author], mis(1), Role::Coder).is_none());
+    let human = QuestionEvent::Answered {
+        at: Timestamp::from_unix_seconds(NOW - 10),
+        text: "keep it".to_owned(),
+    };
+    let by_human = open.apply(&human).unwrap();
+    assert!(waiting_on(&[by_human], mis(1), Role::Coder).is_none());
+    // Declined: the human has it now, and the role still waits.
+    let declined = open
+        .apply(&QuestionEvent::Declined {
+            at: Timestamp::from_unix_seconds(NOW - 10),
+            reason: "no record".to_owned(),
+        })
+        .unwrap();
+    assert!(waiting_on(&[declined], mis(1), Role::Coder).is_some());
 }

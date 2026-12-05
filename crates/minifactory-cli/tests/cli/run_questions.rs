@@ -235,6 +235,52 @@ fn an_answered_question_unblocks_its_role() {
     );
 }
 
+/// MIS-0191 milestone 2: the author answers from the record, with its reference.
+#[test]
+fn the_author_answering_from_the_record_unblocks_the_coder() {
+    let setup = asking();
+    ask_and_exit(&setup, &["Which name?"]);
+    refused_for_qst1(&setup, &CODER);
+    let args = [
+        "question",
+        "answer",
+        "QST-0001",
+        "This one",
+        "--from-record",
+        "DEC-0017",
+    ];
+    // Neither the coder nor the human answers from the record.
+    for role in ["coder", "reviewer"] {
+        let refused = run_as(&setup.repo.path, role, &args);
+        assert_eq!(refused.code, 3, "{role}: {}", refused.stderr);
+    }
+    let answered = run_as(&setup.repo.path, "author", &args);
+    assert_eq!(answered.code, 0, "{}", answered.stderr);
+    let question = crate::questions::read(&setup.repo, "QST-0001");
+    let answer = question.answer.expect("answered");
+    assert_eq!(answer.by, minifactory_model::Answerer::Agent);
+    assert_eq!(answer.reference.as_deref(), Some("DEC-0017"));
+    let run = launch(&setup, &[], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+}
+
+/// MIS-0191 milestone 2: the answer of the human carries `human`, with no reference.
+#[test]
+fn the_humans_answer_carries_the_answerer_human() {
+    let setup = asking();
+    ask_and_exit(&setup, &["Which name?"]);
+    let answered = run(&setup.repo.path, &["answer", "QST-0001", "This one"]);
+    assert_eq!(answered.code, 0, "{}", answered.stderr);
+    let answer = crate::questions::read(&setup.repo, "QST-0001")
+        .answer
+        .expect("answered");
+    assert_eq!(
+        (answer.by, answer.reference),
+        (minifactory_model::Answerer::Human, None)
+    );
+}
+
 // MIS-0058 milestone 2: the answer to a coder's question resumes it mid-milestones.
 
 #[test]

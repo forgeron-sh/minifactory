@@ -686,6 +686,8 @@ impl Stored for Question {
     fn create(definition: Question) -> Self {
         Question {
             answer: None,
+            declined: None,
+            destination: None,
             ..definition
         }
     }
@@ -698,15 +700,25 @@ impl Stored for Question {
     }
 
     /// The answer is the human's (DEC-0017), and a question asked as the human is the
-    /// human's to write.
+    /// human's to write. The author answers from the record or declines what is routed to
+    /// it (DEC-0066); `Assumed` is derived from the delay, so no role writes it by hand.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        let human = match record {
-            Record::Created(question) => question.role.is_human(),
-            Record::Event(QuestionEvent::Answered { .. }) => true,
-        };
-        (human && !actor.is_human()).then_some(
-            "a question is answered, or asked as the human, by the human alone (DEC-0017)",
-        )
+        match record {
+            Record::Created(question) if !question.role.is_human() => None,
+            Record::Created(_) | Record::Event(QuestionEvent::Answered { .. }) => (!actor
+                .is_human())
+            .then_some(
+                "a question is answered, or asked as the human, by the human alone (DEC-0017)",
+            ),
+            Record::Event(
+                QuestionEvent::AnsweredFromRecord { .. } | QuestionEvent::Declined { .. },
+            ) => (actor != Role::Author).then_some(
+                "a routed question is answered from the record, or declined, by the author alone (DEC-0066)",
+            ),
+            Record::Event(QuestionEvent::Assumed { .. }) => Some(
+                "a question becomes assumed when its delay passes: no role writes it by hand (DEC-0066)",
+            ),
+        }
     }
 }
 

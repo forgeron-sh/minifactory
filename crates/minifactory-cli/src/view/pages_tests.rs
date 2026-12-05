@@ -301,6 +301,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
             (Page::Missions, Some(snapshot.missions.len())),
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
+            (Page::Settings, None),
             (Page::Preferences, None),
         ]
     );

@@ -51,7 +51,7 @@ impl ViewPage {
             Page::Sessions => Some(Self::Sessions),
             Page::Drives => Some(Self::Drives),
             Page::Decisions => Some(Self::Decisions),
-            Page::Home | Page::Inbox | Page::Preferences => None,
+            Page::Home | Page::Inbox | Page::Settings | Page::Preferences => None,
         }
     }
 

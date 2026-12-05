@@ -7,7 +7,7 @@ use minifactory_model::flow::Hold;
 use minifactory_model::note::NoteScope;
 use minifactory_model::{
     Decision, DecisionStatus, Initiative, InitiativeStatus, MissionId, MissionSnapshot,
-    MissionState, Question, QuestionState, Timestamp,
+    MissionState, Question, QuestionState, Route, Timestamp,
 };
 use serde_json::json;
 
@@ -118,13 +118,15 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
     }
 }
 
-/// What an open question waits for: a blocking one, an answer the role stopped on; any
-/// other, an answer that can come later.
-const fn question_waits(state: QuestionState, blocking: bool) -> Option<&'static str> {
-    match (state, blocking) {
-        (QuestionState::Open, true) => Some("an answer"),
-        (QuestionState::Open, false) => Some("a non-blocking answer"),
-        (QuestionState::Answered, true | false) => None,
+/// What a question waits for from the human: a blocking one, an answer the role stopped
+/// on; any other, an answer that can come later. One still routed to an agent (DEC-0066)
+/// waits on that agent and is not in the Inbox yet.
+fn question_waits(question: &Question) -> Option<&'static str> {
+    match (question.state(), question.route(), question.blocking) {
+        (QuestionState::Open, Some(Route::Human), true) => Some("an answer"),
+        (QuestionState::Open, Some(Route::Human), false) => Some("a non-blocking answer"),
+        (QuestionState::Open, Some(Route::Agent(_)) | None, true | false) => None,
+        (QuestionState::Answered | QuestionState::Assumed, _, true | false) => None,
     }
 }
 
@@ -236,7 +238,7 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     )?;
     waiting::<Question>(
         store,
-        |question| question_waits(question.state(), question.blocking),
+        question_waits,
         |question| Own {
             since: Some(question.asked_at),
             mission: question.mission,

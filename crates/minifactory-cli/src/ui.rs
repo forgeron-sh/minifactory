@@ -109,6 +109,7 @@ const fn of_question(state: QuestionState) -> Mark {
     match state {
         QuestionState::Open => ("◆", None),
         QuestionState::Answered => ("✓", Some(Tone::Success)),
+        QuestionState::Assumed => ("≈", None),
     }
 }
 
@@ -400,6 +401,7 @@ mod tests {
             let glyph = match state {
                 QuestionState::Open => "◆",
                 QuestionState::Answered => "✓",
+                QuestionState::Assumed => "≈",
             };
             expected.push((state.as_str(), glyph));
         }

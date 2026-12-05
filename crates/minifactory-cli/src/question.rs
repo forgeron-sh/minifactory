@@ -5,8 +5,8 @@ use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Session, SessionEnd,
-    SessionId, Snapshot,
+    EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Route, Session,
+    SessionEnd, SessionId, Snapshot,
 };
 use minifactory_store::Record;
 use serde_json::json;
@@ -133,9 +133,10 @@ pub struct Asking {
     pub scope: Option<String>,
     pub links: Vec<String>,
     pub blocking: Option<String>,
+    pub assumption: Option<String>,
 }
 
-const ASK_FIX: &str = "minifactory question ask <TEXT> [--option <TEXT>]... [--scope <SCOPE>] [--link <LINK>]... [--blocking <true|false>]";
+const ASK_FIX: &str = "minifactory question ask <TEXT> [--option <TEXT>]... [--scope <SCOPE>] [--link <LINK>]... [--blocking <true|false>] [--assumption <TEXT>]";
 
 /// A refusal of the model at asking: of who you are is exit 3, the rest exit 1.
 fn rule(error: QuestionError) -> Failure {
@@ -174,6 +175,16 @@ fn parse_blocking(input: &str) -> Result<bool, Failure> {
     }
 }
 
+fn with_assumption(
+    question: Question,
+    assumption: Option<&str>,
+) -> Result<Question, QuestionError> {
+    match assumption {
+        Some(assumption) => question.assuming(assumption),
+        None => Ok(question),
+    }
+}
+
 pub fn ask(asking: &Asking) -> Result<Output> {
     let Asking {
         text,
@@ -181,6 +192,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         scope,
         links,
         blocking,
+        assumption,
     } = asking;
     let actor = Actor::from_env()?;
     let role = role_of(actor);
@@ -260,6 +272,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             options.clone(),
             now(),
         )
+        .and_then(|question| with_assumption(question, assumption.as_deref()))
         .map_err(|error| rule_in(writer.store(), error))?;
         check_scope_exists(ASK, writer.store(), scope)?;
         for link in &links {
@@ -277,6 +290,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             options.clone(),
             now(),
         )
+        .and_then(|question| with_assumption(question, assumption.as_deref()))
         .map_err(rule)?;
         writer.append::<Question>(id, None, &Record::Created(question.clone()), role)?;
         Ok(question)
@@ -387,4 +401,71 @@ fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
         question.state(),
         at.map_or_else(String::new, utc)
     ))]))
+}
+
+/// The routed agent's two steps, `answer --from-record` and `decline`: the author's, and
+/// the human has `answer` for its own.
+fn routed(what: &str, input: &str, command: &str) -> Result<QuestionId, Failure> {
+    let actor = Actor::from_env()?;
+    if actor != Actor::Agent(Role::Author) {
+        return Err(Failure::new(
+            what,
+            format!("{command} is a step of the author's session, and this actor is {actor}"),
+            Some("the human answers with minifactory answer <ID> <TEXT>".to_owned()),
+        )
+        .refused());
+    }
+    shown::parse(input, EntityKind::Question)
+}
+
+fn routed_write(id: QuestionId, what: &str, event: impl Fn() -> QuestionEvent) -> Result<Question> {
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let fix = format!("minifactory show {id}");
+    Ok(retried(what, &fix, || {
+        let Some(entry) = writer.store().read::<Question>(id)? else {
+            return Err(shown::missing(&id, EntityKind::Question).into());
+        };
+        let event = event();
+        let after = entry.snapshot.apply(&event)?;
+        writer.append::<Question>(id, Some(entry.head), &Record::Event(event), Role::Author)?;
+        Ok(after)
+    })?)
+}
+
+fn routed_output(question: &Question, what: &str) -> Output {
+    let by = question.answer.as_ref().map(|answer| answer.by.as_str());
+    Output::new(
+        vec![format!("question {} {what}", question.id)],
+        json!({
+            "id": question.id.to_string(),
+            "state": question.state().as_str(),
+            "answered_by": by,
+            "route": question.route().map(|route| match route {
+                Route::Agent(role) => role.to_string(),
+                Route::Human => "human".to_owned(),
+            }),
+        }),
+    )
+}
+
+pub fn answer_from_record(input: &str, text: &str, reference: &str) -> Result<Output> {
+    let what = "cannot answer a question from the record";
+    let id = routed(what, input, "question answer")?;
+    let question = routed_write(id, what, || QuestionEvent::AnsweredFromRecord {
+        at: now(),
+        text: text.to_owned(),
+        reference: reference.to_owned(),
+    })?;
+    Ok(routed_output(&question, "answered from the record"))
+}
+
+pub fn decline(input: &str, reason: &str) -> Result<Output> {
+    let what = "cannot decline a question";
+    let id = routed(what, input, "question decline")?;
+    let question = routed_write(id, what, || QuestionEvent::Declined {
+        at: now(),
+        reason: reason.to_owned(),
+    })?;
+    Ok(routed_output(&question, "passed to the human"))
 }

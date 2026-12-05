@@ -25,6 +25,8 @@ mod plans;
 #[cfg(test)]
 mod product;
 #[cfg(test)]
+mod questions;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sync;

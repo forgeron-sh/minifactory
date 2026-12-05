@@ -1003,6 +1003,8 @@ fn the_facts_of_a_question_give_blocking_rule_links_time_and_whether_it_is_open(
     question.answer = Some(crate::question::Answer {
         text: "that".to_owned(),
         at: at(2_100),
+        by: crate::question::Answerer::Human,
+        reference: None,
     });
     let answered = NoteFacts::of_question(&question);
     assert_eq!(answered.status, "answered");
