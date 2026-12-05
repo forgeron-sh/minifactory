@@ -37,6 +37,8 @@ mod report;
 mod research;
 mod review;
 mod rules;
+#[cfg_attr(not(test), expect(dead_code, reason = "runner start (MIS-0169) is the caller"))]
+mod runner;
 mod run;
 mod search;
 mod session;
