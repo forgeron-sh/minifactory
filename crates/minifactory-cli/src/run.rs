@@ -177,7 +177,7 @@ impl Models {
             Role::Author => self.author.as_ref(),
             Role::Reviewer => self.reviewer.as_ref(),
             Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Steward | Role::Human(HumanForm::Terminal) => None,
+            Role::Coder | Role::Steward | Role::Policy | Role::Human(HumanForm::Terminal) => None,
         }
     }
 }
@@ -693,7 +693,7 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
             models.entry(role).map(drop).ok_or_else(missing)
         }
         Role::Steward => models.steward.as_ref().map(drop).ok_or_else(missing),
-        Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
+        Role::Policy | Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
             why: format!("the {role} is not an agent role"),
             fix: None,
         }),

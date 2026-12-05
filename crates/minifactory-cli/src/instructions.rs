@@ -36,7 +36,7 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
         Role::Steward => STEWARD,
-        Role::Human(_) => {
+        Role::Human(_) | Role::Policy => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),

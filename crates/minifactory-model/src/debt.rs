@@ -166,7 +166,7 @@ pub(crate) fn is_claim_link(link: &NoteLink) -> bool {
 pub(crate) const fn is_reviewer_or_human(role: Role) -> bool {
     match role {
         Role::Reviewer | Role::Human(_) => true,
-        Role::Author | Role::Coder | Role::Fixer | Role::Steward => false,
+        Role::Author | Role::Coder | Role::Fixer | Role::Steward | Role::Policy => false,
     }
 }
 
