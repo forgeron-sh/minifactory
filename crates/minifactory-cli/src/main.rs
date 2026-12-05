@@ -204,7 +204,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 paths,
                 entries,
             } => research::new(&kind, &title, &finding, &web, &paths, &entries),
-            ResearchCommand::Show { id } => research::show(&id),
+            ResearchCommand::Show { id } => read::show(&id),
             ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
