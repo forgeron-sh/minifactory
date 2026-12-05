@@ -439,6 +439,12 @@ impl Stored for StrategicInitiative {
     /// Every move is the human's (DEC-0010); only a reading of the measure is open to an
     /// agent.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        // The steward proposes draft deliveries and no initiative (DEC-0063).
+        if matches!(record, Record::Created(_)) && actor == Role::Steward {
+            return Some(
+                "the steward proposes deliveries, never a strategic initiative (DEC-0063)",
+            );
+        }
         let gate = match record {
             Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
             Record::Event(

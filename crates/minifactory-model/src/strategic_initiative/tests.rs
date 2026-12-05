@@ -130,8 +130,9 @@ fn each_move_is_refused_to_each_agent_role_but_a_reading_is_not() {
         Role::Steward,
     ] {
         assert_eq!(
-            <StrategicInitiative as Stored>::refused_for(&Record::Created(draft()), role),
-            None
+            <StrategicInitiative as Stored>::refused_for(&Record::Created(draft()), role).is_some(),
+            role == Role::Steward,
+            "{role} creates a draft"
         );
         assert_eq!(
             <StrategicInitiative as Stored>::refused_for(&Record::Event(reading(1)), role),

@@ -37,49 +37,94 @@ fn initiative() -> Definition {
     )
 }
 
-#[test]
-fn any_role_writes_a_draft_of_each_kind() {
-    for role in AGENTS.into_iter().chain([HUMAN]) {
-        for definition in [delivery(), initiative()] {
-            assert!(judge::create(&definition, role).is_ok(), "{role}");
-        }
+fn all_moves(definition: &Definition) -> Vec<Event> {
+    let decision = DecisionId::new(3);
+    match definition {
+        Definition::Delivery(_) => vec![
+            DeliveryEvent::Planned {
+                delivery: dlv(),
+                decision,
+            },
+            DeliveryEvent::Activated { delivery: dlv() },
+            DeliveryEvent::ReviewRequested { delivery: dlv() },
+            DeliveryEvent::Done { delivery: dlv() },
+            DeliveryEvent::Abandoned { delivery: dlv() },
+        ]
+        .into_iter()
+        .map(Event::Delivery)
+        .collect(),
+        Definition::StrategicInitiative(_) => vec![
+            StrategicEvent::Planned {
+                initiative: sin(),
+                decision,
+            },
+            StrategicEvent::Activated { initiative: sin() },
+            StrategicEvent::ReviewRequested { initiative: sin() },
+            StrategicEvent::Achieved { initiative: sin() },
+            StrategicEvent::Dropped { initiative: sin() },
+        ]
+        .into_iter()
+        .map(Event::StrategicInitiative)
+        .collect(),
+        Definition::Mission(_)
+        | Definition::Milestone(_)
+        | Definition::Fix(_)
+        | Definition::Decision(_)
+        | Definition::Drive(_)
+        | Definition::Session(_)
+        | Definition::Question(_)
+        | Definition::Debt(_)
+        | Definition::Defect(_)
+        | Definition::Risk(_)
+        | Definition::Note(_)
+        | Definition::Trap(_)
+        | Definition::Alert(_)
+        | Definition::Initiative(_) => Vec::new(),
     }
 }
 
-#[test]
-fn each_agent_role_is_refused_each_move_of_each_kind() {
-    let moves = |definition: &Definition| -> Vec<Event> {
-        match definition {
-            Definition::Delivery(_) => vec![
-                Event::Delivery(DeliveryEvent::Planned {
-                    delivery: dlv(),
-                    decision: DecisionId::new(3),
-                }),
-                Event::Delivery(DeliveryEvent::Abandoned { delivery: dlv() }),
-            ],
-            Definition::StrategicInitiative(_) => vec![
-                Event::StrategicInitiative(StrategicEvent::Planned {
-                    initiative: sin(),
-                    decision: DecisionId::new(3),
-                }),
-                Event::StrategicInitiative(StrategicEvent::Dropped { initiative: sin() }),
-            ],
-            _ => Vec::new(),
-        }
-    };
-    for definition in [delivery(), initiative()] {
-        let draft = judge::create(&definition, HUMAN).unwrap();
-        for role in AGENTS {
-            for event in moves(&definition) {
-                assert!(
-                    judge::append(&draft, &event, role).is_err(),
-                    "{role} {event:?}"
-                );
+/// Every move is refused with the gate's reason, not an out-of-order one: the gate is
+/// judged before the life cycle.
+fn refused_every_move(definition: &Definition, role: Role) {
+    let draft = judge::create(definition, HUMAN).unwrap();
+    for event in all_moves(definition) {
+        let error = judge::append(&draft, &event, role).unwrap_err().to_string();
+        assert!(
+            error.contains("by the human alone"),
+            "{role} {event:?}: {error}"
+        );
+    }
+}
+
+macro_rules! per_role {
+    ($($name:ident: $role:expr),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                refused_every_move(&delivery(), $role);
+                refused_every_move(&initiative(), $role);
             }
-        }
-        for event in moves(&definition) {
-            assert!(judge::append(&draft, &event, HUMAN).is_ok(), "{event:?}");
-        }
+        )+
+    };
+}
+
+per_role! {
+    the_author_is_refused_every_move: Role::Author,
+    the_coder_is_refused_every_move: Role::Coder,
+    the_reviewer_is_refused_every_move: Role::Reviewer,
+    the_fixer_is_refused_every_move: Role::Fixer,
+    the_steward_is_refused_every_move: Role::Steward,
+}
+
+#[test]
+fn an_agent_writes_a_draft_delivery_and_the_steward_no_initiative() {
+    for role in AGENTS.into_iter().chain([HUMAN]) {
+        assert!(judge::create(&delivery(), role).is_ok(), "{role}");
+        assert_eq!(
+            judge::create(&initiative(), role).is_ok(),
+            role != Role::Steward,
+            "{role}"
+        );
     }
 }
 
