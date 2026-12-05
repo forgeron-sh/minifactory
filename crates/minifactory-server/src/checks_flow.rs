@@ -239,7 +239,8 @@ pub async fn refresh(
         | Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
-        | Done::Logged { .. } => Ok(seen_state),
+        | Done::Logged { .. }
+        | Done::Imported { .. } => Ok(seen_state),
     }
 }
 

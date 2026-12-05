@@ -60,6 +60,7 @@ fn done(done: Done) -> Value {
         Done::Allocated(allocated) => content(&allocated, false),
         Done::Saved(saved) => content(&saved, false),
         Done::Logged { bytes } => content(&json!({ "bytes": bytes }), false),
+        Done::Imported { accepted } => content(&json!({ "accepted": accepted }), false),
     }
 }
 
