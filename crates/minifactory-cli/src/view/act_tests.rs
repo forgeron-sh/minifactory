@@ -1208,7 +1208,7 @@ pub(super) fn add_running(f: &Fixture) -> MissionId {
     running
 }
 
-/// The ledger, an active initiative with no mission (DLV-0005) and a running mission
+/// The ledger, an active delivery with no mission (DLV-0005) and a running mission
 /// (MIS-0012).
 fn every_state_and_the_ledger() -> Fixture {
     let f = super::ledger_tests::ledger();
@@ -1235,7 +1235,7 @@ fn page_to(f: &Fixture, digit: char, id: &str) -> Vec<KeyEvent> {
 }
 
 /// Each new act: its name, the keys up to its confirmation, and the act, on a store made
-/// by [`ledger_and_a_free_initiative`] (and by [`every_state_and_the_ledger`]).
+/// by [`ledger_and_a_free_delivery`] (and by [`every_state_and_the_ledger`]).
 fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
     let case = |name, digit, id: &str, c: char, act: Act| {
         (

@@ -6,7 +6,7 @@ use minifactory_model::Timestamp;
 
 use super::act_tests::{cat, k, play, typed};
 use super::app::App;
-use super::ledger::{decisions, drives, initiatives};
+use super::ledger::{decisions, deliveries, drives};
 use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
 use super::pages::{Page, inbox, missions, sessions};
@@ -21,7 +21,7 @@ use crossterm::event::KeyCode;
 pub(super) fn page_of(digit: char) -> Page {
     match digit {
         '2' | '9' => Page::Inbox,
-        '3' => Page::Initiatives,
+        '3' => Page::Deliveries,
         '4' => Page::Missions,
         '5' => Page::Sessions,
         '6' => Page::Drives,
@@ -34,7 +34,7 @@ pub(super) fn page_of(digit: char) -> Page {
 pub(super) fn ids_of(snapshot: &Snapshot, now: Timestamp, digit: char) -> Vec<(String, String)> {
     let pair = |id: &str, title: &str| (id.to_owned(), title.to_owned());
     match digit {
-        '3' => initiatives(snapshot)
+        '3' => deliveries(snapshot)
             .iter()
             .map(|row| pair(&row.id, &row.title))
             .collect(),
@@ -146,18 +146,12 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
         ('9', "Which grammar?", Kind::Question, "◆", "Which grammar?"),
         (
             '3',
-            "Active initiative",
+            "Active delivery",
             Kind::Delivery,
             "◍",
-            "Active initiative",
+            "Active delivery",
         ),
-        (
-            '3',
-            "Draft initiative",
-            Kind::Delivery,
-            "○",
-            "Draft initiative",
-        ),
+        ('3', "Draft delivery", Kind::Delivery, "○", "Draft delivery"),
     ];
     for (digit, needle, kind, glyph, title) in cases {
         let app = opened(&f, digit, needle);
@@ -192,7 +186,7 @@ fn esc_closes_the_ticket_and_the_page_behind_it_is_there() {
     assert!(app.tickets.is_empty());
 }
 
-// Milestone 2: the mission, session and initiative tickets.
+// Milestone 2: the mission, session and delivery tickets.
 
 fn names_after(app: &mut App, event: KeyEvent, times: usize) -> Vec<&'static str> {
     (0..times)
@@ -526,9 +520,9 @@ fn a_session_ticket_shows_its_log_and_its_facts() {
 }
 
 #[test]
-fn an_initiative_ticket_has_its_overview_and_its_missions() {
+fn an_delivery_ticket_has_its_overview_and_its_missions() {
     let f = ledger();
-    let mut app = opened(&f, '3', "Active initiative");
+    let mut app = opened(&f, '3', "Active delivery");
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("A goal."), "the goal:\n{screen}");
     assert!(screen.contains("▮▮▮▮▮▯▯▯▯▯"), "the bar:\n{screen}");
@@ -540,7 +534,7 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
     press_all(&mut app, vec![key(KeyCode::Tab)]);
     assert_eq!(app.tickets.last().expect("a ticket").tab, 1);
     let screen = screen_of(&render(&app, 170, 40, false));
-    // Four missions of the initiative, as rows with their glyph, id and title.
+    // Four missions of the delivery, as rows with their glyph, id and title.
     let rows = screen
         .lines()
         .filter(|line| line.contains("A mission"))
@@ -550,7 +544,7 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
     assert_eq!(app.tickets.len(), 2);
     let top = app.tickets.last().expect("a ticket");
     assert_eq!(top.kind, Kind::Mission);
-    // The second mission of the initiative, by identifier.
+    // The second mission of the delivery, by identifier.
     assert_eq!(top.id, "MIS-0008");
     press_all(&mut app, vec![key(KeyCode::Esc)]);
     assert_eq!(app.tickets.last().expect("a ticket").id, "DLV-0002");
@@ -788,7 +782,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         ledger(),
         vec![
             ('6', "project drive", ""),
-            ('3', "Active initiative", ""),
+            ('3', "Active delivery", ""),
             ('7', "a live debt", ""),
             ('7', "a live alert", "v"),
         ],
@@ -1068,7 +1062,7 @@ fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
     // The drive of the finished DLV-0003, saved and then cleaned as `drive clean` does it:
     // the content ref is deleted with its saves (DEC-0014).
     let id = f.store.allocate::<DriveId>(human()).expect("id");
-    let mut drive = Drive::for_initiative(id, DeliveryId::new(3));
+    let mut drive = Drive::for_delivery(id, DeliveryId::new(3));
     drive.writers.push(Role::Coder);
     f.store
         .append::<Drive>(
@@ -1441,7 +1435,7 @@ fn every_kind_of_ticket_draws_its_title_and_its_tabs_at_80_by_24() {
         ('6', "project drive", "▣ project drive"),
         ('8', "Proposed one", "◇ Proposed one"),
         ('9', "Which grammar?", "◆ Which grammar?"),
-        ('3', "Active initiative", "◍ Active initiative"),
+        ('3', "Active delivery", "◍ Active delivery"),
         ('7', "a live debt", "✎ a live debt"),
     ];
     for (digit, needle, title) in cases {

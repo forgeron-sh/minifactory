@@ -406,19 +406,19 @@ pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<M
     mission_of(store, title, milestones, None)
 }
 
-/// [`mission`] naming `initiative`, which the store does not check (DEC-0006).
+/// [`mission`] naming `delivery`, which the store does not check (DEC-0006).
 pub fn mission_of(
     store: &Store,
     title: &str,
     milestones: u32,
-    initiative: Option<DeliveryId>,
+    delivery: Option<DeliveryId>,
 ) -> (MissionId, Vec<MilestoneId>) {
     let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = (0..milestones)
         .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(id, title).with_body(BODY);
-    definition.initiative = initiative;
+    definition.delivery = delivery;
     definition.milestones.clone_from(&ids);
     store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
@@ -809,7 +809,7 @@ fn run_form_env(dir: &Path, form: &str, env: &[(&str, &str)], args: &[&str]) -> 
 }
 
 /// A delivery written through the store and moved to `status` by the events its life
-/// cycle allows (DEC-0063), the plan decision included: what `initiative new` and its
+/// cycle allows (DEC-0063), the plan decision included: what `delivery new` and its
 /// gates did before the commands of MIS-0238.
 pub fn delivery_at(store: &Store, status: &str) -> DeliveryId {
     let id = store.allocate::<DeliveryId>(HUMAN_ACTOR).unwrap();
@@ -886,7 +886,7 @@ pub fn with_deliveries() -> Repo {
         if let Some(delivery) = delivery {
             text = text.replacen(
                 "model = \"sonnet\"\n",
-                &format!("model = \"sonnet\"\ninitiative = \"{delivery}\"\n"),
+                &format!("model = \"sonnet\"\ndelivery = \"{delivery}\"\n"),
                 1,
             );
         }

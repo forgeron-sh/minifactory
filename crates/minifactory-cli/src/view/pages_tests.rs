@@ -296,7 +296,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
         [
             (Page::Home, None),
             (Page::Inbox, Some(records.len())),
-            (Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
+            (Page::Deliveries, Some(snapshot.ledger.deliveries.len())),
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),
             (Page::Product, None),
             (Page::Missions, Some(snapshot.missions.len())),
@@ -311,7 +311,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
 #[test]
 fn the_inbox_lists_what_status_lists_in_its_order() {
     let f = seeded();
-    f.initiative("Typed notes", vec![]);
+    f.delivery("Typed notes", vec![]);
     let session = minifactory_model::SessionId::new(1);
     let free = f.ask_free(minifactory_model::MissionId::new(2), session, "Later?");
     let snapshot = read(&f.store, f.now).expect("reads");

@@ -107,7 +107,7 @@ fn author() -> NoteAuthor {
 fn place() -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(1),
-        initiative: None,
+        delivery: None,
     })
 }
 

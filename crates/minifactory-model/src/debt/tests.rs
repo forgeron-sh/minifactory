@@ -24,14 +24,14 @@ fn mis(n: u32) -> MissionId {
 fn place(n: u32) -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(n),
-        initiative: None,
+        delivery: None,
     })
 }
 
-fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
+fn placed(n: u32, delivery: u32) -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(n),
-        initiative: Some(ini(initiative)),
+        delivery: Some(ini(delivery)),
     })
 }
 
@@ -201,14 +201,14 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
         );
         for own in [place(7), placed(7, 2)] {
             assert_eq!(
-                write(NoteScope::Initiative(ini(1)), agent(role), own).unwrap_err(),
-                NoteError::NotItsInitiative {
+                write(NoteScope::Delivery(ini(1)), agent(role), own).unwrap_err(),
+                NoteError::NotItsDelivery {
                     role,
-                    initiative: ini(1)
+                    delivery: ini(1)
                 }
             );
         }
-        assert!(write(NoteScope::Initiative(ini(1)), agent(role), placed(7, 1)).is_ok());
+        assert!(write(NoteScope::Delivery(ini(1)), agent(role), placed(7, 1)).is_ok());
     }
     assert!(write(NoteScope::Project, agent(Role::Reviewer), place(7)).is_ok());
     assert_eq!(
@@ -217,7 +217,7 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
     );
     assert!(write(NoteScope::Mission(mis(8)), human(), None).is_ok());
     assert!(write(NoteScope::Project, human(), None).is_ok());
-    assert!(write(NoteScope::Initiative(ini(1)), human(), None).is_ok());
+    assert!(write(NoteScope::Delivery(ini(1)), human(), None).is_ok());
 }
 
 #[test]
@@ -401,8 +401,8 @@ fn human_with_session() -> NoteAuthor {
 }
 
 #[test]
-fn a_stored_debt_at_an_initiative_is_valid() {
-    let debt = stored(|debt| debt.base.scope = NoteScope::Initiative(ini(1)));
+fn a_stored_debt_at_an_delivery_is_valid() {
+    let debt = stored(|debt| debt.base.scope = NoteScope::Delivery(ini(1)));
     assert_eq!(debt.validate(), Ok(()));
     // The scope rules need the author's session and the moves: the entity alone accepts
     // every scope.
@@ -963,7 +963,7 @@ fn refusals_name_the_note_the_role_and_the_event_on_one_line() {
 
 // MIS-0091 milestone 1: the steward writes no note of any type (DEC-0051).
 #[test]
-fn a_steward_writes_no_debt_at_the_project_a_mission_or_an_initiative() {
+fn a_steward_writes_no_debt_at_the_project_a_mission_or_an_delivery() {
     let role = Role::Steward;
     // A steward's session has no mission; a place given anyway changes nothing.
     for place in [None, place(7), placed(7, 1)] {
@@ -994,10 +994,10 @@ fn a_steward_writes_no_debt_at_the_project_a_mission_or_an_initiative() {
             }
         );
         assert_eq!(
-            refused(NoteScope::Initiative(ini(1))),
-            NoteError::NotItsInitiative {
+            refused(NoteScope::Delivery(ini(1))),
+            NoteError::NotItsDelivery {
                 role,
-                initiative: ini(1)
+                delivery: ini(1)
             }
         );
     }
