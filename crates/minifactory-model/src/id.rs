@@ -73,10 +73,11 @@ pub enum EntityKind {
     Ticket,
     Product,
     Research,
+    Architecture,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 19] = [
+    pub const ALL: [EntityKind; 20] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -96,6 +97,7 @@ impl EntityKind {
         EntityKind::Ticket,
         EntityKind::Product,
         EntityKind::Research,
+        EntityKind::Architecture,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -122,6 +124,7 @@ impl EntityKind {
             EntityKind::Ticket => "TKT",
             EntityKind::Product => "PRD",
             EntityKind::Research => "RES",
+            EntityKind::Architecture => "ARC",
         }
     }
 
@@ -146,6 +149,7 @@ impl EntityKind {
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
             EntityKind::Research => "research",
+            EntityKind::Architecture => "architecture",
         }
     }
 }
@@ -361,6 +365,13 @@ numbered_id!(
     EntityKind::Research
 );
 numbered_id!(
+    /// `ARC-0001`. The Architecture of a project (DEC-0070): one per project, so its number
+    /// is always 1. Its entries (`CMP`, `CNV`, `TRP`, `LIB`, `TOOL`, `TPA`) are numbered
+    /// inside it.
+    ArchitectureId,
+    EntityKind::Architecture
+);
+numbered_id!(
     /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
     /// Becomes `INI` once the old initiative is gone.
     StrategicInitiativeId,
@@ -391,6 +402,7 @@ pub enum EntityId {
     Ticket(TicketId),
     Product(ProductId),
     Research(ResearchId),
+    Architecture(ArchitectureId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -429,6 +441,7 @@ impl EntityId {
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
             EntityId::Research(_) => EntityKind::Research,
+            EntityId::Architecture(_) => EntityKind::Architecture,
         }
     }
 }
@@ -455,6 +468,7 @@ impl fmt::Display for EntityId {
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
             EntityId::Research(id) => id.fmt(f),
+            EntityId::Architecture(id) => id.fmt(f),
         }
     }
 }
@@ -490,6 +504,7 @@ impl FromStr for EntityId {
             EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
             EntityKind::Research => EntityId::Research(ResearchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
+            EntityKind::Architecture => EntityId::Architecture(ArchitectureId(number)),
         })
     }
 }
@@ -546,7 +561,8 @@ impl FromStr for WorkItemId {
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
-                | EntityId::Research(_),
+                | EntityId::Research(_)
+                | EntityId::Architecture(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",
