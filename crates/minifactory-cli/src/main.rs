@@ -36,6 +36,7 @@ mod plan;
 mod project;
 mod question;
 mod read;
+mod replay;
 mod report;
 mod review;
 mod rules;
@@ -156,6 +157,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check, words } => agents::run(check, &words),
+        Command::Replay {
+            case,
+            instructions,
+            model,
+        } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),

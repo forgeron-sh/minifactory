@@ -26,6 +26,7 @@ pub mod plain_note;
 pub mod product;
 pub mod progress;
 pub mod question;
+pub mod replay;
 pub mod research;
 pub mod review;
 pub mod risk;

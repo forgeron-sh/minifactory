@@ -73,6 +73,8 @@ mod race;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod replay;
+#[cfg(test)]
 mod review;
 #[cfg(test)]
 mod roles;

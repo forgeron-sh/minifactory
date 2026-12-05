@@ -113,6 +113,20 @@ pub enum Command {
         )]
         words: Vec<String>,
     },
+    /// Ask for a frozen case of the replay set to run under an instructions version and a
+    /// model, in a worktree of a runner and without touching the store (DEC-0088). The case
+    /// is checked here; nothing runs on this machine.
+    Replay {
+        /// The case file: its base commit, mission and reference outcome.
+        #[arg(value_name = "CASE")]
+        case: std::path::PathBuf,
+        /// The version of the instructions set to run under.
+        #[arg(long, value_name = "VERSION")]
+        instructions: String,
+        /// The model to run under, as agent.toml names it.
+        #[arg(long, value_name = "NAME")]
+        model: String,
+    },
     /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
@@ -311,6 +325,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => words.is_empty() && !check,
@@ -413,6 +428,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => *check || !words.is_empty(),
