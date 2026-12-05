@@ -2,7 +2,7 @@
 id = "DEC-0039"
 title = "When a session ends, its log is kept in the store under refs/minifactory/logs/ and shared with the authority"
 status = "accepted"
-amended_by = ["DEC-0100"]
+amended_by = ["DEC-0100", "DEC-0104"]
 kind = "architecture"
 +++
 

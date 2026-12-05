@@ -1,7 +1,7 @@
 +++
 id = "DEC-0105"
 title = "One Rust crate, `minifactory-protocol`, is the contract between the server and every client; one WebSocket carries the sync engine and the commands, HTTP carries files, webhooks and MCP; the CLI, the MCP endpoint, a website and the runners are clients of the same protocol and none holds a rule"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 supersedes = ["DEC-0101"]
 +++

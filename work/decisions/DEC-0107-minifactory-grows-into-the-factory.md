@@ -1,7 +1,7 @@
 +++
 id = "DEC-0107"
 title = "Minifactory grows into the Factory: one product, whose server is the Factory's; how a project keeps its code (GitHub today, another way later) is a property of the project behind one interface, and nothing in the model or the protocol names git where it means a change to the code"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

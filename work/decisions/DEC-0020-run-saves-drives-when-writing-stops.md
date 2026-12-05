@@ -2,7 +2,7 @@
 id = "DEC-0020"
 title = "run watches the drives its session may write and saves each one once writing has stopped, and always at the end"
 status = "accepted"
-amended_by = ["DEC-0100"]
+amended_by = ["DEC-0100", "DEC-0104"]
 kind = "architecture"
 +++
 

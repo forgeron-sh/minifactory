@@ -2,6 +2,7 @@
 id = "DEC-0103"
 title = "A machine is set up once: the projects it serves with a priority each, and pools of runners of several kinds (local, cloud, container), each with its agent tool, models and number of slots; one process runs them all"
 status = "accepted"
+amended_by = ["DEC-0104"]
 kind = "architecture"
 +++
 

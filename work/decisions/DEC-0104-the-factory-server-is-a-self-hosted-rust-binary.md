@@ -1,7 +1,7 @@
 +++
 id = "DEC-0104"
 title = "The factory's state lives on a self-hosted Rust server, `minifactory-server`: one binary, several projects, one SQLite database per project that is its authority, files on its own disk; the code stays on GitHub; humans, runners and jobs hold different tokens, and the server enforces the gates"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 supersedes = ["DEC-0100"]
 +++

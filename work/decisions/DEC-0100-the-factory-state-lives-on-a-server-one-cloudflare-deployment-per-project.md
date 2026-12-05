@@ -1,7 +1,8 @@
 +++
 id = "DEC-0100"
 title = "The factory's state lives on a server, one Cloudflare deployment per project; the code stays on GitHub; humans and runners hold different tokens, and the server enforces the gates"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0104"
 kind = "architecture"
 +++
 

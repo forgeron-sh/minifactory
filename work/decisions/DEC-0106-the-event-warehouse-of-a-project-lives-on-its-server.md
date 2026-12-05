@@ -1,7 +1,7 @@
 +++
 id = "DEC-0106"
 title = "The event warehouse of a project lives on its server, in DuckDB, with the server as its only writer; clients and runners send their events through the protocol, keep them in a local spool while offline, and `events query` runs on the server"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

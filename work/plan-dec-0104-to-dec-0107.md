@@ -1,6 +1,6 @@
 # Plan: missions for DEC-0104 to DEC-0107
 
-Nine missions build the self-hosted factory server, its protocol and sync engine, the queue, the runners, the MCP endpoint and the shared warehouse. They replace the plan of `plan-dec-0100-to-dec-0103.md`, which targeted Cloudflare, once DEC-0104 to DEC-0107 are accepted. Every mission is `draft` until then. Each is a vertical slice sized for one to two agent-days and one pull request, as in `plan-dec-0063-to-dec-0092.md`.
+Nine missions build the self-hosted factory server, its protocol and sync engine, the queue, the runners, the MCP endpoint and the shared warehouse. They replace the plan of `plan-dec-0100-to-dec-0103.md`, which targeted Cloudflare. MIS-0146 is `ready`; the others stay `draft` until the missions they need are merged. Each is a vertical slice sized for one to two agent-days and one pull request, as in `plan-dec-0063-to-dec-0092.md`.
 
 ## Missions
 
