@@ -1,8 +1,8 @@
 //! MIS-0091: the steward, a role bound to the project. A steward session written through
 //! the store is read by `list`, `show`, `logs`, `view` and `status` without a mission.
 
-use minifactory_model::{MissionId, Role, Session, SessionEvent, SessionId};
 use minifactory_cli::state::Store;
+use minifactory_model::{MissionId, Role, Session, SessionEvent, SessionId};
 use minifactory_store::Record;
 use serde_json::Value;
 

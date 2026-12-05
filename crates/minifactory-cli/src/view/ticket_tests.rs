@@ -1204,9 +1204,7 @@ fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
         )
         .expect("drive");
     save(&f, id, &[("gone.txt", "gone\n")], Role::Coder, None, "lost");
-    f.store
-        .clean_drive(id, f.now, human())
-        .expect("cleaned");
+    f.store.clean_drive(id, f.now, human()).expect("cleaned");
     let mut app = opened(&f, '6', &id.to_string());
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("was cleaned"), "{screen}");

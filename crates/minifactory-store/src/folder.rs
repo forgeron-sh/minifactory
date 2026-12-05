@@ -223,4 +223,3 @@ pub fn remove(path: &Path) -> Result<(), StoreError> {
         std::fs::remove_file(path).map_err(|err| folder_error(path, err))
     }
 }
-

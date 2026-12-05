@@ -29,7 +29,11 @@ fn every_kind_is_created_and_each_case_has_a_refusal_the_model_gives() {
                 }
             }
         }
-        assert!(refused >= 1, "{}: no event of the case is refused", case.name);
+        assert!(
+            refused >= 1,
+            "{}: no event of the case is refused",
+            case.name
+        );
     }
 }
 

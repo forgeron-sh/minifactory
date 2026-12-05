@@ -4,10 +4,10 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Ending, MissionId, Question, QuestionId, QuestionState, Role, Session, SessionEvent, SessionId,
 };
-use minifactory_cli::state::Store;
 use minifactory_store::Record;
 
 use crate::common::*;

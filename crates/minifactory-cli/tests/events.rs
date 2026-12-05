@@ -2,8 +2,8 @@
 //! `cli` tests are, so the test rules of clippy.toml apply to its helpers.
 
 #[cfg(test)]
-#[path = "support/mod.rs"]
-mod support;
-#[cfg(test)]
 #[path = "events/events.rs"]
 mod events;
+#[cfg(test)]
+#[path = "support/mod.rs"]
+mod support;

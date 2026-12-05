@@ -64,7 +64,11 @@ impl Served {
         let status = std::process::Command::new("git")
             .arg("-C")
             .arg(path)
-            .args(["config", "minifactory.server", &format!("{}/p/{slug}", self.url)])
+            .args([
+                "config",
+                "minifactory.server",
+                &format!("{}/p/{slug}", self.url),
+            ])
             .status()
             .unwrap();
         assert!(status.success());

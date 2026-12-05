@@ -38,7 +38,10 @@ fn init_is_idempotent() {
             ),
         second.stdout
     );
-    assert_eq!(std::fs::read(repo.path.join(".git/config")).unwrap(), config);
+    assert_eq!(
+        std::fs::read(repo.path.join(".git/config")).unwrap(),
+        config
+    );
 }
 
 #[test]

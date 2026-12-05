@@ -453,11 +453,11 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
 // MIS-0083 milestone 3: a mission names one initiative, which lists it and cannot be
 // done while a mission of it is under way.
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Declaration, Drive, DriveId, InitiativeId, MAX_FIX_ROUNDS, MissionId, MissionSnapshot,
     MissionState,
 };
-use minifactory_cli::state::Store;
 use minifactory_store::Record;
 
 const STATES: [&str; 8] = [

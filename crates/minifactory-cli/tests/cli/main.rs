@@ -2,9 +2,6 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
-#[path = "../support/mod.rs"]
-mod support;
-#[cfg(test)]
 mod abandon;
 #[cfg(test)]
 mod agents;
@@ -12,6 +9,9 @@ mod agents;
 mod boundary;
 #[cfg(test)]
 mod caps;
+#[cfg(test)]
+#[path = "../support/mod.rs"]
+mod support;
 // Its checks are shell scripts.
 #[cfg(test)]
 mod check_mission;
@@ -120,10 +120,10 @@ mod run_screen;
 // Through an agent script of its own that tells a resume from a fresh launch.
 #[cfg(test)]
 #[cfg(unix)]
-mod run_resume;
+mod run_questions;
 #[cfg(test)]
 #[cfg(unix)]
-mod run_questions;
+mod run_resume;
 #[cfg(test)]
 mod search;
 #[cfg(test)]

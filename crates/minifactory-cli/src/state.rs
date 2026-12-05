@@ -683,9 +683,11 @@ impl Store {
             }
         }
         drive.may_clean(&self.owners_of(id)?, bound)?;
-        let head = self.head(id)?;
+        let head = self.head(id)?.ok_or_else(|| StoreError::Missing {
+            reference: id.to_string(),
+        })?;
         let saved = self.drive_head(id)?;
-        self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }), actor)?;
+        self.client()?.clean_drive(id, head, at, actor)?;
         Ok(saved)
     }
 

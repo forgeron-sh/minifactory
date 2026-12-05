@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
 use minifactory_cli::state::Store;
+use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
 use minifactory_store::Record;
 
 use crate::common::*;

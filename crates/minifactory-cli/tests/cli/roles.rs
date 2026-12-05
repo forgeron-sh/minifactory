@@ -455,4 +455,3 @@ fn log_ends_each_event_line_with_its_actor() {
         }
     }
 }
-

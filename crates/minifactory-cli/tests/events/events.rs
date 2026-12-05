@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use assert_cmd::Command;
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Declaration, Finding, FixEvent, FixId, FixItem, HumanForm, MilestoneEvent, MilestoneId,
     MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Timestamp,
 };
-use minifactory_cli::state::Store;
 use minifactory_protocol::TokenKind;
 use minifactory_store::Record;
 use serde_json::Value;

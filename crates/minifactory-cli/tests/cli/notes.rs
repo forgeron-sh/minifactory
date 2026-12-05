@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use minifactory_cli::state::Store;
 use minifactory_model::alert::{Alert, AlertEvent};
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
@@ -16,7 +17,6 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, DefectId, EntityId, MissionId, NoteId, RiskId, Role, SessionId,
 };
-use minifactory_cli::state::Store;
 use minifactory_store::Record;
 
 use crate::common::*;

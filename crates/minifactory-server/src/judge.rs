@@ -138,6 +138,32 @@ macro_rules! append_fn {
 }
 by_kind!(append_fn);
 
+/// A drive cleaned: the one event `append` refuses, since only the clean that checked the
+/// missions owning the drive may write it (DEC-0014).
+pub fn cleaned(
+    current: &Entity,
+    at: minifactory_model::Timestamp,
+    actor: Role,
+) -> Result<Entity, JudgeError> {
+    let id = current.id();
+    let Entity::Drive(drive) = current else {
+        return Err(JudgeError::Wrong {
+            id,
+            reason: "only a drive is cleaned",
+        });
+    };
+    let event = minifactory_model::DriveEvent::Cleaned { at };
+    let record: RecordOf<Drive> = Record::Event(event.clone());
+    if let Some(reason) = Drive::refused_for(&record, actor) {
+        return Err(JudgeError::Wrong { id, reason });
+    }
+    let snapshot = drive.apply(&event)?;
+    snapshot
+        .validate()
+        .map_err(|issue| JudgeError::Invalid { id, issue })?;
+    Ok(Entity::Drive(snapshot))
+}
+
 macro_rules! numbered_fn {
     ($($variant:ident: $snapshot:ty),+ $(,)?) => {
         /// The definition under the number `number` of its kind, as the writer allocates it.

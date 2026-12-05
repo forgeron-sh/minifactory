@@ -12,9 +12,9 @@ use minifactory_model::{
     Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, Role, SessionId,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Append, Bundle, Command, Create, CreateWithDrive, Definition,
-    Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo,
-    Saved, TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, CleanDrive, Command, Create, CreateWithDrive,
+    Definition, Delta, EndSession, Entity, Event, GroupWrite, Kind, Numbering, Recorded, Refusal,
+    SaveInfo, Saved, TokenKind, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -250,6 +250,7 @@ impl Writer {
                 (written.create_with_drive(create)?, None)
             }
             Work::Command(Command::Activate(activate)) => (written.activate(activate)?, None),
+            Work::Command(Command::CleanDrive(clean)) => (written.clean_drive(clean)?, None),
             Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Save {
@@ -576,6 +577,106 @@ impl State<'_> {
         Ok(Done::Written(Written { sync_id, entities }))
     }
 
+    /// Every mission of the project, as the drives name them.
+    fn missions(&self) -> Result<Vec<minifactory_model::MissionSnapshot>, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT snapshot FROM entities WHERE id LIKE 'MIS-%'")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<Vec<String>, _>>()
+            })
+            .map_err(sql)?;
+        rows.iter()
+            .map(|snapshot| match serde_json::from_str(snapshot) {
+                Ok(Entity::Mission(mission)) => Ok(mission),
+                Ok(_) | Err(_) => Err(Refusal::internal("a mission cannot be read".to_owned())),
+            })
+            .collect()
+    }
+
+    /// Cleans a drive the rules of DEC-0014 let a human clean: the checks the git store
+    /// ran, against the missions, the initiative or the session the drive names.
+    fn clean_drive(&self, clean: CleanDrive) -> Result<Done, Refusal> {
+        use minifactory_model::drive::BoundState;
+        gate(self.caller, clean.actor)?;
+        let id = EntityId::Drive(clean.id);
+        let (sequence, current) = self
+            .load(id)?
+            .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
+        if sequence != clean.sequence {
+            return Err(Refusal::Moved {
+                id,
+                expected: clean.sequence,
+                current: sequence,
+            });
+        }
+        let Entity::Drive(drive) = &current else {
+            return Err(Refusal::model(format!("{id}: only a drive is cleaned")));
+        };
+        let missions = self.missions()?;
+        let bound = match (drive.scope, drive.initiative, drive.session) {
+            (minifactory_model::Scope::Initiative, Some(initiative), _) => {
+                match self.load(EntityId::Initiative(initiative))? {
+                    Some((_, Entity::Initiative(entry))) => BoundState::Initiative(entry.status),
+                    Some(_) | None => BoundState::None,
+                }
+            }
+            (minifactory_model::Scope::Session, _, Some(session)) => {
+                match self.load(EntityId::Session(session))? {
+                    Some((_, Entity::Session(entry))) => {
+                        // The steward's session names no mission: its drive reads as bound to nothing.
+                        match entry.mission.and_then(|mission| {
+                            missions.iter().find(|found| found.mission.id == mission)
+                        }) {
+                            Some(found) => BoundState::Session(found.mission.id, found.state),
+                            None => BoundState::None,
+                        }
+                    }
+                    Some(_) | None => {
+                        return Err(Refusal::model(
+                            minifactory_model::drive::CleanRefusal::NoSession { drive: clean.id }
+                                .to_string(),
+                        ));
+                    }
+                }
+            }
+            _ => BoundState::None,
+        };
+        let owners: Vec<_> = missions
+            .iter()
+            .filter(|found| {
+                found.mission.drive == Some(clean.id) || found.mission.drives.contains(&clean.id)
+            })
+            .map(|found| (found.mission.id, found.state))
+            .collect();
+        drive
+            .may_clean(&owners, bound)
+            .map_err(|err| Refusal::model(err.to_string()))?;
+        let cleaned = judge::cleaned(&current, clean.at, clean.actor).map_err(refused)?;
+        let sync_id = self.next_sync_id()?;
+        let time = now();
+        let sequence = sequence.saturating_add(1);
+        self.put(
+            sync_id,
+            sequence,
+            &cleaned,
+            &Recorded::Event(Event::Drive(minifactory_model::DriveEvent::Cleaned {
+                at: clean.at,
+            })),
+            clean.actor,
+            time,
+        )?;
+        Ok(Done::Written(Written {
+            sync_id,
+            entities: vec![Versioned {
+                sequence,
+                entity: cleaned,
+            }],
+        }))
+    }
+
     fn end_session(&self, end: EndSession, log: &[u8]) -> Result<Done, Refusal> {
         gate(self.caller, end.actor)?;
         gate(self.caller, end.log_actor)?;
@@ -776,6 +877,7 @@ impl State<'_> {
             Command::Group(group) => self.group(group)?,
             Command::CreateWithDrive(create) => self.create_with_drive(create)?,
             Command::Activate(activate) => self.activate(activate)?,
+            Command::CleanDrive(clean) => self.clean_drive(clean)?,
             Command::Allocate(_) => {
                 return Err(Refusal::bad_request(
                     "an allocation is not a mutation: send it over HTTP",

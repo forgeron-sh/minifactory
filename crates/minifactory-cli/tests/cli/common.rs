@@ -1,21 +1,21 @@
 //! Helpers shared by the CLI's tests. Entities are written through the store, as the
 //! commands of MIS-0007 will; what the binary prints is checked from the outside.
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::collections::HashMap;
 use std::process::Command as Process;
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use assert_cmd::Command;
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, HumanForm,
     InitiativeId, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId,
     MissionSnapshot, Role, Timestamp,
 };
-use minifactory_cli::state::Store;
 use minifactory_protocol::TokenKind;
 use minifactory_store::Record;
 use serde_json::Value;
@@ -1048,7 +1048,9 @@ fn drive_named(reference: &str) -> minifactory_model::DriveId {
 
 /// The saves of the drive `reference` names, oldest first.
 fn saves_of(dir: &Path, reference: &str) -> Vec<minifactory_cli::state::DriveSave> {
-    open(dir).drive_history(drive_named(reference)).unwrap_or_default()
+    open(dir)
+        .drive_history(drive_named(reference))
+        .unwrap_or_default()
 }
 
 /// Whether the drive `reference` names holds a save.

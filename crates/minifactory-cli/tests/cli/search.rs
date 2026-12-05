@@ -1,11 +1,11 @@
 //! MIS-0011 milestone 2: `search`, as text and as JSON, for every kind, and nothing
 //! written by it.
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, MilestoneId, MilestoneSnapshot,
     Mission, MissionId, MissionSnapshot, Role, Scope,
 };
-use minifactory_cli::state::Store;
 use minifactory_store::Record;
 use serde_json::Value;
 

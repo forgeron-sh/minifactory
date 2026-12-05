@@ -17,9 +17,9 @@ use minifactory_model::{
     MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId, Version, Versioned,
-    Written,
+    Activate, Allocate, Allocated, Bundle, CleanDrive, CreateWithDrive, EndSession, GroupWrite,
+    Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId, Version,
+    Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -370,6 +370,26 @@ impl Client {
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
         Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+    }
+
+    /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.
+    pub fn clean_drive(
+        &self,
+        id: DriveId,
+        head: Head,
+        at: Timestamp,
+        actor: Role,
+    ) -> Result<Head, ClientError> {
+        let wrote: Written = self.post(
+            "clean_drive",
+            &CleanDrive {
+                actor,
+                id,
+                sequence: head.sequence(),
+                at,
+            },
+        )?;
+        sequence_of(&wrote, EntityId::Drive(id))
     }
 
     /// Ends the session read at `head` and keeps `log` as its log, in one write.
