@@ -73,10 +73,11 @@ pub enum EntityKind {
     Ticket,
     Product,
     Research,
+    Bench,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 19] = [
+    pub const ALL: [EntityKind; 20] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -96,6 +97,7 @@ impl EntityKind {
         EntityKind::Ticket,
         EntityKind::Product,
         EntityKind::Research,
+        EntityKind::Bench,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -122,6 +124,7 @@ impl EntityKind {
             EntityKind::Ticket => "TKT",
             EntityKind::Product => "PRD",
             EntityKind::Research => "RES",
+            EntityKind::Bench => "BEN",
         }
     }
 
@@ -146,6 +149,7 @@ impl EntityKind {
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
             EntityKind::Research => "research",
+            EntityKind::Bench => "bench",
         }
     }
 }
@@ -361,6 +365,12 @@ numbered_id!(
     EntityKind::Research
 );
 numbered_id!(
+    /// `BEN-0001`. A bench: a problem taken through research, tries and a workshop to a
+    /// recommendation (DEC-0075).
+    BenchId,
+    EntityKind::Bench
+);
+numbered_id!(
     /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
     /// Becomes `INI` once the old initiative is gone.
     StrategicInitiativeId,
@@ -391,6 +401,7 @@ pub enum EntityId {
     Ticket(TicketId),
     Product(ProductId),
     Research(ResearchId),
+    Bench(BenchId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -429,6 +440,7 @@ impl EntityId {
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
             EntityId::Research(_) => EntityKind::Research,
+            EntityId::Bench(_) => EntityKind::Bench,
         }
     }
 }
@@ -455,6 +467,7 @@ impl fmt::Display for EntityId {
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
             EntityId::Research(id) => id.fmt(f),
+            EntityId::Bench(id) => id.fmt(f),
         }
     }
 }
@@ -489,6 +502,7 @@ impl FromStr for EntityId {
             }
             EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
             EntityKind::Research => EntityId::Research(ResearchId(number)),
+            EntityKind::Bench => EntityId::Bench(BenchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
         })
     }
@@ -546,7 +560,8 @@ impl FromStr for WorkItemId {
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
-                | EntityId::Research(_),
+                | EntityId::Research(_)
+                | EntityId::Bench(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

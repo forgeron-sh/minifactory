@@ -58,7 +58,8 @@ impl Kind {
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
-                | EntityId::Research(_),
+                | EntityId::Research(_)
+                | EntityId::Bench(_),
             )
             | Err(_) => Self::Other,
         }

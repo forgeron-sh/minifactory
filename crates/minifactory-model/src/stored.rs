@@ -146,6 +146,7 @@ mod sealed {
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
+    impl Sealed for crate::bench::Bench {}
 }
 
 impl Stored for MissionSnapshot {
@@ -558,6 +559,46 @@ impl Stored for Research {
     }
 
     /// Research belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for crate::bench::Bench {
+    type Id = crate::BenchId;
+    type Definition = crate::bench::Bench;
+
+    fn id(&self) -> crate::BenchId {
+        self.id
+    }
+
+    fn definition_id(definition: &crate::bench::Bench) -> crate::BenchId {
+        definition.id
+    }
+
+    fn numbered(definition: crate::bench::Bench, id: crate::BenchId) -> crate::bench::Bench {
+        crate::bench::Bench { id, ..definition }
+    }
+
+    /// A bench is always asked: what its stages produce comes only from their events.
+    fn create(definition: crate::bench::Bench) -> Self {
+        crate::bench::Bench {
+            constraints: Vec::new(),
+            criteria: Vec::new(),
+            script: None,
+            state: crate::bench::BenchState::Asked,
+            options: Vec::new(),
+            research: Vec::new(),
+            rounds: Vec::new(),
+            recommendation: None,
+            dropped: None,
+            ..definition
+        }
+    }
+
+    /// A bench belongs to no board.
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,
