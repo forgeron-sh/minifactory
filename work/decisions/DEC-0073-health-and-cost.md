@@ -2,6 +2,7 @@
 id = "DEC-0073"
 title = "Health and Cost: the factory measures its own signals, where its time and its money go, and an optimizer proposes only changes that pay, each tried before it is kept"
 status = "accepted"
+amended_by = ["DEC-0112"]
 kind = "process"
 +++
 

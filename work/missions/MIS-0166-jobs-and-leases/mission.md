@@ -73,3 +73,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - MIS-0147 (all its pull requests, which remove `orchestrate`, `merge` and local `run`) and MIS-0157 and MIS-0158 (the flow this mission moves) must be merged first. MIS-0180 too: the budget and `dispatch` are read from Settings. If any is not, stop.
 - Author's choices: the lease is 5 minutes and the heartbeat 60 s (DEC-0102); the job token is a token of kind `job` in the table MIS-0146 made, with the job's id.
 - Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/next_step.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).
+
+## Since DEC-0111
+
+The job's needs and the matching are widened by MIS-0244 (model class and fallback, isolation, billing, tags, account slots). This mission keeps the needs it lists; MIS-0244 builds on it.

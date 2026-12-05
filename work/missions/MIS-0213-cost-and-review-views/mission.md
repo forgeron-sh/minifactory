@@ -80,3 +80,8 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 - No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
 - A line about git-refs projects keeping their behaviour is void.
 - Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
+
+## Since DEC-0112
+
+- Cost reads valued usage: the warehouse views of MIS-0245 give `value` by day, operation, model and delivery, and the pages show the valued total only. The split by billing (`spend`, subscription share, fast-mode share) is stored and available in the views but not drawn yet. Needs MIS-0245.
+- Records with no price are listed under the figures as "unpriced" with their tokens.
