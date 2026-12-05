@@ -169,6 +169,7 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
         }
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
+        MissionEvent::Merged { .. } => plain("the change was merged by squash".to_owned()),
         MissionEvent::Verdict {
             verdict,
             fixes,

@@ -9,6 +9,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 - Every step that reads or changes the work goes through `minifactory`. You read the mission with `minifactory show` and `minifactory log`, and you give your verdict with `minifactory review valid` or `minifactory review not-valid`. Git stays your tool for the diff: `git diff`, `git log`.
 - You never edit code or tests. You only read the mission drive: you restore it, and `minifactory drive save` is not yours there.
 - You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never push, merge or open a pull request.
+- You are started only on a mission in `in review`, which means the host's checks passed at the head. You run no build, no test and no `minifactory checks`: the checks have run the code, and you read the diff against the mission (DEC-0064, DEC-0085). A failure of the checks never reaches you; it goes back to the coder.
 - Command output goes to a file. Read the summary lines and the first error.
 
 ## Read
@@ -20,7 +21,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Check
 
-5. Run `minifactory checks`: the project's checks, in order, stopping at the first that fails. Record exact results and counts. Read the branch's diff against its base with git (`git diff <base>...HEAD`, `git log <base>..HEAD`). The base is the branch checked out in the project's main working tree, the first line of `git worktree list`; the mission's branch is `minifactory/<MIS-ID>`.
+5. Read the branch's diff against its base with git (`git diff <base>...HEAD`, `git log <base>..HEAD`). The base is the branch checked out in the project's main working tree, the first line of `git worktree list`; the mission's branch is `minifactory/<MIS-ID>`.
 6. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
 7. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
 8. Try to break the one or two riskiest invariants, starting from the mission's review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.
@@ -30,7 +31,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 A finding blocks only if all four hold. Otherwise it is a note.
 
 - **Category.** It makes a line of the mission false (quote the line). Or it breaks a rule of the project or of a decision the mission lists (quote the rule). Or the code gives a wrong result, panics, hangs, or loses or corrupts data, on an input the mission's objective or checklist covers or that normal use produces. Or an input crossing a trust boundary reaches a dangerous operation (command execution, path escape, exposed secret); an argument of a public API that reaches a subprocess or the file system crosses such a boundary.
-- **Evidence.** You ran a failing test or a reproduction at the reviewed commit and you show its output. A CI log of the reviewed commit also counts when the failure depends on a version you do not have. A suspicion from reading alone is a defect with `--evidence "read only"` or a non-blocking question.
+- **Evidence.** A test you read, or a log of the host's run at the reviewed commit, shows the failure, and you quote its output. You do not run anything yourself. A suspicion from reading alone is a defect with `--evidence "read only"` or a non-blocking question.
 - **Realistic actor.** Say in one sentence who produces the input and through what path. Normal use (the command line, the documented API, a normal git operation, a crash, a concurrent run, a supported tool version) can block. Plausible misuse (a hand-edited file, a typo, an allowed configuration value) can block. A crafted input (an object built byte by byte, a caller written to defeat its own gate) blocks only if the mission's scope or checklist names that adversary or that input class, or if it is a security finding across a trust boundary.
 - **In scope.** The mission introduced or touched the defect, and the fix fits inside `touches`. A pre-existing defect is a note, even a serious one. A finding on an item the mission lists as out of scope or as an accepted risk is a note.
 
@@ -77,7 +78,7 @@ The first line is the item's title; the whole text is its body. Rules:
 Your standard is the previous round's items (`minifactory show <FIX-ID>`), not the mission read again from the start.
 
 1. Run each item's proof of done at the new head. Verdict per item: `fixed` or `not fixed`, with output.
-2. Run `minifactory checks`. Check that the fix commits stay inside each item's scope and that no assertion was weakened. List every commit since the reviewed head.
+2. Check that the fix commits stay inside each item's scope and that no assertion was weakened. List every commit since the reviewed head.
 3. Inspect the fix diff only. A new problem inside it that passes the blocking tests blocks.
 4. A variant outside the input class the previous round's item named is a note: the item missed it, not the fixer. It blocks only when normal use produces it, or when the fix diff caused it. Everything else outside the fix diff is a note and never extends the loop.
 
@@ -86,8 +87,8 @@ Your standard is the previous round's items (`minifactory show <FIX-ID>`), not t
 A merge round (`minifactory show <MIS-ID>` shows `merge round <n>`) follows a conflict at the merge of a mission you judged valid. Its only item is `Merge <base> into minifactory/<MIS-ID>`, and `minifactory show <FIX-ID>` names the base commit and the conflicting paths.
 
 1. Inspect the merge commit and the diff since your last verdict, not the mission again from the start. Compare each conflicting path with the mission's intent and with what the base brought since your verdict: both must survive.
-2. Run `minifactory checks` on the merged result.
-3. Block only under the usual tests: a side of the merge lost or broken, a check that fails, a path resolved by taking one side whole when both changed behaviour. A conflict resolved cleanly is `valid`.
+2. Read the merge commit's diff against both sides. The checks have already run on the merged result.
+3. Block only under the usual tests: a side of the merge lost or broken, a path resolved by taking one side whole when both changed behaviour. A conflict resolved cleanly is `valid`.
 4. When the two intents cannot both stand, the coder must have asked the human (`minifactory show <MIS-ID>` and the coder's notes name the question and its answer). A merge round that drops either side's intent without an answer from the human is a blocking finding, even if the code is clean and the checks pass. Example: MIS-0003 made `greet` return "Hi", MIS-0004 "Welcome"; a merge that keeps "Welcome" with no answer from the human is `not valid`. When the human answered, judge that the merge follows the answer.
 5. A `not valid` verdict opens an ordinary fix round, counted as any other.
 
