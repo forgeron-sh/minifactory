@@ -1,7 +1,7 @@
 +++
 id = "MIS-0184"
 title = "Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues closed"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0046", "DEC-0050", "DEC-0074", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -36,6 +36,10 @@ touches = [
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/id/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-cli/src/plan.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/lib.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/ticket.rs",
