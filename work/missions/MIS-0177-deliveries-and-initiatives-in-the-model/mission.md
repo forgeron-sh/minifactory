@@ -70,9 +70,7 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
-- [ ] `delivery plan DLV-x` and `initiative plan INI-x` write a proposed decision naming the record and the move; accepting it moves the record to `planned`; rejecting it leaves it in `draft`, shown by CLI tests.
 - [ ] Each move but the draft is refused to each agent role (author, coder, reviewer, fixer, steward) with the gate failure, for both entities, shown by one test per role and entity.
-- [ ] `initiative measure INI-x <value>` by an agent updates `current` and appends to its history; changing the target by an agent is refused, shown by tests.
 - [ ] `git grep -n "Initiative" crates/` hits only the strategic initiative and the alias, each named in the report.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.

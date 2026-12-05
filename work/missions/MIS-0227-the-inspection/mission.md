@@ -1,6 +1,6 @@
 +++
 id = "MIS-0227"
-title = "Friction: the `inspection` agent writing `INS` reports, and Health's Mailbox and Inspections sections"
+title = "Friction: the `inspection` agent writing `INS` reports with recommendations as triage tickets"
 status = "draft"
 difficulty = "high"
 model = "sonnet"
@@ -47,7 +47,7 @@ drives = []
 
 ## Objective
 
-This mission delivers the inspection and its sections. It is one slice of the feature below, first written as one mission, MIS-0143, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0226, MIS-0189, MIS-0212 merged first.
+This mission delivers the inspection. It is one slice of the feature below, first written as one mission, MIS-0143, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0226, MIS-0189, MIS-0212, MIS-0184 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 
@@ -58,6 +58,7 @@ The feature as a whole, of which this slice does only its own milestones:
 **Out of scope.**
 - Reporting: MIS-0225.
 - The mailbox and checkpoints: MIS-0226.
+- The two sections of Health: MIS-0236.
 - Improvements (`OPT`) and their trials: MIS-0145, which the inspection's recommendations feed once it exists.
 - Classified human messages in the mailbox: MIS-0144 adds them as a mailbox input.
 
@@ -72,7 +73,6 @@ The feature as a whole, of which this slice does only its own milestones:
 Each milestone is a commit, tests first.
 
 1. **The inspection.** The agent through `agents inspection run`, triggers, corroboration rules, unreported friction views, `INS` records and tickets, the "fixed since" line.
-2. **The view.** Health › Mailbox (groups with counts and states) and › Inspections (reports with each checkpoint's history).
 
 ## Checklist
 

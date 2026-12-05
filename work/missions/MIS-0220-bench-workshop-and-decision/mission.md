@@ -36,7 +36,7 @@ drives = []
 
 ## Objective
 
-This mission delivers the workshop and the decision. It is one slice of the feature below, first written as one mission, MIS-0141, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0219, MIS-0194 merged first.
+This mission delivers the workshop and the decision. It is one slice of the feature below, first written as one mission, MIS-0141, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0219, MIS-0194, MIS-0204 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 
@@ -63,6 +63,7 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
+- [ ] `bench feedback` records a round with who, where `cli`, the text and what it changed, and sends the bench back to `trying`, shown by a test.
 - [ ] `bench workshop` prints the bench's state and accepts the human's answers as human actor; run with an agent role marker it is refused, shown by tests.
 - [ ] `bench choose` by the human on a recommended bench writes a proposed decision whose delta adds the chosen library; by an agent it is refused, shown by tests.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.

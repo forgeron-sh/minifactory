@@ -46,7 +46,7 @@ drives = []
 
 ## Objective
 
-This mission delivers derivation, the check and the page. It is one slice of the feature below, first written as one mission, MIS-0136, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0204 merged first.
+This mission delivers derivation, the check and the page. It is one slice of the feature below, first written as one mission, MIS-0136, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0204, MIS-0193 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 

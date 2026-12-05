@@ -84,6 +84,8 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
+- [ ] `delivery plan DLV-x` and `initiative plan INI-x` write a proposed decision naming the record and the move; accepting it moves the record to `planned`; rejecting it leaves it in `draft`, shown by CLI tests.
+- [ ] `initiative measure INI-x <value>` by an agent updates `current` and appends to its history; changing the target by an agent is refused, shown by tests.
 - [ ] A steward session's rule action writes a draft delivery with `origin = steward` and the tickets or notes it gathered; it writes no initiative, shown by a test.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.

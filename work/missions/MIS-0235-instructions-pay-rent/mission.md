@@ -43,7 +43,7 @@ drives = []
 
 ## Objective
 
-This mission delivers rent and the view. It is one slice of the feature below, first written as one mission, MIS-0145, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0234, MIS-0180 merged first.
+This mission delivers rent and the view. It is one slice of the feature below, first written as one mission, MIS-0145, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0234, MIS-0180, MIS-0214 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 
@@ -64,7 +64,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **Rent and the view.** The skill size check in the checks; Health › Improvements and replay results per instructions version; acts.
+1. **Rent and the view.** The rerun of regression cases under a new model before a `settings set` of a role's model takes effect; the skill size check in the checks; Health › Improvements and replay results per instructions version; acts.
 
 ## Checklist
 

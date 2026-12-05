@@ -65,7 +65,6 @@ Each milestone is a commit, tests first.
 ## Checklist
 
 - [ ] A bench walks from `asked` to `recommended` with the fake agent, writing one research entry and one try record per option, and leaves no worktree, shown by a test.
-- [ ] `bench feedback` records a round with who, where `cli`, the text and what it changed, and sends the bench back to `trying`, shown by a test.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

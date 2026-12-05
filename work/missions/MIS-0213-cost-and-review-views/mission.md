@@ -17,6 +17,13 @@ touches = [
   "crates/minifactory-events/views/**",
   "crates/minifactory-events/src/**",
   "crates/minifactory-events/tests/**",
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/events.rs",
+  "crates/minifactory-cli/src/events/**",
+  "crates/minifactory-cli/src/orchestrate.rs",
+  "crates/minifactory-cli/src/orchestrate/**",
+  "crates/minifactory-cli/src/status.rs",
+  "crates/minifactory-cli/tests/**",
 ]
 drives = []
 +++

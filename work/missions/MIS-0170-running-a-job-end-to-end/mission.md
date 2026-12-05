@@ -37,7 +37,7 @@ drives = []
 
 ## Objective
 
-This mission delivers running a job end to end. It is one slice of the feature below, first written as one mission, MIS-0152, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0169, MIS-0167 merged first.
+This mission delivers running a job end to end. It is one slice of the feature below, first written as one mission, MIS-0152, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0169, MIS-0167, MIS-0182 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 

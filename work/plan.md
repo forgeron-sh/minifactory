@@ -1,6 +1,6 @@
 # Plan: one sequence of waves to the decided model on the project server
 
-This is the only plan. It replaces `plan-dec-0063-to-dec-0092.md`, `plan-dec-0100-to-dec-0103.md` and `plan-dec-0104-to-dec-0107.md`, which git history keeps. It orders every mission still to run, MIS-0146 to MIS-0235, so that the server comes first and the model is built once, on the server (DEC-0109).
+This is the only plan. It replaces `plan-dec-0063-to-dec-0092.md`, `plan-dec-0100-to-dec-0103.md` and `plan-dec-0104-to-dec-0107.md`, which git history keeps. It orders every mission still to run, MIS-0146 to MIS-0236, so that the server comes first and the model is built once, on the server (DEC-0109).
 
 ## Where things stand on 2026-12-05
 
@@ -15,7 +15,7 @@ Decisions DEC-0063 to DEC-0099 and DEC-0102 to DEC-0109 are accepted. DEC-0100 a
 
 ## Slices of a few hours
 
-On 2026-12-05 the human asked to go faster. Every thick mission still to write, MIS-0126 to MIS-0154 except MIS-0146, MIS-0147 and MIS-0150, was cut into slices of one or two milestones, a few hours each and one pull request each, numbered MIS-0155 to MIS-0235. A slice copies its milestones and checklist lines from the thick mission it came from, says which sibling slices hold the rest, and keeps that mission's notes and its section "Since DEC-0109". Checklist lines that only migrated stored notes, initiatives or traps were dropped (DEC-0109). Siblings are cut so that the model and the server come first and the CLI and the view of the same feature can run in parallel after it.
+On 2026-12-05 the human asked to go faster. Every thick mission still to write, MIS-0126 to MIS-0154 except MIS-0146, MIS-0147 and MIS-0150, was cut into slices of one or two milestones, a few hours each and one pull request each, numbered MIS-0155 to MIS-0236. A slice copies its milestones and checklist lines from the thick mission it came from, says which sibling slices hold the rest, and keeps that mission's notes and its section "Since DEC-0109". Checklist lines that only migrated stored notes, initiatives or traps were dropped (DEC-0109). Siblings are cut so that the model and the server come first and the CLI and the view of the same feature can run in parallel after it.
 
 | Former mission | Slices |
 | --- | --- |
@@ -36,7 +36,7 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0140 | MIS-0215, MIS-0216, MIS-0217, MIS-0218 |
 | MIS-0141 | MIS-0219, MIS-0220, MIS-0221 |
 | MIS-0142 | MIS-0222, MIS-0223, MIS-0224 |
-| MIS-0143 | MIS-0225, MIS-0226, MIS-0227 |
+| MIS-0143 | MIS-0225, MIS-0226, MIS-0227, MIS-0236 |
 | MIS-0144 | MIS-0228, MIS-0229, MIS-0230, MIS-0231 |
 | MIS-0145 | MIS-0232, MIS-0233, MIS-0234, MIS-0235 |
 | MIS-0148 | MIS-0159, MIS-0160, MIS-0161 |
@@ -73,7 +73,6 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 | 4 | MIS-0156 Flow: check runs reach the server by signed webhook or by poll, at the head only, and a passing run moves t... | 0155 |
 |  | MIS-0164 Sync: every command reads the cache and writes pending mutations, confirmed or undone by the server, queued... | 0163 |
 |  | MIS-0178 Deliveries: `minifactory delivery` and `initiative` commands, and the steward proposing draft deliveries | 0177 |
-|  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177 |
 |  | MIS-0182 View: the Settings page cycling gate policies and models | 0180 |
 |  | MIS-0183 Tickets: the six ticket types with one status line in the model and on the server, note kinds of those type... | 0177 |
 |  | MIS-0188 Agents: every agent declared once with kind, trigger and model from Settings, and `agents list` | 0180 |
@@ -82,64 +81,66 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0225 Friction: `minifactory report` and the debrief at the end of every skill and instructions file | 0175 |
 | 5 | MIS-0150 View: the view and the overview on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
-|  | MIS-0158 Flow: the reviewer starts on a passing head, a valid verdict merges by squash or waits at `human`, conflict... | 0156 |
 |  | MIS-0176 Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the l... | 0175, 0156 |
-|  | MIS-0185 View: the Tickets and Bugs pages and their keys | 0183 |
+|  | MIS-0179 View: the Initiatives and Deliveries boards, `s` to start a delivery, and their Inbox rows | 0177, 0178 |
 |  | MIS-0189 Agents: `agents <name> run` for factory agents on the project root, with no worktree or branch | 0188 |
-|  | MIS-0190 Agents: `status`, `history`, `instructions` and `agents file`, the old commands moved | 0188 |
 |  | MIS-0191 Questions: `QST` tickets routed to the agent that can answer before the human, blocking runs while open | 0183, 0180 |
 |  | MIS-0194 Decisions: the template (gain, risk, size, review_if, from) and a delta applied in the acceptance's transac... | 0177, 0183 |
 |  | MIS-0199 Review: findings merged, the four tests, tickets for the rest, verdicts as data | 0183 |
 |  | MIS-0226 Friction: the mailbox grouping reports, and checkpoints as files checked by `rules check` | 0225 |
-|  | MIS-0228 Signals: the human's messages judged under a versioned rubric | 0203 |
-| 6 | MIS-0165 Queue: `next_step` moved from `orchestrate.rs` to the model, unchanged in behaviour | 0157, 0158 |
-|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158 |
-|  | MIS-0187 View: the Checks page, a run's tabs and logs, rerun, and the PR and Checks tabs of a mission | 0186, 0156, 0150 |
+| 6 | MIS-0158 Flow: the reviewer starts on a passing head, a valid verdict merges by squash or waits at `human`, conflict... | 0156, 0157 |
+|  | MIS-0187 View: the Checks page, a run's tabs and logs, rerun, and the PR and Checks tabs of a mission | 0186, 0156, 0150, 0157 |
+|  | MIS-0190 Agents: `status`, `history`, `instructions` and `agents file`, the old commands moved | 0188, 0189 |
 |  | MIS-0192 Questions: assumed past a delay, contradicted later with the missions that relied on them sent back | 0191 |
-|  | MIS-0193 Questions: closed with where the answer goes, the instructions, and the Inbox order | 0191 |
-|  | MIS-0195 Product: features moved by missions, ended entries, `product show` | 0194 |
 |  | MIS-0197 View: the Decision and Delta tabs and the Product page | 0194 |
-|  | MIS-0198 Review: the context pack from the base and the gate that starts a review only on a changed diff | 0158 |
 |  | MIS-0204 Architecture: the six entry kinds as cited current state, in deltas, and `CLAUDE.md` rules read into conven... | 0194 |
-|  | MIS-0206 Research: `RES` entries with kinds and sources, current or stale, and `research recheck` | 0194 |
+|  | MIS-0206 Research: `RES` entries with kinds and sources, current or stale, and `research recheck` | 0194, 0189 |
 |  | MIS-0212 Warehouse: the views behind Production and Health's exact measures | 0176 |
-|  | MIS-0229 Signals: the monthly labelling task, precision per behaviour and Wilson intervals | 0228 |
 |  | MIS-0232 Improvements: `minifactory replay` of a frozen mission under a given instructions version and model | 0189 |
-| 7 | MIS-0166 Queue: jobs created by the server's writer, claimed on a lease with a job token, matched by needs, priority... | 0165, 0180 |
-|  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0181 |
-|  | MIS-0196 Product: `product check` and its step in CI | 0195 |
-|  | MIS-0200 Review: contract and defect finders and one verifier per finding as sessions, configured in `[review]` | 0198, 0199, 0180 |
-|  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204 |
+| 7 | MIS-0165 Queue: `next_step` moved from `orchestrate.rs` to the model, unchanged in behaviour | 0157, 0158 |
+|  | MIS-0181 Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate | 0180, 0158, 0178 |
+|  | MIS-0184 Tickets: `minifactory ticket`, the status moved by the closing mission, rules on tickets, GitHub issues clo... | 0183, 0158, 0180 |
+|  | MIS-0198 Review: the context pack from the base and the gate that starts a review only on a changed diff | 0158 |
 |  | MIS-0208 View: the Research page and its recheck key | 0206 |
-|  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
 |  | MIS-0219 Bench: the bench entity and its pipeline run by the `bench` agent, with feedback | 0189, 0206 |
-|  | MIS-0227 Friction: the `inspection` agent writing `INS` reports, and Health's Mailbox and Inspections sections | 0226, 0189, 0212 |
-| 8 | MIS-0167 Queue: `minifactory orchestrate` claims each job it launches, heartbeats and finishes it | 0166 |
-|  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166 |
-|  | MIS-0201 Review: re-review rules and `review.md`, with the review skills | 0200 |
+| 8 | MIS-0166 Queue: jobs created by the server's writer, claimed on a lease with a job token, matched by needs, priority... | 0165, 0180 |
+|  | MIS-0185 View: the Tickets and Bugs pages and their keys | 0183, 0184 |
+|  | MIS-0200 Review: contract and defect finders and one verifier per finding as sessions, configured in `[review]` | 0198, 0199, 0180 |
 |  | MIS-0207 Notes: the note family and `minifactory notes` removed, rules counting pitfalls | 0184, 0191, 0204, 0206 |
 |  | MIS-0209 Shaping: pitches with appetite and product delta, and a bet that is a decision creating or extending a deli... | 0177, 0194, 0184 |
-|  | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
-|  | MIS-0220 Bench: the workshop with the human and the proposed decision with its delta | 0219, 0194 |
-|  | MIS-0221 View: the Bench board | 0219 |
-|  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
-|  | MIS-0230 Signals: clusters with causes read from the record | 0228, 0227 |
-|  | MIS-0233 Improvements: the replay set with a held-out third | 0232, 0227 |
-| 9 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167 |
+|  | MIS-0220 Bench: the workshop with the human and the proposed decision with its delta | 0219, 0194, 0204 |
+|  | MIS-0227 Friction: the `inspection` agent writing `INS` reports with recommendations as triage tickets | 0226, 0189, 0212, 0184 |
+| 9 | MIS-0167 Queue: `minifactory orchestrate` claims each job it launches, heartbeats and finishes it | 0166 |
+|  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166 |
+|  | MIS-0193 Questions: closed with where the answer goes, the instructions, and the Inbox order | 0191, 0192, 0185 |
+|  | MIS-0201 Review: re-review rules and `review.md`, with the review skills | 0200 |
 |  | MIS-0210 Shaping: sketches as drives of scope `sketch` with variants the human chooses | 0209 |
 |  | MIS-0213 Warehouse: the views behind Cost and the review's measures, the projection and the appetite row | 0176, 0200, 0202, 0209 |
-|  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
-|  | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
-|  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
-|  | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
-| 10 | MIS-0173 Runners: the `cloud` pool kind on go, or its refusal by name on no-go | 0170, 0172 |
+|  | MIS-0221 View: the Bench board | 0219, 0220 |
+| 10 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167, 0182 |
+|  | MIS-0195 Product: features moved by missions, ended entries, `product show` | 0194, 0193 |
+|  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204, 0193 |
 |  | MIS-0211 Shaping: the `product` agent and the Shaping and Sketches pages | 0210, 0189 |
 |  | MIS-0214 View: the Production, Health and Cost pages | 0212, 0213 |
+| 11 | MIS-0173 Runners: the `cloud` pool kind on go, or its refusal by name on no-go | 0170, 0172 |
+|  | MIS-0196 Product: `product check` and its step in CI | 0195 |
+|  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
+|  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
+|  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
+| 12 | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
+|  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
+|  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
+| 13 | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
 |  | MIS-0224 Releases: the human cuts, the factory writes the tag and the release, and the Releases board | 0223, 0181 |
-|  | MIS-0235 Improvements: regression cases on a model change, the 200-line rule, and the view | 0234, 0180 |
-| 11 | MIS-0231 View: rates and clusters in Health | 0229, 0230, 0214 |
+|  | MIS-0228 Signals: the human's messages judged under a versioned rubric | 0203, 0216 |
+| 14 | MIS-0229 Signals: the monthly labelling task, precision per behaviour and Wilson intervals | 0228 |
+|  | MIS-0230 Signals: clusters with causes read from the record | 0228, 0227, 0216 |
+| 15 | MIS-0231 View: rates and clusters in Health | 0229, 0230, 0214 |
+|  | MIS-0233 Improvements: the replay set with a held-out third | 0232, 0227, 0230 |
+| 16 | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
+| 17 | MIS-0235 Improvements: regression cases on a model change, the 200-line rule, and the view | 0234, 0180, 0214 |
 
-After wave 2 nothing of the factory's state is in git refs. After wave 10 everything DEC-0104 to DEC-0108 decides runs, cloud runners included; the server's core path (client, sync, pull request flow, queue, local runners, warehouse) is done by wave 9. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 11.
+After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10, cloud runners in wave 11. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
 
 ## Retired as the waves land
 

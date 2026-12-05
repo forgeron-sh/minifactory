@@ -43,7 +43,7 @@ drives = []
 
 ## Objective
 
-This mission delivers close, instructions and the Inbox. It is one slice of the feature below, first written as one mission, MIS-0132, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0191 merged first.
+This mission delivers close, instructions and the Inbox. It is one slice of the feature below, first written as one mission, MIS-0132, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0191, MIS-0192, MIS-0185 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 

@@ -57,7 +57,7 @@ drives = []
 
 ## Objective
 
-This mission delivers the review start, the squash merge or the human gate, merge rounds on conflict, and the removal of the local merge. It is one slice of the feature below, first written as one mission, MIS-0127, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0156 merged first.
+This mission delivers the review start, the squash merge or the human gate, merge rounds on conflict, and the removal of the local merge. It is one slice of the feature below, first written as one mission, MIS-0127, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0156, MIS-0157 merged first.
 
 The feature as a whole, of which this slice does only its own milestones:
 

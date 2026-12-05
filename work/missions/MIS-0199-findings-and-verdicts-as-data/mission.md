@@ -49,7 +49,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **Findings and verdicts as data.** The finding and verification records, the four tests, merge by failure with ids stable across rounds, the verdict function (`valid`, `not valid`, `not valid, needs a human`, `incomplete`), tickets for the rest; `review.md` written from them.
+1. **Findings and verdicts as data.** The finding and verification records, the four tests, merge by failure with ids stable across rounds, the verdict function (`valid`, `not valid`, `not valid, needs a human`, `incomplete`), tickets for the rest. `review.md` is written from them in MIS-0201.
 
 ## Checklist
 

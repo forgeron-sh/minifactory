@@ -68,7 +68,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **Re-review and skills.** Blocks marked `fixed` or `not fixed` from the checks running the brief's proof tests; finders and verifiers on the fix diff only; the four skills written; the instructions version bumped.
+1. **Re-review and skills.** Blocks marked `fixed` or `not fixed` from the checks running the brief's proof tests; finders and verifiers on the fix diff only; the four skills written; the instructions version bumped; `review.md` written from the findings and verdicts of MIS-0199.
 
 ## Checklist
 

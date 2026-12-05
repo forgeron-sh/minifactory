@@ -28,6 +28,19 @@ touches = [
   "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/decision/**",
+  "crates/minifactory-cli/src/product.rs",
+  "crates/minifactory-cli/src/product/**",
+  "crates/minifactory-cli/src/question.rs",
+  "crates/minifactory-cli/src/mission.rs",
+  "crates/minifactory-cli/src/orchestrate.rs",
+  "crates/minifactory-cli/src/orchestrate/**",
+  "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/instructions/**",
+  "crates/minifactory-cli/tests/**",
+  ".minifactory/checks.toml",
 ]
 drives = []
 +++

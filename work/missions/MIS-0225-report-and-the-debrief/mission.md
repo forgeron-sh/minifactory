@@ -57,7 +57,8 @@ The feature as a whole, of which this slice does only its own milestones:
 
 **Out of scope.**
 - The mailbox and checkpoints: MIS-0226.
-- The inspection and its sections: MIS-0227.
+- The inspection: MIS-0227.
+- The two sections of Health: MIS-0236.
 - Improvements (`OPT`) and their trials: MIS-0145, which the inspection's recommendations feed once it exists.
 - Classified human messages in the mailbox: MIS-0144 adds them as a mailbox input.
 

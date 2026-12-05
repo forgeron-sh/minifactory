@@ -67,7 +67,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **Improvements and trials.** The `OPT` record, declared trials, paired runs, the decision rule, gameable surfaces marked, adopt and revert as human gates, rerun of regression cases on a model change.
+1. **Improvements and trials.** The `OPT` record, declared trials, paired runs, the decision rule, gameable surfaces marked, adopt and revert as human gates. The rerun of regression cases on a model change is MIS-0235.
 
 ## Checklist
 
