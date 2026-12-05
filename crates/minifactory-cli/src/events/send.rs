@@ -66,14 +66,29 @@ pub fn send(dir: &Path, client: &Client) -> Result<Sent, EventsError> {
     let files = spool::closed(dir)?;
     let mut sent = Sent::default();
     for (index, file) in files.iter().enumerate() {
-        let events = spool::read(file)?;
+        // A file that cannot be read stops the run with the reason, and the files after
+        // it wait: sending them first would break the order.
+        let events = match spool::read(file) {
+            Ok(events) => events,
+            Err(err) => {
+                sent.waiting = files.len() - index;
+                sent.stopped = Some(err.to_string());
+                break;
+            }
+        };
         match client.events(&EventsBatch { events }) {
             Ok(ack) => {
                 sent.files += 1;
                 sent.accepted += ack.accepted;
                 sent.duplicates += ack.duplicates;
                 sent.refused.extend(ack.refused);
-                spool::remove(file)?;
+                // A concurrent run may have removed it after the same acknowledgement.
+                match spool::remove(file) {
+                    Ok(()) => {}
+                    Err(EventsError::Io { cause, .. })
+                        if cause.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(err) => return Err(err),
+                }
             }
             Err(err) => {
                 sent.waiting = files.len() - index;

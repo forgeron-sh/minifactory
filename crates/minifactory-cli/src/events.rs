@@ -168,8 +168,19 @@ pub fn ingest() -> Result<Output> {
             Some(spool) => spool,
             None => &mut writer,
         };
-        let report = run_source(adapter, &input, &stamp, &scrubber, &known, sink, &now_ms)
-            .map_err(|err| fail(&format!("cannot ingest source {name}"), &err))?;
+        let result = run_source(adapter, &input, &stamp, &scrubber, &known, sink, &now_ms);
+        let report = match result {
+            Ok(report) => report,
+            Err(err) => {
+                // What earlier sources appended must survive this one's failure.
+                if let Some(spool) = &mut spool {
+                    spool
+                        .close(now)
+                        .map_err(|err| fail("cannot write the spool", &err))?;
+                }
+                return Err(fail(&format!("cannot ingest source {name}"), &err).into());
+            }
+        };
         text.push(format!(
             "source {name}: {} read, {} written, {} already held, {} masked",
             report.read, report.written, report.duplicates, report.scrubbed
