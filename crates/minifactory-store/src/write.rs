@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use crate::layout;
 use crate::read::{EVENT_FILE, STATE_FILE};
-use crate::stored::{Record, RecordOf, Stored};
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{Record, RecordOf, Stored};
 
 /// One ref to move from the head its writer read (`None`: it must not exist yet) to a
 /// new commit.

@@ -22,8 +22,8 @@ use minifactory_model::{DriveId, Group, NumberedId, Role};
 
 use crate::drive::Saved;
 use crate::read::BoardRead;
-use crate::stored::{RecordOf, Stored};
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{RecordOf, Stored};
 
 /// How long a writer waits for a lock held by another writer before reporting it. A
 /// lock still there after this was most likely left by a writer that crashed.

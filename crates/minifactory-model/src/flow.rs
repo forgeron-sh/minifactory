@@ -598,7 +598,9 @@ impl Snapshot for MissionSnapshot {
 }
 
 /// One change to one entity: an event on its ref, or the creation of a fix item.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serialized so a group travels to the server as the model's own type (DEC-0105).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Change {
     Mission(MissionEvent),
     Milestone(MilestoneEvent),
@@ -621,7 +623,8 @@ impl Change {
 
 /// Changes to several entities that stand or fall together: the store pushes them in
 /// one atomic push of several refs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Group(Vec<Change>);
 
 impl Group {

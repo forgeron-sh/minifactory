@@ -17,6 +17,10 @@ context = [
   "crates/minifactory-store/src/group.rs",
 ]
 touches = [
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-store/src/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "Cargo.toml",
@@ -81,4 +85,5 @@ Today the factory's state exists only as git refs written by `minifactory-store`
 - Author's choices: tokio and axum (MIT) for the server, rusqlite with its bundled SQLite (MIT; SQLite is public domain) for the authority, sha2 and getrandom, already in the tree, for tokens, axum-server with rustls (MIT or Apache-2.0) for TLS. Give each dependency its reason in `Cargo.toml` and check it with `cargo deny`. One writer thread per project rather than a pool with locks, because it is the guarantee DEC-0104 states and makes the order of `syncId` obvious; a thread rather than a tokio task because rusqlite blocks (DEC-0108).
 - Entities travel as the model's own serde types: a kind added to the model later needs no protocol change beyond its variant.
 - Tests made false: none. This mission adds two crates and changes no existing behaviour. Searches run: `git grep -n "minifactory-server\|minifactory-protocol"` (0 hits).
+- Refreshed against main on 2026-12-05: `Stored` and `Record` are pure and the server must call them, not copy them, so they move from `minifactory-store/src/stored.rs` to `minifactory-model/src/stored.rs`, the store re-exporting them unchanged; `Change` and `Group` gain serde so a group travels as the model's own type. Those files are in the touches for that move only.
 - Stop condition: if one `Stored` kind cannot be judged without reading git (a check that opens a repository), stop and name it in the report.

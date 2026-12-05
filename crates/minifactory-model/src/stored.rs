@@ -1,13 +1,15 @@
-//! What an entity's ref holds: a record per commit and the snapshot after it.
+//! What is stored of an entity: a record per write and the snapshot after it, and the
+//! checks every writer runs before writing one. They do no I/O, so the git store and
+//! the server call the same ones (DEC-0104).
 
-use minifactory_model::alert::{Alert, AlertStatus};
-use minifactory_model::debt::{Debt, DebtStatus};
-use minifactory_model::defect::{Defect, DefectStatus};
-use minifactory_model::plain_note::{Note, NoteStatus};
-use minifactory_model::risk::{Risk, RiskStatus};
-use minifactory_model::trap::{Trap, TrapStatus};
-use minifactory_model::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
-use minifactory_model::{
+use crate::alert::{Alert, AlertStatus};
+use crate::debt::{Debt, DebtStatus};
+use crate::defect::{Defect, DefectStatus};
+use crate::plain_note::{Note, NoteStatus};
+use crate::risk::{Risk, RiskStatus};
+use crate::trap::{Trap, TrapStatus};
+use crate::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
+use crate::{
     Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
     InitiativeEvent, InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot,
     Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Role, Session,
@@ -29,17 +31,17 @@ pub enum Record<D, E> {
 /// The record type of an entity's ref.
 pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>;
 
-/// A snapshot of the model that lives in a ref of its own.
+/// A snapshot of the model that is stored as an entity of its own.
 ///
-/// Only the store's thirteen types implement it. `append` trusts `written_alone`, `create`
+/// Only the model's fourteen types implement it. A writer trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
 /// ```compile_fail,E0277
+/// use minifactory_model::stored::{RecordOf, Stored};
 /// use minifactory_model::{
 ///     Milestone, MilestoneId, MilestoneSnapshot, Refusal, Snapshot, SnapshotIssue,
 /// };
-/// use minifactory_store::{RecordOf, Stored};
 /// use serde::{Deserialize, Serialize};
 ///
 /// #[derive(Clone, Serialize, Deserialize)]
@@ -65,35 +67,15 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 ///     fn definition_id(definition: &Milestone) -> MilestoneId {
 ///         definition.id
 ///     }
+///     fn numbered(definition: Milestone, id: MilestoneId) -> Milestone {
+///         Milestone { id, ..definition }
+///     }
 ///     fn create(definition: Milestone) -> Self {
 ///         Bypass(MilestoneSnapshot::new(definition))
 ///     }
 ///     fn written_alone(_: &RecordOf<Self>) -> bool {
 ///         true
 ///     }
-/// }
-/// ```
-///
-/// The store's own types still go through `append`, `read`, `history` and `replay`:
-///
-/// ```no_run
-/// use minifactory_model::{MilestoneId, MilestoneSnapshot, Role};
-/// use minifactory_store::{Head, RecordOf, Store, StoreError};
-///
-/// fn step(
-///     store: &Store,
-///     id: MilestoneId,
-///     head: Head,
-///     record: &RecordOf<MilestoneSnapshot>,
-/// ) -> Result<Head, StoreError> {
-///     store.append::<MilestoneSnapshot>(id, Some(head), record, Role::Coder)
-/// }
-///
-/// fn latest(store: &Store, id: MilestoneId) -> Result<bool, StoreError> {
-///     let read = store.read::<MilestoneSnapshot>(id)?;
-///     let replayed = store.replay::<MilestoneSnapshot>(id)?;
-///     let history = store.history::<MilestoneSnapshot>(id)?;
-///     Ok(read.is_some() == replayed.is_some() && !history.is_empty())
 /// }
 /// ```
 pub trait Stored:
@@ -106,10 +88,14 @@ pub trait Stored:
 
     fn definition_id(definition: &Self::Definition) -> Self::Id;
 
+    /// The definition under the identifier `id`: a writer that allocates the number in
+    /// the transaction that creates (DEC-0104) names the entity itself.
+    fn numbered(definition: Self::Definition, id: Self::Id) -> Self::Definition;
+
     /// The snapshot right after creation, before any event.
     fn create(definition: Self::Definition) -> Self;
 
-    /// Whether `append` may write the record on its own. A record that changes what a
+    /// Whether a record may be written on its own. A record that changes what a
     /// mission's board decides is written only by a group on that board, so that every
     /// rule between entities applies to it (DEC-0009).
     fn written_alone(record: &RecordOf<Self>) -> bool;
@@ -135,20 +121,20 @@ pub trait Stored:
 mod sealed {
     pub trait Sealed {}
 
-    impl Sealed for minifactory_model::MissionSnapshot {}
-    impl Sealed for minifactory_model::MilestoneSnapshot {}
-    impl Sealed for minifactory_model::FixSnapshot {}
-    impl Sealed for minifactory_model::Decision {}
-    impl Sealed for minifactory_model::Drive {}
-    impl Sealed for minifactory_model::Session {}
-    impl Sealed for minifactory_model::Question {}
-    impl Sealed for minifactory_model::debt::Debt {}
-    impl Sealed for minifactory_model::defect::Defect {}
-    impl Sealed for minifactory_model::risk::Risk {}
-    impl Sealed for minifactory_model::plain_note::Note {}
-    impl Sealed for minifactory_model::trap::Trap {}
-    impl Sealed for minifactory_model::alert::Alert {}
-    impl Sealed for minifactory_model::Initiative {}
+    impl Sealed for crate::MissionSnapshot {}
+    impl Sealed for crate::MilestoneSnapshot {}
+    impl Sealed for crate::FixSnapshot {}
+    impl Sealed for crate::Decision {}
+    impl Sealed for crate::Drive {}
+    impl Sealed for crate::Session {}
+    impl Sealed for crate::Question {}
+    impl Sealed for crate::debt::Debt {}
+    impl Sealed for crate::defect::Defect {}
+    impl Sealed for crate::risk::Risk {}
+    impl Sealed for crate::plain_note::Note {}
+    impl Sealed for crate::trap::Trap {}
+    impl Sealed for crate::alert::Alert {}
+    impl Sealed for crate::Initiative {}
 }
 
 impl Stored for MissionSnapshot {
@@ -161,6 +147,10 @@ impl Stored for MissionSnapshot {
 
     fn definition_id(definition: &Mission) -> MissionId {
         definition.id
+    }
+
+    fn numbered(definition: Mission, id: MissionId) -> Mission {
+        Mission { id, ..definition }
     }
 
     fn create(definition: Mission) -> Self {
@@ -186,6 +176,10 @@ impl Stored for MilestoneSnapshot {
 
     fn definition_id(definition: &Milestone) -> MilestoneId {
         definition.id
+    }
+
+    fn numbered(definition: Milestone, id: MilestoneId) -> Milestone {
+        Milestone { id, ..definition }
     }
 
     fn create(definition: Milestone) -> Self {
@@ -214,6 +208,10 @@ impl Stored for FixSnapshot {
         definition.id
     }
 
+    fn numbered(definition: FixItem, id: FixId) -> FixItem {
+        FixItem { id, ..definition }
+    }
+
     fn create(definition: FixItem) -> Self {
         Self::new(definition)
     }
@@ -237,6 +235,10 @@ impl Stored for Decision {
 
     fn definition_id(definition: &Decision) -> DecisionId {
         definition.id
+    }
+
+    fn numbered(definition: Decision, id: DecisionId) -> Decision {
+        Decision { id, ..definition }
     }
 
     /// A decision is created proposed whatever its definition says: only an event, which
@@ -263,6 +265,10 @@ impl Stored for Initiative {
 
     fn definition_id(definition: &Initiative) -> InitiativeId {
         definition.id
+    }
+
+    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
+        Initiative { id, ..definition }
     }
 
     /// An initiative is created draft whatever its definition says: only an event, which
@@ -315,6 +321,10 @@ impl Stored for Drive {
         definition.id
     }
 
+    fn numbered(definition: Drive, id: DriveId) -> Drive {
+        Drive { id, ..definition }
+    }
+
     fn create(definition: Drive) -> Self {
         definition
     }
@@ -352,6 +362,10 @@ impl Stored for Session {
         definition.id
     }
 
+    fn numbered(definition: Session, id: SessionId) -> Session {
+        Session { id, ..definition }
+    }
+
     /// A session is created as it starts, whatever its definition says of later
     /// heartbeats or an end: only events record those (DEC-0016).
     fn create(definition: Session) -> Self {
@@ -380,6 +394,10 @@ impl Stored for Question {
 
     fn definition_id(definition: &Question) -> QuestionId {
         definition.id
+    }
+
+    fn numbered(definition: Question, id: QuestionId) -> Question {
+        Question { id, ..definition }
     }
 
     /// A question is created as it is asked, whatever its definition says of an answer:
@@ -413,6 +431,10 @@ macro_rules! stored_note {
 
             fn definition_id(definition: &$note) -> $id {
                 definition.id
+            }
+
+            fn numbered(definition: $note, id: $id) -> $note {
+                $note { id, ..definition }
             }
 
             /// A note is created in its first status, with no claim and no status record,

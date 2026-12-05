@@ -9,9 +9,9 @@ use minifactory_model::{
 
 use crate::layout;
 use crate::read::BoardRead;
-use crate::stored::{Record, RecordOf, Stored};
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
+use minifactory_model::stored::{Record, RecordOf, Stored};
 
 /// The commits written so far for one entity of a group.
 struct Chain<S> {

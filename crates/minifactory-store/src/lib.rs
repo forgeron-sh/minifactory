@@ -17,7 +17,6 @@ mod lock;
 mod log;
 mod merge;
 mod read;
-mod stored;
 mod transport;
 mod worktree;
 mod write;
@@ -36,8 +35,8 @@ use lock::LOCK_WAIT;
 pub use lock::{Writer, set_lock_hook};
 pub use log::LogKept;
 pub use merge::{Prepared, PreparedMerge};
+pub use minifactory_model::stored::{Record, RecordOf, Stored};
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};
-pub use stored::{Record, RecordOf, Stored};
 pub use transport::{Fetched, Flagged, Pushed, Synced};
 pub use worktree::{MissionWorktree, Removal};
 
