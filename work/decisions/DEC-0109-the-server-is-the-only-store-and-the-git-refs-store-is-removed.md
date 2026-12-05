@@ -36,7 +36,12 @@ What it would buy: projects already kept in git refs. This repository does not r
 
 **Until the first release, a model change may reset a project.** Before the human cuts release 1 (DEC-0077), a server's projects are for trying the factory, not for keeping. A mission that changes or removes a kind of entity (notes into tickets, initiatives into deliveries, traps into pitfalls) changes the model and the server's tables and writes no migration of stored rows; the server refuses to open a project whose schema version is older than its own, and names `project export` and `project create`. From release 1 on, every schema change carries its migration.
 
-**What this amends.** DEC-0104, on what the git-refs store is kept for and on the git bundle in export. Everything else of DEC-0104 stands.
+**What this amends.**
+
+- DEC-0104, on what the git-refs store is kept for and on the git bundle in export. Everything else of DEC-0104 stands.
+- DEC-0105, where it says the CLI speaks the protocol "through the store's remote implementation": the CLI speaks it through its client, the only one.
+- DEC-0108, on migrations: the numbered SQL files still create and change the tables, but before release 1 they do not carry stored rows from one shape of an entity to another.
+- What was left of DEC-0006, DEC-0009, DEC-0020 and DEC-0034 for git-refs projects, and DEC-0010's residual risk on them: there are no git-refs projects any more.
 
 ## Consequences
 

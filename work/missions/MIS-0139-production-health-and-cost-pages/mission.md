@@ -69,7 +69,7 @@ Each milestone is a commit, tests first.
 
 ## Notes for the coder
 
-- Depends on MIS-0130 (check events), MIS-0134 (review records), MIS-0135 (session costs) and MIS-0138 (appetite). Parallel with MIS-0140 to MIS-0142.
+- Depends on MIS-0154 (check events in the warehouse), MIS-0130 (Checks page), MIS-0134 (review records), MIS-0135 (session costs) and MIS-0138 (appetite). Parallel with MIS-0140 to MIS-0142.
 - The prototype's numbers are illustrations; test against the fixture, not the prototype.
 
 ## Since DEC-0109

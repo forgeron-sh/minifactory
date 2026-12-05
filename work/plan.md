@@ -39,31 +39,31 @@ A wave starts when every mission it needs is merged. Before a wave starts, its d
 | | MIS-0149 sync engine, cache and queue | 0147 |
 | | MIS-0148 export, backup, packaging | 0147 |
 | | MIS-0126 deliveries and strategic initiatives | 0147 |
-| 4 | MIS-0151 queue, leases, `next_step` in the model | 0127 |
-| | MIS-0150 live views | 0149 |
+| 4 | MIS-0150 live views | 0149 |
 | | MIS-0154 warehouse on the server | 0127, 0149 |
 | | MIS-0128 factory Settings and gate policies | 0126, 0127 |
-| 5 | MIS-0152 machines and local runners | 0151 |
+| 5 | MIS-0151 queue, leases, `next_step` in the model | 0127, 0128 |
 | | MIS-0129 tickets | 0126, 0127, 0128 |
 | | MIS-0130 Checks page and PR tabs | 0127, 0150 |
 | | MIS-0131 `agents` namespace | 0127, 0128 |
-| 6 | MIS-0153 MCP endpoint and cloud runners | 0149, 0152 |
+| 6 | MIS-0152 machines and local runners | 0128, 0151 |
 | | MIS-0132 questions are tickets | 0128, 0129 |
 | | MIS-0134 review pipeline | 0127, 0129 |
 | | MIS-0135 agent tool, transcript and git sources | 0131, 0154 |
-| 7 | MIS-0133 decisions with deltas, the Product | 0126, 0129, 0132 |
+| 7 | MIS-0153 MCP endpoint and cloud runners | 0149, 0152 |
+| | MIS-0133 decisions with deltas, the Product | 0126, 0129, 0132 |
 | 8 | MIS-0136 Architecture and pitfalls | 0133 |
 | | MIS-0142 releases | 0127, 0128, 0129, 0133 |
 | 9 | MIS-0137 research, end of notes | 0129, 0131, 0132, 0136 |
 | 10 | MIS-0138 shaping: pitches and sketches | 0126, 0129, 0131, 0133, 0137 |
 | | MIS-0140 context brief and injection | 0133, 0134, 0136, 0137 |
-| 11 | MIS-0139 Production, Health, Cost | 0130, 0134, 0135, 0138 |
+| 11 | MIS-0139 Production, Health, Cost | 0130, 0134, 0135, 0138, 0154 |
 | | MIS-0141 the Bench | 0131, 0133, 0136, 0137, 0138 |
 | 12 | MIS-0143 friction, mailbox, inspection | 0125, 0131, 0134, 0139 |
 | 13 | MIS-0144 classified signals, clusters | 0135, 0139, 0140, 0143 |
 | 14 | MIS-0145 replay set, improvements | 0128, 0139, 0143, 0144 |
 
-After wave 2 nothing of the factory's state is in git refs. After wave 6 everything DEC-0104 to DEC-0108 decides runs: the server, the client, sync and live views, export and backup, the pull request flow, the queue, runners, MCP and the shared warehouse. Waves 7 to 14 finish the model of DEC-0063 to DEC-0092 on that server.
+After wave 2 nothing of the factory's state is in git refs. After wave 7 everything DEC-0104 to DEC-0108 decides runs: the server, the client, sync and live views, export and backup, the pull request flow, the queue, runners, MCP and the shared warehouse. Waves 3 to 7 already carry the first model missions; waves 8 to 14 finish the model of DEC-0063 to DEC-0092 on that server.
 
 Missions in one wave touch different modules. They still add lines to a few shared places (`cli.rs`, the model's `lib.rs` and `id.rs`, the protocol's command enum, the server's router, the view's page table); the second to merge rebases on the first.
 

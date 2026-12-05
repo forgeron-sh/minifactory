@@ -2,7 +2,7 @@
 id = "DEC-0009"
 title = "Every entity with its own page and thread has its own ref, under a global identifier"
 status = "accepted"
-amended_by = ["DEC-0100", "DEC-0104"]
+amended_by = ["DEC-0100", "DEC-0104", "DEC-0109"]
 kind = "architecture"
 +++
 

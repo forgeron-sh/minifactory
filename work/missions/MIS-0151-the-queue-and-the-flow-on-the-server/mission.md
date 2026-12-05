@@ -69,6 +69,6 @@ Today `minifactory orchestrate` decides, on the human's machine, which session a
 
 - Read the report of MIS-0146 first, once merged.
 - Why `orchestrate.rs`: `next_step` (line 86 when this mission was written) is the decision to move; it is pure. Move it, do not rewrite it.
-- MIS-0147 and MIS-0127 must be merged first: they change `orchestrate.rs` and the flow this mission moves. If they are not, stop.
+- MIS-0147 and MIS-0127 must be merged first: they change `orchestrate.rs` and the flow this mission moves. MIS-0128 too: the budget is read from its Settings. If any is not, stop.
 - Author's choices: the lease is 5 minutes and the heartbeat 60 s (DEC-0102); the job token is a token of kind `job` in the table MIS-0146 made, with the job's id.
 - Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/orchestrate/tests.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).

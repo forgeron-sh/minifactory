@@ -49,6 +49,7 @@ The factory's settings are spread over `agent.toml`, constants in code and decis
 **Out of scope.**
 - The gates whose records do not exist yet (triage a ticket, freeze and cut a release, start a trial): their missions call the policy function; this mission lists them in the record so Settings shows them.
 - The budget warning's display on Cost: MIS-0139.
+- Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is in scope: milestone 1 reads it from Settings and drops the `server.toml` key.
 
 **Accepted risks.**
 - A `veto` deadline is checked when the orchestrator or a command next reads the gate, not by a timer. Accepted: nothing waits on the minute, and the passage is recorded with the time it became due.

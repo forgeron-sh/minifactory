@@ -16,7 +16,12 @@ touches = [
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",
   "crates/minifactory-server/Cargo.toml",
+  "crates/minifactory-cli/src/client.rs",
+  "crates/minifactory-cli/src/client/**",
+  "crates/minifactory-cli/src/init.rs",
+  "crates/minifactory-cli/Cargo.toml",
   "crates/minifactory-cli/tests/**",
+  "deny.toml",
   "Cargo.lock",
 ]
 drives = []

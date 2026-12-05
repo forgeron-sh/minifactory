@@ -17,6 +17,8 @@ touches = [
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/src/overview.rs",
   "crates/minifactory-cli/src/overview/**",
+  "crates/minifactory-cli/src/client.rs",
+  "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
@@ -52,8 +54,7 @@ drives = []
 - [ ] An action in the view on a server project shows at once as pending and becomes confirmed after its delta, shown by a view test with a held-back delta.
 - [ ] An action the server refuses returns the screen to its previous state and shows the server's message, shown by a view test.
 - [ ] With the connection cut, the status line shows the time of the last delta, and it disappears when the connection returns, shown by a view test.
-- [ ] The overview lists git-refs and server projects together, each server project's line read from its cache, shown by an overview test.
-- [ ] On git-refs projects, every existing view and overview test passes unchanged, shown by `cargo test -p minifactory-cli`.
+- [ ] The overview lists every project added, each line read from its cache, shown by an overview test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

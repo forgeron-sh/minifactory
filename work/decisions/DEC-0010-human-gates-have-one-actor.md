@@ -2,7 +2,7 @@
 id = "DEC-0010"
 title = "A human gate is passed by the human, whatever the tool: the CLI, or an agent the human drives"
 status = "accepted"
-amended_by = ["DEC-0104"]
+amended_by = ["DEC-0104", "DEC-0109"]
 kind = "process"
 supersedes = ["DEC-0007"]
 +++

@@ -35,7 +35,7 @@ Today each machine keeps its own warehouse (MIS-0125): JSONL files per writer an
 ## Scope
 
 **Out of scope.**
-- New sources beyond those MIS-0125 built.
+- New sources beyond those MIS-0125 built, except `checks` (milestone 3).
 - The views and alerts of later missions: they read the same SQL, now on the server.
 
 **Accepted risks.**
