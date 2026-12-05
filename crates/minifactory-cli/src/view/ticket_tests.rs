@@ -1743,7 +1743,10 @@ fn the_tabs_of_a_mission_ticket_put_phases_first_while_running_or_in_review_and_
         let ticket =
             super::ticket::Ticket::open(&snapshot, &mission.mission.id.to_string()).expect("opens");
         let expected = match state {
-            MissionState::Running | MissionState::Review => PHASES_FIRST,
+            MissionState::Running
+            | MissionState::Checks
+            | MissionState::Review
+            | MissionState::Human => PHASES_FIRST,
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Done

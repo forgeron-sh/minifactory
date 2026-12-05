@@ -485,6 +485,8 @@ fn not_held(id: MissionId, state: MissionState, merged: bool) -> Failure {
         }
         MissionState::Done if !merged => format!("minifactory run {id}"),
         MissionState::Draft
+        | MissionState::Checks
+        | MissionState::Human
         | MissionState::Problem
         | MissionState::Held
         | MissionState::Done
