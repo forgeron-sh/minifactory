@@ -1,4 +1,20 @@
-# Plan: one sequence of waves to the decided model on the project server
+# Plan
+
+What is active and what comes next (`.nanofactory/METHOD.md`). One delivery is `active`.
+
+No initiative or delivery has been written for this repository yet: the plan below orders missions in waves, and no `INI` or `DLV` id exists in `work/`. The owner names them; until then the tables are empty and the waves stay the order of work.
+
+## Initiatives
+
+| Id | Title | Status | Measure: current → target |
+| --- | --- | --- | --- |
+
+## Deliveries
+
+| Order | Id | Title | Status | Serves |
+| --- | --- | --- | --- | --- |
+
+## Waves before Nanofactory: one sequence of waves to the decided model on the project server
 
 This is the only plan. It replaces `plan-dec-0063-to-dec-0092.md`, `plan-dec-0100-to-dec-0103.md` and `plan-dec-0104-to-dec-0107.md`, which git history keeps. It orders every mission still to run, MIS-0146 to MIS-0236, so that the server comes first and the model is built once, on the server (DEC-0109).
 
