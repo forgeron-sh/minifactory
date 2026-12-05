@@ -8,7 +8,7 @@ The server compacts the warehouse of every project it opens, at start and then h
 
 When the server records a run of the host's checks on a mission, it also writes one event for the run and one for each of its jobs, source `checks://server`, with the run number, head sha and mission. Only runs that changed are recorded on the mission, and only those are warehoused, so a repeated webhook adds nothing.
 
-On the CLI, `events query` needs a server (`MINIFACTORY_SERVER`, `MINIFACTORY_PROJECT`, `MINIFACTORY_TOKEN`, until MIS-0147's `project add` keeps them). The local engine path is gone from `events.rs`: no `duckdb` call, no local compaction, no known-ids read, no local writer.
+On the CLI, `events query` asks the project's server through the repository's connection (`minifactory.server` and the token). The local engine path is gone from `events.rs`: no `duckdb` call, no local compaction, no known-ids read, no local writer. `events ingest` was removed by the DEC-0110 sort on main meanwhile.
 
 ## Differences from the mission text
 
@@ -31,7 +31,7 @@ Fixed: smuggled statements and dot commands (single-SELECT check, tests for a `C
 - A run of 4 jobs gives 5 events once: `a_run_with_four_jobs_enters_the_warehouse_as_five_events_once`.
 - Compaction and dedup across Parquet: `an_old_event_sent_again_after_compaction_is_held_once`.
 - `git grep -n duckdb crates/minifactory-cli/src` finds nothing.
-- Ingest then query through the server, with nothing kept on the machine: `events_sent_by_ingest_are_answered_by_the_server`. The built-in views answer on an empty warehouse: `every_builtin_view_answers_on_an_empty_server_warehouse`.
+- Events sent to the server and queried through the binary, nothing kept on the machine: `events_sent_to_the_server_are_answered_by_it`. The built-in views answer on an empty warehouse: `every_builtin_view_answers_on_an_empty_server_warehouse`.
 - Tests of the local engine made false: `every_builtin_view_answers_on_an_empty_warehouse` (CLI unit test) stays, since `check mission` refuses a removed test; it checks the views' SQL against the library, and `every_builtin_view_answers_on_an_empty_server_warehouse` adds the same through the server. The library's own tests of `Warehouse` stay, since the server uses that code.
 - Clippy, the workspace suite and CI times are left to CI.
 

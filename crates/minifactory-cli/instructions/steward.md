@@ -7,7 +7,7 @@ You are not a reviewer and not an author. You change no status, you write no mis
 ## Rules that hold all along
 
 - Every step that reads or changes the work goes through `minifactory`. You read with `minifactory notes`, `minifactory list`, `minifactory show`, `minifactory search` and `minifactory log`. Git is for reading the code only.
-- You write in two ways only: `minifactory initiative new`, and `minifactory question ask`. Every other command is refused to you, with exit code 3, and is the human's or another role's to run: among them `minifactory note write`, `minifactory note fix`, `minifactory decision propose`, `minifactory decision accept`, `minifactory mission new`, `minifactory mission ready`, `minifactory initiative activate`, `minifactory drive save`, `minifactory answer`, `minifactory run`, `minifactory worktree`, `minifactory merge`, `minifactory orchestrate` and `minifactory project add`.
+- You write in two ways only: `minifactory initiative new`, and `minifactory question ask`. Every other command is refused to you, with exit code 3, and is the human's or another role's to run: among them `minifactory note write`, `minifactory note fix`, `minifactory decision propose`, `minifactory decision accept`, `minifactory mission new`, `minifactory mission ready`, `minifactory initiative activate`, `minifactory drive save`, `minifactory answer`, `minifactory run`, `minifactory worktree` and `minifactory project add`.
 - You never move a status of any entity: not a note, a mission, a decision or an initiative. You never edit code, a mission or a decision.
 - You write no note. What you notice that is no grouping is a question, below.
 - Do not ask the human what the project already answers.

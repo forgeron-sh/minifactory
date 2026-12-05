@@ -16,7 +16,7 @@ fn one_decision() -> Repo {
 #[test]
 fn status_in_the_plain_form_is_keyword_lines() {
     let repo = one_decision();
-    let run = run_form(&repo.path, "plain", &["status"]);
+    let run = run_form(&repo.path, "plain", &[]);
     assert_eq!(
         run.stdout,
         "waits DEC-0001 proposed accept-or-reject Open\n\
@@ -31,7 +31,7 @@ fn status_in_the_plain_form_is_keyword_lines() {
 #[test]
 fn status_in_the_plain_form_when_nothing_waits() {
     let repo = Repo::new();
-    let run = run_form(&repo.path, "plain", &["status"]);
+    let run = run_form(&repo.path, "plain", &[]);
     assert_eq!(
         run.stdout,
         "waits none\nrunning 0\nqueued 0\nwaiting 0\ndone 0\n"
@@ -41,7 +41,7 @@ fn status_in_the_plain_form_when_nothing_waits() {
 #[test]
 fn status_in_the_human_form_is_the_inbox() {
     let repo = one_decision();
-    let run = run_form(&repo.path, "human", &["status"]);
+    let run = run_form(&repo.path, "human", &[]);
     assert_eq!(
         run.stdout,
         "◆ 1 needs you\n\
@@ -54,7 +54,7 @@ fn status_in_the_human_form_is_the_inbox() {
 #[test]
 fn status_in_the_human_form_when_nothing_waits() {
     let repo = Repo::new();
-    let run = run_form(&repo.path, "human", &["status"]);
+    let run = run_form(&repo.path, "human", &[]);
     assert_eq!(
         run.stdout,
         "✓ nothing waits on you\n\n0 running · 0 queued · 0 done\n"
@@ -180,7 +180,7 @@ fn a_gate_in_the_human_form_is_one_check_line_and_its_arrow() {
     let run = run_form(&repo.path, "human", &["mission", "ready", "MIS-0001"]);
     assert_eq!(
         run.stdout,
-        "✓ MIS-0001 ready Counting\n  → minifactory orchestrate\n"
+        "✓ MIS-0001 ready Counting\n  → minifactory run MIS-0001\n"
     );
     let plain = run_form(
         &repo.path,
@@ -213,15 +213,4 @@ fn log_in_the_plain_and_the_human_form() {
     let first = human.stdout.lines().next().unwrap();
     assert!(first.contains("  MIS-0001  created"), "{first}");
     assert!(first.ends_with("human"), "{first}");
-}
-
-#[test]
-fn the_notebook_in_the_plain_form_says_where_it_is_missing() {
-    let repo = Repo::new();
-    let run = run_form(&repo.path, "plain", &["notebook"]);
-    assert!(
-        run.stdout.starts_with("no drive named notebook"),
-        "{}",
-        run.stdout
-    );
 }

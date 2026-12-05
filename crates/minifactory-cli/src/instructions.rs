@@ -136,7 +136,6 @@ mod tests {
         assert!(wrong("minifactory milestone tests-written MIL-0001 --files a").is_empty());
         assert!(wrong("`minifactory show MIS-0001`").is_empty());
         assert!(wrong("minifactory mission new --from plan.toml").is_empty());
-        assert!(wrong("minifactory notebook --for MIS-0001").is_empty());
     }
 
     #[test]
@@ -196,15 +195,13 @@ mod tests {
 
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
-    const COMMON: [&str; 8] = [
+    const COMMON: [&str; 6] = [
         "minifactory show",
         "minifactory notes",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
         "minifactory mission ready",
-        "minifactory merge",
-        "minifactory orchestrate",
     ];
 
     /// A project on Minifactory has no such files and may not use Rust.
@@ -517,9 +514,14 @@ mod tests {
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "3.1.0");
+        assert_eq!(version, "3.1.1");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 3.1.1")
+                .is_some_and(|at| changelog.find("## 3.1.0").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 3.1.0")

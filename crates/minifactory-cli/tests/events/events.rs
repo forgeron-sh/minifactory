@@ -80,15 +80,6 @@ impl Setup {
         }
     }
 
-    /// Like `command`, with the server named as `project add` will (MIS-0147).
-    fn on_server(&self, args: &[&str]) -> Command {
-        let mut command = self.command(args);
-        command
-            .env("MINIFACTORY_SERVER", &self._served.url)
-            .env("MINIFACTORY_PROJECT", "demo");
-        command
-    }
-
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::cargo_bin("minifactory").unwrap();
         command
@@ -193,7 +184,7 @@ fn events_sent_to_the_server_are_answered_by_it() {
         })
         .unwrap();
     let output = setup
-        .on_server(&["events", "query", "select count(*) as n from events"])
+        .command(&["events", "query", "select count(*) as n from events"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -215,10 +206,7 @@ fn events_sent_to_the_server_are_answered_by_it() {
 fn every_builtin_view_answers_on_an_empty_server_warehouse() {
     let setup = Setup::new();
     for view in ["per_type", "per_day", "verdicts"] {
-        let output = setup
-            .on_server(&["events", "query", view])
-            .output()
-            .unwrap();
+        let output = setup.command(&["events", "query", view]).output().unwrap();
         assert!(output.status.success(), "{view}: {output:?}");
     }
 }
@@ -227,24 +215,10 @@ fn every_builtin_view_answers_on_an_empty_server_warehouse() {
 fn a_query_that_writes_is_refused_by_the_server_in_one_line() {
     let setup = Setup::new();
     let output = setup
-        .on_server(&["events", "query", "insert into events select * from events"])
+        .command(&["events", "query", "insert into events select * from events"])
         .output()
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(stderr.trim().lines().count(), 1, "{stderr}");
-}
-
-#[test]
-fn a_query_without_a_server_says_which_variable_is_missing() {
-    let setup = Setup::new();
-    let output = setup
-        .command(&["events", "query", "select 1"])
-        .env_remove("MINIFACTORY_SERVER")
-        .env_remove("MINIFACTORY_PROJECT")
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("MINIFACTORY_SERVER"), "{stderr}");
 }

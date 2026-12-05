@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn with() -> Failure {
-        without().with_also("minifactory view --all")
+        without().with_also("minifactory")
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
     fn also_is_one_more_arrow_line_in_the_human_form() {
         assert_eq!(
             with().human(false),
-            "✗ no project\n  not a repository\n  → minifactory init\n  → minifactory view --all"
+            "✗ no project\n  not a repository\n  → minifactory init\n  → minifactory"
         );
     }
 
@@ -277,15 +277,15 @@ mod tests {
     fn also_follows_the_fix_in_the_plain_form() {
         assert_eq!(
             with().plain(),
-            "minifactory: no project: not a repository; fix: minifactory init; also: minifactory view --all"
+            "minifactory: no project: not a repository; fix: minifactory init; also: minifactory"
         );
     }
 
     #[test]
     fn also_is_a_key_of_both_json_forms_only_when_set() {
         let flat: serde_json::Value = serde_json::from_str(&with().json_flat()).unwrap();
-        assert_eq!(flat["also"], "minifactory view --all");
-        assert_eq!(with().json_value()["also"], "minifactory view --all");
+        assert_eq!(flat["also"], "minifactory");
+        assert_eq!(with().json_value()["also"], "minifactory");
         let flat: serde_json::Value = serde_json::from_str(&without().json_flat()).unwrap();
         assert!(flat.get("also").is_none(), "{flat}");
         assert!(without().json_value().get("also").is_none());

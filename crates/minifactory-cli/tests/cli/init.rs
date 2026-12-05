@@ -81,7 +81,7 @@ fn init_prints_one_json_value_with_json() {
 fn outside_a_repository_every_command_fails_on_one_line() {
     let repo = Repo::new();
     let outside = repo.outside();
-    for args in [&["init"][..], &["status"], &["list", "missions"]] {
+    for args in [&["init"][..], &["list", "missions"]] {
         let run = run(&outside, args);
         let line = run.assert_one_line_error();
         assert!(line.contains("git"), "{line}");
@@ -257,7 +257,7 @@ fn the_written_file_shows_the_steward_table_commented_out_after_the_header() {
         .find(|line| line.starts_with("## "))
         .unwrap();
     assert!(
-        note.contains("DEC-0051") && note.contains("orchestrate"),
+        note.contains("DEC-0051") && note.contains("steward session"),
         "{note}"
     );
     assert!(lines[3..table].iter().any(|line| line.contains("DEC-0051")));

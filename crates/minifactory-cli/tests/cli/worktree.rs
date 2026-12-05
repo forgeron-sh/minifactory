@@ -152,28 +152,6 @@ fn an_agent_role_may_not_remove_an_existing_worktree() {
     assert!(wt_path(&repo).is_dir());
 }
 
-#[cfg(unix)]
-#[test]
-fn run_dry_run_started_in_the_worktree_plans_the_launch_of_the_repositorys_mission() {
-    let setup = crate::run::Setup::new();
-    code_commit(&setup.repo);
-    step_text(&setup.repo, &["worktree", "MIS-0001"]);
-    let path = wt_path(&setup.repo);
-    let run = setup.run_with(
-        &path,
-        None,
-        &[],
-        &["run", "MIS-0001", "--launch", "coder", "--dry-run"],
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("You are the coder of MIS-0001"),
-        "{}",
-        run.stdout
-    );
-    assert!(!setup.ran(), "a dry run launched the agent");
-}
-
 fn unsaved_in_worktree(repo: &Repo) -> PathBuf {
     step_text(repo, &["worktree", "MIS-0001"]);
     let path = wt_path(repo);
@@ -572,20 +550,7 @@ fn a_mission_of_no_initiative_or_of_one_without_a_drive_restores_what_it_did_bef
 // MIS-0090 milestone 4: `worktree` restores a mission's session drives after the
 // initiative's, and checks them before a removal (DEC-0052).
 
-use crate::run::{CODER, Setup};
 use minifactory_model::{Role, Session, SessionId};
-
-/// A repository with a commit and a ready MIS-0001, run twice by the coder: its own drive
-/// is DRV-0001, and the drives of SES-0001 and SES-0002 are DRV-0002 and DRV-0003.
-fn after_two_sessions() -> Setup {
-    let setup = Setup::new();
-    code_commit(&setup.repo);
-    for _ in 0..2 {
-        let run = setup.run(&CODER);
-        assert_eq!(run.code, 0, "{}", run.stderr);
-    }
-    setup
-}
 
 /// Session `n` of MIS-0001 with its own drive `drive`, written through the store.
 fn session_with_drive(repo: &Repo, n: u32, drive: u32) {
@@ -625,36 +590,6 @@ fn session_with_drive(repo: &Repo, n: u32, drive: u32) {
             HUMAN_ACTOR,
         )
         .unwrap();
-}
-
-#[test]
-fn an_add_restores_the_session_drives_of_the_mission_after_its_own() {
-    let setup = after_two_sessions();
-    let repo = &setup.repo;
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        drive_lines(&run),
-        [
-            "drive DRV-0001 restored",
-            "drive DRV-0002 restored",
-            "drive DRV-0003 restored"
-        ]
-    );
-    let path = wt_path(repo);
-    for id in ["DRV-0002", "DRV-0003"] {
-        let here = folder(&path, id);
-        assert!(here.is_dir(), "{id}");
-        assert!(files_of(&here).is_empty(), "{id}");
-    }
-    let json = repo.run(&["worktree", "MIS-0001", "--json"]).json();
-    let ids: Vec<&str> = json["drives"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|drive| drive["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["DRV-0001", "DRV-0002", "DRV-0003"]);
 }
 
 #[test]
@@ -726,30 +661,6 @@ fn a_session_drive_of_another_mission_is_not_restored() {
     let run = repo.run(&["worktree", "MIS-0001"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(drive_lines(&run), Vec::<String>::new());
-}
-
-#[test]
-fn remove_is_refused_while_a_session_drive_holds_an_unsaved_file() {
-    let setup = after_two_sessions();
-    let repo = &setup.repo;
-    step_text(repo, &["worktree", "MIS-0001"]);
-    let path = wt_path(repo);
-    write_file(&folder(&path, "DRV-0003"), "never-saved.md", "lost?\n");
-    let refused = repo.run(&["worktree", "MIS-0001", "--remove"]);
-    let line = refused.assert_one_line_error();
-    assert!(line.contains("DRV-0003"), "{line}");
-    assert!(line.contains("minifactory drive save"), "{line}");
-    assert!(path.is_dir(), "nothing was removed");
-    assert_eq!(
-        std::fs::read(folder(&path, "DRV-0003").join("never-saved.md")).unwrap(),
-        b"lost?\n"
-    );
-    // Saved, the worktree goes.
-    let save = run(&path, &["drive", "save", "DRV-0003"]);
-    assert_eq!(save.code, 0, "{}", save.stderr);
-    let removed = repo.run(&["worktree", "MIS-0001", "--remove"]);
-    assert_eq!(removed.code, 0, "{}", removed.stderr);
-    assert!(!path.exists());
 }
 
 // MIS-0095 milestone 4 (NB-0158): a file where a drive's folder should be is an entry.

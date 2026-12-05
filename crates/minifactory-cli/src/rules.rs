@@ -507,14 +507,12 @@ fn write_one(
         Action::Propose { .. } => {
             let what = "cannot write the mission the rule proposed";
             let plan = Plan::of_proposal(proposal)?;
-            let created = retried(what, "minifactory status", || {
-                mission::create(writer, &plan, role)
-            })?;
+            let created = retried(what, "minifactory", || mission::create(writer, &plan, role))?;
             ("mission", created.id().to_string())
         }
         Action::Alert { .. } => {
             let what = "cannot write the alert the rule proposed";
-            let alert = retried(what, "minifactory status", || {
+            let alert = retried(what, "minifactory", || {
                 let id = writer.allocate::<AlertId>(role)?;
                 let alert = Alert::raise_by_rule(id, proposal, author, now())
                     .map_err(|err| Failure::new(what, err, None))?;
@@ -525,7 +523,7 @@ fn write_one(
         }
         Action::Inbox { .. } => {
             let what = "cannot write the question the rule proposed";
-            let question = retried(what, "minifactory status", || {
+            let question = retried(what, "minifactory", || {
                 let id = writer.allocate::<QuestionId>(role)?;
                 let question = Question::ask_by_rule(id, proposal, author, now())
                     .map_err(|err| Failure::new(what, err, None))?;
