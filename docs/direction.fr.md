@@ -142,7 +142,7 @@ Le critère : est-ce que ça doit suivre le code, ou être identique partout mai
 | Préférences d'une personne | thème, icônes | `view.toml`, jamais dans le store |
 | Généré | `AGENTS.md` (`minifactory agents file`), et éventuellement `PRODUCT.md` ou `CLAUDE.md` | arbre git, jamais édité à la main |
 
-Le store, c'est le serveur du projet : chaque entité garde son identifiant global et ses événements, dans une base SQLite par projet dont une seule tâche écrit, et les numéros sont tirés dans la transaction qui crée (DEC-0104). Les refs git (DEC-0006, DEC-0009) restent derrière le même trait pour les projets existants, l'import et l'export.
+Le store, c'est le serveur du projet : chaque entité garde son identifiant global et ses événements, dans une base SQLite par projet dont un seul thread écrit, en mode durable, et les numéros sont tirés dans la transaction qui crée (DEC-0104). Les refs git (DEC-0006, DEC-0009) restent derrière le même trait pour les projets existants, l'import et l'export.
 
 Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/` (DEC-0001).
 
@@ -195,7 +195,7 @@ L'Inbox contient tout ce qui t'attend, dans un ordre fixe par type, et rien d'au
 
 Un serveur Minifactory est un binaire Rust, `minifactory-server`, qu'on héberge soi-même sur un VPS ou sur sa machine. Il tient plusieurs projets, chacun dans son répertoire : une base SQLite qui fait autorité, ses fichiers de drives et de logs, son entrepôt d'événements DuckDB (DEC-0104, DEC-0106). Le modèle juge chaque écriture en natif, et le serveur refuse ce que le modèle refuse. Les jetons humain, runner et job séparent les acteurs : un agent lancé par un runner ne peut pas passer une porte humaine, par construction.
 
-Le contrat entre le serveur et ses clients est une crate Rust, `minifactory-protocol`. Le moteur de sync, à la manière de Linear, ordonne chaque mutation par un `syncId` ; le client l'applique tout de suite sur son cache, la met en file, puis reçoit le delta qui la confirme ou l'annule (DEC-0105). Le CLI, l'endpoint MCP, un futur site et les runners sont des clients du même protocole, sans règle à eux. Le travail attend dans une file par projet, et les runners le prennent sur un bail (DEC-0102, DEC-0103).
+Le contrat entre le serveur et ses clients est une crate Rust, `minifactory-protocol`. Le moteur de sync, à la manière de Linear, ordonne chaque mutation par un `syncId` ; le client l'applique tout de suite sur son cache, la met en file, puis reçoit le delta qui la confirme ou l'annule (DEC-0105). Le CLI, l'endpoint MCP, un futur site et les runners sont des clients du même protocole, sans règle à eux. La pile est mesurée et fixée : axum, rusqlite avec du SQL écrit à la main, un WebSocket réglé, rmcp pour le MCP ; ni GraphQL, ni ORM, ni moteur de sync tiers (DEC-0108). Le travail attend dans une file par projet, et les runners le prennent sur un bail (DEC-0102, DEC-0103).
 
 `minifactory overview` liste les projets par URL (DEC-0030). Exporter un projet en bundle git et en JSONL garantit qu'aucun n'est enfermé. La façon dont un projet garde son code, GitHub aujourd'hui, passe par une interface, pour qu'un mode sans git reste possible plus tard (DEC-0107).
 
@@ -246,6 +246,7 @@ Le coût : quelqu'un fait tourner le serveur. Mises à jour, certificat, supervi
 - Un seul entrepôt d'événements bruts nourrit toute mesure (DEC-0090), un par projet sur son serveur (DEC-0106).
 - L'état vit sur un serveur Minifactory auto-hébergé en Rust, une base SQLite par projet, le code sur GitHub (DEC-0104).
 - Une crate de protocole partagée, un moteur de sync à la Linear, et quatre sortes de clients : le CLI, le MCP, le site et les runners (DEC-0105).
+- La pile du serveur : axum, rusqlite, WebSocket, rmcp ; pas de GraphQL, pas d'ORM, un moteur de sync maison (DEC-0108).
 - Minifactory devient la Factory ; le backend de code est une interface (DEC-0107).
 - `factory-shell.py` est la référence de la vue (DEC-0082).
 - Tous les champs, rôles et commandes sont en anglais.

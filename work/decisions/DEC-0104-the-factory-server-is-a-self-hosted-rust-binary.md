@@ -4,6 +4,7 @@ title = "The factory's state lives on a self-hosted Rust server, `minifactory-se
 status = "accepted"
 kind = "architecture"
 supersedes = ["DEC-0100"]
+amended_by = ["DEC-0108"]
 +++
 
 ## Context

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0108"
 title = "The server's stack: axum on tokio, rusqlite with SQL by hand and one writer thread per project in durable WAL mode, a tuned WebSocket for the sync engine built in-house, rmcp for MCP, serde_json and generated JSON Schemas for the contract; no GraphQL, no ORM, no third-party sync engine or CRDT"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
