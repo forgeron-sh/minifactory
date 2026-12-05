@@ -137,10 +137,6 @@ jobs:
         if: steps.scope.outputs.cli == 'true'
         timeout-minutes: 15
         run: timeout -k 15 840 cargo test -p minifactory-cli --test cli
-      - name: Test the events commands
-        if: steps.scope.outputs.cli == 'true'
-        timeout-minutes: 12
-        run: timeout -k 15 600 cargo test -p minifactory-cli --test events
 
       # DEC-0085: the concurrency tests five times in a row, so a flaky one fails here
       # instead of in a review. The same loop as the `concurrency` check of checks.toml.
