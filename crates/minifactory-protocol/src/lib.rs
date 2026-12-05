@@ -15,9 +15,9 @@ pub use bundle::{Bundle, BundleError, BundleFile};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, Command, Create, CreateProject, CreateWithDrive,
-    EndSession, GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query,
-    RevokeToken, Revoked, SaveInfo, Saved, ServerCommand, SyncId, TokenKind, Version, Versioned,
-    Written,
+    EndSession, EventsAck, EventsBatch, GroupWrite, Logged, MintToken, Minted, Numbering,
+    ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved, ServerCommand, SyncId, TokenKind,
+    Version, Versioned, Written,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};

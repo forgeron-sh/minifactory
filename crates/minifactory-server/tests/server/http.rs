@@ -499,3 +499,28 @@ fn timing_of_appends() {
         concurrent.as_millis()
     );
 }
+
+#[test]
+fn a_batch_of_events_is_acknowledged_and_a_replay_is_counted_as_held() {
+    use minifactory_protocol::{EventsAck, EventsBatch};
+
+    let running = running();
+    let token = running.project("demo", TokenKind::Runner);
+    let other = running.project("other", TokenKind::Runner);
+    let mut event: minifactory_model::event::Envelope<serde_json::Value> =
+        minifactory_model::event::Envelope::new(
+            minifactory_model::event::Ulid::from_parts(1_796_464_800_000, 1),
+            "test://a",
+            "test.event.v1",
+            "2026-12-05T10:00:00Z",
+        );
+    event.data = Some(serde_json::json!({"n": 1}));
+    let batch = EventsBatch {
+        events: vec![event],
+    };
+    let first: EventsAck = running.post("/p/demo/events", &token, &batch).ok();
+    assert_eq!((first.accepted, first.duplicates), (1, 0));
+    let replay: EventsAck = running.post("/p/demo/events", &token, &batch).ok();
+    assert_eq!((replay.accepted, replay.duplicates), (0, 1));
+    running.post("/p/demo/events", &other, &batch).refused(403);
+}
