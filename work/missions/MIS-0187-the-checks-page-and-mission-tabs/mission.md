@@ -18,7 +18,10 @@ touches = [
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",
+  "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/tests/**",
 ]
