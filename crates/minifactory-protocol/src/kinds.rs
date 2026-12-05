@@ -133,10 +133,6 @@ kinds! {
 /// One record of an entity's history: its creation, then each event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a record is built once and written once; boxing would change every caller for no gain"
-)]
 pub enum Recorded {
     Created(Definition),
     Event(Event),
