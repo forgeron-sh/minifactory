@@ -50,6 +50,7 @@ touches = [
   "crates/minifactory-cli/src/orchestrate.rs",
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/agents.rs",
   "crates/minifactory-cli/src/logs.rs",
