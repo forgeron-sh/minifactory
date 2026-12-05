@@ -114,6 +114,7 @@ dispatch! {
     Initiative: Initiative,
     Delivery: minifactory_model::Delivery,
     StrategicInitiative: minifactory_model::StrategicInitiative,
+    Ticket: minifactory_model::Ticket,
 }
 
 /// Both outcomes agree: the same snapshot, or a refusal for the same reason.

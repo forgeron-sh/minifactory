@@ -17,6 +17,8 @@ mod mcp;
 #[cfg(test)]
 mod sync;
 #[cfg(test)]
+mod tickets;
+#[cfg(test)]
 mod tokens;
 #[cfg(test)]
 mod warehouse;
