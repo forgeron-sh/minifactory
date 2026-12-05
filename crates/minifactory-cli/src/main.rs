@@ -139,6 +139,8 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Init => init::run(),
         Command::Project { command } => match command {
             cli::ProjectCommand::Add { url } => project::add(&url),
+            cli::ProjectCommand::Export { dir } => project::export(&dir),
+            cli::ProjectCommand::Import { dir } => project::import(&dir),
         },
         Command::Login { url } => project::login(&url),
         Command::List {

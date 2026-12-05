@@ -39,7 +39,7 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0143 | MIS-0225, MIS-0226, MIS-0227, MIS-0236 |
 | MIS-0144 | MIS-0228, MIS-0229, MIS-0230, MIS-0231 |
 | MIS-0145 | MIS-0232, MIS-0233, MIS-0234, MIS-0235 |
-| MIS-0148 | MIS-0159, MIS-0160, MIS-0161 |
+| MIS-0148 | MIS-0159, MIS-0160, MIS-0161, MIS-0249 |
 | MIS-0149 | MIS-0162, MIS-0163, MIS-0164 |
 | MIS-0151 | MIS-0165, MIS-0166, MIS-0167 |
 | MIS-0152 | MIS-0168, MIS-0169, MIS-0170 |
@@ -84,6 +84,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0237 Deliveries: the old initiative removed, the strategic initiative takes the name `Initiative` and the id `INI` | 0147, 0177 |
 |  | MIS-0239 Settings: `minifactory settings show` and `set`, human only | 0180, 0147 |
 |  | MIS-0241 Flow: the coder pushes its branch and writes the step that makes the server open the change | 0155, 0147 |
+|  | MIS-0249 Self-hosting: the factory's Settings events travel in the export manifest and the import's final check | 0159, 0180 |
 | 5 | MIS-0150 View: the bare `minifactory` view and project list on the cache, redrawn on each delta | 0164 |
 |  | MIS-0157 Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds | 0156 |
 |  | MIS-0176 Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the l... | 0175, 0156 |
@@ -117,24 +118,30 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0209 Shaping: pitches with appetite and product delta, and a bet that is a decision creating or extending a deli... | 0177, 0194, 0184 |
 |  | MIS-0220 Bench: the workshop with the human and the proposed decision with its delta | 0219, 0194, 0204 |
 |  | MIS-0227 Friction: the `inspection` agent writing `INS` reports with recommendations as triage tickets | 0226, 0189, 0212, 0184 |
-| 9 | MIS-0167 Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request | 0166 |
-|  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166 |
+| 9 | MIS-0243 Runners: accounts, isolation and tags in `machine.toml`, the model catalog, and the account slot limit | 0168 |
+|  | MIS-0245 Usage: the usage record with its billing, the price table, and valuation as a pure function | 0202, 0175 |
+|  | MIS-0167 Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request | 0166 |
+|  | MIS-0244 Queue: a job states its model, isolation, billing and tags, and a claim is matched on accounts and pools | 0166, 0243 |
+|  | MIS-0169 Runners: `runner start` claims for several projects by weighted priority within its pools' free slots | 0168, 0166, 0244 |
 |  | MIS-0193 Questions: closed with where the answer goes, the instructions, and the Inbox order | 0191, 0192, 0185 |
 |  | MIS-0201 Review: re-review rules and `review.md`, with the review skills | 0200 |
 |  | MIS-0210 Shaping: sketches as drives of scope `sketch` with variants the human chooses | 0209 |
-|  | MIS-0213 Warehouse: the views behind Cost and the review's measures, the projection and the appetite row | 0176, 0200, 0202, 0209 |
+|  | MIS-0213 Warehouse: the views behind Cost and the review's measures, the projection and the appetite row | 0176, 0200, 0202, 0209, 0245 |
 |  | MIS-0221 View: the Bench board | 0219, 0220 |
 | 10 | MIS-0170 Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and ret... | 0169, 0167, 0182 |
 |  | MIS-0195 Product: features moved by missions, ended entries, `product show` | 0194, 0193 |
 |  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204, 0193 |
 |  | MIS-0211 Shaping: the `product` agent and the Shaping and Sketches pages | 0210, 0189 |
 |  | MIS-0214 View: the Production, Health and Cost pages | 0212, 0213 |
-| 11 | MIS-0196 Product: `product check` and its step in CI | 0195 |
+| 11 | MIS-0246 Usage: the `claude-code` adapter tells subscription from metered for each span | 0245 |
+|  | MIS-0196 Product: `product check` and its step in CI | 0195 |
 |  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
 |  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
 |  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
-|  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170 |
-| 12 | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
+|  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
+| 12 | MIS-0247 Usage: the runner stamps each usage record with its account and billing | 0242, 0245, 0246 |
+|  | MIS-0248 Runners: the `cloud` kind on Claude Managed Agents, with its session-hour charge as usage | 0170, 0244, 0247 |
+|  | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
 |  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
 | 13 | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
@@ -147,7 +154,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 | 16 | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
 | 17 | MIS-0235 Improvements: regression cases on a model change, the 200-line rule, and the view | 0234, 0180, 0214 |
 
-After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10. Cloud runners are not built: the spike MIS-0172 concluded no-go for Claude Code cloud sessions, MIS-0168 refuses `kind = "cloud"` by name, and MIS-0173 was folded into it. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
+After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10. Cloud runners wait for MIS-0248: the spike MIS-0172 concluded no-go for Claude Code cloud sessions, DEC-0111 picks Claude Managed Agents instead, and MIS-0168 refuses `kind = "cloud"` by name until then. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
 
 ## Retired as the waves land
 
@@ -202,6 +209,8 @@ Missions are named here by their former number; the table of slices above gives 
 | DEC-0107 code backend | MIS-0127 |
 | DEC-0108 server stack | MIS-0146, MIS-0147, MIS-0149, MIS-0153 |
 | DEC-0109 one store | MIS-0147, MIS-0148, then every mission |
+| DEC-0111 accounts and capabilities | MIS-0243, MIS-0244, MIS-0248 |
+| DEC-0112 usage, prices and billing | MIS-0245, MIS-0246, MIS-0247, MIS-0213 |
 
 ## Open points for the human
 
@@ -212,3 +221,7 @@ Missions are named here by their former number; the table of slices above gives 
 ## Follow-ups
 
 MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
+
+MIS-0249 adds the Settings events to the export and import of MIS-0159 (its report listed them as not covered).
+
+MIS-0243 to MIS-0248 come from DEC-0111 (accounts, capabilities, matching) and DEC-0112 (usage, prices, billing). MIS-0243 and MIS-0245 can start as soon as MIS-0168 and MIS-0202 and MIS-0175 are merged; MIS-0169 and MIS-0242 now also wait for MIS-0244 and MIS-0245.

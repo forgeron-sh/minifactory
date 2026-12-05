@@ -315,3 +315,7 @@ A Minifactory server serves MCP at `/p/<slug>/mcp`, one tool per command and que
 ```
 claude mcp add --transport http minifactory https://<server>/p/<slug>/mcp --header "Authorization: Bearer <token>"
 ```
+
+## 9. Leaving a server
+
+`minifactory project export <dir>` writes the project as plain files: `events.jsonl` (every event in `syncId` order, with its actor, token and time), `snapshots.jsonl`, `saves.jsonl`, the files of each drive save under `drives/` and each session's log under `logs/`, and `manifest.json` last. `minifactory project import <dir>` restores such a folder into an empty project of any server of the same version, with an owner token (`MINIFACTORY_TOKEN`). The project refuses every other write until a final check finds each snapshot equal to the export's; an import that stopped starts over when you run it again.

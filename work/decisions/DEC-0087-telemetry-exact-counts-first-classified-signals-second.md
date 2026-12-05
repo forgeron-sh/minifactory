@@ -2,6 +2,7 @@
 id = "DEC-0087"
 title = "Telemetry records the factory's exact events first and classified signals second, each signal as one record tagged with the versions that produced it, and keeps derived signals rather than transcripts"
 status = "accepted"
+amended_by = ["DEC-0112"]
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0163"
 title = "Sync: the CLI's SQLite cache per project, deltas applied in order, a gap triggering a bootstrap, pending mutations replayed"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]
@@ -10,15 +10,12 @@ context = [
   "work/decisions/DEC-0105-one-protocol-crate-one-websocket-and-the-sync-engine.md",
   "work/decisions/DEC-0108-the-server-stack-axum-rusqlite-websocket-no-graphql-no-orm.md",
   "docs/research/21-git-refs-limits-and-a-factory-server.md",
+  "crates/minifactory-protocol/src/sync.rs",
+  "work/missions/MIS-0162-the-websocket-on-the-server/report.md",
 ]
 touches = [
-  "crates/minifactory-protocol/**",
-  "crates/minifactory-server/src/**",
-  "crates/minifactory-server/tests/**",
-  "crates/minifactory-server/Cargo.toml",
   "crates/minifactory-cli/src/client.rs",
   "crates/minifactory-cli/src/client/**",
-  "crates/minifactory-cli/src/init.rs",
   "crates/minifactory-cli/Cargo.toml",
   "crates/minifactory-cli/tests/**",
   "deny.toml",
@@ -38,7 +35,7 @@ The feature as a whole, of which this slice does only its own milestones:
 ## Scope
 
 **Out of scope.**
-- The server side of the sync engine: MIS-0162.
+- The server side of the sync engine: MIS-0162, merged. The WebSocket client thread and the resend of the queue on reconnection: MIS-0164, which also routes the commands through the cache.
 - The client on the cache, end to end: MIS-0164.
 - Drawing pending and confirmed states in the view, redrawing on deltas: MIS-0150.
 - Drive files and logs: they stay HTTP uploads, since they can be large.
@@ -57,8 +54,9 @@ The feature as a whole, of which this slice does only its own milestones:
 ## Checklist
 
 - [ ] A delta arriving with a gap in `syncId` triggers a bootstrap and the cache ends equal to the server's state, shown by a store test.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output, and gives the time from a write's call to its return and to its confirmation, and the server's memory per idle connection with 1,000 connections.
+- [ ] Deltas apply in `syncId` order, a delta already applied changes nothing, and a pending mutation is confirmed by its delta or undone by its refusal, shown by tests of the cache.
+- [ ] `cargo fmt` and the tests of `minifactory-cli` pass; clippy and the workspace run are left to CI.
+- [ ] The report maps each checklist line to the test that proves it. The timings of a write and the server's memory per connection belong to MIS-0164 and MIS-0162.
 
 ## Notes for the coder
 

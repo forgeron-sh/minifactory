@@ -1,0 +1,333 @@
+{
+ "resourceLogs": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "claude-code"
+      }
+     }
+    ]
+   },
+   "scopeLogs": [
+    {
+     "scope": {
+      "name": "com.anthropic.claude_code.events"
+     },
+     "logRecords": [
+      {
+       "timeUnixNano": "1796472006000000000",
+       "observedTimeUnixNano": "1796472006000000000",
+       "severityText": "INFO",
+       "body": {
+        "stringValue": "claude_code.api_request"
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "api_request"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "7c1f3a52-0000-4000-8000-00000000c0de"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": "6"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "dev@example.com"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "claude-haiku-5-5"
+         }
+        },
+        {
+         "key": "cost_usd",
+         "value": {
+          "doubleValue": 0.0007
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "intValue": "400"
+         }
+        },
+        {
+         "key": "input_tokens",
+         "value": {
+          "intValue": "200"
+         }
+        },
+        {
+         "key": "output_tokens",
+         "value": {
+          "intValue": "50"
+         }
+        },
+        {
+         "key": "cache_read_tokens",
+         "value": {
+          "intValue": "1000"
+         }
+        },
+        {
+         "key": "cache_creation_tokens",
+         "value": {
+          "intValue": "0"
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "req_2"
+         }
+        },
+        {
+         "key": "query_source",
+         "value": {
+          "stringValue": "subagent"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1796472007000000000",
+       "observedTimeUnixNano": "1796472007000000000",
+       "severityText": "INFO",
+       "body": {
+        "stringValue": "claude_code.api_error"
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "api_error"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "7c1f3a52-0000-4000-8000-00000000c0de"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": "7"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "dev@example.com"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "claude-sonnet-5-5"
+         }
+        },
+        {
+         "key": "error",
+         "value": {
+          "stringValue": "overloaded"
+         }
+        },
+        {
+         "key": "status_code",
+         "value": {
+          "stringValue": "529"
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "intValue": "90"
+         }
+        },
+        {
+         "key": "attempt",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "req_3"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1796472008000000000",
+       "observedTimeUnixNano": "1796472008000000000",
+       "severityText": "INFO",
+       "body": {
+        "stringValue": "claude_code.compaction"
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "compaction"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "7c1f3a52-0000-4000-8000-00000000c0de"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": "8"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "dev@example.com"
+         }
+        },
+        {
+         "key": "trigger",
+         "value": {
+          "stringValue": "auto"
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "intValue": "3000"
+         }
+        },
+        {
+         "key": "pre_tokens",
+         "value": {
+          "intValue": "150000"
+         }
+        },
+        {
+         "key": "post_tokens",
+         "value": {
+          "intValue": "20000"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1796472009000000000",
+       "observedTimeUnixNano": "1796472009000000000",
+       "severityText": "INFO",
+       "body": {
+        "stringValue": "claude_code.permission_mode_changed"
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "permission_mode_changed"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "7c1f3a52-0000-4000-8000-00000000c0de"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": "9"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "dev@example.com"
+         }
+        },
+        {
+         "key": "from_mode",
+         "value": {
+          "stringValue": "default"
+         }
+        },
+        {
+         "key": "to_mode",
+         "value": {
+          "stringValue": "acceptEdits"
+         }
+        },
+        {
+         "key": "trigger",
+         "value": {
+          "stringValue": "shift_tab"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1796472010000000000",
+       "observedTimeUnixNano": "1796472010000000000",
+       "severityText": "INFO",
+       "body": {
+        "stringValue": "claude_code.hook_execution_start"
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "hook_execution_start"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "7c1f3a52-0000-4000-8000-00000000c0de"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": "10"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "dev@example.com"
+         }
+        },
+        {
+         "key": "hook_event",
+         "value": {
+          "stringValue": "Stop"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

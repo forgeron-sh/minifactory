@@ -1,7 +1,7 @@
 +++
 id = "MIS-0202"
 title = "Events: a loopback OTLP receiver per session, the `claude-code` source, and each session's model, tokens and cached input"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0090", "DEC-0087", "DEC-0073", "DEC-0013"]
@@ -18,6 +18,8 @@ touches = [
   "crates/minifactory-model/schemas/**",
   "crates/minifactory-model/src/session.rs",
   "crates/minifactory-model/src/session/**",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-cli/src/live.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/run.rs",

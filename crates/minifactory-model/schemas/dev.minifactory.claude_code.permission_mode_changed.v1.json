@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.permission_mode_changed.v1",
+  "title": "A change of permission mode in a Claude Code session",
+  "type": "object",
+  "required": [
+    "agent_session",
+    "to_mode"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "from_mode": {
+      "type": "string"
+    },
+    "to_mode": {
+      "type": "string"
+    },
+    "trigger": {
+      "type": "string"
+    }
+  }
+}

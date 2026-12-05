@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.compaction.v1",
+  "title": "A compaction of a Claude Code session's context",
+  "type": "object",
+  "required": [
+    "agent_session"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "trigger": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pre_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "post_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "error": {
+      "type": "string"
+    }
+  }
+}

@@ -42,6 +42,16 @@ pub const GIT_COMMIT: &str = "dev.minifactory.git.commit.v1";
 pub const GIT_MERGE: &str = "dev.minifactory.git.merge.v1";
 pub const GIT_REVERT: &str = "dev.minifactory.git.revert.v1";
 
+/// The types of the `claude-code` source, one per Claude Code event that is kept.
+pub const CLAUDE_CODE_TOOL_RESULT: &str = "dev.minifactory.claude_code.tool_result.v1";
+pub const CLAUDE_CODE_TOOL_DECISION: &str = "dev.minifactory.claude_code.tool_decision.v1";
+pub const CLAUDE_CODE_API_REQUEST: &str = "dev.minifactory.claude_code.api_request.v1";
+pub const CLAUDE_CODE_API_ERROR: &str = "dev.minifactory.claude_code.api_error.v1";
+pub const CLAUDE_CODE_API_REFUSAL: &str = "dev.minifactory.claude_code.api_refusal.v1";
+pub const CLAUDE_CODE_COMPACTION: &str = "dev.minifactory.claude_code.compaction.v1";
+pub const CLAUDE_CODE_PERMISSION_MODE_CHANGED: &str =
+    "dev.minifactory.claude_code.permission_mode_changed.v1";
+
 pub const REGISTRY: &[RegisteredType] = &[
     recorded!("mission"),
     recorded!("milestone"),
@@ -79,6 +89,43 @@ pub const REGISTRY: &[RegisteredType] = &[
         name: GIT_REVERT,
         schema: include_str!("../../schemas/dev.minifactory.git.revert.v1.json"),
         content: &["summary"],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_TOOL_RESULT,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.tool_result.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_TOOL_DECISION,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.tool_decision.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_API_REQUEST,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.api_request.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_API_ERROR,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.api_error.v1.json"),
+        content: &["error"],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_API_REFUSAL,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.api_refusal.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_COMPACTION,
+        schema: include_str!("../../schemas/dev.minifactory.claude_code.compaction.v1.json"),
+        content: &["error"],
+    },
+    RegisteredType {
+        name: CLAUDE_CODE_PERMISSION_MODE_CHANGED,
+        schema: include_str!(
+            "../../schemas/dev.minifactory.claude_code.permission_mode_changed.v1.json"
+        ),
+        content: &[],
     },
     RegisteredType {
         name: crate::friction::REPORT_EVENT,

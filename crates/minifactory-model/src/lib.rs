@@ -22,6 +22,7 @@ pub mod note;
 pub mod plain_note;
 pub mod progress;
 pub mod question;
+pub mod review;
 pub mod risk;
 pub mod role;
 pub mod rule;
@@ -69,7 +70,9 @@ pub use progress::{
 };
 pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
-pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
+pub use session::{
+    Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,
+};
 pub use settings::{
     AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,

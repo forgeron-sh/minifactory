@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.api_error.v1",
+  "title": "A failed model request of a Claude Code session",
+  "type": "object",
+  "required": [
+    "agent_session"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "model": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "error": {
+      "type": "string"
+    },
+    "status_code": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

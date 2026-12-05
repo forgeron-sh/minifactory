@@ -246,6 +246,22 @@ pub enum ProjectCommand {
         #[arg(value_name = "URL")]
         url: String,
     },
+    /// Write every event of the project in `syncId` order as JSONL, with its snapshots,
+    /// the files of its drives and its logs, as plain files that need no server to read
+    /// (DEC-0109). The folder must not exist or be empty.
+    Export {
+        /// The folder to write.
+        #[arg(value_name = "DIR")]
+        dir: String,
+    },
+    /// Restore an export into this repository's project, which must be empty, with an
+    /// owner token. The project refuses other writes until a final check finds every
+    /// snapshot equal to the export's. An import that stopped starts over when run again.
+    Import {
+        /// The folder `project export` wrote.
+        #[arg(value_name = "DIR")]
+        dir: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

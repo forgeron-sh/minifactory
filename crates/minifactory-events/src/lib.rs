@@ -6,13 +6,16 @@
 //! here decides where the user's directories are.
 
 pub mod alert;
+pub mod claude_code_source;
 pub mod cli_source;
 pub mod compact;
 pub mod engine;
 mod error;
 pub mod git_source;
+pub mod otlp;
 pub mod query;
 pub mod scrub;
+pub mod session_cost;
 pub mod source;
 pub mod spool;
 pub mod transcript_source;
