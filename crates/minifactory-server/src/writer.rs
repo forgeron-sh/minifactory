@@ -632,20 +632,59 @@ impl State<'_> {
             });
         }
         let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        // Accepting a plan decision moves the record it authorizes, judged before
+        // anything is written so that a record that cannot move refuses the whole write.
+        let planned = match &current {
+            Entity::Decision(decision) => judge::plan_move(decision, &append.event)
+                .map(|(record, event)| self.planned(record, event, append.actor))
+                .transpose()?,
+            _ => None,
+        };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);
+        let time = now();
         self.put(
             sync_id,
             sequence,
             &entity,
             &Recorded::Event(append.event),
             append.actor,
-            now(),
+            time,
         )?;
-        Ok(Done::Written(Written {
-            sync_id,
-            entities: vec![Versioned { sequence, entity }],
-        }))
+        let mut entities = vec![Versioned { sequence, entity }];
+        if let Some((_, event, moved, before)) = planned {
+            let sequence = before.saturating_add(1);
+            self.put(
+                sync_id,
+                sequence,
+                &moved,
+                &Recorded::Event(event),
+                append.actor,
+                time,
+            )?;
+            entities.push(Versioned {
+                sequence,
+                entity: moved,
+            });
+        }
+        Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    /// The record a plan decision authorizes after `event`, with the sequence it was read
+    /// at, or why it cannot move.
+    fn planned(
+        &self,
+        record: EntityId,
+        event: Event,
+        actor: Role,
+    ) -> Result<(EntityId, Event, Entity, u64), Refusal> {
+        let (sequence, current) = self.load(record)?.ok_or_else(|| {
+            Refusal::model(format!(
+                "the plan authorizes {record}, which does not exist"
+            ))
+        })?;
+        let moved = judge::append(&current, &event, actor).map_err(refused)?;
+        Ok((record, event, moved, sequence))
     }
 
     /// The board of `mission`, read in this transaction: the mission, the milestones its
