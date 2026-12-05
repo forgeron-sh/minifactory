@@ -578,7 +578,7 @@ fn sort(entries: &mut [Entry]) {
 }
 
 /// The live notes and open questions at `scope`, in the order of `notes`: what `show` of an
-/// initiative lists. A ref that cannot be read is left to `notes`, which names it.
+/// delivery lists. A ref that cannot be read is left to `notes`, which names it.
 pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Failure> {
     let (mut entries, _) = gather(store, None)?;
     entries.retain(|entry| entry.scope == scope && live(entry.status));
@@ -609,7 +609,7 @@ pub(crate) fn typed(store: &Store) -> Result<Vec<Entry>, Failure> {
 }
 
 impl Entry {
-    /// The row `show` gives an initiative for this note: its type word, and its status
+    /// The row `show` gives an delivery for this note: its type word, and its status
     /// and title as a mission's row has its state and title.
     pub(crate) fn row(&self) -> (&'static str, Row) {
         (

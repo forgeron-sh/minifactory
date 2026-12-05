@@ -9,7 +9,7 @@ use super::Context;
 use super::act::{Act, Record, acts_on, is_act_key};
 use super::editor::{Done, Editor};
 use super::ledger::{
-    DecisionRow, DriveRow, InitiativeRow, PRODUCT_TABS, ProductRow, decisions, drives, initiatives,
+    DecisionRow, DeliveryRow, DriveRow, PRODUCT_TABS, ProductRow, decisions, deliveries, drives,
     product_rows,
 };
 use super::look::Look;
@@ -23,7 +23,7 @@ use super::settings::{Refusal, Settings, Values};
 use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
 use super::views::{
-    View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives, filter_missions,
+    View, ViewPage, defaults, filter_decisions, filter_deliveries, filter_drives, filter_missions,
     filter_sessions,
 };
 
@@ -176,7 +176,7 @@ pub enum Origin {
     Decision,
     /// An open question, opened over the page: it is answered.
     Question,
-    /// A row of Initiatives or Drives, or a note opened over the page: an initiative, an
+    /// A row of Deliveries or Drives, or a note opened over the page: an delivery, an
     /// alert and a risk have acts (DEC-0098), a drive and the other notes none.
     Record,
 }
@@ -208,7 +208,7 @@ pub struct App {
     pub focus: Focus,
     pub home: Cursor,
     pub inbox: Cursor,
-    pub initiatives: Cursor,
+    pub deliveries: Cursor,
     pub missions: Cursor,
     pub sessions: Cursor,
     pub drives: Cursor,
@@ -297,7 +297,7 @@ impl App {
             focus: Focus::Content,
             home: Cursor::default(),
             inbox: Cursor::default(),
-            initiatives: Cursor::default(),
+            deliveries: Cursor::default(),
             missions: Cursor::default(),
             sessions: Cursor::default(),
             drives: Cursor::default(),
@@ -414,7 +414,7 @@ impl App {
     pub fn view_count(&self, page: ViewPage, view: &View) -> usize {
         let now = self.now();
         match page {
-            ViewPage::Initiatives => filter_initiatives(initiatives(&self.snapshot), view).len(),
+            ViewPage::Deliveries => filter_deliveries(deliveries(&self.snapshot), view).len(),
             ViewPage::Missions => {
                 filter_missions(missions(&self.snapshot, now), view, &self.snapshot)
                     .iter()
@@ -461,10 +461,10 @@ impl App {
         )
     }
 
-    pub fn initiatives_shown(&self) -> Vec<InitiativeRow> {
-        filter_initiatives(
-            initiatives(&self.snapshot),
-            &self.current_view(ViewPage::Initiatives),
+    pub fn deliveries_shown(&self) -> Vec<DeliveryRow> {
+        filter_deliveries(
+            deliveries(&self.snapshot),
+            &self.current_view(ViewPage::Deliveries),
         )
     }
 
@@ -560,7 +560,7 @@ impl App {
         match page {
             Page::Home => &self.home,
             Page::Inbox => &self.inbox,
-            Page::Initiatives => &self.initiatives,
+            Page::Deliveries => &self.deliveries,
             Page::Missions => &self.missions,
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
@@ -575,7 +575,7 @@ impl App {
         match page {
             Page::Home => &mut self.home,
             Page::Inbox => &mut self.inbox,
-            Page::Initiatives => &mut self.initiatives,
+            Page::Deliveries => &mut self.deliveries,
             Page::Missions => &mut self.missions,
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
@@ -617,7 +617,7 @@ impl App {
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
-            Page::Initiatives => Shape::List(self.initiatives_shown().len()),
+            Page::Deliveries => Shape::List(self.deliveries_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Product => Shape::List(self.product_shown().len()),
@@ -725,8 +725,8 @@ impl App {
                     origin: Origin::Session,
                 })
             }
-            Page::Initiatives => self
-                .initiatives_shown()
+            Page::Deliveries => self
+                .deliveries_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
             Page::Drives => self
@@ -1452,7 +1452,7 @@ impl App {
                 Page::Missions | Page::Sessions => self.switch_layout(),
                 Page::Home
                 | Page::Inbox
-                | Page::Initiatives
+                | Page::Deliveries
                 | Page::Decisions
                 | Page::Product
                 | Page::Drives
@@ -1505,7 +1505,7 @@ impl App {
             Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
             Page::Home
             | Page::Inbox
-            | Page::Initiatives
+            | Page::Deliveries
             | Page::Decisions
             | Page::Product
             | Page::Drives

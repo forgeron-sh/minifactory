@@ -466,7 +466,7 @@ impl Client {
         ))
     }
 
-    /// Activates the initiative read at `head` and, with `drive`, creates its drive.
+    /// Activates the delivery read at `head` and, with `drive`, creates its drive.
     pub fn activate_delivery(
         &self,
         id: DeliveryId,

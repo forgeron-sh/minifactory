@@ -450,7 +450,7 @@ impl Command {
 
 impl Command {
     /// Whether the steward may run this command (DEC-0051): every command that does not
-    /// write, `initiative new` and `question ask`. One exhaustive match beside
+    /// write, `delivery new` and `question ask`. One exhaustive match beside
     /// [`Command::writes`]: a new writing command is refused to the steward until it is
     /// classed here.
     pub fn steward_may(&self) -> bool {
@@ -608,7 +608,7 @@ pub struct NotesArgs {
     #[arg(long = "type", value_name = "TYPE")]
     pub kind: Option<ListedType>,
     /// Only the notes at this scope: project, or the identifier of a mission or of an
-    /// initiative.
+    /// delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
     /// Only the notes with a code link that one of this mission's touches matches.
@@ -649,7 +649,7 @@ pub struct NoteWrite {
     /// Several lines, at most 2048 bytes.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// project, or the identifier of a mission or of an active initiative.
+    /// project, or the identifier of a mission or of an active delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: String,
     /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
@@ -797,7 +797,7 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
-        /// project, or the identifier of a mission or of an active initiative; an agent's own
+        /// project, or the identifier of a mission or of an active delivery; an agent's own
         /// mission by default, required for the human.
         #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
         scope: Option<String>,
@@ -848,22 +848,22 @@ pub enum DriveCommand {
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
-        /// project, initiative, mission or session (shared reads as project).
+        /// project, delivery, mission or session (shared reads as project).
         #[arg(long)]
         scope: Scope,
         /// imposed or free.
         #[arg(long)]
         layout: Layout,
         /// A role that may save the drive; the scope's default writers when none is
-        /// given (reviewer for project, author and reviewer for initiative).
+        /// given (reviewer for project, author and reviewer for delivery).
         #[arg(long = "writer", value_name = "ROLE")]
         writers: Vec<Role>,
         /// A role that may restore the drive; everyone when none is given.
         #[arg(long = "reader", value_name = "ROLE")]
         readers: Vec<Role>,
-        /// The active initiative a drive of scope initiative belongs to.
+        /// The active delivery a drive of scope delivery belongs to.
         #[arg(long, value_name = "DLV-ID")]
-        initiative: Option<String>,
+        delivery: Option<String>,
         /// The running session a drive of scope session belongs to.
         #[arg(long, value_name = "SES-ID")]
         session: Option<String>,

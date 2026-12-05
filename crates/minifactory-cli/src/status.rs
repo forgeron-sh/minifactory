@@ -240,7 +240,7 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
             since: Some(alert.base.written_at),
             mission: match alert.base.scope {
                 NoteScope::Mission(mission) => Some(mission),
-                NoteScope::Project | NoteScope::Initiative(_) => None,
+                NoteScope::Project | NoteScope::Delivery(_) => None,
             },
             held: None,
             non_blocking: false,
@@ -302,7 +302,7 @@ pub(crate) fn place(waiting: &Waiting) -> (InboxKind, u8) {
     match crate::ui::kind_word(&waiting.row.id) {
         // Those a mission is blocked on first, then the rest (DEC-0083, DEC-0049).
         "question" => (InboxKind::Question, u8::from(waiting.non_blocking)),
-        // DEC-0048's initiative is DEC-0063's delivery: a draft waits for its start.
+        // DEC-0048's delivery is DEC-0063's delivery: a draft waits for its start.
         "delivery" => (InboxKind::Delivery, 0),
         // A raised alert is an incident to triage (DEC-0065).
         "alert" => (InboxKind::Ticket, 0),

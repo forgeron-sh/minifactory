@@ -90,9 +90,9 @@ impl Created {
     }
 }
 
-/// Refuses an initiative a mission cannot join: one that does not exist, or that is
+/// Refuses an delivery a mission cannot join: one that does not exist, or that is
 /// closed. A draft or an active one is accepted.
-fn check_initiative(store: &Store, id: DeliveryId) -> Result<(), Fault> {
+fn check_delivery(store: &Store, id: DeliveryId) -> Result<(), Fault> {
     let Some(entry) = store.read::<Delivery>(id)? else {
         return Err(Fault::Stop(Failure::new(
             "cannot create the mission",
@@ -110,7 +110,7 @@ fn check_initiative(store: &Store, id: DeliveryId) -> Result<(), Fault> {
                 "cannot create the mission",
                 format!("it names {id}, which is {status}"),
                 Some(
-                    "name a draft or an active initiative, or none: minifactory list deliveries"
+                    "name a draft or an active delivery, or none: minifactory list deliveries"
                         .to_owned(),
                 ),
             )))
@@ -127,9 +127,9 @@ pub(crate) fn create(
     actor: minifactory_model::Role,
 ) -> Result<Created, Fault> {
     // Under the lock and before any identifier is allocated, so a refusal burns no number
-    // and `initiative done` on this clone cannot slip between the check and the write.
-    if let Some(initiative) = plan.initiative {
-        check_initiative(writer.store(), initiative)?;
+    // and `delivery done` on this clone cannot slip between the check and the write.
+    if let Some(delivery) = plan.delivery {
+        check_delivery(writer.store(), delivery)?;
     }
     let orphans = orphans(writer.store())?;
     let (mission, slots) = match resumable(plan, &orphans) {
@@ -224,7 +224,7 @@ pub fn new(path: &Path) -> Result<Output> {
             "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
-            "initiative": mission.initiative.map(|initiative| initiative.to_string()),
+            "delivery": mission.delivery.map(|delivery| delivery.to_string()),
         }),
     );
     output.warn_text(reused);

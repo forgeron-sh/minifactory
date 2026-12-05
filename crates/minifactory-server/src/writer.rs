@@ -681,7 +681,7 @@ impl State<'_> {
     fn activate(&self, activate: Activate) -> Result<Done, Refusal> {
         gate(self.caller, activate.actor)?;
         if let Some(drive) = &activate.drive {
-            judge::initiative_drive(activate.id, drive).map_err(refused)?;
+            judge::delivery_drive(activate.id, drive).map_err(refused)?;
         }
         let id = EntityId::Delivery(activate.id);
         let (sequence, current) = self
@@ -768,10 +768,10 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id}: only a drive is cleaned")));
         };
         let missions = self.missions()?;
-        let bound = match (drive.scope, drive.initiative, drive.session) {
-            (minifactory_model::Scope::Initiative, Some(initiative), _) => {
+        let bound = match (drive.scope, drive.delivery, drive.session) {
+            (minifactory_model::Scope::Delivery, Some(initiative), _) => {
                 match self.load(EntityId::Delivery(initiative))? {
-                    Some((_, Entity::Delivery(entry))) => BoundState::Initiative(entry.status),
+                    Some((_, Entity::Delivery(entry))) => BoundState::Delivery(entry.status),
                     Some(_) | None => BoundState::None,
                 }
             }
