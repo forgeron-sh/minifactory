@@ -37,7 +37,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - A website.
 
 **Accepted risks.**
-- If the spike finds no supported way to start and follow a cloud session from a program, the `cloud` kind is not built and the mission delivers the MCP endpoint and the spike report. This is a stated outcome, not a failure.
+- The spike MIS-0172 concluded no-go: the `cloud` kind is not built, and this slice delivers the MCP endpoint alone.
 
 **Review focus.**
 - An MCP call with a runner or job token passing a human gate: milestone 1.
@@ -61,7 +61,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - Read the reports of MIS-0149 and MIS-0152 first, once merged.
 - Author's choices: the MCP endpoint first, since it needs nothing of the spike and is useful at once. The official Rust MCP SDK (`rmcp`), with its streamable HTTP server feature; check its licence with `cargo deny` and give its reason.
 - The spike uses no account credentials of the human's beyond what the human gives the coder for it; if none is given, it stops at what public documentation says, and the report says the end-to-end test was not run.
-- Tests made false: on go, the test of MIS-0152 that refuses `cloud` by name changes to accept the pool; the report names it.
+- Tests made false: none from the `cloud` kind, which stays refused by MIS-0168 after the spike's no-go.
 
 ## Since DEC-0109
 
