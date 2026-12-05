@@ -199,5 +199,30 @@ pub(super) fn draw_editor(frame: &mut Frame<'_>, area: Rect, editor: &Editor, pa
 
 /// Whether `page` shows the tabs, and so starts its rows two lines lower.
 pub(super) fn has_tabs(page: super::pages::Page) -> bool {
-    ViewPage::of(page).is_some()
+    ViewPage::of(page).is_some() || page == super::pages::Page::Product
+}
+
+/// The sections of the Product page under its title bar, each with its count, the one open
+/// highlighted.
+pub(super) fn draw_product_tabs(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    let mut x = 2;
+    for (index, name) in super::ledger::PRODUCT_TABS.iter().enumerate() {
+        let label = match super::ledger::product_count(&app.snapshot, index) {
+            Some(count) => format!(" {name} {count} "),
+            None => format!(" {name} "),
+        };
+        let width = width_of(&label);
+        put(
+            frame,
+            win,
+            x,
+            TABS_ROW,
+            &label,
+            tab_style(pal, index == app.product_tab, false),
+        );
+        x += width + 1;
+    }
+    let hint = "Tab section";
+    let hint_x = win.width.saturating_sub(2 + width_of(hint));
+    put(frame, win, hint_x, TABS_ROW, hint, pal.faint());
 }

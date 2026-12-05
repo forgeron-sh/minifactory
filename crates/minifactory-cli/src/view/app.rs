@@ -8,7 +8,10 @@ use minifactory_model::{MissionState, NumberedId, Resolution, SessionState, Time
 use super::Context;
 use super::act::{Act, Record, acts_on, is_act_key};
 use super::editor::{Done, Editor};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, decisions, drives, initiatives};
+use super::ledger::{
+    DecisionRow, DriveRow, InitiativeRow, PRODUCT_TABS, ProductRow, decisions, drives, initiatives,
+    product_rows,
+};
 use super::look::Look;
 use super::model::Snapshot;
 use super::pages::{
@@ -210,6 +213,9 @@ pub struct App {
     pub sessions: Cursor,
     pub drives: Cursor,
     pub decisions: Cursor,
+    pub product: Cursor,
+    /// The section of the Product page: Features, Glossary or Identity.
+    pub product_tab: usize,
     pub factory: Cursor,
     pub preferences: Cursor,
     pub missions_layout: Layout,
@@ -292,6 +298,8 @@ impl App {
             sessions: Cursor::default(),
             drives: Cursor::default(),
             decisions: Cursor::default(),
+            product: Cursor::default(),
+            product_tab: 0,
             factory: Cursor::default(),
             preferences: Cursor::default(),
             missions_layout: Layout::Board,
@@ -521,6 +529,22 @@ impl App {
         self.clamp();
     }
 
+    /// The rows of the section of the Product page that is open.
+    pub fn product_shown(&self) -> Vec<ProductRow> {
+        product_rows(&self.snapshot, self.product_tab)
+    }
+
+    /// Tab and Shift-Tab on the Product page: the next or previous section, from the top.
+    fn step_product(&mut self, forward: bool) {
+        let count = PRODUCT_TABS.len();
+        self.product_tab = if forward {
+            (self.product_tab + 1) % count
+        } else {
+            (self.product_tab + count - 1) % count
+        };
+        self.product = Cursor::default();
+    }
+
     /// The clock the rows are drawn at: the time of the last reading.
     pub const fn now(&self) -> Timestamp {
         self.snapshot.read_at
@@ -535,6 +559,7 @@ impl App {
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
             Page::Decisions => &self.decisions,
+            Page::Product => &self.product,
             Page::Settings => &self.factory,
             Page::Preferences => &self.preferences,
         }
@@ -549,6 +574,7 @@ impl App {
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
             Page::Decisions => &mut self.decisions,
+            Page::Product => &mut self.product,
             Page::Settings => &mut self.factory,
             Page::Preferences => &mut self.preferences,
         }
@@ -588,6 +614,7 @@ impl App {
             Page::Initiatives => Shape::List(self.initiatives_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
+            Page::Product => Shape::List(self.product_shown().len()),
             Page::Settings => Shape::List(self.factory_rows().len()),
             Page::Preferences => Shape::List(super::preferences_draw::ROWS),
         }
@@ -704,7 +731,7 @@ impl App {
                 .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Settings | Page::Preferences => None,
+            Page::Product | Page::Settings | Page::Preferences => None,
         }
     }
 
@@ -1417,6 +1444,8 @@ impl App {
             Action::Tab | Action::BackTab => {
                 if let Some(page) = ViewPage::of(self.page) {
                     self.step_view(page, action == Action::Tab);
+                } else if self.page == Page::Product {
+                    self.step_product(action == Action::Tab);
                 }
             }
             Action::Enter if self.page == Page::Preferences => self.apply_row(),
@@ -1427,6 +1456,7 @@ impl App {
                 | Page::Inbox
                 | Page::Initiatives
                 | Page::Decisions
+                | Page::Product
                 | Page::Drives
                 | Page::Settings
                 | Page::Preferences => {}
@@ -1479,6 +1509,7 @@ impl App {
             | Page::Inbox
             | Page::Initiatives
             | Page::Decisions
+            | Page::Product
             | Page::Drives
             | Page::Settings
             | Page::Preferences => return,

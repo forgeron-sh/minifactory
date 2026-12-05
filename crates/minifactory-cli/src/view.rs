@@ -53,6 +53,8 @@ mod place_tests;
 #[cfg(test)]
 mod preferences_tests;
 #[cfg(test)]
+mod product_tests;
+#[cfg(test)]
 pub(crate) mod project_tests;
 #[cfg(test)]
 mod saved_tests;
