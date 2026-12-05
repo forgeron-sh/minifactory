@@ -72,10 +72,11 @@ pub enum EntityKind {
     StrategicInitiative,
     Ticket,
     Product,
+    Research,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 18] = [
+    pub const ALL: [EntityKind; 19] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -94,6 +95,7 @@ impl EntityKind {
         EntityKind::StrategicInitiative,
         EntityKind::Ticket,
         EntityKind::Product,
+        EntityKind::Research,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -119,6 +121,7 @@ impl EntityKind {
             // ALR still carry as notes. One counter until those notes are gone.
             EntityKind::Ticket => "TKT",
             EntityKind::Product => "PRD",
+            EntityKind::Research => "RES",
         }
     }
 
@@ -142,6 +145,7 @@ impl EntityKind {
             EntityKind::StrategicInitiative => "strategic initiative",
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
+            EntityKind::Research => "research",
         }
     }
 }
@@ -352,6 +356,11 @@ numbered_id!(
     EntityKind::Product
 );
 numbered_id!(
+    /// `RES-0001`. A research entry: a finding with its sources (DEC-0071).
+    ResearchId,
+    EntityKind::Research
+);
+numbered_id!(
     /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
     /// Becomes `INI` once the old initiative is gone.
     StrategicInitiativeId,
@@ -381,6 +390,7 @@ pub enum EntityId {
     StrategicInitiative(StrategicInitiativeId),
     Ticket(TicketId),
     Product(ProductId),
+    Research(ResearchId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -418,6 +428,7 @@ impl EntityId {
             EntityId::StrategicInitiative(_) => EntityKind::StrategicInitiative,
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
+            EntityId::Research(_) => EntityKind::Research,
         }
     }
 }
@@ -443,6 +454,7 @@ impl fmt::Display for EntityId {
             EntityId::StrategicInitiative(id) => id.fmt(f),
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
+            EntityId::Research(id) => id.fmt(f),
         }
     }
 }
@@ -476,6 +488,7 @@ impl FromStr for EntityId {
                 EntityId::StrategicInitiative(StrategicInitiativeId(number))
             }
             EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
+            EntityKind::Research => EntityId::Research(ResearchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
         })
     }
@@ -532,7 +545,8 @@ impl FromStr for WorkItemId {
                 | EntityId::Delivery(_)
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
-                | EntityId::Product(_),
+                | EntityId::Product(_)
+                | EntityId::Research(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

@@ -7,12 +7,13 @@ use crate::debt::{Debt, DebtEvent, DebtStatus};
 use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
+use crate::research::Research;
 use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId,
-    ProductId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus,
-    Ticket, TicketEvent, TicketId, TrapId,
+    ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId,
+    StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -144,6 +145,7 @@ mod sealed {
     impl Sealed for crate::StrategicInitiative {}
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
+    impl Sealed for crate::research::Research {}
 }
 
 impl Stored for MissionSnapshot {
@@ -526,6 +528,38 @@ impl Stored for Product {
             Record::Created(_) | Record::Event(_) => Some(
                 "the Product is written by accepting a decision that carries a delta (DEC-0068)",
             ),
+        }
+    }
+}
+
+impl Stored for Research {
+    type Id = ResearchId;
+    type Definition = Research;
+
+    fn id(&self) -> ResearchId {
+        self.id
+    }
+
+    fn definition_id(definition: &Research) -> ResearchId {
+        definition.id
+    }
+
+    fn numbered(definition: Research, id: ResearchId) -> Research {
+        Research { id, ..definition }
+    }
+
+    /// A new entry has no history, whatever its definition says: only a recheck writes it.
+    fn create(definition: Research) -> Self {
+        Research {
+            history: Vec::new(),
+            ..definition
+        }
+    }
+
+    /// Research belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
         }
     }
 }

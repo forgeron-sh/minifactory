@@ -139,6 +139,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         ],
         // The Product has no state: its entries carry their own.
         EntityKind::Product => &[],
+        EntityKind::Research => &["current", "stale"],
     }
 }
 

@@ -57,7 +57,8 @@ impl Kind {
                 | EntityId::Delivery(_)
                 | EntityId::StrategicInitiative(_)
                 | EntityId::Ticket(_)
-                | EntityId::Product(_),
+                | EntityId::Product(_)
+                | EntityId::Research(_),
             )
             | Err(_) => Self::Other,
         }

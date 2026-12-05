@@ -96,7 +96,10 @@ fn a_benchmark_whose_cited_path_changed_is_stale_within_its_period() {
 
 #[test]
 fn a_cited_path_that_was_renamed_is_a_changed_source() {
-    let benchmark = entry(ResearchKind::Benchmark, vec![path("crates/queue/src/lib.rs")]);
+    let benchmark = entry(
+        ResearchKind::Benchmark,
+        vec![path("crates/queue/src/lib.rs")],
+    );
     let changed = Changed {
         renamed: vec![(
             "crates/queue/src/lib.rs".to_owned(),
@@ -192,7 +195,10 @@ fn a_recheck_sets_current_and_keeps_the_old_finding_in_history() {
     assert_eq!(after.finding, "The queue holds 3k jobs per second.");
     assert_eq!(after.checked, late);
     assert_eq!(after.sources.len(), 2);
-    assert_eq!(after.staleness(late, &periods, &nothing()), Staleness::Current);
+    assert_eq!(
+        after.staleness(late, &periods, &nothing()),
+        Staleness::Current
+    );
     assert_eq!(after.history.len(), 1);
     assert_eq!(
         after.history[0].finding,
