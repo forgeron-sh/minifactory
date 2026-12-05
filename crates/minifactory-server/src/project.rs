@@ -408,6 +408,25 @@ impl Project {
         .await
     }
 
+    /// Whether a research entry can be trusted at `now`, with the project's own periods.
+    /// None when the entity is not research. Nothing is stored: the periods are read on
+    /// every call, so a change of Settings applies at once.
+    pub async fn research_staleness(
+        &self,
+        id: EntityId,
+        now: minifactory_model::Timestamp,
+        changed: &minifactory_model::research::Changed,
+    ) -> Result<Option<minifactory_model::research::Staleness>, Refusal> {
+        let Some(versioned) = self.entity(id).await? else {
+            return Ok(None);
+        };
+        let Entity::Research(research) = versioned.entity else {
+            return Ok(None);
+        };
+        let periods = self.settings().await?.settings.research;
+        Ok(Some(research.staleness(now, &periods, changed)))
+    }
+
     /// Up to `limit` events written after the row `after`, and not past `until`, in the
     /// order they were written.
     pub async fn export_events(

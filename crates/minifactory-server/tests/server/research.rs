@@ -1,12 +1,14 @@
 //! MIS-0206 milestone 2: the server judges research with the model. Every role writes an
 //! entry, and a recheck by a fake agent keeps the old finding in the entry's history.
 
-use minifactory_model::research::{Research, ResearchEvent, ResearchKind, Source};
-use minifactory_model::{EntityId, HumanForm, ResearchId, Role, Timestamp};
-use minifactory_protocol::{Definition, Entity, Event, Kind};
-use minifactory_server::judge;
+use minifactory_model::research::{
+    Changed, Periods, Research, ResearchEvent, ResearchKind, Source, Staleness,
+};
+use minifactory_model::{EntityId, HumanForm, ResearchId, Role, Setting, Timestamp};
+use minifactory_protocol::{ChangeSettings, Command, Definition, Entity, Event, Kind, Refusal};
+use minifactory_server::{Work, judge};
 
-use crate::writer::{append, create, opened};
+use crate::writer::{append, create, human, opened};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
@@ -94,4 +96,43 @@ async fn the_writer_numbers_research_and_stores_a_recheck() {
         panic!("not research");
     };
     assert_eq!(stored.history.len(), 1);
+}
+
+async fn staleness_at(opened: &crate::writer::Opened, days: u64) -> Staleness {
+    opened
+        .project
+        .research_staleness(EntityId::Research(res()), at(days), &Changed::default())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_research_period_in_settings_decides_staleness_on_the_next_read() {
+    let opened = opened();
+    create(&opened.project, entry(HUMAN)).await.unwrap();
+    // A watch checked at day 0 is current at day 10 with the default of 30 days.
+    assert_eq!(staleness_at(&opened, 10).await, Staleness::Current);
+    let change = Work::Command(Command::ChangeSettings(ChangeSettings {
+        actor: HUMAN,
+        setting: Setting::ResearchPeriod(ResearchKind::Watch, 7),
+    }));
+    opened.project.write(human(), change).await.unwrap();
+    assert!(staleness_at(&opened, 10).await.is_stale());
+    assert_eq!(staleness_at(&opened, 5).await, Staleness::Current);
+}
+
+#[tokio::test]
+async fn an_agent_cannot_set_a_research_period() {
+    let opened = opened();
+    let change = Work::Command(Command::ChangeSettings(ChangeSettings {
+        actor: Role::Steward,
+        setting: Setting::ResearchPeriod(ResearchKind::Watch, 7),
+    }));
+    let refusal = opened.project.write(human(), change).await.unwrap_err();
+    assert!(matches!(refusal, Refusal::Forbidden { .. }));
+    assert_eq!(
+        opened.project.settings().await.unwrap().settings.research,
+        Periods::default()
+    );
 }
