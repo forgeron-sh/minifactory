@@ -210,7 +210,16 @@ fn a_mission_whose_agent_asks_is_left_waiting_not_held_and_the_next_is_merged() 
     let line = summary(&run, "MIS-0001");
     assert!(line.contains("waiting QST-0001 Which name?"), "{line}");
     assert!(!run.stdout.contains("held"), "{}", run.stdout);
-    // The inbox shows the question, and no hold.
+    // The question is routed to the author first: the inbox does not show it yet.
+    let routed = fx.repo.run(&["status"]);
+    assert!(!routed.stdout.contains("QST-0001"), "{}", routed.stdout);
+    // Once the author declines, the inbox shows the question, and no hold.
+    let declined = run_as(
+        &fx.repo.path,
+        "author",
+        &["question", "decline", "QST-0001", "no record covers it"],
+    );
+    assert_eq!(declined.code, 0, "{}", declined.stderr);
     let inbox = fx.repo.run(&["status"]);
     assert!(inbox.stdout.contains("QST-0001"), "{}", inbox.stdout);
     assert!(!inbox.stdout.contains("held"), "{}", inbox.stdout);

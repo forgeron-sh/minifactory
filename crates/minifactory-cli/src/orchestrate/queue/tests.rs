@@ -1,6 +1,7 @@
 use minifactory_model::{Mission, MissionSnapshot, MissionState, Question, Role, SessionId};
 
 use super::*;
+use minifactory_model::{QuestionEvent, Snapshot as _};
 
 fn id(number: u32) -> MissionId {
     MissionId::new(number)
@@ -183,6 +184,8 @@ fn a_question_on_another_role_or_another_mission_or_answered_leaves_it_in() {
     answered.answer = Some(minifactory_model::Answer {
         text: "This one".to_owned(),
         at: Timestamp::from_unix_seconds(20),
+        by: minifactory_model::Answerer::Human,
+        reference: None,
     });
     let questions = [
         question(1, 1, Role::Reviewer),
@@ -380,4 +383,35 @@ fn next_leaves_out_what_build_leaves_out() {
     assert_eq!(next(&candidates, &[], &[]), Some(id(4)));
     let waiting = [question(1, 4, Role::Coder)];
     assert_eq!(next(&candidates, &waiting, &[]), None);
+}
+
+// MIS-0191 milestone 2: the route before the human.
+
+#[test]
+fn a_coders_question_is_routed_to_the_author_and_reaches_the_inbox_only_once_declined() {
+    use minifactory_model::Route;
+    let open = question(1, 1, Role::Coder);
+    assert_eq!(open.route(), Some(Route::Agent(Role::Author)));
+    let declined = open
+        .apply(&QuestionEvent::Declined {
+            at: Timestamp::from_unix_seconds(20),
+            reason: "no record covers it".to_owned(),
+        })
+        .unwrap();
+    assert_eq!(declined.route(), Some(Route::Human));
+}
+
+#[test]
+fn the_mission_is_queued_again_once_the_author_answered_from_the_record() {
+    let candidates = [candidate(1, MissionState::Ready, at(1))];
+    let open = question(1, 1, Role::Coder);
+    assert!(build(&candidates, std::slice::from_ref(&open)).is_empty());
+    let answered = open
+        .apply(&QuestionEvent::AnsweredFromRecord {
+            at: Timestamp::from_unix_seconds(20),
+            text: "keep it".to_owned(),
+            reference: "DEC-0017".to_owned(),
+        })
+        .unwrap();
+    assert_eq!(numbers(&build(&candidates, &[answered])), [1]);
 }
