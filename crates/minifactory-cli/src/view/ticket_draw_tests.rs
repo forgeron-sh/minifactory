@@ -124,7 +124,7 @@ pub(super) fn full_mission(f: &super::tests::Fixture) {
     let mut definition = Mission::new(id, "Fully described").with_body("Body.\n");
     definition.difficulty = Some(Difficulty::High);
     definition.model = Some(ModelName::try_from("sonnet".to_owned()).expect("a model"));
-    definition.initiative = Some("INI-0002".parse().expect("id"));
+    definition.initiative = Some("DLV-0002".parse().expect("id"));
     f.store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), human)
         .expect("mission");
@@ -180,7 +180,7 @@ fn a_mission_ticket_has_its_seven_properties_in_order_and_none_where_a_value_is_
         "high",
         "sonnet",
         "round 0",
-        "INI-0002  Active initiative",
+        "DLV-0002  Active initiative",
         &format!("minifactory/{id}"),
         "none",
     ] {

@@ -29,8 +29,8 @@ fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
     })
 }
 
-fn ini(n: u32) -> crate::id::InitiativeId {
-    crate::id::InitiativeId::new(n)
+fn ini(n: u32) -> crate::id::DeliveryId {
+    crate::id::DeliveryId::new(n)
 }
 
 fn agent(role: Role) -> NoteAuthor {
@@ -580,7 +580,7 @@ fn the_scopes_and_links_are_written_as_snake_case_text() {
     );
     assert_eq!(
         serde_json::to_string(&NoteScope::Initiative(ini(1))).unwrap(),
-        "{\"initiative\":\"INI-0001\"}"
+        "{\"initiative\":\"DLV-0001\"}"
     );
     for scope in [
         NoteScope::Project,

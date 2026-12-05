@@ -431,10 +431,10 @@ fn a_drive_folder_with_no_marker_and_an_entry_is_kept_with_a_warning() {
 // MIS-0085 milestone 5: the worktree of a mission of an initiative restores the drive of
 // that initiative (DEC-0048), after the mission's own and declared drives.
 
-use minifactory_model::InitiativeId;
+use minifactory_model::DeliveryId;
 
-/// A repository with a commit, the project drive DRV-0001 saved once, INI-0001 active
-/// with its drive DRV-0002 saved once, and MIS-0001 naming INI-0001 and declaring
+/// A repository with a commit, the project drive DRV-0001 saved once, DLV-0001 active
+/// with its drive DRV-0002 saved once, and MIS-0001 naming DLV-0001 and declaring
 /// `declares`. Returns the repository.
 fn with_initiative_drive(declares: Vec<DriveId>) -> Repo {
     let repo = Repo::new();
@@ -469,7 +469,7 @@ fn with_initiative_drive(declares: Vec<DriveId>) -> Repo {
     repo
 }
 
-fn mission_naming(repo: &Repo, initiative: Option<InitiativeId>, drives: Vec<DriveId>) {
+fn mission_naming(repo: &Repo, initiative: Option<DeliveryId>, drives: Vec<DriveId>) {
     let store = repo.store();
     let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let mut mission = Mission::new(id, "Worktree");

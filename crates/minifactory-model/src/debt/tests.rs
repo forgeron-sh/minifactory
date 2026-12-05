@@ -35,8 +35,8 @@ fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
     })
 }
 
-fn ini(n: u32) -> crate::id::InitiativeId {
-    crate::id::InitiativeId::new(n)
+fn ini(n: u32) -> crate::id::DeliveryId {
+    crate::id::DeliveryId::new(n)
 }
 
 fn agent(role: Role) -> NoteAuthor {
@@ -468,7 +468,7 @@ fn a_stored_claim_holds_a_code_link_or_a_link_to_a_fix_item_or_a_milestone() {
         }
         refused.push(entity(&format!("{}-0001", kind.prefix())));
     }
-    assert_eq!(refused.len(), 1 + 19);
+    assert_eq!(refused.len(), 1 + 18);
     for link in refused {
         let debt = stored(|debt| debt.claims = vec![claim(link.clone(), Role::Coder, WRITTEN)]);
         assert_eq!(
@@ -704,7 +704,7 @@ fn a_fix_claim_links_code_a_fix_item_or_a_milestone() {
             refused.push(entity(&format!("{}-0001", kind.prefix())));
         }
     }
-    assert_eq!(refused.len(), 20);
+    assert_eq!(refused.len(), 19);
     for link in refused {
         assert_eq!(
             open().apply(&claim_event(Role::Fixer, link.clone())),

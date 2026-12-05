@@ -34,7 +34,6 @@ fn the_help_lists_work_then_read_in_their_order() {
             "login",
             "machine",
             "decision",
-            "initiative",
             "research",
             "mission",
             "run",

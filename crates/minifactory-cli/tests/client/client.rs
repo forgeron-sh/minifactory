@@ -8,9 +8,9 @@ use std::num::NonZeroU32;
 use minifactory_cli::client::{Client, ClientError, Head};
 use minifactory_model::stored::Record;
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, EntityId, HumanForm,
-    Initiative, InitiativeId, Milestone, MilestoneEvent, MilestoneId, Mission, MissionId,
-    MissionSnapshot, Role, Scope, Session, SessionEnd, SessionEvent, SessionId, Timestamp,
+    Decision, DecisionEvent, DecisionId, Declaration, Delivery, DeliveryId, Drive, DriveId,
+    EntityId, HumanForm, Milestone, MilestoneEvent, MilestoneId, Mission, MissionId,
+    MissionSnapshot, Origin, Role, Scope, Session, SessionEnd, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{Bundle, BundleFile, Definition, Refusal, TokenKind};
 use support::Served;
@@ -271,24 +271,32 @@ fn a_session_that_moved_is_not_ended_and_keeps_no_log() {
 }
 
 #[test]
-fn an_initiative_is_activated_with_its_drive_in_one_write() {
+fn a_draft_delivery_is_not_activated_and_its_drive_is_not_created() {
     let (_served, client) = human();
-    let id = client.allocate::<InitiativeId>().unwrap();
+    let id = client.allocate::<DeliveryId>().unwrap();
     let drive = client.allocate::<DriveId>().unwrap();
     let head = client
-        .append::<Initiative>(
+        .append::<Delivery>(
             id,
             None,
-            &Record::Created(Initiative::new(id, "Typed notes", "Notes keep their kind.").unwrap()),
+            &Record::Created(
+                Delivery::new(
+                    id,
+                    "Typed notes",
+                    "Notes keep their kind.",
+                    Origin::Human,
+                    None,
+                )
+                .unwrap(),
+            ),
             HUMAN,
         )
         .unwrap();
-    let (activated, created) = client
-        .activate_initiative(id, head, Some(&Drive::for_initiative(drive, id)), HUMAN)
-        .unwrap();
-    assert_eq!(activated, Head::new(2));
-    assert_eq!(created, Some(Head::new(1)));
-    assert!(client.read::<Drive>(drive).unwrap().is_some());
+    // Only a planned delivery starts (DEC-0063): the write is refused whole.
+    client
+        .activate_delivery(id, head, Some(&Drive::for_initiative(drive, id)), HUMAN)
+        .unwrap_err();
+    assert!(client.read::<Drive>(drive).unwrap().is_none());
 }
 
 #[test]
