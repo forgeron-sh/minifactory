@@ -13,7 +13,8 @@ Findings and verdicts of the review are data in the model, in `crates/minifactor
 
 - Two defect runs merge into one: `two_defect_runs_reporting_the_same_failure_in_other_words_merge_into_one`.
 - Block, ticket, unsure ticket, refuted logged: `a_confirmed_finding_passing_the_four_tests_blocks`, `a_confirmed_finding_failing_a_test_becomes_a_ticket_of_its_type_from_the_review`, `an_unsure_finding_is_a_ticket_even_when_it_would_pass`, `a_refuted_finding_stays_in_the_log_only`.
-- Local: `cargo test -p minifactory-model review` gives 37 passed, 0 failed; `cargo fmt` applied. Clippy and the rest are left to CI.
+- Local: `cargo test -p minifactory-model review` gives 40 passed, 0 failed; `cargo clippy -p minifactory-model --all-targets -- -D warnings` finishes clean; `cargo fmt` applied. The rest is left to CI.
+- Review fixes: `Lines` is checked when read from data, `needs_human` looks at blocking findings only, merge collapses ranges widened by an earlier merge, an unsure missing artefact is a `task` ticket.
 
 ## Notes
 

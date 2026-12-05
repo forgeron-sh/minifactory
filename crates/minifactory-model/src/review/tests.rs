@@ -225,9 +225,43 @@ fn a_stage_that_failed_makes_the_review_incomplete_never_valid() {
 }
 
 #[test]
-fn a_verification_needing_a_human_is_found_by_the_review() {
+fn only_a_blocking_finding_can_need_a_human() {
     let mut check = verified(Answer::Confirmed, pass());
     check.needs_human = true;
-    assert!(needs_human(&[check]));
-    assert!(!needs_human(&[verified(Answer::Confirmed, pass())]));
+    assert!(needs_human(&[(Outcome::Block, check.clone())]));
+    assert!(!needs_human(&[(Outcome::Logged, check)]));
+    assert!(!needs_human(&[(
+        Outcome::Block,
+        verified(Answer::Confirmed, pass())
+    )]));
+}
+
+#[test]
+fn lines_read_from_data_keep_their_check() {
+    assert!(serde_json::from_str::<Lines>(r#"{"first":0,"last":3}"#).is_err());
+    assert!(serde_json::from_str::<Lines>(r#"{"first":9,"last":2}"#).is_err());
+    assert!(serde_json::from_str::<Lines>(r#"{"first":2,"last":9}"#).is_ok());
+}
+
+#[test]
+fn a_range_widened_by_a_merge_collapses_with_the_next_finding_it_reaches() {
+    let found = vec![
+        raw("a.rs", 10, 20, "a"),
+        raw("a.rs", 30, 40, "b"),
+        raw("a.rs", 18, 35, "c"),
+    ];
+    let merged = merge(&[], found).expect("merge");
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].finding.lines, Lines::new(10, 40).expect("lines"));
+}
+
+#[test]
+fn an_unsure_missing_artefact_is_a_task_ticket() {
+    let mut finding = raw("a.rs", 1, 2, "x");
+    finding.category = Category::MissingArtefact;
+    let Outcome::Ticket(draft) = Outcome::of(mis(), &finding, &verified(Answer::Unsure, pass()))
+    else {
+        panic!("not a ticket");
+    };
+    assert_eq!(draft.properties.ticket_type(), TicketType::Task);
 }

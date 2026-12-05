@@ -41,9 +41,25 @@ pub enum Category {
 
 /// A range of lines of one file, both ends included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawLines")]
 pub struct Lines {
     first: u32,
     last: u32,
+}
+
+/// The wire form of `Lines`, checked on the way in: finders' records are model output.
+#[derive(Deserialize)]
+struct RawLines {
+    first: u32,
+    last: u32,
+}
+
+impl TryFrom<RawLines> for Lines {
+    type Error = ReviewError;
+
+    fn try_from(raw: RawLines) -> Result<Self, ReviewError> {
+        Lines::new(raw.first, raw.last)
+    }
 }
 
 impl Lines {
@@ -135,8 +151,25 @@ pub fn merge(earlier: &[Tracked], found: Vec<RawFinding>) -> Result<Vec<Tracked>
         };
         merged.push(Tracked { id, finding });
     }
+    // A range widened by a merge can now reach another finding: collapse until stable.
+    while let Some((keep, drop)) = overlapping_pair(&merged) {
+        let gone = merged.remove(drop);
+        if let Some(kept) = merged.get_mut(keep) {
+            kept.finding.lines = kept.finding.lines.union(gone.finding.lines);
+        }
+    }
     merged.sort_by_key(|tracked| tracked.id);
     Ok(merged)
+}
+
+fn overlapping_pair(list: &[Tracked]) -> Option<(usize, usize)> {
+    list.iter().enumerate().find_map(|(i, a)| {
+        list.iter()
+            .enumerate()
+            .skip(i + 1)
+            .find(|(_, b)| same_failure(&a.finding, &b.finding))
+            .map(|(j, _)| (i, j))
+    })
 }
 
 fn same_failure(a: &RawFinding, b: &RawFinding) -> bool {
@@ -217,8 +250,7 @@ impl Outcome {
 
 fn draft(mission: MissionId, finding: &RawFinding, check: &Verification) -> TicketDraft {
     let properties = match finding.category {
-        // A missing artefact is a chore when confirmed; unsure, it is only a task of reading.
-        Category::Defect | Category::MissingArtefact => Properties::Bug {
+        Category::Defect => Properties::Bug {
             severity: finding.severity,
             effort: finding.effort,
             evidence: if check.reproduced {
@@ -233,6 +265,10 @@ fn draft(mission: MissionId, finding: &RawFinding, check: &Verification) -> Tick
             actor: finding.actor,
         },
         Category::Debt => Properties::Debt {
+            effort: finding.effort,
+        },
+        // Confirmed, a missing artefact is a chore; only an unsure one reaches a ticket.
+        Category::MissingArtefact => Properties::Task {
             effort: finding.effort,
         },
     };
@@ -304,7 +340,7 @@ impl fmt::Display for ReviewVerdict {
 }
 
 /// The verdict DEC-0086 stage 6 gives. `needs_human` comes from `needs_human` over the
-/// verifications of the blocking findings.
+/// verified findings, which looks at blocking ones only.
 pub fn verdict(outcomes: &[Outcome], coverage: &Coverage, needs_human: bool) -> ReviewVerdict {
     if coverage.stages_failed > 0 {
         ReviewVerdict::Incomplete
@@ -322,9 +358,11 @@ pub fn verdict(outcomes: &[Outcome], coverage: &Coverage, needs_human: bool) -> 
     }
 }
 
-/// Whether any of the verifications says a fix needs a human.
-pub fn needs_human(checks: &[Verification]) -> bool {
-    checks.iter().any(|check| check.needs_human)
+/// Whether a blocking finding's fix needs a human. What does not block never asks one.
+pub fn needs_human(verified: &[(Outcome, Verification)]) -> bool {
+    verified
+        .iter()
+        .any(|(outcome, check)| matches!(outcome, Outcome::Block) && check.needs_human)
 }
 
 #[cfg(test)]
