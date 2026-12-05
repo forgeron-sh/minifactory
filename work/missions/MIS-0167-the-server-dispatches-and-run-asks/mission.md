@@ -10,6 +10,7 @@ context = [
   "work/decisions/DEC-0102-work-waits-in-one-queue-per-project-and-runners-claim-it-on-a-lease.md",
   "work/decisions/DEC-0104-the-factory-server-is-a-self-hosted-rust-binary.md",
   "work/decisions/DEC-0109-the-server-is-the-only-store-and-the-git-refs-store-is-removed.md",
+  "work/decisions/DEC-0110-the-cli-is-the-factory-and-the-server-starts-the-work-by-itself.md",
   "work/decisions/DEC-0064-a-mission-goes-through-a-pull-request.md",
   "work/decisions/DEC-0110-the-cli-is-the-factory-and-the-server-starts-the-work-by-itself.md",
   "crates/minifactory-cli/src/next_step.rs",
@@ -34,7 +35,7 @@ This mission delivers the server's own dispatch on the queue, end to end (DEC-01
 
 The feature as a whole, of which this slice does only its own milestones:
 
-> Today `minifactory orchestrate` decides, on the human's machine, which session a mission needs next (`next_step` in `orchestrate.rs`, which MIS-0127 extended with `checks` and `human`), while the server drives the pull request (MIS-0127). After this mission that decision lives in `minifactory-model` as a pure function, and the server calls it natively after each write to create the job it calls for: one session to run with its needs (role, model, agent tool, whether it builds, priority, budget). Runners claim jobs with a runner token and get a job token and a lease; a heartbeat renews it; an expired lease puts the job back. No runner exists yet: MIS-0152 builds it, and this mission tests the queue through the protocol.
+> Today the decision of which session a mission needs next is `next_step`, a pure function that MIS-0147 left in the CLI's `next_step.rs` when it removed `orchestrate` (DEC-0110). After the three queue slices, `next_step` lives in `minifactory-model` and the server calls it after each write to create the job the flow calls for: one session to run with its needs (role, model, agent tool, whether it builds, priority, budget). Runners claim jobs with a runner token and get a job token and a lease; a heartbeat renews it; an expired lease puts the job back. The server starts each job by itself as soon as a runner is free, unless the project's `dispatch` setting is `manual`, and `minifactory run` only asks the server to release a job. The server never launches a process: only runners do (MIS-0170).
 
 ## Scope
 
@@ -48,10 +49,11 @@ The feature as a whole, of which this slice does only its own milestones:
 
 **Accepted risks.**
 - Until MIS-0170, jobs are claimed only by tests and fake runners.
+- A `run` typed with no runner free is queued, not refused: it prints where the job waits.
 
 ## Milestones
 
-1. **The server dispatches, `run` asks.** After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --steward` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
+1. **The server dispatches, `run` asks.** The answer "queue not available yet" that MIS-0147 gave `run` is replaced by the request below. After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --steward` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
 
 ## Checklist
 
@@ -63,7 +65,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 - This slice comes from MIS-0151; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Read the report of MIS-0146 first, once merged.
-- Why `orchestrate.rs`: `next_step` (line 86 when this mission was written) is the decision to move; it is pure. Move it, do not rewrite it.
-- MIS-0147 and MIS-0127 must be merged first: they change `orchestrate.rs` and the flow this mission moves. MIS-0128 too: the budget is read from its Settings. If any is not, stop.
+- Why `next_step.rs`: `next_step` is the decision to move; it is pure and sits there since MIS-0147 removed `orchestrate` (DEC-0110). Move it, do not rewrite it.
+- MIS-0147 (all its pull requests, which remove `orchestrate`, `merge` and local `run`) and MIS-0157 and MIS-0158 (the flow this mission moves) must be merged first. MIS-0180 too: the budget and `dispatch` are read from Settings. If any is not, stop.
 - Author's choices: the lease is 5 minutes and the heartbeat 60 s (DEC-0102); the job token is a token of kind `job` in the table MIS-0146 made, with the job's id.
-- Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/orchestrate/tests.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).
+- Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/next_step.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).

@@ -50,7 +50,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - Claiming across projects by priority: MIS-0169.
 - Running a job end to end: MIS-0170.
 - `cloud` and `container` pools: `machine.toml` accepts only `local` here and refuses the others by name. The spike MIS-0172 concluded no-go for Claude Code cloud sessions, so `cloud` is refused for good until a new decision; `container` is left to a later mission.
-- Git-refs projects: `runner start` serves server projects only, and `orchestrate` stays the way to run a git-refs project.
+- Git-refs projects: `runner start` serves server projects only, and there is no `orchestrate` command (DEC-0110).
 
 **Accepted risks.**
 - A runner killed with SIGKILL returns no lease: its jobs wait for the 5-minute expiry of MIS-0151. Bounded by the lease.
