@@ -17,16 +17,16 @@ The reviewer's instructions (4.0.0) say it is started only on a mission in `in r
 
 ## Code removed
 
-The local merge (`merge.rs`, `Command::Merge`, the orchestrator's merge step and `checks.toml` on the merged result) is not removed here. MIS-0147 PR 3 (PR 147) deletes `merge.rs`, its tests and the orchestrator under DEC-0110, in the same files, so removing it here would only conflict with it. The `git grep` of the checklist is run after that PR merges: see the last section.
+After PR 147 removed `merge.rs`, `Command::Merge` and the orchestrator, this mission removes what was left of DEC-0093's local merge: `Step::Merge` of `next_step` (a done mission now stops with "the server merges the change"), and in `minifactory-store` `prepare_merge`, `move_base`, `remove_merge_worktree`, `Prepared`, `PreparedMerge` with their helpers and about 40 tests. `branch_merged`, `committed_text` and `is_tracked` stay: other commands read them.
 
 ## Checklist
 
 - The reviewer starts only on a mission in `in review`, and its instructions say it runs no build or test: `run/tests.rs`, `the_turn_is_read_from_the_state_and_the_round` (checks and human give an agent no turn, review gives the reviewer) and `instructions.rs`, `the_reviewer_runs_no_build_or_test_and_never_runs_the_checks`, over `crates/minifactory-cli/instructions/reviewer.md`.
 - A valid verdict with green checks merges by squash once and the mission is done: `tests/server/merge.rs`, `a_valid_verdict_with_green_checks_merges_by_squash_once`. A red or pending check, a verdict that is not valid, and a mission that asks for a human gate are not merged: `a_red_check_stops_the_merge_of_a_valid_verdict`, `a_verdict_that_is_not_valid_merges_nothing`, `a_mission_that_asks_for_a_human_waits_and_the_approval_merges_it`. At `human`, approve merges (same test, which also shows the reviewer's token cannot approve) and request changes returns the mission to `running`: `a_request_for_changes_at_the_human_gate_returns_the_mission_to_the_coder`. Only the server writes a merge: `only_the_server_writes_a_merge`. The model side is `a_valid_review_of_a_mission_that_asks_for_a_human_waits_at_human`, `a_request_for_changes_at_the_human_gate_opens_the_next_round`, `a_mission_with_no_human_gate_goes_from_a_valid_review_to_done` and `a_merge_is_only_of_a_done_mission_and_leaves_it_done`.
 - A conflict the host reports is a merge round: `a_conflict_the_host_reports_is_a_merge_round_not_a_merge`, and a change the host has not worked out waits: `a_change_the_host_has_not_worked_out_waits`.
-- The removal of the local merge: see below.
+- The local merge symbols hit nothing in `crates/`: `git grep -n "prepare_merge\|move_base\|PreparedMerge\|Step::Merge\b\|remove_merge_worktree" crates` prints nothing.
 - One real run on a scratch repository: not done here, since this session has no GitHub App and no scratch repository. No test calls GitHub.
-- Gates run here: `cargo fmt`, and `cargo test` for `minifactory-model` (894 passed), `minifactory-protocol`, `minifactory-store`, `minifactory-server` (all pass except the warehouse tests, which need `duckdb` on PATH) and the `minifactory-cli` binary (843 passed, 1 failing for the same reason: `every_builtin_view_answers_on_an_empty_warehouse`). Clippy and the full workspace suite are left to CI.
+- Gates run here: `cargo fmt`, and `cargo test` for `minifactory-model` (894 passed), `minifactory-protocol`, `minifactory-store`, `minifactory-server` (all pass except the warehouse tests, which need `duckdb` on PATH) and the `minifactory-store` and the `minifactory-cli` binary (643 passed, 1 failing for the same reason: `every_builtin_view_answers_on_an_empty_warehouse`). Clippy and the full workspace suite are left to CI.
 
 ## Dependencies
 
@@ -34,5 +34,4 @@ None added.
 
 ## Not proven here
 
-- The local merge removal and its `git grep`, which wait for PR 147.
 - The real App: a squash merge on a scratch repository is still to do.
