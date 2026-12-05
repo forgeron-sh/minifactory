@@ -48,7 +48,7 @@ The feature as a whole, of which this slice does only its own milestones:
 **Out of scope.**
 - The machine file and named agents: MIS-0168.
 - Running a job end to end: MIS-0170.
-- `cloud` and `container` pools: MIS-0153 adds `cloud`; `container` is left to a later mission. `machine.toml` accepts only `local` here and refuses the others by name.
+- `cloud` and `container` pools: MIS-0168 refuses `cloud` by name after the spike's no-go; `container` is left to a later mission. `machine.toml` accepts only `local` here and refuses the others by name.
 - Git-refs projects: `runner start` serves server projects only, and `orchestrate` stays the way to run a git-refs project.
 
 **Accepted risks.**

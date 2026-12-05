@@ -43,7 +43,7 @@ On 2026-12-05 the human asked to go faster. Every thick mission still to write, 
 | MIS-0149 | MIS-0162, MIS-0163, MIS-0164 |
 | MIS-0151 | MIS-0165, MIS-0166, MIS-0167 |
 | MIS-0152 | MIS-0168, MIS-0169, MIS-0170 |
-| MIS-0153 | MIS-0171, MIS-0172, MIS-0173 |
+| MIS-0153 | MIS-0171, MIS-0172 (MIS-0173 folded into MIS-0168) |
 | MIS-0154 | MIS-0174, MIS-0175, MIS-0176 |
 
 Older texts (MIS-0146, MIS-0147, decisions, slice notes) still name former missions; read them through this table.
@@ -122,8 +122,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0205 Architecture: components and libraries derived from the code, `architecture check` in CI, and the page | 0204, 0193 |
 |  | MIS-0211 Shaping: the `product` agent and the Shaping and Sketches pages | 0210, 0189 |
 |  | MIS-0214 View: the Production, Health and Cost pages | 0212, 0213 |
-| 11 | MIS-0173 Runners: the `cloud` pool kind on go, or its refusal by name on no-go | 0170, 0172 |
-|  | MIS-0196 Product: `product check` and its step in CI | 0195 |
+| 11 | MIS-0196 Product: `product check` and its step in CI | 0195 |
 |  | MIS-0215 Context: `minifactory context` printing a cited brief for a path or a mission | 0195, 0204 |
 |  | MIS-0222 Releases: the release entity, its bump and notes from product deltas and closed tickets | 0195, 0184 |
 |  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
@@ -140,7 +139,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 | 16 | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
 | 17 | MIS-0235 Improvements: regression cases on a model change, the 200-line rule, and the view | 0234, 0180, 0214 |
 
-After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10, cloud runners in wave 11. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
+After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10. Cloud runners are not built: the spike MIS-0172 concluded no-go for Claude Code cloud sessions, MIS-0168 refuses `kind = "cloud"` by name, and MIS-0173 was folded into it. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
 
 ## Retired as the waves land
 
