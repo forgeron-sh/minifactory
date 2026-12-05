@@ -23,6 +23,7 @@ pub mod role;
 pub mod rule;
 pub mod session;
 pub mod trap;
+pub mod workflow;
 
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,

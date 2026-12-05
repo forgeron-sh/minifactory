@@ -1,0 +1,29 @@
+# Two jobs feed a matrix of three, one job never runs and takes its dependent with it.
+name: fan in
+on: pull_request
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [run: echo a]
+  b:
+    runs-on: ubuntu-latest
+    steps: [run: echo b]
+  test:
+    needs: [a, b]
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps: [run: cargo test]
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps: [run: echo publish]
+  never:
+    if: false
+    runs-on: ubuntu-latest
+    steps: [run: echo never]
+  after-never:
+    needs: never
+    runs-on: ubuntu-latest
+    steps: [run: echo after]
