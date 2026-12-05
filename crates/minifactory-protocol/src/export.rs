@@ -29,6 +29,8 @@ pub struct ExportManifest {
     pub events: u64,
     /// How many entities the export holds snapshots of.
     pub entities: u64,
+    /// How many saves of drives the export holds.
+    pub saves: u64,
 }
 
 /// The manifest and every snapshot, read in one transaction so they agree.

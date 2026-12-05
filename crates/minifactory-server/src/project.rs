@@ -346,6 +346,9 @@ impl Project {
             let events: u64 = tx
                 .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
                 .map_err(sql)?;
+            let saves: u64 = tx
+                .query_row("SELECT COUNT(*) FROM saves", [], |row| row.get(0))
+                .map_err(sql)?;
             let rows: Vec<(u64, String)> = tx
                 .prepare_cached("SELECT sequence, snapshot FROM entities ORDER BY kind, number")
                 .and_then(|mut statement| {
@@ -368,6 +371,7 @@ impl Project {
                     counters: counters.into_iter().collect(),
                     events,
                     entities: u64::try_from(entities.len()).unwrap_or(u64::MAX),
+                    saves,
                 },
                 entities,
             })

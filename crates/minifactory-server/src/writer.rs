@@ -1220,6 +1220,13 @@ impl State<'_> {
                         "{id} was not imported: no log for it"
                     )));
                 }
+                let held = self
+                    .blobs
+                    .read_log(session)
+                    .map_err(|err| Refusal::internal(err.to_string()))?;
+                if held.is_some() {
+                    return Err(Refusal::model(format!("{id} has its log already")));
+                }
                 self.blobs
                     .append_log(session, &bytes)
                     .map_err(|err| Refusal::internal(err.to_string()))?;
@@ -1292,8 +1299,21 @@ impl State<'_> {
         events: Vec<ExportedEvent>,
     ) -> Result<Done, Refusal> {
         let accepted = u64::try_from(events.len()).unwrap_or(u64::MAX);
+        let mut previous: u64 = self
+            .tx
+            .query_row("SELECT COALESCE(MAX(sync_id), 0) FROM events", [], |row| {
+                row.get(0)
+            })
+            .map_err(sql)?;
         for event in events {
             let id = event.id;
+            if event.sync_id < previous {
+                return Err(Refusal::model(format!(
+                    "{id} sequence {}: syncId {} comes after {previous}: the events are out of order",
+                    event.sequence, event.sync_id
+                )));
+            }
+            previous = event.sync_id;
             if event.sync_id == 0 || event.sync_id > manifest.last_sync_id {
                 return Err(Refusal::model(format!(
                     "{id} sequence {}: syncId {} is outside the export's 1 to {}",
@@ -1348,6 +1368,22 @@ impl State<'_> {
                 "{id} was not imported: no save for it"
             )));
         }
+        let held: u64 = self
+            .tx
+            .query_row(
+                "SELECT COALESCE(MAX(save), 0) FROM saves WHERE drive = ?1",
+                [meta.drive.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if meta.save != held.saturating_add(1) {
+            return Err(Refusal::model(format!(
+                "{} save {} follows {held}, not {}",
+                meta.drive,
+                meta.save,
+                held.saturating_add(1)
+            )));
+        }
         if meta.sync_id > manifest.last_sync_id
             || u64::try_from(bundle.files.len()).ok() != Some(meta.files)
         {
@@ -1387,6 +1423,13 @@ impl State<'_> {
     ) -> Result<Done, Refusal> {
         let events = self.count("events")?;
         let held = self.count("entities")?;
+        let saves = self.count("saves")?;
+        if saves != manifest.saves {
+            return Err(Refusal::model(format!(
+                "the import holds {saves} saves, the export {}",
+                manifest.saves
+            )));
+        }
         if events != manifest.events || held != manifest.entities {
             return Err(Refusal::model(format!(
                 "the import holds {events} events and {held} entities, the export {} and {}",
@@ -1401,6 +1444,14 @@ impl State<'_> {
         }
         for expected in snapshots {
             let id = expected.entity.id();
+            // A counter below a number in use would hand that number out again.
+            let counter = manifest.counters.get(id.kind().prefix()).copied();
+            if counter.is_none_or(|last| last < number_of(id)) {
+                return Err(Refusal::model(format!(
+                    "{id}: the manifest's counter for {} is below it",
+                    id.kind().prefix()
+                )));
+            }
             match self.load(id)? {
                 Some((sequence, entity))
                     if sequence == expected.sequence && entity == expected.entity => {}

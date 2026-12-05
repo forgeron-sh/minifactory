@@ -33,6 +33,7 @@ fn manifest(events: u64, entities: u64) -> ExportManifest {
         counters: [("DEC".to_owned(), 1)].into(),
         events,
         entities,
+        saves: 0,
     }
 }
 
@@ -171,4 +172,49 @@ async fn an_import_of_another_schema_version_names_both_and_writes_nothing() {
         .write(Caller::new("tok-human", TokenKind::Human), write)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_final_check_refuses_a_counter_below_a_number_in_use() {
+    let (_dir, project) = started();
+    let mut low = manifest(1, 1);
+    low.counters.clear();
+    import(&project, owner(), Import::Begin(low)).await.unwrap();
+    import(
+        &project,
+        owner(),
+        Import::Events(vec![creation(HUMAN, "tok")]),
+    )
+    .await
+    .unwrap();
+    let snapshots = project
+        .entities(minifactory_protocol::Kind::Decision)
+        .await
+        .unwrap();
+    let refused = import(&project, owner(), Import::Finish(snapshots))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("counter"), "{refused}");
+}
+
+#[tokio::test]
+async fn events_out_of_order_are_refused() {
+    let (_dir, project) = started();
+    let mut wide = manifest(2, 2);
+    wide.last_sync_id = 2;
+    import(&project, owner(), Import::Begin(wide))
+        .await
+        .unwrap();
+    let mut late = creation(HUMAN, "tok");
+    late.sync_id = 2;
+    import(&project, owner(), Import::Events(vec![late]))
+        .await
+        .unwrap();
+    let mut early = creation(HUMAN, "tok");
+    early.id = EntityId::Decision(minifactory_model::DecisionId::new(2));
+    early.record = Recorded::Created(Definition::Decision(decision(2)));
+    let refused = import(&project, owner(), Import::Events(vec![early]))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("out of order"), "{refused}");
 }

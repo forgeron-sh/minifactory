@@ -101,11 +101,15 @@ fn read_tree(what: &str, root: &Path) -> Result<Vec<BundleFile>, Failure> {
         for entry in fs::read_dir(&folder).map_err(|err| io(what, &folder, &err))? {
             let entry = entry.map_err(|err| io(what, &folder, &err))?;
             let path = entry.path();
-            if entry
-                .file_type()
-                .map_err(|err| io(what, &path, &err))?
-                .is_dir()
-            {
+            let kind = entry.file_type().map_err(|err| io(what, &path, &err))?;
+            if kind.is_symlink() {
+                return Err(Failure::new(
+                    what,
+                    format!("{} is a link: an export holds files only", path.display()),
+                    None,
+                ));
+            }
+            if kind.is_dir() {
                 pending.push(path);
                 continue;
             }
@@ -269,6 +273,54 @@ pub fn import(dir: &str) -> Result<Output> {
     );
     let failed =
         |err: minifactory_cli::client::ClientError| Failure::new(&what, err, Some(again.clone()));
+    // What the folder can say is checked before the project is touched, so a damaged
+    // export is refused with nothing written.
+    for meta in &saves {
+        if !drive_dir(&dir, meta.drive, meta.save).is_dir() && meta.files != 0 {
+            return Err(Failure::new(
+                &what,
+                format!(
+                    "{} holds no files for {} save {}",
+                    dir.display(),
+                    meta.drive,
+                    meta.save
+                ),
+                None,
+            )
+            .into());
+        }
+    }
+    if u64::try_from(saves.len()).ok() != Some(manifest.saves) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "saves.jsonl holds {} saves and the manifest {}",
+                saves.len(),
+                manifest.saves
+            ),
+            None,
+        )
+        .into());
+    }
+    let logs = dir.join("logs");
+    let mut log_files = Vec::new();
+    if logs.is_dir() {
+        for entry in fs::read_dir(&logs).map_err(|err| io(&what, &logs, &err))? {
+            let path = entry.map_err(|err| io(&what, &logs, &err))?.path();
+            let session: SessionId = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.parse().ok())
+                .ok_or_else(|| {
+                    Failure::new(
+                        &what,
+                        format!("{} is no session's log", path.display()),
+                        None,
+                    )
+                })?;
+            log_files.push((session, path));
+        }
+    }
     // The server refuses a schema it does not hold and a project that is not empty here,
     // before it writes anything.
     client
@@ -300,27 +352,11 @@ pub fn import(dir: &str) -> Result<Output> {
             .import_save(meta, &Bundle { files })
             .map_err(failed)?;
     }
-    let logs = dir.join("logs");
     let mut sent = 0_u64;
-    if logs.is_dir() {
-        for entry in fs::read_dir(&logs).map_err(|err| io(&what, &logs, &err))? {
-            let entry = entry.map_err(|err| io(&what, &logs, &err))?;
-            let path = entry.path();
-            let session: SessionId = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .and_then(|stem| stem.parse().ok())
-                .ok_or_else(|| {
-                    Failure::new(
-                        &what,
-                        format!("{} is no session's log", path.display()),
-                        None,
-                    )
-                })?;
-            let bytes = fs::read(&path).map_err(|err| io(&what, &path, &err))?;
-            client.import_log(session, &bytes).map_err(failed)?;
-            sent += 1;
-        }
+    for (session, path) in &log_files {
+        let bytes = fs::read(path).map_err(|err| io(&what, path, &err))?;
+        client.import_log(*session, &bytes).map_err(failed)?;
+        sent += 1;
     }
     client.import_finish(&snapshots).map_err(failed)?;
     let line = format!(
