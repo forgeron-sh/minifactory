@@ -19,6 +19,7 @@ touches = [
   "crates/minifactory-cli/src/agents.rs",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/tests/**",
   "Cargo.lock",
 ]
