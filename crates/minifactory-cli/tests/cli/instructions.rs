@@ -132,3 +132,21 @@ fn the_coder_asks_and_the_reviewer_blocks_a_merge_round_that_drops_a_side() {
     assert!(after.contains("blocking finding"), "{after}");
     assert!(after.contains("greet"), "{after}");
 }
+
+/// MIS-0250: the coder and the reviewer, and the skills they mirror, name the report
+/// section that explains a test removed on purpose.
+#[test]
+fn the_coder_and_the_reviewer_name_the_tests_removed_section() {
+    let skill = |name: &str| {
+        let path = format!("{}/../../.claude/skills/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+    };
+    for (name, text) in [
+        ("coder", CODER.to_owned()),
+        ("reviewer", REVIEWER.to_owned()),
+        ("implement-mission", skill("implement-mission/SKILL.md")),
+        ("write-mission", skill("write-mission/SKILL.md")),
+    ] {
+        assert!(text.contains("Tests removed"), "{name}");
+    }
+}
