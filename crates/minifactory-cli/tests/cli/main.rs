@@ -35,6 +35,8 @@ mod create;
 #[cfg(test)]
 mod decision_template;
 #[cfg(test)]
+mod deliveries;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod drive;
