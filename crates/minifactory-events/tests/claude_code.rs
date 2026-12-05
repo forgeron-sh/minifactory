@@ -7,7 +7,9 @@ use std::net::{SocketAddr, TcpStream};
 use minifactory_events::Event;
 use minifactory_events::claude_code_source::ClaudeCodeAdapter;
 use minifactory_events::otlp::{Receiver, allowed, wants_receiver};
+use minifactory_events::session_cost::cost_of;
 use minifactory_events::source::Adapter;
+use minifactory_model::SessionCost;
 use serde_json::Value;
 
 const FIRST: &str = include_str!("fixtures/otlp-logs-1.json");
@@ -56,8 +58,14 @@ fn a_recorded_export_becomes_events_keyed_by_the_session() {
     assert_eq!(events.len(), 8, "{events:#?}");
     for event in &events {
         assert_eq!(event.session.as_deref(), Some(SESSION));
-        assert_eq!(field(event, "agent_session"), "7c1f3a52-0000-4000-8000-00000000c0de");
-        event.validate().expect("a valid envelope");
+        assert_eq!(
+            field(event, "agent_session"),
+            "7c1f3a52-0000-4000-8000-00000000c0de"
+        );
+        // The ingest pipeline stamps the source of a run; the rest is the adapter's.
+        let mut stamped = event.clone();
+        stamped.source = "minifactory://claude-code/host".to_owned();
+        stamped.validate().expect("a valid envelope");
     }
     let tools = of_type(&events, "tool_result");
     assert_eq!(tools.len(), 2);
@@ -76,8 +84,14 @@ fn a_recorded_export_becomes_events_keyed_by_the_session() {
     let rejected = of_type(&events, "tool_decision");
     assert_eq!(field(rejected[0], "decision"), "reject");
     assert_eq!(field(rejected[0], "source"), "user_reject");
-    assert_eq!(field(of_type(&events, "compaction")[0], "pre_tokens"), 150_000);
-    assert_eq!(field(of_type(&events, "permission_mode_changed")[0], "to_mode"), "acceptEdits");
+    assert_eq!(
+        field(of_type(&events, "compaction")[0], "pre_tokens"),
+        150_000
+    );
+    assert_eq!(
+        field(of_type(&events, "permission_mode_changed")[0], "to_mode"),
+        "acceptEdits"
+    );
     assert_eq!(field(of_type(&events, "api_error")[0], "status_code"), 529);
     let requests = of_type(&events, "api_request");
     assert_eq!(requests.len(), 2);
@@ -103,6 +117,22 @@ fn the_same_export_gives_the_same_ids() {
     sorted.sort();
     sorted.dedup();
     assert_eq!(sorted.len(), first.len(), "two events share an id");
+}
+
+#[test]
+fn a_session_cost_is_the_sum_of_its_requests() {
+    assert_eq!(
+        cost_of(&replayed()),
+        Some(SessionCost {
+            model: Some("claude-sonnet-5-5".to_owned()),
+            input_tokens: 1_400,
+            output_tokens: 350,
+            cached_input_tokens: 6_000,
+            cache_creation_tokens: 800,
+            cost_micros_usd: 13_000,
+        })
+    );
+    assert_eq!(cost_of(&[]), None);
 }
 
 #[test]
@@ -148,7 +178,10 @@ fn the_agent_is_told_where_to_export_and_to_keep_prompts_off() {
     };
     assert_eq!(get("CLAUDE_CODE_ENABLE_TELEMETRY").as_deref(), Some("1"));
     assert_eq!(get("OTEL_LOGS_EXPORTER").as_deref(), Some("otlp"));
-    assert_eq!(get("OTEL_EXPORTER_OTLP_PROTOCOL").as_deref(), Some("http/json"));
+    assert_eq!(
+        get("OTEL_EXPORTER_OTLP_PROTOCOL").as_deref(),
+        Some("http/json")
+    );
     assert_eq!(get("OTEL_LOG_USER_PROMPTS").as_deref(), Some("0"));
     assert_eq!(
         get("OTEL_EXPORTER_OTLP_ENDPOINT"),

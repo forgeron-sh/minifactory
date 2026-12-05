@@ -770,3 +770,33 @@ fn a_snapshot_written_before_the_steward_reads_back_equal_and_writes_the_same_by
     assert_eq!(session.validate(), Ok(()));
     assert_eq!(serde_json::to_string(&session).unwrap(), before);
 }
+
+#[test]
+fn a_cost_is_recorded_while_the_session_runs_and_once_it_ends_no_more() {
+    let cost = SessionCost {
+        model: Some("claude-sonnet-5-5".to_owned()),
+        input_tokens: 10,
+        output_tokens: 5,
+        cached_input_tokens: 100,
+        cache_creation_tokens: 7,
+        cost_micros_usd: 1_500,
+    };
+    let costed = SessionEvent::Costed {
+        at: at(START + 20),
+        cost: cost.clone(),
+    };
+    let session = started().replay(&[costed.clone()]).unwrap();
+    assert_eq!(session.cost, Some(cost));
+    assert_eq!(session.last_heartbeat, at(START + 20));
+    assert_eq!(started().cost, None);
+    let ended = session
+        .apply(&SessionEvent::Ended {
+            at: at(START + 30),
+            how: Ending::Exited { code: 0 },
+        })
+        .unwrap();
+    assert_eq!(
+        ended.apply(&costed),
+        Err(Refusal::SessionOver { session: ses() })
+    );
+}
