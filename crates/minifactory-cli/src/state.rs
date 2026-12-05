@@ -20,7 +20,7 @@ use minifactory_model::{
 use minifactory_protocol::{Bundle, BundleFile, Definition, Refusal};
 
 pub use crate::client::{BoardRead, Entry, Head, Logged};
-use crate::client::{Client, ClientError};
+use crate::client::{Client, ClientError, Outcome, Sync};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
 pub use minifactory_store::{
@@ -51,6 +51,9 @@ impl From<ClientError> for StoreError {
         }
     }
 }
+
+/// How long a write through the sync thread waits for the server's answer.
+const CONFIRMATION: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How much a drive's content holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +125,10 @@ impl<I: PartialEq, const N: usize> PartialEq<[I; N]> for Listing<I> {
 pub struct Store {
     code: minifactory_store::Store,
     client: Result<Client, String>,
+    /// The sync thread, for a long-lived process: writes of events then go through the
+    /// cache as pending and wait for the server's answer. A short command has none, since
+    /// a connection and a bootstrap would cost more than the one request it replaces.
+    sync: Option<Sync>,
 }
 
 impl Deref for Store {
@@ -151,14 +158,22 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let code = minifactory_store::Store::open(path)?;
         let client = client_of(&code);
-        Ok(Self { code, client })
+        Ok(Self {
+            code,
+            client,
+            sync: None,
+        })
     }
 
     /// Opens the repository that holds `dir`, looking in its parents as git does.
     pub fn discover(dir: impl AsRef<Path>) -> Result<Self, StoreError> {
         let code = minifactory_store::Store::discover(dir)?;
         let client = client_of(&code);
-        Ok(Self { code, client })
+        Ok(Self {
+            code,
+            client,
+            sync: None,
+        })
     }
 
     /// This repository, with `client` as its server whatever its config records.
@@ -167,6 +182,7 @@ impl Store {
         Self {
             code,
             client: Ok(client),
+            sync: None,
         }
     }
 
@@ -175,6 +191,18 @@ impl Store {
     pub fn with_client(mut self, client: Client) -> Self {
         self.client = Ok(client);
         self
+    }
+
+    /// The same repository, writing events through `sync`.
+    #[must_use]
+    pub fn with_sync(mut self, sync: Sync) -> Self {
+        self.sync = Some(sync);
+        self
+    }
+
+    /// The sync thread, if this process runs one.
+    pub fn sync(&self) -> Option<&Sync> {
+        self.sync.as_ref()
     }
 
     /// The client of the project's server.
@@ -253,7 +281,25 @@ impl Store {
         record: &RecordOf<S>,
         actor: Role,
     ) -> Result<Head, StoreError> {
-        Ok(self.client()?.append::<S>(id, head, record, actor)?)
+        let Some(sync) = &self.sync else {
+            return Ok(self.client()?.append::<S>(id, head, record, actor)?);
+        };
+        let command = Client::append_command::<S>(id, head, record, actor)?;
+        let written = head.map_or(1, |head| head.sequence().saturating_add(1));
+        let write = sync.write(command).map_err(|err| StoreError::Server {
+            message: err.to_string(),
+        })?;
+        match write.wait(CONFIRMATION) {
+            Outcome::Confirmed => Ok(Head::new(written)),
+            Outcome::Refused(refusal) => Err(ClientError::Refused(refusal).into()),
+            // Still queued, and sent when the connection returns: the caller must not
+            // submit it again.
+            Outcome::Pending => Err(StoreError::Server {
+                message: "the write is queued, not yet answered by the server; it is sent when \
+                          the connection returns, do not repeat it"
+                    .to_owned(),
+            }),
+        }
     }
 
     pub fn write_group(

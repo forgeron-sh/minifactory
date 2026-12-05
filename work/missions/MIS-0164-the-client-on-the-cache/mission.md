@@ -1,7 +1,7 @@
 +++
 id = "MIS-0164"
 title = "Sync: every command reads the cache and writes pending mutations, confirmed or undone by the server, queued while offline"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]
@@ -10,6 +10,7 @@ context = [
   "work/decisions/DEC-0105-one-protocol-crate-one-websocket-and-the-sync-engine.md",
   "work/decisions/DEC-0108-the-server-stack-axum-rusqlite-websocket-no-graphql-no-orm.md",
   "docs/research/21-git-refs-limits-and-a-factory-server.md",
+  "work/missions/MIS-0163-the-cli-cache/report.md",
 ]
 touches = [
   "crates/minifactory-protocol/**",
@@ -18,7 +19,7 @@ touches = [
   "crates/minifactory-server/Cargo.toml",
   "crates/minifactory-cli/src/client.rs",
   "crates/minifactory-cli/src/client/**",
-  "crates/minifactory-cli/src/init.rs",
+  "crates/minifactory-cli/src/state.rs",
   "crates/minifactory-cli/Cargo.toml",
   "crates/minifactory-cli/tests/**",
   "deny.toml",
@@ -50,6 +51,10 @@ The feature as a whole, of which this slice does only its own milestones:
 **Review focus.**
 - The connection cut after `mutate` is sent and before its `delta`: the mutation applied twice or lost: milestone 1.
 - A refused pending mutation left in the cache: milestone 1.
+
+## Refresh of 2026-12-05
+
+Against `main` after MIS-0162, MIS-0163 and MIS-0147 PR 2: the server's sync endpoint and the cache exist, so this slice is the thread between them. It delivers the socket thread (`client::Sync`), the cache path, the resend of the queue on reconnection, and `Store::with_sync`, which routes event writes through the cache for a long-lived process. A short CLI command keeps its one HTTP request: a connection and a bootstrap would cost more than the request they replace. Local effect of group and drive commands stays with the server's confirmation (the cache shows nothing for them, as MIS-0163 decided); routing every command and drawing deltas belong to MIS-0150. Touches: `init.rs` is not needed, `state.rs` is.
 
 ## Milestones
 
