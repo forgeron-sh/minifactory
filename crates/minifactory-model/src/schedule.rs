@@ -1,6 +1,13 @@
 //! The pure rule that says what a mission's next step is. The server calls it after each
 //! write (DEC-0110); the CLI has no loop of its own any more.
 
+mod job;
+
+pub use job::{
+    DEFAULT_AGENT_TOOL, HEARTBEAT_SECONDS, LEASE_SECONDS, Needs, Offer, budget_micros, job_for,
+    month_start,
+};
+
 use crate::{MissionId, MissionSnapshot, MissionState, Role};
 
 /// Who has the next step on a mission, read from its board.

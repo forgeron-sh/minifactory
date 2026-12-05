@@ -1,0 +1,32 @@
+# The models the factory knows (DEC-0111). A new model is a new row: nothing else changes.
+# `id` is the name the provider's API takes, `aliases` are the short names a machine or a
+# Setting may use, `class` is small, medium or large, and `abilities` is any of tools,
+# vision and long_context. Within a class the first row is the one a class name resolves to.
+
+[[model]]
+id = "claude-opus-5-5"
+provider = "anthropic"
+aliases = ["opus"]
+class = "large"
+abilities = ["tools", "vision", "long_context"]
+
+[[model]]
+id = "claude-fable-5-2"
+provider = "anthropic"
+aliases = ["fable"]
+class = "large"
+abilities = ["tools", "vision", "long_context"]
+
+[[model]]
+id = "claude-sonnet-5-5"
+provider = "anthropic"
+aliases = ["sonnet"]
+class = "medium"
+abilities = ["tools", "vision", "long_context"]
+
+[[model]]
+id = "claude-haiku-5-5"
+provider = "anthropic"
+aliases = ["haiku"]
+class = "small"
+abilities = ["tools", "vision"]
