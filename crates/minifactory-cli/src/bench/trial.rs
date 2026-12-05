@@ -59,6 +59,16 @@ pub fn with_worktree<T>(
             .map_err(|err| Failure::new(WHAT, format!("{}: {err}", parent.display()), None))?;
     }
     let target = path.to_string_lossy().into_owned();
+    // A try killed before it was removed leaves its folder and its registration behind, and
+    // the next `add` would refuse for good.
+    if path.exists() {
+        git(
+            &root,
+            &["worktree", "remove", "--force", "--end-of-options", &target],
+        )
+        .or_else(|_| std::fs::remove_dir_all(&path).map_err(|err| Failure::new(WHAT, err, None)))?;
+    }
+    git(&root, &["worktree", "prune"])?;
     git(
         &root,
         &["worktree", "add", "--detach", "--end-of-options", &target],

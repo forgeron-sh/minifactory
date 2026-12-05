@@ -592,6 +592,7 @@ impl Stored for crate::bench::Bench {
             options: Vec::new(),
             research: Vec::new(),
             rounds: Vec::new(),
+            presented_rounds: 0,
             recommendation: None,
             dropped: None,
             ..definition

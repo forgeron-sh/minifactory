@@ -13,7 +13,9 @@ Milestone 2, the pipeline. `bench new`, `list`, `show` and `drop` are CLI comman
 - There is no runner yet (DEC-0110, MIS-0167), so `agents bench run` runs the stage in the process that calls it, with the agent program. When the queue exists, the same `run_stage` runs under a runner.
 - The workshop and the human's choice are MIS-0220. This slice only needs one recorded round to let the recommend stage run, and `decided` is a state no event here reaches.
 - The `bench` entry of `agents list` changed from "measures the factory against its benchmarks" to the DEC-0075 role, and it now has a skill.
-- Files outside the listed touches that the new kind forced, as MIS-0206 did for research: the exhaustive matches in `minifactory-events/src/cli_source.rs`, `minifactory-cli/src/{logs,note,review,search,shown,read,help}.rs`, `view/ticket.rs`, `client/cache.rs`, `model/{debt,initiative,flow,progress,stored,event/registry}.rs`, the schema `dev.minifactory.bench.recorded.v1.json`, and the counts in the debt, defect and id tests.
+- Files outside the listed touches that the new kind forced, as MIS-0206 did for research: the exhaustive matches in `minifactory-events/src/cli_source.rs`, `minifactory-cli/src/{logs,note,review,search,shown,read,help}.rs`, `view/ticket.rs`, `help.rs` and `tests/cli/help.rs` (the new `bench` command is classed in the Work circle), `client/cache.rs`, `model/{debt,initiative,flow,progress,stored,event/registry}.rs`, the schema `dev.minifactory.bench.recorded.v1.json`, and the counts in the debt, defect and id tests.
+
+After the review: candidates are validated by the model before any research number is taken, a workshop that opens again waits for a new round (`presented_rounds`), and a worktree left by a killed try is removed before the next one is made.
 
 ## Checklist
 

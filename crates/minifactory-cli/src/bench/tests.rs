@@ -346,3 +346,68 @@ fn a_dropped_bench_is_over() {
         }
     );
 }
+
+#[test]
+fn a_worktree_left_by_a_killed_try_does_not_block_the_next() {
+    let fixture = Fixture::new();
+    let id = fixture.ask();
+    let left = fixture
+        .store
+        .common_dir()
+        .join("minifactory-bench")
+        .join(format!("{id}-0"));
+    let root = fixture.store.main_root().unwrap();
+    git(
+        &root,
+        &["worktree", "add", "--detach", left.to_str().unwrap()],
+    );
+    let agent = Fake::two();
+    for _ in 0..3 {
+        fixture.run(id, &agent).unwrap();
+    }
+    assert_eq!(agent.tried_in.borrow().len(), 1);
+    assert_eq!(fixture.worktrees(), 1);
+}
+
+#[test]
+fn a_candidate_twice_burns_no_research_number() {
+    let fixture = Fixture::new();
+    let id = fixture.ask();
+    let mut agent = Fake::two();
+    agent.candidates[1].name = "alpha".to_owned();
+    fixture.run(id, &agent).unwrap();
+    assert!(fixture.run(id, &agent).is_err());
+    assert!(fixture.store.read_all::<Research>().unwrap().is_empty());
+}
+
+#[test]
+fn a_second_opening_of_the_workshop_waits_for_a_new_answer() {
+    let fixture = Fixture::new();
+    let id = fixture.ask();
+    let agent = Fake::two();
+    for _ in 0..4 {
+        fixture.run(id, &agent).unwrap();
+    }
+    fixture.answer(id);
+    let head = fixture.store.read::<Bench>(id).unwrap().unwrap().head;
+    fixture
+        .store
+        .append::<Bench>(
+            id,
+            Some(head),
+            &Record::Event(BenchEvent::Retried {
+                bench: id,
+                at: now(),
+            }),
+            HUMAN,
+        )
+        .unwrap();
+    for _ in 0..2 {
+        fixture.run(id, &agent).unwrap();
+    }
+    assert_eq!(fixture.bench(id).state, BenchState::Workshop);
+    assert!(matches!(
+        fixture.run(id, &agent).unwrap(),
+        Ran::Waiting { .. }
+    ));
+}

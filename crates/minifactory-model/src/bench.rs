@@ -322,12 +322,20 @@ pub struct Bench {
     pub research: Vec<ResearchId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rounds: Vec<Round>,
+    /// How many rounds there were when the workshop last opened: the human has answered
+    /// this opening once there are more.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub presented_rounds: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Boxed: the recommendation is rare and the bench travels inside the protocol's
     /// creation record, whose size every other kind pays.
     pub recommendation: Option<Box<Recommendation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<String>,
+}
+
+fn is_zero(number: &usize) -> bool {
+    *number == 0
 }
 
 fn check_framing(
@@ -371,6 +379,31 @@ impl Bench {
         Ok(())
     }
 
+    /// The rules on the candidates a research stage returns, for a caller that checks them
+    /// before it writes anything.
+    pub fn check_candidates(candidates: &[Candidate]) -> Result<(), BenchError> {
+        let mut seen: Vec<&str> = Vec::new();
+        for candidate in candidates {
+            note::check_line("candidate", &candidate.name)?;
+            if let Some(reason) = &candidate.dropped {
+                note::check_line("reason", reason)?;
+            }
+            if seen.contains(&candidate.name.as_str()) {
+                return Err(BenchError::CandidateTwice {
+                    name: candidate.name.clone(),
+                });
+            }
+            seen.push(&candidate.name);
+        }
+        if !candidates
+            .iter()
+            .any(|candidate| candidate.dropped.is_none())
+        {
+            return Err(BenchError::NoOption);
+        }
+        Ok(())
+    }
+
     /// A bench as it is asked: the problem, who asks and what for. The frame stage
     /// writes the constraints and the criteria.
     pub fn new(
@@ -399,6 +432,7 @@ impl Bench {
             options: Vec::new(),
             research: Vec::new(),
             rounds: Vec::new(),
+            presented_rounds: 0,
             recommendation: None,
             dropped: None,
         })
@@ -633,6 +667,7 @@ impl Snapshot for Bench {
                         name: untried.name.clone(),
                     }));
                 }
+                next.presented_rounds = self.rounds.len();
                 next.state = BenchState::Workshop;
             }
             BenchEvent::Feedback { round, .. } => {

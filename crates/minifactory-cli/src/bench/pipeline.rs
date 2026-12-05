@@ -149,7 +149,7 @@ fn step(
         BenchState::Researching | BenchState::Trying => {
             try_next(writer, &bench, head, agent, actor)
         }
-        BenchState::Workshop if bench.rounds.is_empty() => Ok(Ran::Waiting {
+        BenchState::Workshop if bench.rounds.len() <= bench.presented_rounds => Ok(Ran::Waiting {
             state: bench.state,
             why: "the human has not answered in the workshop yet",
         }),
@@ -188,18 +188,8 @@ fn research(
     let id = bench.id;
     let found = agent.research(bench)?;
     // Checked before any number is taken, so a refusal burns none.
-    if !found
-        .candidates
-        .iter()
-        .any(|candidate| candidate.dropped.is_none())
-    {
-        return Err(Failure::new(
-            WHAT,
-            "the agent left no candidate that survives",
-            Some(fix(id)),
-        )
-        .into());
-    }
+    Bench::check_candidates(&found.candidates)
+        .map_err(|err| Failure::new(WHAT, err, Some(fix(id))))?;
     for finding in &found.findings {
         Research::check(&finding.title, &finding.finding, &finding.sources)
             .map_err(|err| Failure::new(WHAT, err, Some(fix(id))))?;
