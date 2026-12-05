@@ -748,7 +748,5 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
     }
 }
 
-pub mod watch;
-
 #[cfg(test)]
 mod tests;

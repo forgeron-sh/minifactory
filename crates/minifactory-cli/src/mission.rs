@@ -5,9 +5,9 @@ use std::path::Path;
 use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative,
-    InitiativeId, InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
-    MissionState, Resolution, SessionState, Unsettled,
+    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative, InitiativeId,
+    InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
+    Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
 use serde_json::json;

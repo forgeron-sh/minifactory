@@ -2,9 +2,7 @@
 //! missions are carried and in what order, and what becomes of one that stops. Pure: the
 //! caller reads the store and acts on the answers.
 
-use minifactory_model::{
-    MissionId, MissionSnapshot, MissionState, Question, Role, Timestamp,
-};
+use minifactory_model::{MissionId, MissionSnapshot, MissionState, Question, Role, Timestamp};
 
 use crate::run::{Turn, turn, waiting_on};
 
