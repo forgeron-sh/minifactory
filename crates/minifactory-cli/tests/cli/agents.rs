@@ -537,11 +537,9 @@ fn each_agent_says_what_it_is_for_when_it_runs_what_it_reads_and_writes_and_its_
 #[test]
 fn an_unknown_agent_is_refused_naming_the_agents() {
     let repo = Repo::new();
-    for name in ["janitor"] {
-        let result = repo.run(&["agents", name]);
-        assert_ne!(result.code, 0, "{name}");
-        assert!(result.stderr.contains("author"), "{}", result.stderr);
-    }
+    let result = repo.run(&["agents", "janitor"]);
+    assert_ne!(result.code, 0);
+    assert!(result.stderr.contains("author"), "{}", result.stderr);
 }
 
 #[test]
