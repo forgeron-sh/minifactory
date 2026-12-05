@@ -157,3 +157,46 @@ fn each_move_is_refused_to_each_agent_role_but_a_reading_is_not() {
         );
     }
 }
+
+// MIS-0178: the target is the human's to change; an agent only records readings.
+
+fn retarget(target: i64) -> StrategicEvent {
+    StrategicEvent::Retargeted {
+        initiative: sin(),
+        target,
+    }
+}
+
+#[test]
+fn a_target_change_is_refused_to_every_agent_and_open_to_the_human() {
+    let record = Record::Event(retarget(9));
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+    ] {
+        assert!(
+            StrategicInitiative::refused_for(&record, role).is_some(),
+            "{role}"
+        );
+    }
+    let human = Role::Human(crate::role::HumanForm::Terminal);
+    assert!(StrategicInitiative::refused_for(&record, human).is_none());
+    assert!(StrategicInitiative::refused_for(&Record::Event(reading(1)), Role::Coder).is_none());
+}
+
+#[test]
+fn a_target_change_keeps_the_history_and_ends_with_the_initiative() {
+    for status in StrategicStatus::ALL {
+        let open = !matches!(status, StrategicStatus::Achieved | StrategicStatus::Dropped);
+        let result = in_status(status).apply(&retarget(9));
+        assert_eq!(result.is_ok(), open, "{status}");
+    }
+    let measured = in_status(StrategicStatus::Active).apply(&reading(4)).unwrap();
+    let after = measured.apply(&retarget(9)).unwrap();
+    assert_eq!(after.target, 9);
+    assert_eq!(after.history, measured.history);
+    assert_eq!(after.status, StrategicStatus::Active);
+}
