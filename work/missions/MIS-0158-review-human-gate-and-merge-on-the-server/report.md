@@ -28,6 +28,39 @@ After PR 147 removed `merge.rs`, `Command::Merge` and the orchestrator, this mis
 - One real run on a scratch repository: not done here, since this session has no GitHub App and no scratch repository. No test calls GitHub.
 - Gates run here: `cargo fmt`, and `cargo test` for `minifactory-model` (894 passed), `minifactory-protocol`, `minifactory-store`, `minifactory-server` (all pass except the warehouse tests, which need `duckdb` on PATH) and the `minifactory-store` and the `minifactory-cli` binary (643 passed, 1 failing for the same reason: `every_builtin_view_answers_on_an_empty_warehouse`). Clippy and the full workspace suite are left to CI.
 
+## Tests removed
+
+Each asserted the local merge of `minifactory-store`, which the server's merge replaces (DEC-0064). The reason is on each line.
+
+- `merge::a_base_checked_out_nowhere_moves_by_compare_and_swap`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_base_checked_out_nowhere_whose_tip_moved_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_base_that_is_a_mission_branch_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_clean_merge_makes_a_merge_commit_in_a_temporary_worktree`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_clean_worktree_is_fast_forwarded_and_its_files_follow`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_configuration_that_signs_with_a_failing_program_neither_blocks_nor_signs_the_merge`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_conflict_returns_its_paths_keeps_the_worktree_and_leaves_the_base`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_detached_head_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_done_mission_after_a_review_merges`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_done_mission_merges`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_leftover_temporary_worktree_is_replaced`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_merge_that_could_fast_forward_still_makes_a_merge_commit`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_missing_mission_branch_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_moved_tip_with_the_base_checked_out_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_remove_of_the_temporary_worktree_deletes_it_and_leaves_the_branch`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_staged_change_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_store_opened_in_a_linked_worktree_merges_into_that_worktrees_branch`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_tracked_change_with_an_untracked_file_elsewhere_is_refused_naming_only_the_tracked_one`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::a_worktree_with_a_modified_file_is_refused_and_untouched`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_already_merged_branch_is_reported_and_nothing_is_made`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_ignored_file_does_not_block_the_move`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_untracked_file_elsewhere_does_not_stop_the_move_and_stays`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_untracked_file_the_merge_would_overwrite_is_refused_and_kept`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_untracked_file_under_a_path_the_merge_adds_as_a_file_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::an_untracked_file_where_the_merge_adds_a_folder_is_refused`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::the_base_move_runs_no_hook_of_the_repository`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::the_base_move_runs_no_reference_transaction_hook`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+- `merge::the_fast_forward_runs_no_hook_of_the_repository`: DEC-0064: the server merges the change, so the store no longer merges, moves the base or removes a merge worktree
+
 ## Dependencies
 
 None added.
