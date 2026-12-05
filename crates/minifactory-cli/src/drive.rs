@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::state::{Head, Saved, Store, Writer};
 use anyhow::Result;
 use minifactory_model::drive::{CleanRefusal, DriveCaps};
 use minifactory_model::{
@@ -13,7 +14,7 @@ use minifactory_model::{
     Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
+use minifactory_store::{Record, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -317,24 +318,22 @@ pub fn create(
         plain.push(format!("note {issue}"));
         human.push(crate::ui::note(&format!("note: {issue}")));
     }
-    Ok(crate::sync::unsent(
-        Output::new(
-            plain,
-            json!({
-                "id": drive.id.to_string(),
-                "name": drive.name,
-                "scope": drive.scope.as_str(),
-                "lifetime": drive.lifetime.as_str(),
-                "layout": drive.layout.as_str(),
-                "writers": roles(&drive.writers),
-                "readers": readers_json(&drive.readers),
-                "initiative": drive.initiative.map(|id| id.to_string()),
-                "session": drive.session.map(|id| id.to_string()),
-                "issues": issues,
-            }),
-        )
-        .with_human(human),
-    ))
+    Ok(Output::new(
+        plain,
+        json!({
+            "id": drive.id.to_string(),
+            "name": drive.name,
+            "scope": drive.scope.as_str(),
+            "lifetime": drive.lifetime.as_str(),
+            "layout": drive.layout.as_str(),
+            "writers": roles(&drive.writers),
+            "readers": readers_json(&drive.readers),
+            "initiative": drive.initiative.map(|id| id.to_string()),
+            "session": drive.session.map(|id| id.to_string()),
+            "issues": issues,
+        }),
+    )
+    .with_human(human))
 }
 
 /// The one line a command on a cleaned drive fails with: when it was cleaned (DEC-0014).
@@ -396,11 +395,12 @@ pub fn read_failure(
         }
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
+        | StoreError::Server { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -411,20 +411,10 @@ pub fn read_failure(
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => Failure::store_or(
+        | StoreError::NotCleanable(_) => Failure::store_or(
             what,
             err,
             format!(
@@ -461,11 +451,11 @@ pub fn save_class(err: &StoreError) -> SaveClass {
         StoreError::DriveCleaned { .. } => SaveClass::Cleaned,
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
+        | StoreError::Server { .. }
+        | StoreError::NoSuchSave { .. }
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -476,18 +466,9 @@ pub fn save_class(err: &StoreError) -> SaveClass {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => SaveClass::Store,
+        | StoreError::NotCleanable(_) => SaveClass::Store,
     }
 }
 
@@ -533,11 +514,11 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
+        | StoreError::Server { .. }
+        | StoreError::NoSuchSave { .. }
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -548,18 +529,9 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => Failure::store_or(
+        | StoreError::NotCleanable(_) => Failure::store_or(
             what,
             err,
             format!("minifactory show {id}, then minifactory drive status {id}"),
@@ -744,13 +716,14 @@ pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
 /// The files the folder holds that are not in the head it was restored at.
 pub(crate) fn unsaved(
     store: &Store,
+    id: DriveId,
     folder: &Path,
     since: Option<Head>,
 ) -> Result<Vec<String>, StoreError> {
     if !folder.exists() {
         return Ok(Vec::new());
     }
-    let changes = store.drive_changes(folder, since)?;
+    let changes = store.drive_changes(id, folder, since)?;
     let mut paths = changes.added;
     paths.extend(changes.modified);
     paths.extend(changes.removed);
@@ -803,7 +776,7 @@ pub fn restore(input: &str) -> Result<Output> {
     }
     let folder = folder(&store, id)?;
     let since = restored_at(&store, id)?;
-    let changes = unsaved(&store, &folder, since)
+    let changes = unsaved(&store, id, &folder, since)
         .map_err(|err| Failure::store_or(&what, &err, format!("minifactory drive status {id}")))?;
     if !changes.is_empty() {
         return Err(Failure::new(
@@ -911,7 +884,7 @@ pub fn status(input: &str) -> Result<Output> {
     }
     let since = restored_at(&store, id)?;
     let changes = store
-        .drive_changes(&folder, since)
+        .drive_changes(id, &folder, since)
         .map_err(|err| Failure::store(&what, &err))?;
     let head = store
         .drive_head(id)
@@ -1009,10 +982,6 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
         .map(|input| shown::parse::<DriveId>(input, EntityKind::Drive))
         .transpose()?;
     let store = crate::init::open()?;
-    let authority = match store.authority() {
-        Some(_) => Some(crate::sync::authority(&store)?),
-        None => None,
-    };
     let ids = match one {
         Some(id) => vec![id],
         None => {
@@ -1038,15 +1007,8 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             format!("minifactory show {id}, then minifactory drive clean {id}"),
         )
     };
-    // One fetch and one hold of the lock for every drive (NB-0077).
-    let outcomes = store
-        .clean_drives(&ids, at, authority.as_deref(), role_of(Actor::Human))
-        .map_err(|err| match ids.first() {
-            Some(first) => failed(*first, &cleaned, &err),
-            None => Failure::store("cannot clean drives", &err),
-        })?;
-    for (id, outcome) in outcomes {
-        match outcome {
+    for id in ids {
+        match store.clean_drive(id, at, role_of(Actor::Human)) {
             Ok(content) => cleaned.push((id, content, folder(&store, id)?)),
             Err(StoreError::NotCleanable(refusal)) => {
                 if one.is_some() {
@@ -1065,29 +1027,21 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             Err(err) => return Err(failed(id, &cleaned, &err).into()),
         }
     }
-    let reached = authority.clone().unwrap_or_else(|| "none".to_owned());
     let mut text: Vec<String> = Vec::new();
     let mut human: Vec<String> = Vec::new();
     for (id, content, folder) in &cleaned {
         let head = content.map_or_else(|| "never-saved".to_owned(), |head| head.to_string());
-        text.push(format!(
-            "cleaned {id} {head} {reached} {}",
-            folder.display()
-        ));
+        text.push(format!("cleaned {id} {head} {}", folder.display()));
         human.push(crate::ui::ok(&format!(
             "{id} cleaned  {}",
             content.map_or_else(
                 || "it was never saved".to_owned(),
-                |head| format!("content ref at {head} deleted")
+                |head| format!("recorded as cleaned at save {head}")
             )
         )));
         human.push(crate::ui::note(&format!(
-            "its folder {} is left as it is; {}",
-            folder.display(),
-            match &authority {
-                Some(name) => format!("{name} reached"),
-                None => "no authority configured, so cleaned in this clone only".to_owned(),
-            }
+            "its folder {} is left as it is",
+            folder.display()
         )));
     }
     for (id, reason) in &skipped {
@@ -1110,8 +1064,6 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
                 "id": id.to_string(),
                 "reason": reason,
             })).collect::<Vec<_>>(),
-            "authority": authority,
-            "reached": authority.is_some(),
         }),
     )
     .with_human(human))
@@ -1163,16 +1115,14 @@ pub fn caps(input: &str, bytes: Option<u64>, files: Option<u64>) -> Result<Outpu
         Ok(after)
     })?;
     let caps = drive.caps();
-    Ok(crate::sync::unsent(
-        Output::new(
-            vec![format!("drive {id} caps {} {}", caps.bytes, caps.files)],
-            json!({ "id": id.to_string(), "caps": caps_json(caps) }),
-        )
-        .with_human(vec![crate::ui::ok(&format!(
-            "{id} caps  {}",
-            caps_text(caps).replace(", ", " · ")
-        ))]),
-    ))
+    Ok(Output::new(
+        vec![format!("drive {id} caps {} {}", caps.bytes, caps.files)],
+        json!({ "id": id.to_string(), "caps": caps_json(caps) }),
+    )
+    .with_human(vec![crate::ui::ok(&format!(
+        "{id} caps  {}",
+        caps_text(caps).replace(", ", " · ")
+    ))]))
 }
 
 /// The options of `drive caps` that raise the caps `issues` exceed; empty when none.

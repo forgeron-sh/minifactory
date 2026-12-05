@@ -257,16 +257,11 @@ fn a_remove_deletes_a_worktree_that_holds_a_read_only_drive_and_keeps_the_branch
     let store = repo.store();
     let added = store.add_mission_worktree(mis()).unwrap();
     commit_in(&added.path, "work.txt");
-    let id = crate::drives::free_drive(&store);
-    let folder = crate::drives::Folder::new();
-    crate::drives::fill(&folder.path, &[("notes/a.md", b"a\n"), ("b.md", b"b\n")]);
-    store
-        .save_drive(id, &folder.path, crate::drives::HUMAN, None, "saved")
-        .unwrap();
     let restored = added.path.join(".minifactory/drives/DRV-0001");
-    store
-        .restore_drive(id, &restored, crate::drives::HUMAN, true)
-        .unwrap();
+    std::fs::create_dir_all(restored.join("notes")).unwrap();
+    std::fs::write(restored.join("notes/a.md"), b"a\n").unwrap();
+    std::fs::write(restored.join("b.md"), b"b\n").unwrap();
+    minifactory_store::fit_folder(&restored, true).unwrap();
     assert!(
         std::fs::metadata(restored.join("notes/a.md"))
             .unwrap()

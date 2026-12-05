@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
     Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, CreateWithDrive, EndSession, EventsAck, EventsBatch,
-    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId,
-    Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, CleanDrive, CreateWithDrive, EndSession, EventsAck,
+    EventsBatch, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved,
+    SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -119,6 +119,19 @@ impl Client {
         self.http.json(&self.path(rest), None)
     }
 
+    /// Whether the address answers as a Minifactory server: `/health` says `ok`.
+    pub fn health(&self) -> Result<(), ClientError> {
+        let bytes = self.http.bytes("/health", None)?;
+        if bytes.as_slice() == b"ok" {
+            Ok(())
+        } else {
+            Err(ClientError::NotAServer {
+                url: self.http.url().to_owned(),
+                cause: "/health does not say ok".to_owned(),
+            })
+        }
+    }
+
     /// Sends a batch of scrubbed events to the project's warehouse. The answer counts
     /// the events written, held already and refused (DEC-0106).
     pub fn events(&self, batch: &EventsBatch) -> Result<EventsAck, ClientError> {
@@ -207,8 +220,8 @@ impl Client {
             .map(|entry| {
                 Ok(Logged {
                     head: Head::new(entry.sequence),
-                    time: entry.time,
-                    actor: entry.actor,
+                    at: Timestamp::from_unix_seconds(entry.time),
+                    actor: Some(entry.actor),
                     token: entry.token,
                     record: record::<S>(&entry.record)?,
                 })
@@ -365,6 +378,26 @@ impl Client {
         Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
     }
 
+    /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.
+    pub fn clean_drive(
+        &self,
+        id: DriveId,
+        head: Head,
+        at: Timestamp,
+        actor: Role,
+    ) -> Result<Head, ClientError> {
+        let wrote: Written = self.post(
+            "clean_drive",
+            &CleanDrive {
+                actor,
+                id,
+                sequence: head.sequence(),
+                at,
+            },
+        )?;
+        sequence_of(&wrote, EntityId::Drive(id))
+    }
+
     /// Ends the session read at `head` and keeps `log` as its log, in one write.
     pub fn end_session(
         &self,
@@ -435,18 +468,25 @@ impl Client {
         Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
     }
 
-    /// Saves `files` as the next save of a drive, written as `actor`.
+    /// Saves `files` as the next save of a drive, written as `actor`. With `expected`, the
+    /// save the writer last restored (0: none), a drive that moved since is refused.
     pub fn save_drive(
         &self,
         id: DriveId,
         files: &Bundle,
         actor: Role,
+        message: &str,
+        expected: Option<u64>,
     ) -> Result<SaveInfo, ClientError> {
         let body = files
             .encode()
             .map_err(|err| ClientError::bad(err.to_string()))?;
         let saved: WireSaved = self.http.json(
-            &self.path(&format!("drives/{id}/saves?actor={actor}")),
+            &self.path(&format!(
+                "drives/{id}/saves?actor={actor}&message={}{}",
+                http::encode(message),
+                expected.map_or_else(String::new, |save| format!("&expected={save}"))
+            )),
             Some(body),
         )?;
         Ok(saved.save)

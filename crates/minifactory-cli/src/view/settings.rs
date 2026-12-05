@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use minifactory_store::Store;
+use crate::state::Store;
 use toml::Value;
 
 use super::icons::IconSet;

@@ -212,15 +212,6 @@ pub fn spawn_and_wait_with(
 
 pub use imp::Watch;
 
-/// The hook the store calls when this process takes or gives back the store lock
-/// (DEC-0053). A signal caught while the lock is held does not end the process at once,
-/// since that would leave `minifactory.lock` behind and a `git push` still running
-/// without the lock: the process ends by that signal once the lock file is gone, unless
-/// a `Watch` or a session wait listens, which then decides what the signal means.
-pub fn lock_hook(file: &std::path::Path, held: bool) {
-    imp::lock_hook(file, held);
-}
-
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
 /// ended it, as a shell reports it.
 pub fn exit_code(status: ExitStatus) -> u8 {
@@ -417,42 +408,6 @@ mod imp {
                 // false only when it was not registered, which cannot be here.
                 signal_hook::low_level::unregister(id);
             }
-        }
-    }
-
-    /// The listening of the store lock's holder, if the process holds the lock.
-    static HOLD: Mutex<Option<Watch>> = Mutex::new(None);
-
-    /// Starts listening when the store lock is taken. When it is given back, the lock
-    /// file is already gone: stop listening, and end the process by the first signal
-    /// caught meanwhile unless someone else listens, who then owns the signal.
-    pub fn lock_hook(_file: &std::path::Path, held: bool) {
-        let mut hold = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
-        if held {
-            if hold.is_none() {
-                // When it cannot start, a signal keeps its default action, as before.
-                *hold = Watch::start().ok();
-            }
-            return;
-        }
-        let Some(watch) = hold.take() else {
-            return;
-        };
-        drop(hold);
-        let pending = watch.pending();
-        drop(watch);
-        let alone = HEARING
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .listeners
-            == 0;
-        if !alone {
-            return;
-        }
-        if let Some((number, _, _)) = SIGNALS.iter().find(|(_, _, bit)| pending.0 & bit.0 != 0) {
-            // Ends the process as the default action would. It returns only when that
-            // cannot be done, and the process then goes on as if nothing came.
-            signal_hook::low_level::emulate_default_handler(*number).ok();
         }
     }
 
@@ -892,7 +847,6 @@ mod imp {
     }
 
     /// Without signals to catch, the lock changes nothing.
-    pub fn lock_hook(_file: &std::path::Path, _held: bool) {}
 
     /// Without process groups, the timeout stops the session's own process only.
     pub fn spawn_and_wait(

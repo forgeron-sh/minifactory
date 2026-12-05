@@ -73,6 +73,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/allocate", post(allocate))
         .route("/p/{slug}/create_with_drive", post(create_with_drive))
         .route("/p/{slug}/activate", post(activate))
+        .route("/p/{slug}/clean_drive", post(clean_drive))
         .route("/p/{slug}/end_session", post(end_session))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
@@ -283,6 +284,15 @@ async fn activate(
     command(server, headers, slug, bytes, Command::Activate).await
 }
 
+async fn clean_drive(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    command(server, headers, slug, bytes, Command::CleanDrive).await
+}
+
 /// The end of a session: a bundle of two files, `command` (the JSON of
 /// [`minifactory_protocol::EndSession`]) and `log`, the session's log, empty for none.
 async fn end_session(
@@ -455,6 +465,11 @@ async fn save(
         drive,
         actor,
         bundle,
+        message: query.get("message").cloned().unwrap_or_default(),
+        expected: match query.get("expected") {
+            Some(text) => Some(parsed("save number", text)?),
+            None => None,
+        },
     };
     Ok(done(project.write(caller, work).await?))
 }

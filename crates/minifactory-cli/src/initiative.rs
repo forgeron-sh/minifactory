@@ -1,12 +1,13 @@
 //! `minifactory initiative`: create an initiative (DEC-0048), and the human gates that
 //! move it. `show` and `list` are the generic reads, called from `main`.
 
+use crate::state::{Head, Store};
 use anyhow::Result;
 use minifactory_model::{
     Drive, DriveId, EntityId, EntityKind, Initiative, InitiativeEvent, InitiativeId,
-    InitiativeStatus, MissionId, MissionSnapshot, MissionState, Role, Snapshot,
+    InitiativeStatus, MissionSnapshot, MissionState, Role, Snapshot,
 };
-use minifactory_store::{Head, Record, Store};
+use minifactory_store::Record;
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -145,10 +146,7 @@ fn gatherable(store: &Store, links: &[EntityId]) -> Result<(), Fault> {
                 "{} cannot be read, and may already gather one of the notes",
                 refs.join(", ")
             ),
-            Some(
-                "minifactory list initiatives shows why; minifactory sync may fetch it again"
-                    .to_owned(),
-            ),
+            Some("minifactory list initiatives shows why".to_owned()),
         )
         .into());
     }
@@ -224,7 +222,7 @@ fn gate_of(
 pub fn activate(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative activate", input)?;
-    activate_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    activate_of(&crate::init::open()?, actor, id)
 }
 
 /// [`activate`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -265,7 +263,7 @@ fn activate_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> 
 pub fn done(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative done", input)?;
-    done_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    done_of(&crate::init::open()?, actor, id)
 }
 
 /// [`done`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -286,9 +284,6 @@ fn done_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> {
     })
 }
 
-/// The folder of the mission refs.
-const MISSIONS_FOLDER: &str = "refs/minifactory/missions/";
-
 /// Whether a mission in `state` is under way: every state but the two that end it. A
 /// draft one counts, since it would later run in an initiative that is finished.
 const fn is_under_way(state: MissionState) -> bool {
@@ -305,39 +300,10 @@ const fn is_under_way(state: MissionState) -> bool {
     }
 }
 
-/// Whether `reference` is exactly the ref the layout gives a mission identifier.
-fn is_mission_ref(reference: &str) -> bool {
-    reference
-        .strip_prefix(MISSIONS_FOLDER)
-        .and_then(|name| name.parse::<MissionId>().ok())
-        .is_some_and(|mission| minifactory_store::layout::ref_of(mission) == reference)
-}
-
-/// Refuses to finish an initiative while a mission naming it is under way. A mission ref
-/// that cannot be read refuses it too, naming the ref: it may be one of them.
+/// Refuses to finish an initiative while a mission naming it is under way.
 fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
     let what = format!("cannot finish {id}");
-    let Listed { snapshots, strays } = crate::read::listed::<MissionSnapshot>(store)?;
-    // A ref that is not named as a mission's ref is no mission: it cannot be one of {id}.
-    let refs: Vec<String> = strays
-        .iter()
-        .map(|(reference, _)| reference.clone())
-        .filter(|reference| is_mission_ref(reference))
-        .collect();
-    if !refs.is_empty() {
-        return Err(Failure::new(
-            what,
-            format!(
-                "{} cannot be read, and may be a mission of {id} that is under way",
-                refs.join(", ")
-            ),
-            Some(
-                "minifactory list missions shows why; minifactory sync may fetch it again"
-                    .to_owned(),
-            ),
-        )
-        .into());
-    }
+    let Listed { snapshots, .. } = crate::read::listed::<MissionSnapshot>(store)?;
     let running: Vec<String> = snapshots
         .iter()
         .filter(|mission| mission.mission.initiative == Some(id) && is_under_way(mission.state))
@@ -359,7 +325,7 @@ fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
 pub fn abandon(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id = gated(actor, "initiative abandon", input)?;
-    abandon_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+    abandon_of(&crate::init::open()?, actor, id)
 }
 
 /// [`abandon`] on an opened store, for `actor`: what `minifactory view` calls.

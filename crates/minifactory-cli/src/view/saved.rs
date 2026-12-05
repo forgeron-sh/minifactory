@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use minifactory_store::Store;
+use crate::state::Store;
 use toml::Value;
 
 use super::views::{Filter, View, ViewPage};

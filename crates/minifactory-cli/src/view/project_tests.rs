@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::state::Store;
 use minifactory_model::{Drive, DriveId, Layout, Role, Scope, SessionEvent};
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 
 use super::ledger_tests::graded;
 use super::project::{Project, State, read};
@@ -43,11 +44,10 @@ model = "sonnet"
 pub(crate) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
 pub(crate) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
 
-/// A repository, a folder for `agent.toml` outside it, and, once asked, an authority.
+/// A repository that is a project of a server, and a folder for `agent.toml` outside it.
 pub(crate) struct Repo {
     pub(crate) f: Fixture,
     config: tempfile::TempDir,
-    authority: Option<tempfile::TempDir>,
 }
 
 impl Repo {
@@ -55,23 +55,12 @@ impl Repo {
         Self {
             f: Fixture::empty(),
             config: tempfile::tempdir().expect("tempdir"),
-            authority: None,
         }
     }
 
-    /// What `init --authority origin` and a first `sync` leave: the remote and the
-    /// authority recorded, the exclusion, the rules file, the project drive, all sent.
+    /// What `init` leaves: the exclusion, the rules file and the project drive.
     pub(crate) fn initialised(rules: &str) -> Self {
-        let mut repo = Self::new();
-        let bare = tempfile::tempdir().expect("tempdir");
-        git(bare.path(), &["init", "-q", "--bare"]);
-        let url = bare.path().display().to_string();
-        git(repo.f.path(), &["remote", "add", "origin", &url]);
-        git(
-            repo.f.path(),
-            &["config", "minifactory.authority", "origin"],
-        );
-        repo.authority = Some(bare);
+        let repo = Self::new();
         repo.f.store.exclude_local_dir().expect("excluded");
         repo.write(".minifactory/rules.toml", rules);
         let id = repo.f.store.allocate::<DriveId>(human()).expect("id");
@@ -84,7 +73,6 @@ impl Repo {
                 human(),
             )
             .expect("drive");
-        repo.synced();
         repo
     }
 
@@ -105,10 +93,6 @@ impl Repo {
     /// A store opened now: one opened before the configuration changed does not see it.
     pub(super) fn store(&self) -> Store {
         Store::open(self.f.path()).expect("opens")
-    }
-
-    pub(super) fn synced(&self) {
-        self.store().sync("origin").expect("synced");
     }
 
     pub(super) fn read(&self) -> Project {
@@ -142,11 +126,11 @@ fn the_page_has_four_sections_in_the_order_of_the_decision() {
     let repo = Repo::new();
     let project = repo.read();
     let titles: Vec<&str> = project.sections.iter().map(|s| s.title).collect();
-    assert_eq!(titles, ["Configuration", "Authority", "Agent", "Rules"]);
+    assert_eq!(titles, ["Configuration", "Server", "Agent", "Rules"]);
 }
 
 #[test]
-fn after_init_with_an_authority_and_no_write_since_sync_everything_is_set() {
+fn after_init_everything_is_set() {
     let repo = Repo::initialised(TWO_SMALL_DEBTS);
     let project = repo.read();
     assert_eq!(
@@ -161,11 +145,9 @@ fn after_init_with_an_authority_and_no_write_since_sync_everything_is_set() {
         value(&project, "Configuration", "Exclusion"),
         "/.minifactory/ excluded"
     );
-    assert_eq!(value(&project, "Authority", "Authority"), "origin");
-    assert_eq!(value(&project, "Authority", "Unsent"), "0 unsent");
-    assert_eq!(next(&project, "Authority", "Unsent"), None);
-    assert!(!project.no_authority);
-    assert_eq!(project.unsent, 0);
+    assert!(value(&project, "Server", "Server").starts_with("http://"));
+    assert_eq!(next(&project, "Server", "Server"), None);
+    assert!(!project.no_server);
     for label in ["Project drive", "rules.toml", "Exclusion"] {
         assert_eq!(item(&project, "Configuration", label).state, State::Done);
         assert_eq!(next(&project, "Configuration", label), None, "{label}");
@@ -189,19 +171,14 @@ fn a_repository_without_init_shows_each_missing_piece_with_its_command() {
             "{label}"
         );
     }
-    assert_eq!(value(&project, "Authority", "Authority"), "none");
-    assert_eq!(
-        next(&project, "Authority", "Authority"),
-        Some("minifactory init --authority <remote>")
-    );
-    assert!(project.no_authority);
 }
 
 #[test]
 fn a_bare_repository_shows_the_worktree_items_as_no_worktree_and_the_rest_as_read() {
     let dir = tempfile::tempdir().expect("tempdir");
     git(dir.path(), &["init", "-q", "--bare"]);
-    let store = Store::open(dir.path()).expect("opens");
+    let served = crate::support::Served::start("demo");
+    let store = served.connect(dir.path(), "demo");
     let config = tempfile::tempdir().expect("tempdir");
     let agent = config.path().join("agent.toml");
     let project = read(&store, Ok(&agent));
@@ -303,52 +280,6 @@ fn checks_that_parse_refuses_give_its_reason() {
         item(&project, "Configuration", "checks.toml").state,
         State::Refused
     );
-}
-
-#[test]
-fn an_authority_that_is_not_a_remote_is_refused_and_counts_as_none() {
-    let repo = Repo::new();
-    git(
-        repo.f.path(),
-        &[
-            "config",
-            "minifactory.authority",
-            "https://example.com/x.git",
-        ],
-    );
-    let project = repo.read();
-    let line = value(&project, "Authority", "Authority");
-    assert!(line.starts_with("refused: "), "{line}");
-    assert!(line.contains("configured remote name"), "{line}");
-    assert_eq!(
-        item(&project, "Authority", "Authority").state,
-        State::Refused
-    );
-    assert!(project.no_authority);
-}
-
-#[test]
-fn a_write_after_sync_is_one_unsent_ref_with_the_command_that_sends_it() {
-    let repo = Repo::initialised("");
-    repo.f.mission("A new mission", 1);
-    let project = repo.read();
-    assert_eq!(
-        project.unsent, 4,
-        "the mission, its milestone and their counters"
-    );
-    assert_eq!(value(&project, "Authority", "Unsent"), "4 unsent");
-    assert_eq!(
-        next(&project, "Authority", "Unsent"),
-        Some("minifactory sync")
-    );
-}
-
-#[test]
-fn a_sync_after_a_write_leaves_nothing_unsent() {
-    let repo = Repo::initialised("");
-    repo.f.mission("A new mission", 1);
-    repo.synced();
-    assert_eq!(repo.read().unsent, 0);
 }
 
 #[test]
@@ -510,6 +441,6 @@ fn a_read_that_fails_gives_its_item_the_error_and_the_other_items_go_on() {
         value(&project, "Configuration", "rules.toml"),
         "present, 1 rule"
     );
-    assert_eq!(value(&project, "Authority", "Authority"), "origin");
+    assert!(value(&project, "Server", "Server").starts_with("http://"));
     assert_eq!(project.sections.len(), 4);
 }

@@ -200,52 +200,6 @@ fn the_human_activates_then_finishes_and_abandons() {
 }
 
 #[test]
-fn with_an_authority_a_gate_ends_with_the_unsent_lines() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    let id = step(
-        &pair.a,
-        &[
-            "initiative",
-            "new",
-            "--title",
-            "T",
-            "--goal",
-            GOAL,
-            "--json",
-        ],
-    )
-    .json()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    for (gate, line) in [
-        (
-            "activate",
-            "initiative INI-0001 active T\ndrive DRV-0002 INI-0001",
-        ),
-        ("done", "initiative INI-0001 done T"),
-    ] {
-        let run = step(&pair.a, &["initiative", gate, &id]);
-        assert_eq!(
-            run.stdout,
-            format!("{line}\nunsent origin\nnext minifactory sync\n"),
-            "{gate}"
-        );
-    }
-    let other = step(
-        &pair.a,
-        &["initiative", "new", "--title", "U", "--goal", GOAL],
-    );
-    assert!(other.stdout.contains("initiative INI-0002 draft U"));
-    let run = step(&pair.a, &["initiative", "abandon", "INI-0002"]);
-    assert_eq!(
-        run.stdout,
-        "initiative INI-0002 abandoned U\nunsent origin\nnext minifactory sync\n"
-    );
-}
-
-#[test]
 fn a_move_the_life_cycle_does_not_allow_is_refused_naming_the_status_and_writes_nothing() {
     let repo = repo();
     let draft = new(&repo, "Draft");
@@ -499,11 +453,12 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
 // MIS-0083 milestone 3: a mission names one initiative, which lists it and cannot be
 // done while a mission of it is under way.
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Declaration, Drive, DriveId, InitiativeId, MAX_FIX_ROUNDS, MissionId, MissionSnapshot,
     MissionState,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 
 const STATES: [&str; 8] = [
     "draft",
@@ -666,94 +621,6 @@ fn abandon_checks_no_mission_and_leaves_the_missions_as_they_are() {
         assert_eq!(mission_state(&repo, mission).as_str(), state);
     }
 }
-
-/// Writes a commit holding `state` as `state.json` and an empty `event.json` and moves
-/// `reference` to it: a ref as another writer, or damage, could leave.
-fn plant(repo: &Repo, reference: &str, state: &str) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let blob = |text: &str| {
-        let mut child = Command::new("git")
-            .current_dir(&repo.path)
-            .args(["hash-object", "-w", "--stdin"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        String::from_utf8(child.wait_with_output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_owned()
-    };
-    let listing = format!(
-        "100644 blob {}\tevent.json\n100644 blob {}\tstate.json\n",
-        blob("{}"),
-        blob(state)
-    );
-    let mut child = Command::new("git")
-        .current_dir(&repo.path)
-        .arg("mktree")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(listing.as_bytes())
-        .unwrap();
-    let tree = String::from_utf8(child.wait_with_output().unwrap().stdout)
-        .unwrap()
-        .trim()
-        .to_owned();
-    let commit = git_with_env(
-        &repo.path,
-        &["commit-tree", &tree, "-m", "planted by a test"],
-        &[
-            ("GIT_AUTHOR_NAME", "t"),
-            ("GIT_AUTHOR_EMAIL", "t@t"),
-            ("GIT_COMMITTER_NAME", "t"),
-            ("GIT_COMMITTER_EMAIL", "t@t"),
-        ],
-    );
-    repo.git(&["update-ref", reference, &commit]);
-}
-
-#[test]
-fn done_is_refused_naming_a_mission_ref_that_cannot_be_read() {
-    // A snapshot that parses but breaks a rule between its fields.
-    let repo = with_active();
-    in_state(&repo.store(), "done", Some(ini(1)));
-    plant(
-        &repo,
-        "refs/minifactory/missions/MIS-0002",
-        r#"{"mission":{"id":"MIS-0002","title":"Broken","decided":[],"drives":[],"milestones":[],"body":"","initiative":"INI-0001"},"state":"running","round":99}"#,
-    );
-    let before = state_of(&repo.path);
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("MIS-0002"), "{line}");
-    assert_eq!(state_of(&repo.path), before);
-
-    // A ref that holds no snapshot at all.
-    let repo = with_active();
-    in_state(&repo.store(), "done", Some(ini(1)));
-    plant(&repo, "refs/minifactory/missions/MIS-0003", "not json");
-    let before = state_of(&repo.path);
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("MIS-0003"), "{line}");
-    assert_eq!(state_of(&repo.path), before);
-    assert_eq!(status_of(&repo, "INI-0001"), "active");
-}
-
 #[test]
 fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_missions() {
     // INI-0001 draft, INI-0003 done, INI-0004 abandoned, each with a mission under way.
@@ -772,21 +639,6 @@ fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_mis
         assert_eq!(state_of(&repo.path), before, "{status}: the refusal wrote");
         assert_eq!(status_of(&repo, &name), status);
     }
-}
-
-#[test]
-fn done_ignores_a_ref_under_missions_that_is_no_mission_identifier() {
-    let repo = with_active();
-    for name in ["junk", "MIS-1"] {
-        plant(
-            &repo,
-            &format!("refs/minifactory/missions/{name}"),
-            "not json",
-        );
-    }
-    let run = repo.run(&["initiative", "done", "INI-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(status_of(&repo, "INI-0001"), "done");
 }
 
 /// `text` with the key of `initiative` added to the plan's top level.
@@ -1199,10 +1051,6 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
 
 use crate::drive::bare_initiative;
 
-fn drive_ref(id: &str) -> String {
-    format!("refs/minifactory/drives/{id}")
-}
-
 #[test]
 fn activate_creates_the_drive_of_the_initiative_and_says_so() {
     let repo = repo();
@@ -1280,21 +1128,19 @@ fn done_and_abandon_leave_the_drive_as_it_is() {
     let second = new(&repo, "Two");
     step(&repo.path, &["initiative", "activate", &first]);
     step(&repo.path, &["initiative", "activate", &second]);
-    let before = repo.git(&[
-        "for-each-ref",
-        "--format=%(refname) %(objectname)",
-        "refs/minifactory/drives",
-    ]);
+    let drives = |repo: &Repo| -> Vec<String> {
+        refs(&repo.path)
+            .into_iter()
+            .filter(|line| line.contains("/drv/"))
+            .collect()
+    };
+    let before = drives(&repo);
     step(&repo.path, &["initiative", "done", &first]);
     step(&repo.path, &["initiative", "abandon", &second]);
-    let after = repo.git(&[
-        "for-each-ref",
-        "--format=%(refname) %(objectname)",
-        "refs/minifactory/drives",
-    ]);
+    let after = drives(&repo);
     assert_eq!(after, before);
-    assert!(after.contains(&drive_ref("DRV-0002")));
-    assert!(after.contains(&drive_ref("DRV-0003")));
+    assert!(after.iter().any(|line| line.contains("DRV-0002")));
+    assert!(after.iter().any(|line| line.contains("DRV-0003")));
 }
 
 #[test]
@@ -1601,19 +1447,6 @@ fn a_note_gathered_only_by_a_done_or_an_abandoned_initiative_is_accepted() {
     let run = new_with(&repo, "Third", &["DBT-0001", "QST-0001"], &["--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.json()["id"], "INI-0003");
-}
-
-#[test]
-fn an_initiative_ref_that_cannot_be_read_refuses_naming_the_ref() {
-    let repo = with_notes();
-    assert_eq!(new_with(&repo, "First", &["DBT-0001"], &[]).code, 0);
-    let reference = "refs/minifactory/initiatives/INI-0002";
-    plant(&repo, reference, "not json");
-    let before = state_of(&repo.path);
-    let run = new_with(&repo, "Second", &["QST-0001"], &[]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains(reference), "{line}");
-    assert_eq!(state_of(&repo.path), before);
 }
 
 #[test]

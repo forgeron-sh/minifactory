@@ -1,7 +1,8 @@
 //! Commands, queries and their answers.
 
 use minifactory_model::{
-    Drive, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
+    Drive, DriveId, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
+    Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +86,16 @@ pub struct Activate {
     pub drive: Option<Drive>,
 }
 
+/// Cleans the drive read at `sequence`: its content is gone for good (DEC-0014). The
+/// server checks the rules of a clean against the missions that own the drive.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CleanDrive {
+    pub actor: Role,
+    pub id: DriveId,
+    pub sequence: u64,
+    pub at: Timestamp,
+}
+
 /// Ends a session read at `sequence`. The log of the session travels beside the command
 /// and is kept in the same write, so a reader never sees the end without its log
 /// (DEC-0044).
@@ -109,6 +120,7 @@ pub enum Command {
     Allocate(Allocate),
     CreateWithDrive(CreateWithDrive),
     Activate(Activate),
+    CleanDrive(CleanDrive),
 }
 
 /// Who holds a token (DEC-0104). Jobs come with MIS-0151.
@@ -243,6 +255,9 @@ pub struct SaveInfo {
     pub bytes: u64,
     pub actor: Role,
     pub time: u64,
+    /// What the saver said about it.
+    #[serde(default)]
+    pub message: String,
 }
 
 /// What an accepted save wrote, under its `syncId`.

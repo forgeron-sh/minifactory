@@ -1,10 +1,10 @@
 //! Draws a ticket of DEC-0060: a large card over the dimmed page, with a breadcrumb, the
 //! record's title, tabs, and a card of its properties on the right.
 
+use crate::state::DriveSave;
 use minifactory_model::{
     Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
 };
-use minifactory_store::DriveSave;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -1523,7 +1523,7 @@ fn draw_initiative_missions(
 }
 
 /// The first seven characters of a commit.
-fn short(head: &minifactory_store::Head) -> String {
+fn short(head: &crate::state::Head) -> String {
     head.to_string().chars().take(7).collect()
 }
 

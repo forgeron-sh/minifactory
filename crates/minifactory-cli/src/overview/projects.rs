@@ -87,6 +87,61 @@ pub fn missing(file: &Path) -> Failure {
     )
 }
 
+/// Adds the project at `path` to the list in `file`, which it creates when it is missing,
+/// recording the `server` address it is a project of. A path already listed is left as it
+/// is. Returns the name the project is listed under.
+pub fn add(file: &Path, name: &str, path: &Path, server: &str) -> Result<String, Failure> {
+    let existing = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => {
+            return Err(Failure::new(
+                format!("cannot read {}", file.display()),
+                err,
+                None,
+            ));
+        }
+    };
+    let listed = if existing.trim().is_empty() {
+        Vec::new()
+    } else {
+        parse(&existing, file)?
+    };
+    if let Some(known) = listed.iter().find(|known| known.path == path) {
+        return Ok(known.name.clone());
+    }
+    let mut chosen = name.to_owned();
+    let mut next = 2;
+    while listed.iter().any(|known| known.name == chosen) {
+        chosen = format!("{name}-{next}");
+        next += 1;
+    }
+    let mut table = toml::Table::new();
+    table.insert("name".to_owned(), Value::String(chosen.clone()));
+    table.insert("path".to_owned(), Value::String(path.display().to_string()));
+    table.insert("server".to_owned(), Value::String(server.to_owned()));
+    let mut entries = match existing.parse::<toml::Table>() {
+        Ok(mut whole) => match whole.remove("projects") {
+            Some(Value::Array(entries)) => entries,
+            _ => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    };
+    entries.push(Value::Table(table));
+    let mut whole = toml::Table::new();
+    whole.insert("projects".to_owned(), Value::Array(entries));
+    let text = toml::to_string(&whole)
+        .map_err(|err| Failure::new(format!("cannot write {}", file.display()), err, None))?;
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            Failure::new(format!("cannot create {}", parent.display()), err, None)
+        })?;
+    }
+    std::fs::write(file, text)
+        .map_err(|err| Failure::new(format!("cannot write {}", file.display()), err, None))?;
+    Ok(chosen)
+}
+
 /// Reads the list from the file at `file`.
 pub fn load(file: &Path) -> Result<Vec<Project>, Failure> {
     match std::fs::read_to_string(file) {
@@ -141,10 +196,12 @@ pub fn parse(text: &str, file: &Path) -> Result<Vec<Project>, Failure> {
         };
         if let Some(key) = entry
             .keys()
-            .find(|key| !matches!(key.as_str(), "path" | "name"))
+            .find(|key| !matches!(key.as_str(), "path" | "name" | "server"))
         {
             return Err(refuse(
-                format!("project {number}: unknown key {key:?}, only path and name are read"),
+                format!(
+                    "project {number}: unknown key {key:?}, only path, name and server are read"
+                ),
                 None,
             ));
         }

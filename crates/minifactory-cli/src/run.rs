@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::state::{Head, LogKept, Store};
 use anyhow::Result;
 use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
@@ -17,7 +18,7 @@ use minifactory_model::{
     SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, LogKept, Record, Store, StoreError};
+use minifactory_store::{Record, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
@@ -39,11 +40,6 @@ pub const ANSWERS_VAR: &str = "MINIFACTORY_ANSWERS";
 
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
-
-/// How long `run` waits for its last pushes once the agent stopped: long enough for a
-/// push that works, short enough that a human is not left waiting on a dead network.
-/// `minifactory sync` sends what is left.
-const LAST_PUSH: Duration = Duration::from_secs(10);
 
 /// The agent configuration file, under `minifactory` in the user's configuration directory.
 pub const CONFIG: &str = "agent.toml";
@@ -925,13 +921,6 @@ fn questions(store: &Store) -> Result<Questions, StoreError> {
     let mut questions = Vec::new();
     let mut unreadable = Vec::new();
     let listing = store.list::<QuestionId>()?;
-    for stray in &listing.strays {
-        unreadable.push(one_line(&format!(
-            "{} is not counted: {}; minifactory list questions reports it",
-            stray.reference,
-            crate::shown::stray_reason(stray.reason)
-        )));
-    }
     for id in listing.ids {
         match store.read::<Question>(id) {
             Ok(Some(entry)) => questions.push(entry.snapshot),
@@ -1654,7 +1643,7 @@ struct Attempt<'a> {
     /// The configuration file, named when the program cannot be launched.
     path: &'a Path,
     /// The mission's board as the run read it, before any session; none for the steward.
-    read: Option<&'a minifactory_store::BoardRead>,
+    read: Option<&'a crate::state::BoardRead>,
     config_heartbeat: NonZeroU64,
     answered: Option<&'a str>,
     ignored: crate::session::Ignored,
@@ -1961,14 +1950,9 @@ struct Recorder<'a> {
     /// The time of the last record, so a clock that steps back never makes the model
     /// refuse a heartbeat or the end.
     last_at: Timestamp,
-    authority: Option<String>,
-    /// Set when there is an authority and its thread could start.
-    pusher: Option<push::Pusher>,
     /// What only the end knows, kept for the output: the push warning. The others are said
     /// when they are known.
     warnings: Vec<String>,
-    /// Why the first push failed, for the one push warning given at the end.
-    push_failed: Option<String>,
     write_warned: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
@@ -2065,7 +2049,6 @@ impl<'a> Recorder<'a> {
         let (head, _) = writer
             .create_session_with_drive(&session, &drive, role_of(Actor::Human))
             .map_err(stored)?;
-        drop(writer);
         // Restored empty and writable, here and not by `worktree`, which runs before the
         // session exists: the agent finds the folder, and the end save compares against it.
         // Not for the steward's: DEC-0051 closes what it writes, so its drive's folder is
@@ -2079,7 +2062,6 @@ impl<'a> Recorder<'a> {
                 "the drive {drive_id} of {id} is not restored: {failure}"
             )));
         }
-        let authority = store.authority();
         let mut recorder = Self {
             store,
             id,
@@ -2088,56 +2070,16 @@ impl<'a> Recorder<'a> {
             interval: Duration::from_secs(interval.get()),
             last: Instant::now(),
             last_at: now,
-            pusher: None,
-            authority,
             warnings: Vec::new(),
-            push_failed: None,
             write_warned: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: SaveWarned::default(),
             fitted_read_only: Vec::new(),
         };
-        recorder.pusher = recorder.pusher();
-        recorder.push();
         // The first heartbeat is an interval after the spawn.
         recorder.last = Instant::now();
         Ok(recorder)
-    }
-
-    /// The thread that pushes to the authority. A `Store` cannot move to another thread
-    /// (its repository holds `Rc`s), so each push opens its own handle on the same
-    /// repository, there: a matter of milliseconds beside a push. `None`, with the push
-    /// warning, when the thread cannot start.
-    fn pusher(&mut self) -> Option<push::Pusher> {
-        let authority = self.authority.clone()?;
-        let dir = self
-            .store
-            .workdir()
-            .unwrap_or_else(|| self.store.common_dir())
-            .to_path_buf();
-        let session = self.id;
-        let started = push::Pusher::spawn(move |full| {
-            Store::open(&dir)
-                .and_then(|own| {
-                    // After a drive save, the drive's refs go too (DEC-0020). Otherwise
-                    // the session's ref alone, and its log's once it has one: a ref
-                    // diverged elsewhere must not stop a heartbeat (NB-0084).
-                    if full {
-                        own.push(&authority)
-                    } else {
-                        own.push_session(&authority, session)
-                    }
-                })
-                .map_err(|err| err.to_string())
-        });
-        match started {
-            Ok(pusher) => Some(pusher),
-            Err(err) => {
-                self.push_warning(&format!("cannot start the thread that pushes: {err}"));
-                None
-            }
-        }
     }
 
     /// Says at once what `folder` holds that its last restore did not: only the start of
@@ -2147,7 +2089,7 @@ impl<'a> Recorder<'a> {
         let unsaved = crate::drive::restored_at(self.store, id)
             .map_err(|failure| failure.to_string())
             .and_then(|since| {
-                crate::drive::unsaved(self.store, folder, since).map_err(|err| err.to_string())
+                crate::drive::unsaved(self.store, id, folder, since).map_err(|err| err.to_string())
             });
         match unsaved {
             Ok(paths) if paths.is_empty() => {}
@@ -2275,7 +2217,6 @@ impl<'a> Recorder<'a> {
     fn tick(&mut self) {
         self.heartbeat();
         self.scan();
-        self.push_failures();
     }
 
     fn heartbeat(&mut self) {
@@ -2323,9 +2264,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         let message = format!("{} while running", self.id);
-        if self.save(&due, &message) {
-            self.push_save();
-        }
+        self.save(&due, &message);
     }
 
     /// Saves the folders of `ids` as the session's role; whether a commit was written.
@@ -2371,7 +2310,7 @@ impl<'a> Recorder<'a> {
         let Ok(folder) = crate::drive::folder(store, id) else {
             return false;
         };
-        crate::drive::unsaved(store, &folder, None).is_ok_and(|paths| paths.is_empty())
+        crate::drive::unsaved(store, id, &folder, None).is_ok_and(|paths| paths.is_empty())
     }
 
     /// One warning per drive and kind of cause, until a save of the drive succeeds.
@@ -2390,7 +2329,6 @@ impl<'a> Recorder<'a> {
     /// for before the end is written, so the authority gets the end in a later push. That
     /// wait and the last push share [`LAST_PUSH`].
     fn end(&mut self, how: Ending) {
-        let limit = Instant::now().checked_add(LAST_PUSH);
         let existing: Vec<DriveId> = self
             .watched
             .iter()
@@ -2399,16 +2337,10 @@ impl<'a> Recorder<'a> {
             .collect();
         if !existing.is_empty() {
             let message = format!("{} at its end", self.id);
-            if self.save(&existing, &message) {
-                self.push_save();
-                if let (Some(pusher), Some(limit)) = (&self.pusher, limit) {
-                    pusher.wait(limit);
-                }
-            }
+            if self.save(&existing, &message) {}
         }
         self.write_end(how);
         self.give_folders_back();
-        self.finish(limit);
     }
 
     /// Makes the folders `watch` made read-only writable again, so the human finds them
@@ -2457,7 +2389,6 @@ impl<'a> Recorder<'a> {
                         file.display()
                     )));
                 }
-                self.push();
             }
             Err(err) => {
                 warn_now(&one_line(&format!(
@@ -2466,38 +2397,6 @@ impl<'a> Recorder<'a> {
                 self.write(event, "its end");
             }
         }
-    }
-
-    /// Waits for the last push until `limit`, then warns of what may not have reached
-    /// the authority.
-    fn finish(&mut self, limit: Option<Instant>) {
-        let left = limit.map_or(LAST_PUSH, |limit| {
-            limit.saturating_duration_since(Instant::now())
-        });
-        // With no thread, nothing is waited for; a thread that could not start was
-        // recorded as a failed push.
-        let complete = self
-            .pusher
-            .as_mut()
-            .is_none_or(|pusher| pusher.finish(left));
-        self.push_failures();
-        let authority = self.authority.as_deref().unwrap_or_default();
-        let id = self.id;
-        let seconds = LAST_PUSH.as_secs();
-        // One warning for everything the authority may lack, however many pushes failed.
-        let warning = match (&self.push_failed, complete) {
-            (None, true) => return,
-            (Some(why), true) => format!(
-                "cannot push {id} to {authority}: {why}; it is recorded here, and minifactory sync sends it"
-            ),
-            (Some(why), false) => format!(
-                "cannot push {id} to {authority}: {why}, and its last push did not end within {seconds} seconds; it is recorded here, and minifactory sync sends it"
-            ),
-            (None, false) => format!(
-                "the last push of {id} to {authority} did not end within {seconds} seconds, so the authority may lack its latest records and drive saves; they are recorded here, and minifactory sync sends them"
-            ),
-        };
-        self.warnings.push(warning);
     }
 
     fn at(&self) -> Timestamp {
@@ -2522,7 +2421,6 @@ impl<'a> Recorder<'a> {
             Ok(head) => {
                 self.head = head;
                 self.last_at = at;
-                self.push();
             }
             Err(err) => {
                 if !self.write_warned {
@@ -2533,39 +2431,6 @@ impl<'a> Recorder<'a> {
                     )));
                 }
             }
-        }
-    }
-
-    /// Best effort, as for drives: the session is recorded here whatever the authority
-    /// says, and a later `sync` sends it. Asks for a push and never waits for it.
-    fn push(&mut self) {
-        if let Some(pusher) = &self.pusher {
-            pusher.request();
-        }
-        self.push_failures();
-    }
-
-    /// [`Self::push`] for a push that must send what a drive save wrote.
-    fn push_save(&mut self) {
-        if let Some(pusher) = &self.pusher {
-            pusher.request_save();
-        }
-        self.push_failures();
-    }
-
-    /// The pushes that failed since the last call: one warning for the whole session.
-    fn push_failures(&mut self) {
-        let Some(pusher) = &self.pusher else {
-            return;
-        };
-        if let Some(why) = pusher.failures().first() {
-            self.push_warning(why);
-        }
-    }
-
-    fn push_warning(&mut self, why: &str) {
-        if self.push_failed.is_none() {
-            self.push_failed = Some(one_line(why));
         }
     }
 }
@@ -2629,7 +2494,6 @@ fn dry_run(id: Option<MissionId>, plan: &LaunchPlan, answers: Option<&str>) -> O
     )
 }
 
-pub mod push;
 pub mod watch;
 
 #[cfg(test)]

@@ -1,13 +1,14 @@
 //! `minifactory question`: an agent session asks the human, and the human answers
-//! (DEC-0017). Both write locally; `sync` sends them.
+//! (DEC-0017). Both are written to the project's server.
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
     EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Session, SessionEnd,
     SessionId, Snapshot,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -324,7 +325,7 @@ fn answerable(actor: Actor, input: &str, text: &str) -> Result<QuestionId, Failu
 
 pub fn answer(input: &str, text: &str) -> Result<Output> {
     let id = answerable(Actor::from_env()?, input, text)?;
-    answered(&crate::init::open()?, id, text).map(crate::sync::unsent)
+    answered(&crate::init::open()?, id, text)
 }
 
 /// [`answer`] on an opened store, for `actor`: what `minifactory view` calls.
