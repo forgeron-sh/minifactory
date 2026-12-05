@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.tool_result.v1",
+  "title": "A tool call of a Claude Code session, with its duration",
+  "type": "object",
+  "required": [
+    "agent_session",
+    "tool_name"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "tool_name": {
+      "type": "string"
+    },
+    "tool_use_id": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "success": {
+      "type": "boolean"
+    },
+    "error_type": {
+      "type": "string"
+    },
+    "decision_source": {
+      "type": "string"
+    }
+  }
+}
