@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod architecture;
-
+#[cfg(test)]
 mod backup;
 #[cfg(test)]
 mod binary;

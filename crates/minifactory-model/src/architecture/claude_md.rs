@@ -21,11 +21,12 @@ pub fn conventions_from(text: &str, first: u32) -> Vec<ArchitectureDraft> {
         }
         if let Some(rule) = line.strip_prefix("- ") {
             rules.push(rule.trim().to_owned());
-        } else if line.starts_with(' ') && !line.trim().is_empty() {
-            if let Some(last) = rules.last_mut() {
-                last.push(' ');
-                last.push_str(line.trim());
-            }
+        } else if line.starts_with(' ')
+            && !line.trim().is_empty()
+            && let Some(last) = rules.last_mut()
+        {
+            last.push(' ');
+            last.push_str(line.trim());
         }
     }
     rules

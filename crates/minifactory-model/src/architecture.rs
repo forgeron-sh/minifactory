@@ -32,7 +32,10 @@ pub enum EntryId {
     ThirdParty(u32),
 }
 
-const PREFIXES: [(&str, fn(u32) -> EntryId); 6] = [
+/// An entry prefix and the id it builds from its number.
+type Prefix = (&'static str, fn(u32) -> EntryId);
+
+const PREFIXES: [Prefix; 6] = [
     ("CMP-", EntryId::Component),
     ("CNV-", EntryId::Convention),
     ("TRP-", EntryId::Pitfall),
