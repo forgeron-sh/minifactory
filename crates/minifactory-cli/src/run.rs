@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::state::Store;
 use anyhow::Result;
+use minifactory_model::review::{DefectRuns, Stage};
 use minifactory_model::{
     HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
 };
@@ -186,11 +187,102 @@ impl Models {
     }
 }
 
+/// What `[review]` of `agent.toml` holds (DEC-0086): how many defect runs a difficulty gets,
+/// and the model of each stage. A stage with no model runs on the machine's own choice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewConfig {
+    pub defect_runs: DefectRuns,
+    contract: Option<ModelName>,
+    defect: Option<ModelName>,
+    verifier: Option<ModelName>,
+}
+
+impl ReviewConfig {
+    pub const fn model(&self, stage: Stage) -> Option<&ModelName> {
+        match stage {
+            Stage::Contract => self.contract.as_ref(),
+            Stage::Defect => self.defect.as_ref(),
+            Stage::Verifier => self.verifier.as_ref(),
+        }
+    }
+
+    fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
+        let mut review = Self::default();
+        for (word, value) in table {
+            let key = format!("review.{word}");
+            let slot = match word.as_str() {
+                "defect_runs" => {
+                    review.defect_runs = defect_runs(&key, value)?;
+                    continue;
+                }
+                "contract" => &mut review.contract,
+                "defect" => &mut review.defect,
+                "verifier" => &mut review.verifier,
+                _ => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is unknown: only defect_runs, contract, defect and verifier are read",
+                    ));
+                }
+            };
+            *slot = Some(match value {
+                toml::Value::String(text) => text
+                    .parse::<ModelName>()
+                    .map_err(|err| ConfigIssue::key(&key, format!("is not a model name: {err}")))?,
+                other => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        format!("must be a model name, not a {}", other.type_str()),
+                    ));
+                }
+            });
+        }
+        Ok(review)
+    }
+}
+
+/// `{ low, medium, high }`, each from 1 to 3.
+fn defect_runs(key: &str, value: &toml::Value) -> Result<DefectRuns, ConfigIssue> {
+    let toml::Value::Table(table) = value else {
+        return Err(ConfigIssue::key(
+            key,
+            format!(
+                "must be a table with low, medium and high, not a {}",
+                value.type_str()
+            ),
+        ));
+    };
+    if let Some(other) = table
+        .keys()
+        .find(|word| !matches!(word.as_str(), "low" | "medium" | "high"))
+    {
+        return Err(ConfigIssue::key(
+            key,
+            format!("has {other}: only low, medium and high are read"),
+        ));
+    }
+    let level = |word: &str| match table.get(word) {
+        Some(toml::Value::Integer(runs)) => Ok(u32::try_from(*runs).unwrap_or(u32::MAX)),
+        Some(other) => Err(ConfigIssue::key(
+            key,
+            format!("{word} must be a whole number, not a {}", other.type_str()),
+        )),
+        None => Err(ConfigIssue::key(
+            key,
+            format!("is missing {word}: a table gives low, medium and high"),
+        )),
+    };
+    DefectRuns::new(level("low")?, level("medium")?, level("high")?)
+        .map_err(|err| ConfigIssue::key(key, err.to_string()))
+}
+
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
     /// The model of the roles whose model is not the mission's.
     pub models: Models,
+    /// The stages of the review.
+    pub review: ReviewConfig,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
     /// The program and arguments that resume an agent session, when the agent can
@@ -292,12 +384,12 @@ impl AgentConfig {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models"
+                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models" | "review"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, resume, prompt, heartbeat_seconds and models are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds, models and review are read",
             ));
         }
         let command = match table.get("command") {
@@ -352,8 +444,19 @@ impl AgentConfig {
                 ));
             }
         };
+        let review = match table.get("review") {
+            None => ReviewConfig::default(),
+            Some(toml::Value::Table(review)) => ReviewConfig::parse(review)?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "review",
+                    format!("must be a table, not a {}", other.type_str()),
+                ));
+            }
+        };
         Ok(Self {
             models,
+            review,
             command,
             resume,
             prompt,
