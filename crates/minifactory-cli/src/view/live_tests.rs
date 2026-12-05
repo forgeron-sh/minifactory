@@ -2,8 +2,8 @@
 
 use minifactory_model::{DebtId, DecisionId, EntityId, MilestoneId, MissionId, NoteId};
 
-use super::live::shows;
-use crate::client::Changes;
+use crate::view::live::shows;
+use minifactory_cli::client::Changes;
 
 fn of(ids: &[EntityId]) -> Changes {
     Changes::of(ids.iter().copied())

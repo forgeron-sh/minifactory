@@ -12,6 +12,7 @@ mod factory_draw;
 mod forge;
 pub(crate) mod icons;
 pub(crate) mod ledger;
+pub(crate) mod live;
 pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;

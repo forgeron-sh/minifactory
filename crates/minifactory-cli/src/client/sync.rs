@@ -3,7 +3,7 @@
 //! what comes back. A caller writes through [`Sync::write`], which returns once the write
 //! is pending in the cache, and reads the cache.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,8 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use minifactory_model::EntityId;
-use minifactory_protocol::{ClientMessage, Command, Refusal, ServerMessage, SyncGroup};
+use minifactory_model::{EntityId, Timestamp};
+use minifactory_protocol::{ClientMessage, Command, Refusal, ServerMessage, SyncGroup, Versioned};
 use thiserror::Error;
 use tungstenite::{Error as WsError, Message};
 
@@ -109,6 +109,76 @@ pub fn cache_path(data: &Path, url: &str, slug: &str) -> PathBuf {
     data.join("cache").join(format!("{server}-{slug}.sqlite"))
 }
 
+/// What the messages applied since the last [`Sync::take_changes`] changed, for a reader
+/// that redraws only what a change reaches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// A bootstrap replaced the cache: any entity may have changed.
+    all: bool,
+    ids: BTreeSet<EntityId>,
+}
+
+impl Changes {
+    /// A change to any entity.
+    pub fn all() -> Self {
+        Self {
+            all: true,
+            ids: BTreeSet::new(),
+        }
+    }
+
+    /// A change to these entities.
+    pub fn of(ids: impl IntoIterator<Item = EntityId>) -> Self {
+        Self {
+            all: false,
+            ids: ids.into_iter().collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.all && self.ids.is_empty()
+    }
+
+    pub fn is_all(&self) -> bool {
+        self.all
+    }
+
+    /// The entities named, which is not all of them when [`Changes::is_all`].
+    pub fn ids(&self) -> impl Iterator<Item = &EntityId> {
+        self.ids.iter()
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.all |= other.all;
+        self.ids.extend(other.ids);
+    }
+}
+
+/// The entity a write is about, when the client can tell before the server answers.
+fn entity_of(command: &Command) -> Option<EntityId> {
+    match command {
+        Command::Append(append) => Some(append.id),
+        Command::Create(create) => Some(create.definition.id()),
+        Command::Group(_)
+        | Command::Allocate(_)
+        | Command::CreateWithDrive(_)
+        | Command::Activate(_)
+        | Command::CleanDrive(_)
+        | Command::ChangeSettings(_) => None,
+    }
+}
+
+fn clock_now() -> Timestamp {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    Timestamp::from_unix_seconds(seconds)
+}
+
+fn ids_of(entities: &[Versioned]) -> impl Iterator<Item = EntityId> + '_ {
+    entities.iter().map(|versioned| versioned.entity.id())
+}
+
 #[derive(Default)]
 struct State {
     connected: bool,
@@ -117,10 +187,17 @@ struct State {
     outcomes: HashMap<String, Outcome>,
     /// The last thing that went wrong, for a caller that waits in vain.
     error: Option<String>,
+    changes: Changes,
+    /// The server's messages that refused a write, not yet taken.
+    refused: Vec<String>,
+    /// When the last message of the server was applied.
+    last_delta: Option<Timestamp>,
 }
 
 struct Shared {
     cache: Mutex<Cache>,
+    /// What the thread asks the server for, which a caller can widen.
+    groups: Mutex<Vec<SyncGroup>>,
     state: Mutex<State>,
     changed: Condvar,
     stop: AtomicBool,
@@ -201,6 +278,7 @@ impl Sync {
         let cache = Cache::open(&config.cache)?;
         let shared = Arc::new(Shared {
             cache: Mutex::new(cache),
+            groups: Mutex::new(config.groups.clone()),
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             stop: AtomicBool::new(false),
@@ -291,6 +369,50 @@ impl Sync {
         lock(&self.shared.state).error.clone()
     }
 
+    /// What changed since the last call, and nothing more until the next message.
+    pub fn take_changes(&self) -> Changes {
+        std::mem::take(&mut lock(&self.shared.state).changes)
+    }
+
+    /// The server's messages that refused a write since the last call: the cache has
+    /// already dropped those writes and their local effect.
+    pub fn take_refused(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.shared.state).refused)
+    }
+
+    /// The entities a write the server has not answered is about.
+    pub fn pending_ids(&self) -> Result<BTreeSet<EntityId>, SyncError> {
+        Ok(lock(&self.shared.cache)
+            .pending()?
+            .iter()
+            .filter_map(|pending| entity_of(&pending.command))
+            .collect())
+    }
+
+    /// When the last message of the server was applied, kept while the connection is gone.
+    pub fn last_delta(&self) -> Option<Timestamp> {
+        lock(&self.shared.state).last_delta
+    }
+
+    /// What the thread keeps in step.
+    pub fn groups(&self) -> Vec<SyncGroup> {
+        lock(&self.shared.groups).clone()
+    }
+
+    /// Asks for `groups` from now on, and again after each reconnection. A cache that
+    /// holds other groups is bootstrapped from nothing, as the cache decides.
+    pub fn set_groups(&self, groups: Vec<SyncGroup>) -> Result<(), SyncError> {
+        let mut held = lock(&self.shared.groups);
+        if *held == groups {
+            return Ok(());
+        }
+        let message = lock(&self.shared.cache).bootstrap(&groups)?;
+        *held = groups;
+        self.shared.update(|state| state.synced = false);
+        self.outgoing.send(message).ok();
+        Ok(())
+    }
+
     /// Waits until the cache is in step with the server; false if `timeout` passed first.
     pub fn wait_synced(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
@@ -371,7 +493,7 @@ fn session(
     while incoming.try_recv().is_ok() {}
     let (bootstrap, pending) = {
         let cache = lock(&shared.cache);
-        (cache.bootstrap(&config.groups)?, cache.pending()?)
+        (cache.bootstrap(&lock(&shared.groups))?, cache.pending()?)
     };
     send(&mut socket, &bootstrap)?;
     for write in pending {
@@ -435,25 +557,54 @@ fn handle(
         message,
         ServerMessage::Snapshot { .. } | ServerMessage::Since { .. }
     );
+    // What the message changes, read before it is applied: a refusal changes what the
+    // write it removes had shown.
+    let changes = match &message {
+        ServerMessage::Snapshot { .. } => Changes::all(),
+        ServerMessage::Since { entities, .. } => Changes::of(ids_of(entities)),
+        ServerMessage::Delta(delta) => Changes::of(ids_of(&delta.entities)),
+        ServerMessage::Refused {
+            mutation: Some(mutation),
+            ..
+        } => {
+            let pending = lock(&shared.cache).pending()?;
+            match pending.iter().find(|write| write.mutation == *mutation) {
+                Some(write) => {
+                    entity_of(&write.command).map_or_else(Changes::all, |id| Changes::of([id]))
+                }
+                None => Changes::default(),
+            }
+        }
+        ServerMessage::Refused { mutation: None, .. } => Changes::default(),
+    };
     let applied = lock(&shared.cache).apply(message)?;
     match applied {
-        Applied::Updated { settled, .. } => shared.update(|state| {
-            if bootstrapped {
-                state.synced = true;
-            }
-            if let Some(mutation) = settled {
-                state.outcomes.insert(mutation, Outcome::Confirmed);
-            }
-        }),
+        Applied::Updated { settled, .. } => {
+            shared.update(|state| {
+                if bootstrapped {
+                    state.synced = true;
+                }
+                if let Some(mutation) = settled {
+                    state.outcomes.insert(mutation, Outcome::Confirmed);
+                }
+                state.last_delta = Some(clock_now());
+                state.changes.merge(changes);
+            });
+        }
         Applied::Gap(bootstrap) => {
             shared.update(|state| state.synced = false);
             send(socket, &bootstrap)?;
         }
-        Applied::Refused { mutation, refusal } => shared.update(|state| match mutation {
-            Some(mutation) => {
-                state.outcomes.insert(mutation, Outcome::Refused(refusal));
+        Applied::Refused { mutation, refusal } => shared.update(|state| {
+            state.last_delta = Some(clock_now());
+            state.changes.merge(changes);
+            match mutation {
+                Some(mutation) => {
+                    state.refused.push(refusal.to_string());
+                    state.outcomes.insert(mutation, Outcome::Refused(refusal));
+                }
+                None => state.error = Some(refusal.to_string()),
             }
-            None => state.error = Some(refusal.to_string()),
         }),
     }
     Ok(())

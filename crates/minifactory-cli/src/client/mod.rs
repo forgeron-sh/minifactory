@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
-pub use sync::{Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
+pub use sync::{Changes, Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
 
 use http::Http;
