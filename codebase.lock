@@ -1,0 +1,106 @@
+version = 1
+
+[[layer]]
+name = "base"
+version = "1.4.0"
+source = "gh:forgeron-sh/codebase//layers/base@v0.2.0"
+tag = "v0.2.0"
+commit = "2de981a5ccf0ed7edd678151e63d454492f00f09"
+tree = "7d5e26fb42698482abdb920efea0f26409dd9963"
+
+[[layer]]
+name = "rust"
+version = "1.3.0"
+source = "gh:forgeron-sh/codebase//layers/rust@v0.2.0"
+tag = "v0.2.0"
+commit = "2de981a5ccf0ed7edd678151e63d454492f00f09"
+tree = "bb6c410663bf299ca173c79d73824ec7d05aba79"
+
+[files.".editorconfig"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".gitattributes"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".github/CODEOWNERS"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".github/ISSUE_TEMPLATE/bug.yml"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/ISSUE_TEMPLATE/feature.yml"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/PULL_REQUEST_TEMPLATE.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/workflows/check.yml"]
+ownership = "managed"
+layers = ["base"]
+
+[files.".gitignore"]
+ownership = "regions"
+layers = ["base", "rust"]
+
+[files."AGENTS.md"]
+ownership = "regions"
+layers = ["base", "rust"]
+
+[files."CLAUDE.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."CODE_OF_CONDUCT.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."CONTRIBUTING.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."Cargo.toml"]
+ownership = "seeded"
+layers = ["rust"]
+
+[files."LICENSE"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."README.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."SECURITY.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."SUPPORT.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."codebase.toml"]
+ownership = "seeded"
+layers = ["base"]
+patches = ["rust:kinds", "rust:ecosystems", "rust:tasks", "rust:workflows"]
+
+[files."crates/.gitkeep"]
+ownership = "seeded"
+layers = ["shape"]
+
+[files."deny.toml"]
+ownership = "seeded"
+layers = ["rust"]
+
+[files."docs/assets/logo.svg"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."rust-toolchain.toml"]
+ownership = "managed"
+layers = ["rust"]
