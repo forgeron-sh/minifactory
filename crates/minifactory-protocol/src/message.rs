@@ -75,8 +75,8 @@ pub struct CreateWithDrive {
     pub drive: Drive,
 }
 
-/// Activates an initiative read at `sequence` and, with `drive`, creates the drive it
-/// owns, both or neither. The drive is `Drive::for_initiative`.
+/// Activates a delivery read at `sequence` and, with `drive`, creates the drive it
+/// owns, both or neither. The drive is `Drive::for_delivery`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Activate {
     pub actor: Role,
