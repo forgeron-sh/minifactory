@@ -14,7 +14,7 @@ The server gets `Project::research_staleness(id, now, changed)`. It reads the pr
 
 ## Outside the touches
 
-Two files outside the touches had to change, and are reported here instead of stopping, since the change is mechanical: `crates/minifactory-cli/src/view/factory.rs` (the exhaustive `said` match gains the new setting) and `crates/minifactory-model/src/lib.rs` (the re-export of `research_period_kind`, for MIS-0239).
+One file outside the touches had to change: `crates/minifactory-cli/src/view/factory.rs`, whose exhaustive `said` match must handle the new setting. The coordinator added it to the mission's touches. `research_period_kind` is reached as `minifactory_model::settings::research_period_kind`, with no re-export.
 
 ## Readers of staleness
 

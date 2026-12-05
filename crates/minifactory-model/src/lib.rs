@@ -90,7 +90,7 @@ pub use session::{
 };
 pub use settings::{
     AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
-    SettingsRefusal, research_period_kind,
+    SettingsRefusal,
 };
 pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
 pub use ticket::{
