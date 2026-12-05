@@ -17,8 +17,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Command, CreateProject, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal,
-    RevokeToken, Revoked, SyncId, VERSION_HEADER,
+    Bundle, Command, CreateProject, EventsBatch, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated,
+    Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -76,6 +76,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
+        .route("/p/{slug}/events", post(events))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/sync", get(sync))
         .route(
@@ -319,6 +320,33 @@ async fn end_session(
             .write(caller, Work::EndSession { command, log })
             .await?,
     ))
+}
+
+/// A batch of scrubbed events for the project's warehouse.
+async fn events(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let batch: EventsBatch = body(&bytes)?;
+    let ack = blocking(move || {
+        project
+            .warehouse()
+            .append_batch(&batch.events, now_ms())
+            .map_err(|err| Refusal::internal(err.to_string()))
+    })
+    .await?;
+    Ok(Json(ack).into_response())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 async fn entity(

@@ -98,8 +98,8 @@ impl Warehouse {
         Ok(files)
     }
 
-    /// Every raw file, every day.
-    pub(crate) fn raw_files(&self) -> Result<Vec<PathBuf>, EventsError> {
+    /// Every raw file, every day, in name order.
+    pub fn raw_files(&self) -> Result<Vec<PathBuf>, EventsError> {
         let mut files = Vec::new();
         for day in Self::days_in(&self.raw())? {
             files.extend(Self::files_in(&self.raw_day(&day), ".jsonl")?);

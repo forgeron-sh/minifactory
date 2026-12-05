@@ -9,7 +9,7 @@ use minifactory_model::event::time::format_rfc3339;
 use serde::Deserialize;
 
 use crate::scrub::Scrubber;
-use crate::write::Writer;
+use crate::spool::Sink;
 use crate::{Event, EventsError};
 
 /// The kinds of adapter DEC-0090 lists. Only `cli` has an adapter yet.
@@ -135,7 +135,7 @@ pub fn ingest(
     stamp: &Stamp,
     scrubber: &Scrubber,
     known: &HashSet<String>,
-    writer: &mut Writer,
+    writer: &mut dyn Sink,
     clock: &dyn Fn() -> i64,
 ) -> Result<Ingested, EventsError> {
     let events = adapter.parse(input).map_err(|cause| EventsError::Input {
