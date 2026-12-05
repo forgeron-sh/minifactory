@@ -41,6 +41,10 @@ const WORK: Circle = Circle {
         ("run", "Ask the server to run missions on a runner"),
         ("answer", "Answer an open question, blocking or not"),
         ("note", "Write a note, or move its status"),
+        (
+            "bench",
+            "Pose a problem for a rational decision, read a bench or drop it",
+        ),
     ],
 };
 

@@ -161,7 +161,12 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
                 )?;
             }
             EntityKind::Bench => {
-                searched::<minifactory_model::bench::Bench>(&store, query, &mut found, &mut strays)?;
+                searched::<minifactory_model::bench::Bench>(
+                    &store,
+                    query,
+                    &mut found,
+                    &mut strays,
+                )?;
             }
             EntityKind::Product => {
                 searched::<minifactory_model::product::Product>(

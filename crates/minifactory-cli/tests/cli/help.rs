@@ -38,6 +38,7 @@ fn the_help_lists_work_then_read_in_their_order() {
             "run",
             "answer",
             "note",
+            "bench",
         ]
     );
     assert_eq!(

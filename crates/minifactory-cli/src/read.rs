@@ -207,7 +207,9 @@ pub fn list(
         EntityKind::Research => {
             listed_rows::<minifactory_model::research::Research>(&store, filters, |_| None)?
         }
-        EntityKind::Bench => listed_rows::<minifactory_model::bench::Bench>(&store, filters, |_| None)?,
+        EntityKind::Bench => {
+            listed_rows::<minifactory_model::bench::Bench>(&store, filters, |_| None)?
+        }
         EntityKind::Session => {
             listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
@@ -1009,12 +1011,9 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             |_, _| Ok(Vec::new()),
             |_, _| None,
         ),
-        EntityId::Bench(id) => shown::<minifactory_model::bench::Bench>(
-            store,
-            id,
-            |_, _| Ok(Vec::new()),
-            |_, _| None,
-        ),
+        EntityId::Bench(id) => {
+            shown::<minifactory_model::bench::Bench>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+        }
         EntityId::Drive(id) => shown::<Drive>(
             store,
             id,
@@ -1276,10 +1275,7 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
         store,
         EntityId::Research,
     )?);
-    all.extend(ids::<minifactory_model::BenchId>(
-        store,
-        EntityId::Bench,
-    )?);
+    all.extend(ids::<minifactory_model::BenchId>(store, EntityId::Bench)?);
     Ok(all)
 }
 

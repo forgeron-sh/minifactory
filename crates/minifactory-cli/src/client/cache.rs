@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use minifactory_model::alert::Alert;
+use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
-use minifactory_model::bench::Bench;
 use minifactory_model::research::Research;
 use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored};

@@ -323,7 +323,9 @@ pub struct Bench {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rounds: Vec<Round>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recommendation: Option<Recommendation>,
+    /// Boxed: the recommendation is rare and the bench travels inside the protocol's
+    /// creation record, whose size every other kind pays.
+    pub recommendation: Option<Box<Recommendation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<String>,
 }
@@ -341,16 +343,15 @@ fn check_framing(
     for constraint in constraints {
         note::check_line("constraint", &constraint.text)?;
     }
-    for (at, criterion) in criteria.iter().enumerate() {
+    let mut seen: Vec<&str> = Vec::new();
+    for criterion in criteria {
         note::check_line("criterion", &criterion.name)?;
-        if criteria[..at]
-            .iter()
-            .any(|seen| seen.name == criterion.name)
-        {
+        if seen.contains(&criterion.name.as_str()) {
             return Err(BenchError::CriterionTwice {
                 name: criterion.name.clone(),
             });
         }
+        seen.push(&criterion.name);
     }
     if let Some(script) = script {
         note::check_line("script", script)?;
@@ -667,12 +668,12 @@ impl Snapshot for Bench {
                 if evidence.trim().is_empty() {
                     return Err(self.refuse(NoteError::BlankLine { field: "evidence" }.into()));
                 }
-                next.recommendation = Some(Recommendation {
+                next.recommendation = Some(Box::new(Recommendation {
                     option: option.clone(),
                     confidence: *confidence,
                     evidence: evidence.clone(),
                     at: *at,
-                });
+                }));
                 next.state = BenchState::Recommended;
             }
             BenchEvent::Dropped { reason, .. } => {
