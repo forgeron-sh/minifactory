@@ -180,7 +180,7 @@ fn a_gate_in_the_human_form_is_one_check_line_and_its_arrow() {
     let run = run_form(&repo.path, "human", &["mission", "ready", "MIS-0001"]);
     assert_eq!(
         run.stdout,
-        "✓ MIS-0001 ready Counting\n  → minifactory orchestrate\n"
+        "✓ MIS-0001 ready Counting\n  → minifactory run MIS-0001\n"
     );
     let plain = run_form(
         &repo.path,

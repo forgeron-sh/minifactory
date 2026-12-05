@@ -606,7 +606,7 @@ fn create<K: Kind>(
         verb: "write",
     };
     let writer = writer(store)?;
-    let view = retried(WRITE, "minifactory status", || {
+    let view = retried(WRITE, "minifactory", || {
         let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;

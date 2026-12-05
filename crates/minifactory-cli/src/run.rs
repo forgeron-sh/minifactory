@@ -1,7 +1,6 @@
-//! The single-session launcher behind `minifactory run` and `orchestrate`: one agent session for a
-//! role on a mission, waited for. Its command form is internal (`run <MIS-ID> --launch <ROLE>`).
-//! No vendor is decided: the program comes from `agent.toml` in the user's configuration
-//! directory (DEC-0013), which no repository holds and no session's working tree reaches.
+//! `minifactory run` (DEC-0110) is a request to the server, and the rest of this module is
+//! what the screens read: whose turn a mission is, the configuration of `agent.toml` and
+//! whether each role could be launched by a runner (DEC-0013).
 
 use std::ffi::OsStr;
 use std::num::NonZeroU64;
@@ -19,7 +18,6 @@ use minifactory_store::layout::LOCAL_DIR;
 use crate::failure::Failure;
 use crate::output::Output;
 
-/// The variable that gives the agent its session's identifier, beside the role marker.
 /// `run MIS-ID...` and `run --steward` (DEC-0110): the request for a runner of the server.
 /// Nothing runs on this machine. The server has no queue to take it yet, so the request is
 /// refused, and nothing is written.
@@ -47,6 +45,7 @@ pub fn request(ids: &[String], steward: bool) -> Result<Output> {
     .into())
 }
 
+/// The variable that gives the agent its session's identifier, beside the role marker.
 pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
 
 /// The agent configuration file, under `minifactory` in the user's configuration directory.

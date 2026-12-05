@@ -1,4 +1,4 @@
-//! The queue of `minifactory orchestrate` (DEC-0021, DEC-0025, DEC-0040): which
+//! The queue order of the view (DEC-0021, DEC-0025, DEC-0040): which
 //! missions are carried and in what order, and what becomes of one that stops. Pure: the
 //! caller reads the store and acts on the answers.
 

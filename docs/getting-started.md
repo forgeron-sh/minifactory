@@ -36,7 +36,7 @@ minifactory init
 
 ### Checks
 
-A merge is refused without `.minifactory/checks.toml` (DEC-0023); `run` merges, so it needs the file too. Each check is a program and its arguments, run without a shell, and all must exit 0:
+A merge is refused without `.minifactory/checks.toml` (DEC-0023); The merge of a mission needs the file too. Each check is a program and its arguments, run without a shell, and all must exit 0:
 
 ```toml
 [[check]]
@@ -68,6 +68,8 @@ A `[steward]` table with `every = N` in the same file says when a steward sessio
 The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI. The method of each role for a project that runs on Minifactory is in the binary: `minifactory instructions <role>` prints it, and the agent's prompt below points to it.
 
 ## 3. Configure the agent
+
+This section describes what a runner reads. `minifactory` launches no agent on this machine (DEC-0110), so `run`, the session log, the session drive and the heartbeat below are the runner's, not commands of this binary.
 
 A runner launches the program named in `agent.toml` (DEC-0013); `minifactory` itself launches no agent on this machine (DEC-0110). The file is per user and per machine, never in a repository:
 
@@ -138,7 +140,7 @@ reviewer = { low = "sonnet", medium = "sonnet", high = "opus" }
 fixer = "opus"
 ```
 
-`minifactory run <MIS-ID> --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332; `--session-id` and `--resume` were read in that of 2.1.333, and a real resume was not run while writing this guide. Check them on your machine:
+a dry run of the former local `run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332; `--session-id` and `--resume` were read in that of 2.1.333, and a real resume was not run while writing this guide. Check them on your machine:
 
 - `-p` (print mode) takes the prompt as its argument, which `run` puts last.
 - `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. The example allows `minifactory` and `git`, the file tools `Edit` and `Write`, and `Bash(cargo *)` for a Rust project's build and tests: replace the last with your project's own build and test commands. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
@@ -147,15 +149,15 @@ fixer = "opus"
 
 The agent's CLI loads your own settings and hooks, and they apply to the agents too: a hook of yours that rewrites shell commands rewrites theirs. For Claude Code, `"--setting-sources", "project,local"` in `command` leaves your user settings out and keeps the project's. The hook problem and the effect of this flag were checked on a real machine on 2026-11-30.
 
-`run` keeps what the agent writes, on stdout and stderr in the order it comes, in `<git common dir>/minifactory/sessions/<SES-ID>.log` (for a normal clone, `.git/minifactory/sessions/`), and still prints it. The file is outside the working tree and is the live log while the session runs. When the session ends, whatever the ending, the whole file is also sent to the server with the session's end, so `minifactory logs` reads it from any clone of the project. Whatever an agent prints, a secret included, then reaches the server: keep secrets out of what agents can print (DEC-0039). Minifactory does not read its format and never removes it. Claude Code in print mode (`-p`) writes only its last answer, so the log fills at the end. For a live log, add `"--output-format", "stream-json", "--verbose"` to `command`: the agent then writes one JSON object per line as it works. The trade-off: `orchestrate` and `run` print those JSON lines instead of the final text. To read them, for example (not run while writing this guide; the field names are an assumption to check against your own log):
+(Runner behaviour, DEC-0110.) `run` keeps what the agent writes, on stdout and stderr in the order it comes, in `<git common dir>/minifactory/sessions/<SES-ID>.log` (for a normal clone, `.git/minifactory/sessions/`), and still prints it. The file is outside the working tree and is the live log while the session runs. When the session ends, whatever the ending, the whole file is also sent to the server with the session's end, so `minifactory logs` reads it from any clone of the project. Whatever an agent prints, a secret included, then reaches the server: keep secrets out of what agents can print (DEC-0039). Minifactory does not read its format and never removes it. Claude Code in print mode (`-p`) writes only its last answer, so the log fills at the end. For a live log, add `"--output-format", "stream-json", "--verbose"` to `command`: the agent then writes one JSON object per line as it works. The trade-off: `orchestrate` and `run` print those JSON lines instead of the final text. To read them, for example (not run while writing this guide; the field names are an assumption to check against your own log):
 
 ```
 minifactory logs MIS-0001 -f -n 50 | jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text'
 ```
 
-The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
+(Runner behaviour, DEC-0110.) The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
 
-Each session also gets a session drive (DEC-0052): `run` creates it with the session, in the same write, named after it (`SES-0003`), and restores its folder, `.minifactory/drives/<DRV-ID>/`, empty and writable for that session's role only. It saves the folder while the session runs and at its end, and a session that writes nothing leaves a drive that was never saved. `minifactory show $MINIFACTORY_SESSION` names it (`link drive <DRV-ID> …`). The sessions after it in the mission find it read-only, `minifactory worktree` restores it with the mission's other drives and refuses to remove a worktree where its folder holds changes never saved, and `minifactory drive clean` cleans it with its mission.
+(Runner behaviour, DEC-0110.) Each session also gets a session drive (DEC-0052): `run` creates it with the session, in the same write, named after it (`SES-0003`), and restores its folder, `.minifactory/drives/<DRV-ID>/`, empty and writable for that session's role only. It saves the folder while the session runs and at its end, and a session that writes nothing leaves a drive that was never saved. `minifactory show $MINIFACTORY_SESSION` names it (`link drive <DRV-ID> …`). The sessions after it in the mission find it read-only, `minifactory worktree` restores it with the mission's other drives and refuses to remove a worktree where its folder holds changes never saved, and `minifactory drive clean` cleans it with its mission.
 
 ### Resuming the coder
 
@@ -221,7 +223,7 @@ Each command writes for its reader (DEC-0041):
 | plain | stdout is not a terminal, or `MINIFACTORY_ROLE` is set | one fact per line, each starting with a stable lowercase keyword, no glyph, no colour, no padding. It changes only with a decision. This is what agents read |
 | JSON | `--json` | the form scripts may rely on across versions: it only adds fields |
 
-`NO_COLOR` set to any non-empty value, or `TERM=dumb`, gives the human form without colour: the layout is the same and the glyphs carry the state. On `TERM=dumb`, the live screen of `run` and `orchestrate` is not redrawn in place: it prints one line per phase as it ends, as when stdout is not a terminal. Results go to stdout; progress, warnings and errors go to stderr.
+`NO_COLOR` set to any non-empty value, or `TERM=dumb`, gives the human form without colour: the layout is the same and the glyphs carry the state. On `TERM=dumb`, the live phases of a ticket is not redrawn in place: it prints one line per phase as it ends, as when stdout is not a terminal. Results go to stdout; progress, warnings and errors go to stderr.
 
 An error says what failed, why and what to do. In the human form: `✗ <what>`, the reason on the next lines, then `→ <command>`. In the plain form, one line: `minifactory: <what>: <why>; fix: <command>`. With `--json`, stderr holds `{"error": <what>, "why": <why>, "fix": <command>}`, and stdout keeps the object `{"error": {"what", "why", "fix"}}` it always had. A warning is `! <text>` in the human form and `warning: <text>` otherwise.
 

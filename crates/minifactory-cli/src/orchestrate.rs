@@ -13,7 +13,7 @@ use queue::Candidate;
 
 /// The missions of the store as the queue sees them.
 fn candidates_of(store: &Store) -> Result<Vec<Candidate>> {
-    let what = "cannot orchestrate: cannot read the missions";
+    let what = "cannot read the missions";
     let listing = store
         .list::<MissionId>()
         .map_err(|err| Failure::store(what, &err))?;

@@ -21,7 +21,7 @@ const EXAMPLE_RULES: &str = r##"## Rules of this repository (DEC-0050): `minifac
 ## and they run after a note, a question or a review verdict. They only propose work.
 ## These are examples to set for this repository: take the "# " off a rule to use it.
 
-## A steward (DEC-0051): `minifactory orchestrate` launches one session of it every `every` done missions.
+## A steward (DEC-0051): a steward session is due every `every` done missions.
 # [steward]
 # every = 20
 
@@ -239,8 +239,10 @@ pub fn open() -> Result<Store> {
         .map_err(|err| Failure::store("cannot open the git repository", &err).into())
 }
 
-/// Whether the current directory is in a repository that `project add` or `init` set up
-/// for a server.
+/// Whether the current directory is in a repository connected to a server by
+/// `project add`: the bare command is the factory there, and lists the projects elsewhere.
+/// A connected repository without the project drive gets the view's own refusal, which
+/// names `minifactory init`.
 pub fn in_project() -> bool {
     std::env::current_dir()
         .ok()
@@ -291,7 +293,7 @@ pub enum NoProject {
 }
 
 /// The refusal of a command that needs a configured project. `listed` is whether
-/// `projects.toml` lists at least one project, which `view --all` opens.
+/// `projects.toml` lists at least one project, which the bare command lists.
 pub fn no_project(why: NoProject, listed: bool) -> Failure {
     let failure = match why {
         NoProject::NoRepository => Failure::new(
@@ -306,7 +308,7 @@ pub fn no_project(why: NoProject, listed: bool) -> Failure {
         ),
     };
     if listed {
-        failure.with_also("minifactory view --all")
+        failure.with_also("minifactory")
     } else {
         failure
     }
@@ -439,7 +441,7 @@ mod tests {
         let failure = no_project(NoProject::NoRepository, true);
         assert_eq!(
             failure.plain(),
-            "minifactory: no project here: not a git repository; fix: cd into a project, or git init then minifactory init; also: minifactory view --all"
+            "minifactory: no project here: not a git repository; fix: cd into a project, or git init then minifactory init; also: minifactory"
         );
         assert_eq!(failure.code(), 1);
     }
@@ -459,7 +461,7 @@ mod tests {
         let failure = no_project(NoProject::NoProjectDrive, true);
         assert_eq!(
             failure.plain(),
-            "minifactory: no project configured here: this repository has no project drive; fix: minifactory init; also: minifactory view --all"
+            "minifactory: no project configured here: this repository has no project drive; fix: minifactory init; also: minifactory"
         );
         assert_eq!(failure.code(), 1);
     }

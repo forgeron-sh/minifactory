@@ -586,6 +586,6 @@ fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
         format!("mission {id} ready {}", mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     );
-    output.push_line("next minifactory orchestrate".to_owned());
+    output.push_line(format!("next minifactory run {id}"));
     Ok(output)
 }

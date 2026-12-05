@@ -257,7 +257,7 @@ fn the_written_file_shows_the_steward_table_commented_out_after_the_header() {
         .find(|line| line.starts_with("## "))
         .unwrap();
     assert!(
-        note.contains("DEC-0051") && note.contains("orchestrate"),
+        note.contains("DEC-0051") && note.contains("steward session"),
         "{note}"
     );
     assert!(lines[3..table].iter().any(|line| line.contains("DEC-0051")));
