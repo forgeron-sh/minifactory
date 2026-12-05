@@ -1,7 +1,7 @@
 +++
 id = "MIS-0260"
 title = "Events: `minifactory report` writes through the spool when a server is named, not to the local warehouse"
-status = "draft"
+status = "ready"
 difficulty = "low"
 model = "sonnet"
 decided = [
