@@ -20,8 +20,8 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, CleanDrive, CreateWithDrive, EndSession,
     EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SyncId,
-    Version, Versioned, Written,
+    GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SettingsRead,
+    SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -187,6 +187,11 @@ impl Client {
                 })
             })
             .collect()
+    }
+
+    /// The factory's Settings.
+    pub fn settings(&self) -> Result<SettingsRead, ClientError> {
+        self.get("settings")
     }
 
     /// The identifiers of `I`'s kind, in order.
