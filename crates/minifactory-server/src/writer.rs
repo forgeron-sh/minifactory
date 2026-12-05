@@ -974,6 +974,7 @@ impl State<'_> {
                     MissionEvent::ChangeOpened { .. }
                     | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
+                    | MissionEvent::ChecksFailed { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change
                 {
