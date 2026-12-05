@@ -1,0 +1,24 @@
+[package]
+name = "perf"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws"] }
+async-graphql = "7.2.1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio-tungstenite = "0.30"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "http2"] }
+tempfile = "3"
+anyhow = "1"
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[profile.release]
+debug = false
+
+[workspace]
