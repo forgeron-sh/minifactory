@@ -40,7 +40,7 @@ The one-pass review found the gate above held only when a client declared itself
 - I/O by crate: see the dependencies below. `minifactory-protocol` depends on the model, serde and thiserror only. In the server, `judge.rs` imports nothing but the model, the protocol and thiserror; SQLite is reached in `db.rs`, `writer.rs`, `project.rs` (read-only connections) and `server.rs`, files in `blobs.rs`, the network in `http.rs`.
 - CI: the scope step gains `protocol` (protocol or model changed) and `server` (server, protocol, store or model changed), with one test step each; the Windows check excludes the server, which builds C and runs on Linux.
 - `cargo fmt` and `cargo clippy -p minifactory-server -p minifactory-protocol --all-targets -- -D warnings` pass locally, with the server's and protocol's tests (39), the model's and the store's. The rest of the workspace's clippy and tests are left to CI, as the human asked on 2026-12-05.
-- Timing, from `http::timing_of_appends` over HTTP on loopback, `synchronous = FULL`: locally 1,000 sequential appends in 1,174 to 2,390 ms and 1,000 appends from 16 concurrent clients in 373 to 1,243 ms. The CI machine's figures are in the log of the step "Test the server" (line `timing:`).
+- Timing, from `http::timing_of_appends` over HTTP on loopback, `synchronous = FULL`: locally 1,000 sequential appends in 1,174 to 2,390 ms and 1,000 appends from 16 concurrent clients in 373 to 1,243 ms. On the CI machine (ubuntu-latest, run of 2026-12-05): 977 ms sequential and 309 ms from 16 clients.
 
 ## Dependencies
 
