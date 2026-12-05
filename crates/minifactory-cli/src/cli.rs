@@ -178,6 +178,9 @@ pub enum Command {
     /// Create an initiative, or activate, finish or abandon one (DEC-0048).
     #[command(subcommand)]
     Initiative(InitiativeCommand),
+    /// Write research, or list and show it with how stale it is (DEC-0071).
+    #[command(subcommand)]
+    Research(ResearchCommand),
     /// Create a mission from a plan, or pass one of its human gates.
     #[command(subcommand)]
     Mission(MissionCommand),
@@ -351,6 +354,10 @@ impl Command {
                 | InitiativeCommand::Abandon { .. } => true,
                 InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
             },
+            Command::Research(command) => match command {
+                ResearchCommand::New { .. } => true,
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => false,
+            },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
                 | MissionCommand::Ready { .. }
@@ -454,6 +461,10 @@ impl Command {
                 InitiativeCommand::Activate { .. }
                 | InitiativeCommand::Done { .. }
                 | InitiativeCommand::Abandon { .. } => false,
+            },
+            Command::Research(command) => match command {
+                ResearchCommand::Show { .. } | ResearchCommand::List { .. } => true,
+                ResearchCommand::New { .. } => false,
             },
             Command::Mission(command) => match command {
                 MissionCommand::New { .. }
@@ -990,6 +1001,41 @@ pub enum DecisionCommand {
         /// The accepted decision that replaces it.
         #[arg(long, value_name = "DEC-ID")]
         by: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ResearchCommand {
+    /// Write a finding with the sources it rests on, as the caller: human or agent.
+    New {
+        /// benchmark, survey, study or watch: it sets how long the finding is trusted.
+        #[arg(long, value_name = "KIND")]
+        kind: String,
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// What was found, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        finding: String,
+        /// A page or document outside the repository, given once for each.
+        #[arg(long = "web", value_name = "URL", allow_hyphen_values = true)]
+        web: Vec<String>,
+        /// A file or directory of the repository, given once for each.
+        #[arg(long = "path", value_name = "PATH", allow_hyphen_values = true)]
+        paths: Vec<String>,
+        /// Another entity of the project, such as other research, given once for each.
+        #[arg(long = "entry", value_name = "ID", allow_hyphen_values = true)]
+        entries: Vec<String>,
+    },
+    /// One entry: its finding, its sources and the findings a recheck replaced.
+    Show {
+        #[arg(value_name = "RES-ID")]
+        id: String,
+    },
+    /// The entries, with their kind, their age and whether they are stale and why.
+    List {
+        /// Only the stale ones.
+        #[arg(long)]
+        stale: bool,
     },
 }
 
