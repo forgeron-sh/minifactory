@@ -39,8 +39,8 @@ fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
     })
 }
 
-fn ini(n: u32) -> crate::id::InitiativeId {
-    crate::id::InitiativeId::new(n)
+fn ini(n: u32) -> crate::id::DeliveryId {
+    crate::id::DeliveryId::new(n)
 }
 
 fn agent(role: Role) -> NoteAuthor {

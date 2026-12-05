@@ -284,7 +284,7 @@ fn a_debt_identifier_is_an_entity_kind_of_its_own() {
     assert_eq!(EntityKind::Debt.as_str(), "debt");
     assert_eq!(EntityKind::Debt.to_string(), "debt");
     assert!(EntityKind::ALL.contains(&EntityKind::Debt));
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 19);
     assert_eq!(<DebtId as NumberedId>::KIND, EntityKind::Debt);
 }
 
@@ -367,7 +367,7 @@ fn a_defect_and_a_risk_are_entity_kinds_of_their_own() {
         position(EntityKind::Risk),
         position(EntityKind::Debt).map(|n| n + 2)
     );
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 19);
     assert_eq!(<DefectId as NumberedId>::KIND, EntityKind::Defect);
     assert_eq!(<RiskId as NumberedId>::KIND, EntityKind::Risk);
 }
@@ -483,7 +483,7 @@ fn a_note_a_trap_and_an_alert_are_entity_kinds_of_their_own() {
         position(EntityKind::Alert),
         position(EntityKind::Risk).map(|n| n + 3)
     );
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 19);
     assert_eq!(<NoteId as NumberedId>::KIND, EntityKind::Note);
     assert_eq!(<TrapId as NumberedId>::KIND, EntityKind::Trap);
     assert_eq!(<AlertId as NumberedId>::KIND, EntityKind::Alert);
@@ -605,22 +605,22 @@ fn a_note_a_trap_and_an_alert_identifier_are_written_as_their_text() {
 }
 
 #[test]
-fn an_initiative_identifier_is_an_entity_kind_of_its_own() {
-    let id: EntityId = "INI-0001".parse().unwrap();
-    assert_eq!(id, EntityId::Initiative(InitiativeId::new(1)));
-    assert_eq!(id.to_string(), "INI-0001");
-    assert_eq!(id.kind(), EntityKind::Initiative);
-    assert_eq!("INI-12345".parse::<InitiativeId>().unwrap().number(), 12345);
-    assert!("INI-1".parse::<EntityId>().is_err());
-    assert!("INI-1".parse::<InitiativeId>().is_err());
-    assert!("MIS-0001".parse::<InitiativeId>().is_err());
-    assert!("INI-0001".parse::<MissionId>().is_err());
-    assert_eq!(EntityKind::Initiative.prefix(), "INI");
-    assert_eq!(EntityKind::Initiative.as_str(), "initiative");
-    assert_eq!(EntityKind::Initiative.to_string(), "initiative");
-    assert_eq!(<InitiativeId as NumberedId>::KIND, EntityKind::Initiative);
-    assert!(EntityKind::ALL.contains(&EntityKind::Initiative));
-    assert!(WorkItemId::from_str("INI-0001").is_err());
+fn a_delivery_identifier_is_an_entity_kind_of_its_own() {
+    let id: EntityId = "DLV-0001".parse().unwrap();
+    assert_eq!(id, EntityId::Delivery(DeliveryId::new(1)));
+    assert_eq!(id.to_string(), "DLV-0001");
+    assert_eq!(id.kind(), EntityKind::Delivery);
+    assert_eq!("DLV-12345".parse::<DeliveryId>().unwrap().number(), 12345);
+    assert!("DLV-1".parse::<EntityId>().is_err());
+    assert!("DLV-1".parse::<DeliveryId>().is_err());
+    assert!("MIS-0001".parse::<DeliveryId>().is_err());
+    assert!("DLV-0001".parse::<MissionId>().is_err());
+    assert_eq!(EntityKind::Delivery.prefix(), "DLV");
+    assert_eq!(EntityKind::Delivery.as_str(), "delivery");
+    assert_eq!(EntityKind::Delivery.to_string(), "delivery");
+    assert_eq!(<DeliveryId as NumberedId>::KIND, EntityKind::Delivery);
+    assert!(EntityKind::ALL.contains(&EntityKind::Delivery));
+    assert!(WorkItemId::from_str("DLV-0001").is_err());
     // The other kinds keep their prefix and word.
     for (kind, prefix, word) in [
         (EntityKind::Mission, "MIS", "mission"),

@@ -767,9 +767,9 @@ fn a_decision_title_with_a_control_character_fails_validate() {
 fn a_mission_names_an_initiative_and_an_older_one_reads_back_with_none_unchanged() {
     let mut mission = Mission::new(MissionId::new(1), "Model");
     assert_eq!(mission.initiative, None);
-    mission.initiative = Some(InitiativeId::new(7));
+    mission.initiative = Some(DeliveryId::new(7));
     let text = serde_json::to_string(&mission).unwrap();
-    assert!(text.contains("\"initiative\":\"INI-0007\""), "{text}");
+    assert!(text.contains("\"initiative\":\"DLV-0007\""), "{text}");
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
 
     // Written as a mission was before initiatives existed, with every other optional
@@ -786,7 +786,7 @@ fn a_mission_names_an_initiative_and_an_older_one_reads_back_with_none_unchanged
     assert_eq!(Mission::new(MissionId::new(3), "Bare").initiative, None);
 
     // A malformed value does not read.
-    let bad = older.replace("\"body\":\"b\"", "\"body\":\"b\",\"initiative\":\"INI-1\"");
+    let bad = older.replace("\"body\":\"b\"", "\"body\":\"b\",\"initiative\":\"DLV-1\"");
     assert!(serde_json::from_str::<Mission>(&bad).is_err());
     let other_kind = older.replace(
         "\"body\":\"b\"",
@@ -807,15 +807,15 @@ fn a_mission_snapshot_with_or_without_an_initiative_survives_its_events() {
     assert_eq!(serde_json::to_string(&read).unwrap(), latest);
 
     let mut with = read.mission.clone();
-    with.initiative = Some(InitiativeId::new(2));
+    with.initiative = Some(DeliveryId::new(2));
     let replayed = MissionSnapshot::new(with)
         .replay(&[MissionEvent::Validated {
             mission: read.mission.id,
         }])
         .unwrap();
-    assert_eq!(replayed.mission.initiative, Some(InitiativeId::new(2)));
+    assert_eq!(replayed.mission.initiative, Some(DeliveryId::new(2)));
     let text = serde_json::to_string(&replayed).unwrap();
-    assert!(text.contains("\"initiative\":\"INI-0002\""), "{text}");
+    assert!(text.contains("\"initiative\":\"DLV-0002\""), "{text}");
     assert_eq!(
         serde_json::from_str::<MissionSnapshot>(&text).unwrap(),
         replayed
@@ -855,12 +855,12 @@ fn a_mission_with_a_rule_and_links_reads_back_equal() {
 
 #[test]
 fn a_plan_decision_keeps_the_record_it_authorizes() {
-    use crate::id::{DeliveryId, StrategicInitiativeId};
+    use crate::id::{DeliveryId, InitiativeId};
     use crate::stored::Stored;
 
     for authorizes in [
         Authorizes::Delivery(DeliveryId::new(2)),
-        Authorizes::StrategicInitiative(StrategicInitiativeId::new(3)),
+        Authorizes::Initiative(InitiativeId::new(3)),
     ] {
         let proposed = Decision::new(dec(1), "Plan").authorizing(authorizes);
         let text = serde_json::to_string(&proposed).unwrap();

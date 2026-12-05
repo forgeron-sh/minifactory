@@ -727,23 +727,13 @@ fn read_only_binds_no_act_key_on_any_of_the_four_pages_and_the_key_line_says_so(
 }
 
 #[test]
-fn a_draft_initiative_binds_activate_and_abandon_and_a_non_blocking_question_only_the_answer() {
+fn a_non_blocking_question_binds_only_the_answer() {
     let f = seeded();
-    f.initiative("Typed notes", vec![]);
     let free = f.ask_free(
         MissionId::new(2),
         minifactory_model::SessionId::new(1),
         "Later?",
     );
-    let before = refs(&f);
-    let mut app = app_of(&f);
-    press_all(&mut app, goto(&f, Section::Waiting, "INI-0001"));
-    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
-    for c in ['h', 'u', 'd'] {
-        assert_eq!(app.press(k(c)), Flow::Continue);
-        assert!(matches!(app.mode, Mode::Browse), "{c}");
-    }
-    assert_eq!(refs(&f), before);
     // The question that blocks nothing offers the answer, as any open question does.
     let mut app = app_of(&f);
     press_all(&mut app, goto(&f, Section::Waiting, &free.to_string()));

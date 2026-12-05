@@ -70,7 +70,7 @@ fn the_sets_give_the_glyphs_of_dec_0062_for_the_marks_of_the_sidebar() {
         (Icon::Mission, "\u{f0ae}", "◆", "M"),
         (Icon::Question, "\u{f128}", "?", "?"),
         (Icon::Alert, "\u{f071}", "!", "!"),
-        (Icon::Initiative, "\u{f135}", "▲", "%"),
+        (Icon::Delivery, "\u{f135}", "▲", "%"),
         (Icon::Tl, "╭", "╭", "+"),
         (Icon::H, "─", "─", "-"),
         (Icon::V, "│", "│", "|"),
@@ -88,7 +88,7 @@ fn the_five_kind_glyphs_differ_pairwise_in_each_set() {
         Icon::Mission,
         Icon::Question,
         Icon::Alert,
-        Icon::Initiative,
+        Icon::Delivery,
         Icon::Decision,
     ];
     for set in IconSet::ALL {

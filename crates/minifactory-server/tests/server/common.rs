@@ -14,9 +14,9 @@ use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
-    AlertId, DebtId, Decision, DecisionEvent, DecisionId, DefectId, Drive, DriveEvent, DriveId,
-    EntityId, FixId, FixItem, HumanForm, Initiative, InitiativeEvent, InitiativeId, Layout,
-    Milestone, MilestoneEvent, MilestoneId, Mission, MissionEvent, MissionId, NoteId, Question,
+    AlertId, DebtId, Decision, DecisionEvent, DecisionId, DefectId, Delivery, DeliveryEvent,
+    DeliveryId, Drive, DriveEvent, DriveId, EntityId, FixId, FixItem, HumanForm, Layout, Milestone,
+    MilestoneEvent, MilestoneId, Mission, MissionEvent, MissionId, NoteId, Origin, Question,
     QuestionEvent, QuestionId, RiskId, Role, Scope, Session, SessionEvent, SessionId, Timestamp,
     TrapId,
 };
@@ -86,11 +86,13 @@ pub fn question(n: u32) -> Question {
     .unwrap()
 }
 
-pub fn initiative(n: u32) -> Initiative {
-    Initiative::new(
-        InitiativeId::new(n),
+pub fn delivery(n: u32) -> Delivery {
+    Delivery::new(
+        DeliveryId::new(n),
         "Typed notes",
         "Notes keep their kind.",
+        Origin::Human,
+        None,
     )
     .unwrap()
 }
@@ -447,18 +449,18 @@ pub fn cases() -> Vec<Case> {
             ],
         },
         Case {
-            name: "initiative",
-            definition: Definition::Initiative(initiative(1)),
+            name: "delivery",
+            definition: Definition::Delivery(delivery(1)),
             events: vec![
                 (
-                    Event::Initiative(InitiativeEvent::Activated {
-                        initiative: InitiativeId::new(1),
+                    Event::Delivery(DeliveryEvent::Activated {
+                        delivery: DeliveryId::new(1),
                     }),
                     Role::Coder,
                 ),
                 (
-                    Event::Initiative(InitiativeEvent::Activated {
-                        initiative: InitiativeId::new(1),
+                    Event::Delivery(DeliveryEvent::Activated {
+                        delivery: DeliveryId::new(1),
                     }),
                     human,
                 ),

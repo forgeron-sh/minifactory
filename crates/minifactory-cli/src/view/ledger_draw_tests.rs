@@ -80,7 +80,7 @@ fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
             previous = index;
         }
         // Two of four missions done: the bar is half filled, and says 2/4.
-        let (_, line) = row_of(&screen, "INI-0002");
+        let (_, line) = row_of(&screen, "DLV-0002");
         assert_eq!(line.matches('▮').count(), 5, "{line}");
         assert_eq!(line.matches('▯').count(), 5, "{line}");
         assert!(line.contains("2/4"), "{line}");
@@ -372,13 +372,7 @@ fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions
 }
 
 /// The glyph of each kind, in Unicode, from the identifier's prefix.
-const KIND_GLYPHS: [(&str, &str); 5] = [
-    ("MIS-", "◆"),
-    ("QST-", "?"),
-    ("ALR-", "!"),
-    ("INI-", "▲"),
-    ("DEC-", "◇"),
-];
+const KIND_GLYPHS: [(&str, &str); 4] = [("MIS-", "◆"), ("QST-", "?"), ("ALR-", "!"), ("DEC-", "◇")];
 
 #[test]
 fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kind() {
@@ -422,7 +416,7 @@ fn a_kind_outside_the_five_keeps_the_mark_of_waiting() {
         ("MIS-0001", Icon::Mission),
         ("QST-0001", Icon::Question),
         ("ALR-0001", Icon::Alert),
-        ("INI-0001", Icon::Initiative),
+        ("DLV-0001", Icon::Delivery),
         ("DEC-0001", Icon::Decision),
         // A risk waits on the human too, and has no glyph of its own.
         ("RSK-0001", Icon::Needs),

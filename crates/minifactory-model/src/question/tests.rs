@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::flow::{parse_state, state_names};
-use crate::id::InitiativeId;
+use crate::id::DeliveryId;
 use crate::id::{DecisionId, TicketId};
 use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
 use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
@@ -365,8 +365,8 @@ fn code_link() -> NoteLink {
     }
 }
 
-fn ini(n: u32) -> InitiativeId {
-    InitiativeId::new(n)
+fn ini(n: u32) -> DeliveryId {
+    DeliveryId::new(n)
 }
 
 /// The place of a session on mission 7, whose mission names `initiative`.
@@ -476,7 +476,7 @@ fn write_refuses_the_project_scope_to_author_coder_and_fixer() {
     }
 }
 
-const AT_INI: NoteScope = NoteScope::Initiative(InitiativeId::new(1));
+const AT_INI: NoteScope = NoteScope::Initiative(DeliveryId::new(1));
 
 #[test]
 fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
@@ -536,7 +536,7 @@ fn a_question_at_an_initiative_never_blocks() {
 fn a_question_at_an_initiative_is_stored_without_a_mission_and_reads_back_equal() {
     let question = written_in(Role::Reviewer, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
     let json = serde_json::to_value(&question).unwrap();
-    assert_eq!(json["initiative"], "INI-0001");
+    assert_eq!(json["initiative"], "DLV-0001");
     assert!(json.get("mission").is_none());
     assert_eq!(serde_json::from_value::<Question>(json).unwrap(), question);
 }
@@ -1006,12 +1006,12 @@ fn a_steward_cannot_block_at_the_project_scope() {
 fn a_steward_is_refused_at_a_mission_and_at_an_initiative_naming_the_project_scope() {
     let place = Some(SessionPlace {
         mission: MissionId::new(7),
-        initiative: Some(InitiativeId::new(1)),
+        initiative: Some(DeliveryId::new(1)),
     });
     for place in [None, place] {
         for (scope, text) in [
             (NoteScope::Mission(MissionId::new(7)), "MIS-0007"),
-            (NoteScope::Initiative(InitiativeId::new(1)), "INI-0001"),
+            (NoteScope::Initiative(DeliveryId::new(1)), "DLV-0001"),
         ] {
             for blocking in [false, true] {
                 let error = written_by(Role::Steward, place, scope, blocking).unwrap_err();

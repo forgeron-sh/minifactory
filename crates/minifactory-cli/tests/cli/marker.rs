@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 43] = [
+pub(crate) const WRITING: [&[&str]; 39] = [
     &["init"],
     &["agents"],
     &["checks"],
@@ -15,10 +15,6 @@ pub(crate) const WRITING: [&[&str]; 43] = [
     &["decision", "accept", "DEC-0001"],
     &["decision", "reject", "DEC-0001"],
     &["decision", "supersede", "DEC-0002", "--by", "DEC-0003"],
-    &["initiative", "new", "--title", "T", "--goal", "G"],
-    &["initiative", "activate", "INI-0001"],
-    &["initiative", "done", "INI-0001"],
-    &["initiative", "abandon", "INI-0001"],
     &["mission", "new", "--from", "plan.toml"],
     &["mission", "ready", "MIS-0001"],
     &["mission", "resolve", "MIS-0001", "done"],
