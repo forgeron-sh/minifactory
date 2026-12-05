@@ -888,13 +888,16 @@ impl State<'_> {
         // Accepting a decision that carries a delta applies it to the Product in this
         // write; a delta written on a version that moved since sends the decision back to
         // draft instead (DEC-0068).
-        let applied = match (&current, &append.event) {
-            (Entity::Decision(decision), Event::Decision(DecisionEvent::Accepted { .. }))
-                if !decision.delta.is_empty() =>
-            {
-                Some(self.acceptance(decision)?)
-            }
-            _ => None,
+        let applied = if let Entity::Decision(decision) = &current
+            && matches!(
+                &append.event,
+                Event::Decision(DecisionEvent::Accepted { .. })
+            )
+            && !decision.delta.is_empty()
+        {
+            Some(self.acceptance(decision)?)
+        } else {
+            None
         };
         let (entity, event) = match &applied {
             Some(Acceptance::Stale { returned, .. }) => (
@@ -908,13 +911,14 @@ impl State<'_> {
         };
         // Accepting a plan decision moves the record it authorizes, judged before
         // anything is written so that a record that cannot move refuses the whole write.
-        let planned = match (&current, &applied) {
-            (Entity::Decision(decision), Some(Acceptance::Applied { .. }) | None) => {
-                judge::plan_move(decision, &event)
-                    .map(|(record, event)| self.planned(record, event, append.actor))
-                    .transpose()?
-            }
-            _ => None,
+        let planned = if let Entity::Decision(decision) = &current
+            && !matches!(applied, Some(Acceptance::Stale { .. }))
+        {
+            judge::plan_move(decision, &event)
+                .map(|(record, event)| self.planned(record, event, append.actor))
+                .transpose()?
+        } else {
+            None
         };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);

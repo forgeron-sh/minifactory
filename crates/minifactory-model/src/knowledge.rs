@@ -221,11 +221,11 @@ impl DraftError {
     /// Whether the decision returns to draft, rather than being refused for good.
     pub const fn is_stale(&self) -> bool {
         match self {
-            DraftError::Stale { .. } => true,
-            DraftError::Exists { .. }
-            | DraftError::Missing { .. }
-            | DraftError::Ended { .. }
-            | DraftError::Invalid { .. } => false,
+            // An add whose id another accepted decision took first is the same race.
+            DraftError::Stale { .. } | DraftError::Exists { .. } => true,
+            DraftError::Missing { .. } | DraftError::Ended { .. } | DraftError::Invalid { .. } => {
+                false
+            }
         }
     }
 }

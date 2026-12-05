@@ -94,8 +94,7 @@ fn a_stale_draft_is_refused_and_leaves_the_product_alone() {
     let first = empty()
         .applying(dec(1), &[add(feature(3, FeatureStatus::Proposed))])
         .unwrap();
-    let change = |decision: u32| -> ProductDraft {
-        let _ = decision;
+    let change = || -> ProductDraft {
         Draft::Change {
             id: EntryId::Feature(3),
             based_on: 1,
@@ -103,9 +102,9 @@ fn a_stale_draft_is_refused_and_leaves_the_product_alone() {
             citations: Vec::new(),
         }
     };
-    let second = first.applying(dec(2), &[change(2)]).unwrap();
+    let second = first.applying(dec(2), &[change()]).unwrap();
     assert_eq!(second.feature(EntryId::Feature(3)).unwrap().version, 2);
-    let stale = second.applying(dec(3), &[change(3)]).unwrap_err();
+    let stale = second.applying(dec(3), &[change()]).unwrap_err();
     assert!(stale.is_stale());
     assert_eq!(
         stale,
@@ -118,7 +117,7 @@ fn a_stale_draft_is_refused_and_leaves_the_product_alone() {
     // Through the snapshot's own apply too, and nothing is half applied.
     let refused = second.apply(&ProductEvent::Applied {
         decision: dec(3),
-        delta: vec![add(term(9, "Line")), change(3)],
+        delta: vec![add(term(9, "Line")), change()],
     });
     assert!(matches!(refused, Err(Refusal::Product(_))));
     assert!(second.term(EntryId::Term(9)).is_none());
@@ -240,4 +239,13 @@ fn a_product_round_trips_through_json() {
     let text = serde_json::to_string(&product).unwrap();
     assert_eq!(serde_json::from_str::<Product>(&text).unwrap(), product);
     assert_eq!(product.validate(), Ok(()));
+}
+
+#[test]
+fn an_add_of_an_id_another_decision_took_first_is_stale() {
+    let product = empty().applying(dec(1), &[add(term(2, "Word"))]).unwrap();
+    let refused = product
+        .applying(dec(2), &[add(term(2, "Other"))])
+        .unwrap_err();
+    assert!(refused.is_stale());
 }
