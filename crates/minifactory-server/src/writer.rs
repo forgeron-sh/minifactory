@@ -243,7 +243,12 @@ impl Writer {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(&internal)?;
-        let written = State { tx, blobs, caller };
+        let written = State {
+            tx,
+            blobs,
+            caller,
+            cleared: std::cell::RefCell::new(Vec::new()),
+        };
         let (done, save) = match work {
             Work::Command(Command::Create(create)) => (written.create(create)?, None),
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
@@ -269,7 +274,9 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
         };
-        let State { tx, blobs, .. } = written;
+        let State {
+            tx, blobs, cleared, ..
+        } = written;
         if let Err(err) = tx.commit() {
             // The files of a save the database does not record are taken back, so no
             // reader finds them.
@@ -277,6 +284,10 @@ impl Writer {
                 blobs.remove_save(drive, save).ok();
             }
             return Err(internal(err));
+        }
+        // The files of a cleaned drive go only once its rows are gone for good.
+        for (drive, save) in cleared.into_inner() {
+            blobs.remove_save(drive, save).ok();
         }
         Ok(done)
     }
@@ -287,6 +298,8 @@ struct State<'a> {
     tx: Transaction<'a>,
     blobs: Arc<dyn Blobs>,
     caller: &'a Caller,
+    /// The saves a clean deleted, whose files are removed after the commit.
+    cleared: std::cell::RefCell<Vec<(DriveId, u64)>>,
 }
 
 fn sql(err: rusqlite::Error) -> Refusal {
@@ -673,8 +686,7 @@ impl State<'_> {
             time,
         )?;
         // A cleaned drive keeps no save: the rows go with the transaction, the files
-        // right after (a failed commit afterwards leaves rows without files, which a
-        // reader reports as a missing save rather than serving wrong content).
+        // go after the commit, so a failed commit loses nothing.
         let kept: Vec<u64> = {
             let mut statement = self
                 .tx
@@ -688,9 +700,9 @@ impl State<'_> {
         self.tx
             .execute("DELETE FROM saves WHERE drive = ?1", [clean.id.to_string()])
             .map_err(sql)?;
-        for save in kept {
-            self.blobs.remove_save(clean.id, save).ok();
-        }
+        self.cleared
+            .borrow_mut()
+            .extend(kept.into_iter().map(|save| (clean.id, save)));
         Ok(Done::Written(Written {
             sync_id,
             entities: vec![Versioned {
