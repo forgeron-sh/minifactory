@@ -11,6 +11,8 @@ mod http;
 #[cfg(test)]
 mod judge;
 #[cfg(test)]
+mod sync;
+#[cfg(test)]
 mod tokens;
 #[cfg(test)]
 mod writer;

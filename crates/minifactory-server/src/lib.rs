@@ -12,9 +12,11 @@ pub mod http;
 pub mod judge;
 pub mod project;
 pub mod server;
+pub mod sync;
 pub mod writer;
 
 pub use error::ServerError;
 pub use project::Project;
 pub use server::{Server, Token};
+pub use sync::SyncLimits;
 pub use writer::{Caller, Done, Work};
