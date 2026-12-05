@@ -19,6 +19,10 @@ serde.workspace = true
 # Reads the text of `.minifactory/rules.toml` (DEC-0050) into a closed `RuleSet`: parsing a
 # text is not I/O, and keeping every refusal of the file here tests them in one place.
 toml.workspace = true
+# Reads a GitHub Actions workflow (DEC-0078: a run's graph from its `ci.yml`). Pure Rust, MIT
+# or Apache-2.0, keeps keys in file order, which the stages need. Declared here rather than
+# in the workspace because only the model parses YAML.
+yaml-rust2 = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 # Tests read and write snapshots in a concrete format; the library does not pick one.
