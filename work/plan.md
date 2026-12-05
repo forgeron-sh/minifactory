@@ -224,6 +224,8 @@ Missions are named here by their former number; the table of slices above gives 
 
 MIS-0177, MIS-0178, MIS-0180, MIS-0183, MIS-0155 and MIS-0202 each delivered their model and server part and deferred a CLI part until the CLI was ported. MIS-0237 to MIS-0242 carry those parts. MIS-0237 renames the strategic initiative to `Initiative` (`INI`) once the old one is gone; MIS-0238 builds on its names. MIS-0240 gives each ticket type its prefix, so MIS-0184 waits for it.
 
+The roles' models and effort (MIS-0239 milestone 2, not doable before the queue) are carried by the job: MIS-0166 takes them from Settings when it creates a job, and MIS-0170 launches the agent with them and removes the `[models]` table of `agent.toml`. MIS-0244 later widens the job's model to a class with fallback.
+
 MIS-0250 lets `check mission` accept tests removed on purpose when the report lists them under "Tests removed" (MIS-0147 and MIS-0240 had to dodge the check). It needs nothing.
 
 MIS-0249 adds the Settings events to the export and import of MIS-0159 (its report listed them as not covered).
