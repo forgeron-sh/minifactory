@@ -6,7 +6,7 @@ use std::path::Path;
 
 use minifactory_model::rule::{Proposal, RuleName};
 use minifactory_model::{
-    DecisionId, Difficulty, EntityId, InitiativeId, Milestone, MilestoneId, Mission, MissionId,
+    DecisionId, DeliveryId, Difficulty, EntityId, Milestone, MilestoneId, Mission, MissionId,
     ModelName, PlanIssue,
 };
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"INI-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"DLV-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +27,7 @@ struct PlanFile {
     #[serde(default)]
     touches: Vec<String>,
     #[serde(default)]
-    initiative: Option<InitiativeId>,
+    initiative: Option<DeliveryId>,
     #[serde(default)]
     human_gate: bool,
     difficulty: String,
@@ -75,7 +75,7 @@ pub struct Plan {
     /// The path globs the mission may change (DEC-0015).
     pub touches: Vec<String>,
     /// The initiative the mission belongs to (DEC-0048), if it names one.
-    pub initiative: Option<InitiativeId>,
+    pub initiative: Option<DeliveryId>,
     /// A human approves the change before it merges.
     pub human_gate: bool,
     pub difficulty: Difficulty,

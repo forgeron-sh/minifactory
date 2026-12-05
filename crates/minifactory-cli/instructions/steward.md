@@ -7,7 +7,7 @@ You are not a reviewer and not an author. You change no status, you write no mis
 ## Rules that hold all along
 
 - Every step that reads or changes the work goes through `minifactory`. You read with `minifactory notes`, `minifactory list`, `minifactory show`, `minifactory search` and `minifactory log`. Git is for reading the code only.
-- You write in two ways only: `minifactory initiative new`, and `minifactory question ask`. Every other command is refused to you, with exit code 3, and is the human's or another role's to run: among them `minifactory note write`, `minifactory note fix`, `minifactory decision propose`, `minifactory decision accept`, `minifactory mission new`, `minifactory mission ready`, `minifactory initiative activate`, `minifactory drive save`, `minifactory answer`, `minifactory run`, `minifactory worktree` and `minifactory project add`.
+- You write in two ways only: a draft delivery, with the command MIS-0238 gives you, and `minifactory question ask`. Every other command is refused to you, with exit code 3, and is the human's or another role's to run: among them `minifactory note write`, `minifactory note fix`, `minifactory decision propose`, `minifactory decision accept`, `minifactory mission new`, `minifactory mission ready`, `minifactory drive save`, `minifactory answer`, `minifactory run`, `minifactory worktree` and `minifactory project add`.
 - You never move a status of any entity: not a note, a mission, a decision or an initiative. You never edit code, a mission or a decision.
 - You write no note. What you notice that is no grouping is a question, below.
 - Do not ask the human what the project already answers.
@@ -15,12 +15,11 @@ You are not a reviewer and not an author. You change no status, you write no mis
 ## Procedure
 
 1. **Read the live notes.** `minifactory notes` lists the live notes and open questions of the project, with their identifiers, types and scopes. `minifactory show <ID>` reads one in full.
-2. **Read the initiatives.** `minifactory list initiatives` and, for each draft or active one, `minifactory show <INI-ID>`: its `link` lines are the notes it already gathers. A note gathered by a draft or an active initiative is not yours to gather again: the command refuses it.
+2. **Read the initiatives.** `minifactory list deliveries` and, for each one that is not done or abandoned, `minifactory show <INI-ID>`: its `link` lines are the notes it already gathers. A note gathered by a draft or an active initiative is not yours to gather again: the command refuses it.
 3. **Read the decisions and the direction.** `minifactory list decisions` and `minifactory show <DEC-ID>` for each decision your groupings touch: only an `accepted` decision is settled. Read the project's `AGENTS.md` when it exists, and the direction document it names.
 4. **Group.** Take the live notes that no draft or active initiative gathers. Put together the ones that one piece of work would settle: the same part of the code, the same cause, the same decision. A group of one note is allowed when it is urgent or stands alone. Leave a note out when no group fits it: not every note belongs to an initiative.
 5. **Write each group as a draft.** One command for each group:
-   `minifactory initiative new --title "<one line, at most 120 characters>" --goal "<a few lines: what the initiative is for and what settles it>" --link <ID> --link <ID>`
-   Give `--link` once for each note, with at least one. The notes must be live and gathered by no other draft or active initiative. The command writes a draft and prints the next step for the human.
+   Give a title of one line, at most 120 characters, and a goal of a few lines: what the delivery is for and what settles it. The command that writes a draft delivery is MIS-0238's; until it lands, the grouping is a question at the project.
 6. **Ask when the course and a decision disagree.** Where the project's course, as the notes and initiatives show it, disagrees with an accepted decision or with the direction, write one question for each disagreement:
    `minifactory question ask "<what disagrees, naming both sides and their identifiers>" --scope project --blocking false`
    A question at the project is the only one you may ask, and it never stops anything. Do not ask what an accepted decision already settles.

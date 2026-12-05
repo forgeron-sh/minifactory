@@ -20,7 +20,7 @@ use super::pages::{
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
 use super::views_draw::{draw_editor, draw_product_tabs, draw_tabs, has_tabs};
-use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
+use minifactory_model::{DecisionStatus, DeliveryStatus, MissionState};
 
 /// The smallest terminal the shell draws in.
 pub const MIN_WIDTH: u16 = 80;
@@ -1455,12 +1455,12 @@ fn session_row(card: &SessionCard) -> ListRow {
     }
 }
 
-pub(super) const fn initiative_tone(status: InitiativeStatus) -> Tone {
+pub(super) const fn initiative_tone(status: DeliveryStatus) -> Tone {
     match status {
-        InitiativeStatus::Draft => Tone::Dim,
-        InitiativeStatus::Active => Tone::Yellow,
-        InitiativeStatus::Done => Tone::Green,
-        InitiativeStatus::Abandoned => Tone::Faint,
+        DeliveryStatus::Draft | DeliveryStatus::Planned => Tone::Dim,
+        DeliveryStatus::Active | DeliveryStatus::Review => Tone::Yellow,
+        DeliveryStatus::Done => Tone::Green,
+        DeliveryStatus::Abandoned => Tone::Faint,
     }
 }
 

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
-    Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
+    Board, DeliveryId, Drive, DriveId, EntityId, Group, MilestoneSnapshot, MissionId,
     MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, Timestamp,
 };
 use minifactory_protocol::{
@@ -467,9 +467,9 @@ impl Client {
     }
 
     /// Activates the initiative read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
@@ -486,7 +486,7 @@ impl Client {
         let drive = drive
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
-        Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+        Ok((sequence_of(&wrote, EntityId::Delivery(id))?, drive))
     }
 
     /// Changes one setting. The server refuses any actor but the human, and a fixed gate

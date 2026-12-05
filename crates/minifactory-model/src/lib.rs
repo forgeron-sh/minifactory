@@ -38,7 +38,6 @@ pub mod schedule;
 pub mod session;
 pub mod settings;
 pub mod stored;
-pub mod strategic_initiative;
 pub mod sweep;
 pub mod ticket;
 pub mod trap;
@@ -73,10 +72,10 @@ pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, ArchitectureId, BenchId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId,
     EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
-    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId,
-    TicketId, TrapId, WorkItemId, next,
+    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, TicketId, TrapId,
+    WorkItemId, next,
 };
-pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
+pub use initiative::{Initiative, InitiativeEvent, InitiativeStatus, Reading};
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
@@ -97,7 +96,6 @@ pub use settings::{
     AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,
 };
-pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
 pub use ticket::{
     Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
 };

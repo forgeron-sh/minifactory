@@ -21,7 +21,7 @@ use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted, gathered,
+    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted,
     initiative_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
@@ -140,7 +140,7 @@ fn mission_props(
             word(definition.model.as_ref().map(ToString::to_string)),
         ),
         prop(Icon::Dot, Tone::Violet, round),
-        prop(Icon::Initiative, Tone::Dim, word(initiative)),
+        prop(Icon::Delivery, Tone::Dim, word(initiative)),
         prop(
             Icon::Branch,
             Tone::Dim,
@@ -478,7 +478,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             .iter()
             .find(|question| question.id.to_string() == id)
             .map_or_else(|| gone(ticket), |question| question_head(question, now)),
-        Kind::Initiative => ledger
+        Kind::Delivery => ledger
             .initiatives
             .iter()
             .find(|initiative| initiative.id.to_string() == id)
@@ -882,7 +882,7 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
         | Kind::Drive
         | Kind::Decision
         | Kind::Question
-        | Kind::Initiative
+        | Kind::Delivery
         | Kind::Note
         | Kind::Other => Vec::new(),
     };
@@ -1562,7 +1562,7 @@ fn draw_browser(
             | Kind::Drive
             | Kind::Decision
             | Kind::Question
-            | Kind::Initiative
+            | Kind::Delivery
             | Kind::Note
             | Kind::Other => "This mission has no drive.",
         };
@@ -1801,92 +1801,6 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Lin
     lines
 }
 
-/// The records an initiative gathers, one row each: the id, the type word, the status and
-/// the title, the selected row highlighted. A link the ledger lacks is faint.
-fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
-    let ids = gathered(&app.snapshot, &ticket.id);
-    if ids.is_empty() {
-        put(
-            frame,
-            main,
-            0,
-            0,
-            "This initiative gathers no note.",
-            pal.dim(),
-        );
-        return;
-    }
-    let ledger = &app.snapshot.ledger;
-    for (i, id) in ids.iter().enumerate() {
-        let Ok(y) = u16::try_from(i) else { break };
-        let on = i == ticket.sel;
-        if on {
-            put(
-                frame,
-                main,
-                0,
-                y,
-                &" ".repeat(usize::from(main.width)),
-                pal.sel(),
-            );
-        }
-        let sel = |style: Style| if on { pal.sel() } else { style };
-        // (type word, status, title) of the record, from the ledger.
-        let found: Option<(String, String, String)> = ledger
-            .notes
-            .iter()
-            .find(|note| note.id == *id)
-            .map(|note| {
-                (
-                    note.word.to_owned(),
-                    note.status.to_owned(),
-                    note.title.clone(),
-                )
-            })
-            .or_else(|| {
-                ledger
-                    .questions
-                    .iter()
-                    .find(|question| question.id.to_string() == *id)
-                    .map(|question| {
-                        let state = if question.answer.is_none() {
-                            "open"
-                        } else {
-                            "answered"
-                        };
-                        (
-                            "question".to_owned(),
-                            state.to_owned(),
-                            question.first_line().to_owned(),
-                        )
-                    })
-            });
-        match found {
-            Some((word, status, title)) => {
-                put(frame, main, 1, y, id, sel(pal.fg()));
-                put(frame, main, 11, y, &word, sel(pal.dim()));
-                put(frame, main, 21, y, &status, sel(pal.faint()));
-                put(
-                    frame,
-                    main,
-                    32,
-                    y,
-                    &clip(&title, usize::from(main.width.saturating_sub(33))),
-                    sel(pal.fg()),
-                );
-            }
-            None => put(
-                frame,
-                main,
-                1,
-                y,
-                &format!("{id}  not in the store"),
-                sel(pal.faint()),
-            ),
-        }
-    }
-}
-
 /// The Decision tab: what is decided, what it gains and risks, its size and when it would
 /// be wrong, before the prose (DEC-0068).
 fn decision_lines(decision: &Decision, width: u16) -> Vec<Line> {
@@ -2113,12 +2027,11 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
         }
-        (_, Kind::Initiative, "Overview") => {
+        (_, Kind::Delivery, "Overview") => {
             let lines = initiative_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
-        (_, Kind::Initiative, "Gathers") => draw_gathers(frame, main, app, ticket, pal),
-        (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
+        (_, Kind::Delivery, _) => draw_initiative_missions(frame, main, app, ticket, pal),
         // The other kinds have their tabs drawn by the drive and record tickets.
         (_, _, _) => {}
     }

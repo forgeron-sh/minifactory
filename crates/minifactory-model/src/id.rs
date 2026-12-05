@@ -67,9 +67,8 @@ pub enum EntityKind {
     Note,
     Trap,
     Alert,
-    Initiative,
     Delivery,
-    StrategicInitiative,
+    Initiative,
     Ticket,
     Product,
     Research,
@@ -78,7 +77,7 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 21] = [
+    pub const ALL: [EntityKind; 20] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -92,9 +91,8 @@ impl EntityKind {
         EntityKind::Note,
         EntityKind::Trap,
         EntityKind::Alert,
-        EntityKind::Initiative,
         EntityKind::Delivery,
-        EntityKind::StrategicInitiative,
+        EntityKind::Initiative,
         EntityKind::Ticket,
         EntityKind::Product,
         EntityKind::Research,
@@ -117,10 +115,8 @@ impl EntityKind {
             EntityKind::Note => "NTE",
             EntityKind::Trap => "TRP",
             EntityKind::Alert => "ALR",
-            EntityKind::Initiative => "INI",
             EntityKind::Delivery => "DLV",
-            // Provisional: INI is still the old delivery until the CLI stops using it.
-            EntityKind::StrategicInitiative => "SIN",
+            EntityKind::Initiative => "INI",
             // Provisional: DEC-0065 gives each type its own prefix, which DEF, DBT, RSK and
             // ALR still carry as notes. One counter until those notes are gone.
             EntityKind::Ticket => "TKT",
@@ -146,9 +142,8 @@ impl EntityKind {
             EntityKind::Note => "note",
             EntityKind::Trap => "trap",
             EntityKind::Alert => "alert",
-            EntityKind::Initiative => "initiative",
             EntityKind::Delivery => "delivery",
-            EntityKind::StrategicInitiative => "strategic initiative",
+            EntityKind::Initiative => "initiative",
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
             EntityKind::Research => "research",
@@ -341,12 +336,6 @@ numbered_id!(
     EntityKind::Alert
 );
 numbered_id!(
-    /// `INI-0001`. An initiative groups missions under one goal (DEC-0048); a mission
-    /// names it, and it holds no list of missions.
-    InitiativeId,
-    EntityKind::Initiative
-);
-numbered_id!(
     /// `DLV-0001`. A delivery groups missions toward a result (DEC-0063); a mission names
     /// it, and it holds no list of missions.
     DeliveryId,
@@ -382,10 +371,9 @@ numbered_id!(
     EntityKind::Architecture
 );
 numbered_id!(
-    /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
-    /// Becomes `INI` once the old initiative is gone.
-    StrategicInitiativeId,
-    EntityKind::StrategicInitiative
+    /// `INI-0001`. The initiative of DEC-0063: why, a measure and a target.
+    InitiativeId,
+    EntityKind::Initiative
 );
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
@@ -406,9 +394,8 @@ pub enum EntityId {
     Note(NoteId),
     Trap(TrapId),
     Alert(AlertId),
-    Initiative(InitiativeId),
     Delivery(DeliveryId),
-    StrategicInitiative(StrategicInitiativeId),
+    Initiative(InitiativeId),
     Ticket(TicketId),
     Product(ProductId),
     Research(ResearchId),
@@ -446,9 +433,8 @@ impl EntityId {
             EntityId::Note(_) => EntityKind::Note,
             EntityId::Trap(_) => EntityKind::Trap,
             EntityId::Alert(_) => EntityKind::Alert,
-            EntityId::Initiative(_) => EntityKind::Initiative,
             EntityId::Delivery(_) => EntityKind::Delivery,
-            EntityId::StrategicInitiative(_) => EntityKind::StrategicInitiative,
+            EntityId::Initiative(_) => EntityKind::Initiative,
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
             EntityId::Research(_) => EntityKind::Research,
@@ -474,9 +460,8 @@ impl fmt::Display for EntityId {
             EntityId::Note(id) => id.fmt(f),
             EntityId::Trap(id) => id.fmt(f),
             EntityId::Alert(id) => id.fmt(f),
-            EntityId::Initiative(id) => id.fmt(f),
             EntityId::Delivery(id) => id.fmt(f),
-            EntityId::StrategicInitiative(id) => id.fmt(f),
+            EntityId::Initiative(id) => id.fmt(f),
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
             EntityId::Research(id) => id.fmt(f),
@@ -509,11 +494,8 @@ impl FromStr for EntityId {
             EntityKind::Note => EntityId::Note(NoteId(number)),
             EntityKind::Trap => EntityId::Trap(TrapId(number)),
             EntityKind::Alert => EntityId::Alert(AlertId(number)),
-            EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
             EntityKind::Delivery => EntityId::Delivery(DeliveryId(number)),
-            EntityKind::StrategicInitiative => {
-                EntityId::StrategicInitiative(StrategicInitiativeId(number))
-            }
+            EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
             EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
             EntityKind::Research => EntityId::Research(ResearchId(number)),
             EntityKind::Bench => EntityId::Bench(BenchId(number)),
@@ -570,9 +552,8 @@ impl FromStr for WorkItemId {
                 | EntityId::Note(_)
                 | EntityId::Trap(_)
                 | EntityId::Alert(_)
-                | EntityId::Initiative(_)
                 | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_)
+                | EntityId::Initiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)

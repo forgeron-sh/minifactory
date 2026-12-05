@@ -4,8 +4,8 @@
 
 use crate::state::Store;
 use minifactory_model::{
-    Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
-    Timestamp, product::Product,
+    Decision, DecisionStatus, Delivery, DeliveryStatus, Drive, MissionState, Question, Timestamp,
+    product::Product,
 };
 
 use super::icons::Icon;
@@ -17,7 +17,7 @@ use crate::read::{Listed, listed, missions_of};
 /// `list`, `show` and `notes` reads it, in identifier order.
 #[derive(Debug, Clone, Default)]
 pub struct Ledger {
-    pub initiatives: Vec<Initiative>,
+    pub initiatives: Vec<Delivery>,
     pub drives: Vec<DriveInfo>,
     pub notes: Vec<NoteInfo>,
     pub decisions: Vec<Decision>,
@@ -54,7 +54,7 @@ pub struct NoteInfo {
 pub struct InitiativeRow {
     pub id: String,
     pub title: String,
-    pub status: InitiativeStatus,
+    pub status: DeliveryStatus,
     pub glyph: Icon,
     pub done: usize,
     pub total: usize,
@@ -93,7 +93,7 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
     let Listed {
         snapshots: initiatives,
         ..
-    } = listed::<Initiative>(store)?;
+    } = listed::<Delivery>(store)?;
     let Listed {
         snapshots: drives, ..
     } = listed::<Drive>(store)?;
@@ -168,12 +168,13 @@ pub fn bar(done: usize, total: usize) -> String {
 }
 
 /// The glyph of an initiative's status (DEC-0060): `draft` is the prototype's `planned`.
-pub const fn initiative_glyph(status: InitiativeStatus) -> Icon {
+pub const fn initiative_glyph(status: DeliveryStatus) -> Icon {
     match status {
-        InitiativeStatus::Draft => Icon::Ready,
-        InitiativeStatus::Active => Icon::Running,
-        InitiativeStatus::Done => Icon::Done,
-        InitiativeStatus::Abandoned => Icon::Abandoned,
+        DeliveryStatus::Draft | DeliveryStatus::Planned => Icon::Ready,
+        DeliveryStatus::Active => Icon::Running,
+        DeliveryStatus::Review => Icon::Review,
+        DeliveryStatus::Done => Icon::Done,
+        DeliveryStatus::Abandoned => Icon::Abandoned,
     }
 }
 
