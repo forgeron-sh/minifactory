@@ -377,68 +377,6 @@ fn worktree_add_and_remove_in_each_form() {
     );
 }
 
-fn with_work(repo: &Repo) {
-    let added = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(added.code, 0, "{}", added.stderr);
-    let wt = repo
-        .path
-        .canonicalize()
-        .unwrap()
-        .join(".minifactory/worktrees/MIS-0001");
-    write_file(&wt, "work.txt", "work\n");
-    git(&wt, &["add", "work.txt"]);
-    git(&wt, &["commit", "-q", "-m", "work"]);
-}
-
-#[test]
-fn merge_in_the_plain_form_gives_the_merge_the_checks_and_the_worktree() {
-    let repo = mission_repo(PASSING);
-    with_work(&repo);
-    let run = run_form(&repo.path, "plain", &["merge", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let out = lines(&run);
-    assert!(out[0].starts_with("merged MIS-0001 into "), "{out:?}");
-    assert_eq!(without_seconds(out[1]), "check unit passed");
-    assert_eq!(out[2], "worktree MIS-0001 removed");
-    assert_eq!(out.len(), 3, "{out:?}");
-    let again = run_form(&repo.path, "plain", &["merge", "MIS-0001"]);
-    assert_eq!(again.stdout, "already-merged MIS-0001\n");
-}
-
-#[test]
-fn merge_in_the_human_form_is_one_check_line_per_check() {
-    let repo = mission_repo(PASSING);
-    with_work(&repo);
-    let run = run_form(&repo.path, "human", &["merge", "MIS-0001"]);
-    let out = lines(&run);
-    assert!(out[0].starts_with("✓ merged MIS-0001 into "), "{out:?}");
-    assert!(out[1].starts_with("✓ unit  "), "{out:?}");
-    assert_eq!(out[2], "  MIS-0001 worktree removed");
-    let again = run_form(&repo.path, "human", &["merge", "MIS-0001"]);
-    assert_eq!(
-        again.stdout,
-        "✓ MIS-0001 already merged\n  its branch is in the base, and nothing changed\n"
-    );
-}
-
-#[test]
-fn a_failed_merge_check_has_the_evidence_in_each_form() {
-    let repo = mission_repo(
-        "[[check]]\nname = \"unit\"\ncommand = [\"sh\", \"-c\", \"echo broke; exit 4\"]\n",
-    );
-    with_work(&repo);
-    let plain = run_form(&repo.path, "plain", &["merge", "MIS-0001"]);
-    assert_eq!(plain.code, 1, "{}", plain.stderr);
-    let out = lines(&plain);
-    assert_eq!(without_seconds(out[0]), "check unit failed code 4");
-    assert_eq!(out[1], "output broke");
-    assert!(out[2].starts_with("log "), "{out:?}");
-    let human = run_form(&repo.path, "human", &["merge", "MIS-0001"]);
-    let out = lines(&human);
-    assert!(out[0].starts_with("✗ unit  failed  "), "{out:?}");
-    assert_eq!(out[1], "  broke");
-}
-
 // `diff`.
 
 fn two_saves() -> Repo {
@@ -519,49 +457,6 @@ fn instructions_is_the_same_document_in_every_form() {
 }
 
 // `view --all` without a terminal.
-
-#[test]
-fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
-    let root = tempfile::tempdir().unwrap();
-    // A repository that records its server: the project is read from there.
-    let repo = Repo::new();
-    let project = repo.path.clone();
-    let config = root.path().join("config/minifactory");
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        config.join("projects.toml"),
-        format!(
-            "[[projects]]\nname = \"alpha\"\npath = \"{}\"\n",
-            project.display()
-        ),
-    )
-    .unwrap();
-    let go = |form: &str| {
-        let output = minifactory(&project)
-            .args(["view", "--all"])
-            .env("MINIFACTORY_FORM", form)
-            .env("NO_COLOR", "1")
-            .env("XDG_CONFIG_HOME", root.path().join("config"))
-            .env("HOME", root.path())
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap()
-    };
-    assert_eq!(
-        go("plain"),
-        format!(
-            "project alpha running 0 waiting 0 queued 0 done 0 strays 0 {}\n",
-            project.display()
-        )
-    );
-    assert_eq!(
-        go("human"),
-        format!(
-            "alpha  ● 0 running  ◆ 0 waiting  0 queued  0 done  {}\n",
-            project.display()
-        )
-    );
-}
 
 // `question ask` and `answer`.
 

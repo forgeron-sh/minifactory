@@ -29,12 +29,6 @@ pub fn print(text: impl AsRef<[u8]>) -> std::io::Result<()> {
     stdout.flush()
 }
 
-/// One line of a long command's progress on stdout, as it happens. A closed pipe is an
-/// end like any other: the final value says the same, so the write is dropped.
-pub fn progress(line: &str) {
-    print(format!("{line}\n")).ok();
-}
-
 /// A warning as stderr shows it: `! text` in the human form, `warning: text` otherwise.
 pub fn warning_text(line: &str) -> String {
     let reader = crate::form::reader();

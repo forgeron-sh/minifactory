@@ -56,7 +56,8 @@ impl Kind {
                 | EntityId::Fix(_)
                 | EntityId::Delivery(_)
                 | EntityId::StrategicInitiative(_)
-                | EntityId::Ticket(_),
+                | EntityId::Ticket(_)
+                | EntityId::Product(_),
             )
             | Err(_) => Self::Other,
         }
@@ -147,6 +148,25 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
             plain(format!("{who}: checks run {} is {}", run.run, run.state()))
         }
         MissionEvent::ChecksPassed { .. } => plain(format!("{who}: the checks passed")),
+        MissionEvent::ChecksFailed {
+            fixes, findings, ..
+        } => {
+            let text = if !fixes.is_empty() {
+                format!(
+                    "{who}: the checks failed, a fix round of {}",
+                    counted(fixes.len(), "item")
+                )
+            } else {
+                format!(
+                    "{who}: the checks failed after the last round, {}",
+                    counted(findings.len(), "failure")
+                )
+            };
+            Sentence {
+                text,
+                mood: Mood::Bad,
+            }
+        }
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
         MissionEvent::Verdict {
@@ -218,14 +238,18 @@ pub fn counted(count: usize, word: &str) -> String {
     format!("{count} {word}{}", if count == 1 { "" } else { "s" })
 }
 
-/// The findings the last `not valid` verdict kept, from `events` newest first: none when
-/// the last verdict is any other, or when the log holds no verdict.
+/// The findings the last `not valid` verdict or failed run kept, from `events` newest
+/// first: none when the last verdict is any other, or when the log holds neither.
 pub fn last_findings(events: &[EventLine]) -> Option<&[Finding]> {
     let (verdict, findings) = events.iter().find_map(|line| match &line.record {
         Record::Event(MissionEvent::Verdict {
             verdict, findings, ..
-        }) => Some((verdict, findings)),
-        // Any other event is no verdict, which is all this looks for.
+        }) => Some((*verdict, findings)),
+        // A failed run after the last round stops the mission with its failures kept.
+        Record::Event(MissionEvent::ChecksFailed { findings, .. }) => {
+            Some((Verdict::NotValid, findings))
+        }
+        // Any other event is neither, which is all this looks for.
         Record::Created(_) | Record::Event(_) => None,
     })?;
     match verdict {

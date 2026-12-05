@@ -87,6 +87,8 @@ pub struct Snapshot {
     /// from the rest, with the place of `agent.toml` that only the view knows: `status` and
     /// `view --all` read the snapshot without it.
     pub project: Option<super::project::Project>,
+    /// The factory's Settings, none when the server could not be asked.
+    pub settings: Option<minifactory_model::Settings>,
 }
 
 /// What decides the section of a mission.
@@ -239,6 +241,11 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         abandoned_total,
         ledger: super::ledger::read(store)?,
         project: None,
+        settings: store
+            .client()
+            .and_then(|client| client.settings().map_err(Into::into))
+            .ok()
+            .map(|read| read.settings),
     })
 }
 

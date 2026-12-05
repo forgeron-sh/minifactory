@@ -59,36 +59,6 @@ fn a_malformed_role_marker_is_refused_with_3() {
     assert_eq!(run.code, 3, "{}", run.stderr);
 }
 
-#[test]
-fn a_role_whose_turn_it_is_not_is_refused_with_3() {
-    let repo = Repo::new();
-    let plan = plan_file(&repo.outside(), "plan", &plan_text("Draft", &[]));
-    step(&repo.path, &["mission", "new", "--from", &plan]);
-    // A draft is the author's turn, then the human's `ready`: the reviewer has none.
-    let run = repo.run(&["run", "MIS-0001", "--launch", "reviewer"]);
-    assert_eq!(run.code, 3, "{}", run.stderr);
-}
-
-#[test]
-fn launching_a_session_for_none_or_several_missions_is_a_usage_error_exit_2() {
-    let repo = Repo::new();
-    for args in [
-        &["run", "MIS-0001", "MIS-0002", "--launch", "coder"][..],
-        &["run", "--launch", "coder"],
-    ] {
-        let before = refs(&repo.path);
-        let run = repo.run(args);
-        run.assert_one_line_with_code(2);
-        assert_eq!(run.stdout, "", "{args:?}");
-        assert_eq!(refs(&repo.path), before, "{args:?} wrote something");
-    }
-    let run = repo.run(&["run", "MIS-0001", "MIS-0002", "--launch", "coder"]);
-    assert!(run.stderr.contains("exactly one mission"), "{}", run.stderr);
-    // The same in the human form.
-    let human = run_form(&repo.path, "human", &["run", "A", "B", "--launch", "coder"]);
-    assert_eq!(human.code, 2, "{}", human.stderr);
-}
-
 /// DEC-0053 (NB-0199): a malformed identifier is a usage error, a missing one a failure.
 #[test]
 fn a_malformed_identifier_exits_2_and_a_missing_one_exits_1() {

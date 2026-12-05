@@ -1,44 +1,5 @@
 //! MIS-0038 milestone 2: `view` needs a terminal and refuses without one.
 
-use crate::common::*;
-
-/// The test's stdout is a pipe, as it is for any script: the view cannot take the screen.
-#[test]
-fn view_without_a_terminal_refuses_in_one_line_naming_the_commands_that_work() {
-    let repo = Repo::new();
-    for args in [&["view"][..], &["--json", "view"][..]] {
-        let run = repo.run(args);
-        let line = run.assert_one_line_error();
-        assert!(line.contains("minifactory status"), "{line}");
-        assert!(line.contains("minifactory list missions"), "{line}");
-        assert!(
-            !run.stdout.contains("\x1b["),
-            "no escape sequence reaches a pipe: {:?}",
-            run.stdout
-        );
-    }
-}
-
-#[test]
-fn view_refuses_before_it_reads_the_store() {
-    // Outside any repository the refusal is still the terminal's, not the store's.
-    let repo = Repo::new();
-    let run = run(&repo.outside(), &["view"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("minifactory status"), "{line}");
-}
-
-/// MIS-0040 milestone 2: `--read-only` is a flag of `view`, and the help says what it does.
-#[test]
-fn view_read_only_is_accepted_and_still_needs_a_terminal() {
-    let repo = Repo::new();
-    let run = repo.run(&["view", "--read-only"]);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("minifactory status"), "{line}");
-    let help = repo.run(&["view", "--help"]);
-    assert!(help.stdout.contains("--read-only"), "{}", help.stdout);
-}
-
 #[cfg(unix)]
 mod pty {
     //! MIS-0041 milestone 3: `view` on a pseudo-terminal. The acts are unit-tested; this
@@ -138,12 +99,12 @@ mod pty {
 
     impl Viewer {
         fn start() -> Self {
-            Self::start_with(&["view"], false, "Minifactory")
+            Self::start_with(&[], false, "Minifactory")
         }
 
-        /// `minifactory view --all` over a `projects.toml` that lists the repository.
+        /// `minifactory` outside a project, over a `projects.toml` that lists the repository.
         fn start_overview() -> Self {
-            Self::start_with(&["view", "--all"], true, "view --all")
+            Self::start_with(&[], true, "view --all")
         }
 
         /// `args` on the pseudo-terminal. With `overview`, a configuration directory of
@@ -177,8 +138,12 @@ mod pty {
                     .env("XDG_CONFIG_HOME", config.path())
                     .env("HOME", config.path());
             }
+            // The overview is what the bare command opens outside a project.
+            let cwd = config
+                .as_ref()
+                .map_or(repo.path.clone(), |dir| dir.path().to_owned());
             let child = command
-                .current_dir(&repo.path)
+                .current_dir(&cwd)
                 .env_remove("MINIFACTORY_ROLE")
                 .env_remove("MINIFACTORY_SESSION")
                 .stdin(stdio())
@@ -292,161 +257,11 @@ mod pty {
         }
     }
 
-    /// Where a refusal test runs.
-    #[derive(Clone, Copy)]
-    enum Place {
-        /// A git repository `init` never ran in.
-        GitOnly,
-        /// A directory outside any repository.
-        Outside,
-    }
-
-    /// What `projects.toml` holds.
-    #[derive(Clone, Copy)]
-    enum Projects {
-        Missing,
-        Listing,
-        NotToml,
-    }
-
-    /// `args` on a pseudo-terminal where no project is configured, to the end: the exit
-    /// code and everything the terminal received. `XDG_CONFIG_HOME` and `HOME` are a
-    /// temporary directory, so the developer's own `projects.toml` never decides.
-    fn refusal(
-        args: &[&str],
-        place: Place,
-        projects: Projects,
-        form: Option<&str>,
-    ) -> (i32, String) {
-        let repo = Repo::new();
-        let config = tempfile::tempdir().unwrap();
-        let folder = config.path().join("minifactory");
-        std::fs::create_dir_all(&folder).unwrap();
-        match projects {
-            Projects::Missing => {}
-            Projects::Listing => std::fs::write(
-                folder.join("projects.toml"),
-                format!(
-                    "[[projects]]\nname = \"one\"\npath = \"{}\"\n",
-                    repo.path.display()
-                ),
-            )
-            .unwrap(),
-            Projects::NotToml => {
-                std::fs::write(folder.join("projects.toml"), "[[projects\n").unwrap()
-            }
-        }
-        let dir = match place {
-            Place::GitOnly => repo.path.clone(),
-            Place::Outside => repo.outside(),
-        };
-        let (master, slave) = pty_pair();
-        let (output, _stop, drain) = drain_of(&master);
-        let stdio = || Stdio::from(slave.try_clone().expect("dup"));
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_minifactory"));
-        command
-            .args(args)
-            .current_dir(&dir)
-            .env("XDG_CONFIG_HOME", config.path())
-            .env("HOME", config.path())
-            .env("NO_COLOR", "1")
-            .env_remove("MINIFACTORY_ROLE")
-            .env_remove("MINIFACTORY_SESSION")
-            .env_remove("MINIFACTORY_FORM")
-            .stdin(stdio())
-            .stdout(stdio())
-            .stderr(stdio());
-        if let Some(token) = token_of(&repo.path) {
-            command.env("MINIFACTORY_TOKEN", token);
-        }
-        if let Some(form) = form {
-            command.env("MINIFACTORY_FORM", form);
-        }
-        let mut child = command.spawn().expect("the binary runs");
-        drop(command);
-        let status = wait_with_deadline(&mut child, "refusal", Duration::from_secs(10)).status;
-        drop(slave);
-        drain.join().unwrap();
-        drop(master);
-        let text = String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
-        (status.code().unwrap_or(-1), text)
-    }
-
-    fn lines(text: &str) -> Vec<&str> {
-        text.lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect()
-    }
-
     #[test]
     fn bare_after_init_opens_the_view_and_q_ends_it_with_0() {
         let mut viewer = Viewer::start_with(&[], false, "Minifactory");
         viewer.master.write_all(b"q").unwrap();
         assert_eq!(viewer.finish(), 0);
-    }
-
-    #[test]
-    fn bare_and_view_in_a_repository_without_init_refuse_in_three_lines() {
-        for args in [&[][..], &["view"][..]] {
-            let (code, text) = refusal(args, Place::GitOnly, Projects::Missing, None);
-            assert_eq!(code, 1, "{args:?}: {text:?}");
-            assert_eq!(
-                lines(&text),
-                [
-                    "✗ no project configured here",
-                    "this repository has no project drive",
-                    "→ minifactory init"
-                ],
-                "{args:?}"
-            );
-            assert!(!text.contains(ENTER_SCREEN), "{args:?}: {text:?}");
-        }
-    }
-
-    #[test]
-    fn bare_outside_any_repository_says_there_is_no_project_here() {
-        let (code, text) = refusal(&[], Place::Outside, Projects::Missing, None);
-        assert_eq!(code, 1, "{text:?}");
-        assert_eq!(
-            lines(&text),
-            [
-                "✗ no project here",
-                "not a git repository",
-                "→ cd into a project, or git init then minifactory init"
-            ]
-        );
-        assert!(!text.contains(ENTER_SCREEN), "{text:?}");
-    }
-
-    #[test]
-    fn a_listed_project_adds_the_view_all_line_and_a_missing_or_broken_file_changes_nothing_else() {
-        let (code, listed) = refusal(&[], Place::GitOnly, Projects::Listing, None);
-        assert_eq!(code, 1, "{listed:?}");
-        assert_eq!(lines(&listed).last(), Some(&"→ minifactory view --all"));
-        let (_, view) = refusal(&["view"], Place::GitOnly, Projects::Listing, None);
-        assert_eq!(lines(&view), lines(&listed));
-        let (_, outside) = refusal(&[], Place::Outside, Projects::Listing, None);
-        assert_eq!(lines(&outside).last(), Some(&"→ minifactory view --all"));
-        let (_, missing) = refusal(&[], Place::GitOnly, Projects::Missing, None);
-        let (_, broken) = refusal(&[], Place::GitOnly, Projects::NotToml, None);
-        assert!(!missing.contains("view --all"), "{missing:?}");
-        assert_eq!(lines(&broken), lines(&missing));
-        let mut without_also = lines(&listed);
-        without_also.pop();
-        assert_eq!(without_also, lines(&missing));
-    }
-
-    #[test]
-    fn the_plain_form_of_the_refusal_is_one_line_with_also() {
-        let (code, text) = refusal(&[], Place::GitOnly, Projects::Listing, Some("plain"));
-        assert_eq!(code, 1, "{text:?}");
-        assert_eq!(
-            lines(&text),
-            [
-                "minifactory: no project configured here: this repository has no project drive; fix: minifactory init; also: minifactory view --all"
-            ]
-        );
     }
 
     #[test]

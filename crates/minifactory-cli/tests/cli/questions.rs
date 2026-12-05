@@ -697,8 +697,8 @@ fn reading_questions_writes_nothing() {
         &["log"],
         &["show", "MIS-0001"],
         &["show", "MIS-0001", "--json"],
-        &["status"],
-        &["status", "--json"],
+        &[],
+        &["--json"],
     ] {
         ok(&repo, args);
         assert_eq!(state_of(&repo.path), before, "{args:?}");

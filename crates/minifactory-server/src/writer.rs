@@ -8,9 +8,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
-    Board, Change, DriveEntry, DriveId, EntityId, MilestoneSnapshot, MissionEvent, Role, SessionId,
-    SettingsEvent, SettingsRefusal, Timestamp,
+    Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId, EntityId,
+    MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent, SettingsRefusal,
+    Snapshot, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
@@ -95,6 +97,34 @@ pub enum Import {
     /// The final check: every snapshot the export holds against the one the events made.
     /// The project opens only if they all agree.
     Finish(Vec<Versioned>),
+}
+
+/// What accepting a decision with a delta comes to.
+enum Acceptance {
+    /// The delta applied: the Product as it was read, with its sequence, and as it is now.
+    Applied {
+        before: Option<(u64, Box<Product>)>,
+        product: Box<Product>,
+        delta: Vec<ProductDraft>,
+        decision: DecisionId,
+    },
+    /// An entry moved since the delta was written: the decision, back in draft.
+    Stale { returned: Box<Decision> },
+}
+
+/// The one Product of a project.
+fn product_id() -> ProductId {
+    ProductId::new(1)
+}
+
+fn id_of_decision(entity: &Entity) -> Result<DecisionId, Refusal> {
+    match entity {
+        Entity::Decision(decision) => Ok(decision.id),
+        other => Err(Refusal::internal(format!(
+            "{} is not a decision",
+            other.id()
+        ))),
+    }
 }
 
 /// What an accepted write did.
@@ -855,13 +885,40 @@ impl State<'_> {
             });
         }
         let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        // Accepting a decision that carries a delta applies it to the Product in this
+        // write; a delta written on a version that moved since sends the decision back to
+        // draft instead (DEC-0068).
+        let applied = if let Entity::Decision(decision) = &current
+            && matches!(
+                &append.event,
+                Event::Decision(DecisionEvent::Accepted { .. })
+            )
+            && !decision.delta.is_empty()
+        {
+            Some(self.acceptance(decision)?)
+        } else {
+            None
+        };
+        let (entity, event) = match &applied {
+            Some(Acceptance::Stale { returned, .. }) => (
+                Entity::Decision((**returned).clone()),
+                Event::Decision(DecisionEvent::Returned {
+                    decision: id_of_decision(&current)?,
+                    reason: returned.returned.clone().unwrap_or_default(),
+                }),
+            ),
+            Some(Acceptance::Applied { .. }) | None => (entity, append.event.clone()),
+        };
         // Accepting a plan decision moves the record it authorizes, judged before
         // anything is written so that a record that cannot move refuses the whole write.
-        let planned = match &current {
-            Entity::Decision(decision) => judge::plan_move(decision, &append.event)
+        let planned = if let Entity::Decision(decision) = &current
+            && !matches!(applied, Some(Acceptance::Stale { .. }))
+        {
+            judge::plan_move(decision, &event)
                 .map(|(record, event)| self.planned(record, event, append.actor))
-                .transpose()?,
-            _ => None,
+                .transpose()?
+        } else {
+            None
         };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);
@@ -870,11 +927,46 @@ impl State<'_> {
             sync_id,
             sequence,
             &entity,
-            &Recorded::Event(append.event),
+            &Recorded::Event(event),
             append.actor,
             time,
         )?;
         let mut entities = vec![Versioned { sequence, entity }];
+        if let Some(Acceptance::Applied {
+            before,
+            product,
+            delta,
+            decision,
+        }) = applied
+        {
+            let first = before.is_none();
+            let mut next = before.map_or(0, |(sequence, _)| sequence);
+            if first {
+                next = next.saturating_add(1);
+                self.put(
+                    sync_id,
+                    next,
+                    &Entity::Product(Product::empty(product_id())),
+                    &Recorded::Created(Definition::Product(Product::empty(product_id()))),
+                    append.actor,
+                    time,
+                )?;
+            }
+            next = next.saturating_add(1);
+            let entity = Entity::Product(*product);
+            self.put(
+                sync_id,
+                next,
+                &entity,
+                &Recorded::Event(Event::Product(ProductEvent::Applied { decision, delta })),
+                append.actor,
+                time,
+            )?;
+            entities.push(Versioned {
+                sequence: next,
+                entity,
+            });
+        }
         if let Some((_, event, moved, before)) = planned {
             let sequence = before.saturating_add(1);
             self.put(
@@ -891,6 +983,46 @@ impl State<'_> {
             });
         }
         Ok(Done::Written(Written { sync_id, entities }))
+    }
+
+    /// What accepting `decision` does to the Product: its delta applied on what the
+    /// Product holds now, or the decision sent back to draft because an entry moved.
+    fn acceptance(&self, decision: &Decision) -> Result<Acceptance, Refusal> {
+        let before = match self.load(EntityId::Product(product_id()))? {
+            Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
+            Some((_, other)) => {
+                return Err(Refusal::internal(format!(
+                    "{} holds a {:?}",
+                    EntityId::Product(product_id()),
+                    other.kind()
+                )));
+            }
+            None => None,
+        };
+        let current = before.as_ref().map_or_else(
+            || Product::empty(product_id()),
+            |(_, product)| (**product).clone(),
+        );
+        match current.applying(decision.id, &decision.delta) {
+            Ok(product) => Ok(Acceptance::Applied {
+                before,
+                product: Box::new(product),
+                delta: decision.delta.clone(),
+                decision: decision.id,
+            }),
+            Err(err) if err.is_stale() => {
+                let returned = decision
+                    .apply(&DecisionEvent::Returned {
+                        decision: decision.id,
+                        reason: err.to_string(),
+                    })
+                    .map_err(|refusal| Refusal::model(refusal.to_string()))?;
+                Ok(Acceptance::Stale {
+                    returned: Box::new(returned),
+                })
+            }
+            Err(err) => Err(Refusal::model(format!("{}: {err}", decision.id))),
+        }
     }
 
     /// The record a plan decision authorizes after `event`, with the sequence it was read
@@ -974,6 +1106,7 @@ impl State<'_> {
                     MissionEvent::ChangeOpened { .. }
                     | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
+                    | MissionEvent::ChecksFailed { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change
                 {

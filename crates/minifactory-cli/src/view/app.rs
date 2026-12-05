@@ -210,6 +210,7 @@ pub struct App {
     pub sessions: Cursor,
     pub drives: Cursor,
     pub decisions: Cursor,
+    pub factory: Cursor,
     pub preferences: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
@@ -291,6 +292,7 @@ impl App {
             sessions: Cursor::default(),
             drives: Cursor::default(),
             decisions: Cursor::default(),
+            factory: Cursor::default(),
             preferences: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
@@ -533,6 +535,7 @@ impl App {
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
             Page::Decisions => &self.decisions,
+            Page::Settings => &self.factory,
             Page::Preferences => &self.preferences,
         }
     }
@@ -546,6 +549,7 @@ impl App {
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
             Page::Decisions => &mut self.decisions,
+            Page::Settings => &mut self.factory,
             Page::Preferences => &mut self.preferences,
         }
     }
@@ -584,7 +588,52 @@ impl App {
             Page::Initiatives => Shape::List(self.initiatives_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
+            Page::Settings => Shape::List(self.factory_rows().len()),
             Page::Preferences => Shape::List(super::preferences_draw::ROWS),
+        }
+    }
+
+    /// The rows of the Settings page.
+    pub fn factory_rows(&self) -> Vec<super::factory::Row> {
+        self.snapshot
+            .settings
+            .as_ref()
+            .map(super::factory::rows)
+            .unwrap_or_default()
+    }
+
+    /// Enter on a row of the Settings page: the next policy or model is written by the
+    /// server, a row that cannot change says why.
+    fn change_setting(&mut self) -> Flow {
+        if let Some(line) = self.settings_refusal_of_store() {
+            self.result = Some(line);
+            return Flow::Continue;
+        }
+        let at = self.cursor_of(Page::Settings).list;
+        let Some(row) = self.factory_rows().into_iter().nth(at) else {
+            return Flow::Continue;
+        };
+        match row.enter {
+            super::factory::Enter::Set(setting) => Flow::Carry(Act::ChangeSetting { setting }),
+            enter @ (super::factory::Enter::Fixed(_) | super::factory::Enter::Shown) => {
+                self.result = super::factory::unchanged(&enter);
+                Flow::Continue
+            }
+        }
+    }
+
+    /// Why the store cannot be written now, when that is so: the part of
+    /// [`Self::settings_refusal`] that does not concern `view.toml`.
+    fn settings_refusal_of_store(&self) -> Option<String> {
+        if self.viewing.is_some() {
+            Some(
+                "cannot change settings: a project opened from the selector is only read"
+                    .to_owned(),
+            )
+        } else if self.read_only {
+            Some("cannot change settings: the view is read-only".to_owned())
+        } else {
+            None
         }
     }
 
@@ -655,7 +704,7 @@ impl App {
                 .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Preferences => None,
+            Page::Settings | Page::Preferences => None,
         }
     }
 
@@ -1291,6 +1340,9 @@ impl App {
         match self.focus {
             Focus::Project => return self.handle_project(action),
             Focus::Sidebar => self.handle_sidebar(action),
+            Focus::Content if action == Action::Enter && self.page == Page::Settings => {
+                return self.change_setting();
+            }
             Focus::Content => self.handle_content(action),
         }
         Flow::Continue
@@ -1376,6 +1428,7 @@ impl App {
                 | Page::Initiatives
                 | Page::Decisions
                 | Page::Drives
+                | Page::Settings
                 | Page::Preferences => {}
             },
             Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
@@ -1427,6 +1480,7 @@ impl App {
             | Page::Initiatives
             | Page::Decisions
             | Page::Drives
+            | Page::Settings
             | Page::Preferences => return,
         }
         if self.read_only || self.settings.refusal().is_some() {

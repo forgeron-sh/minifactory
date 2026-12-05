@@ -649,6 +649,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
+        Page::Settings => super::factory_draw::draw_settings(frame, win, app, pal),
         Page::Preferences => super::preferences_draw::draw_preferences(frame, win, app, pal),
         Page::Sessions => {
             let layout = app.sessions_layout;
@@ -1504,7 +1505,7 @@ fn drive_row(row: &DriveRow) -> ListRow {
 
 pub(super) const fn decision_tone(status: DecisionStatus) -> Tone {
     match status {
-        DecisionStatus::Proposed => Tone::Accent,
+        DecisionStatus::Proposed | DecisionStatus::Draft => Tone::Accent,
         DecisionStatus::Accepted => Tone::Green,
         DecisionStatus::Superseded => Tone::Faint,
         DecisionStatus::Rejected => Tone::Red,
@@ -1725,7 +1726,7 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
             ("↑↓←→", "move"),
             (
                 "⏎",
-                if app.page == Page::Preferences {
+                if matches!(app.page, Page::Preferences | Page::Settings) {
                     "change"
                 } else {
                     "open"

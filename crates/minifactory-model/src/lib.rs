@@ -7,6 +7,7 @@ pub mod agent;
 pub mod alert;
 pub mod change;
 pub mod debt;
+pub mod decision;
 pub mod defect;
 pub mod delivery;
 pub mod drive;
@@ -18,9 +19,11 @@ pub mod gate;
 pub mod glob;
 pub mod id;
 pub mod initiative;
+pub mod knowledge;
 pub mod mission_check;
 pub mod note;
 pub mod plain_note;
+pub mod product;
 pub mod progress;
 pub mod question;
 pub mod review;
@@ -40,7 +43,7 @@ pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
-    mission_branch,
+    failure_findings, mission_branch, round_causes,
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{
@@ -63,8 +66,8 @@ pub use flow::{
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind, FixId,
-    IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId,
-    RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
+    IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId,
+    QuestionId, RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{

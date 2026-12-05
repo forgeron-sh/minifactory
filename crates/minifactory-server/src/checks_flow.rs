@@ -1,8 +1,9 @@
 //! The server's part of the flow that reads the checks (DEC-0064, DEC-0085): a mission in
 //! `checks` has a change, and the runs of the host's checks at that change's head, and
 //! nowhere else, are recorded on the mission. When every run at the head passed, the
-//! mission moves to `in review`; a pending run waits. A failed run is only recorded here:
-//! the fix round it opens is MIS-0157's.
+//! mission moves to `in review`; a pending run waits. A failed run opens a fix round, with
+//! the failed jobs and the end of their logs as its items and no agent reading them first
+//! (DEC-0021); the change's text then lists the round and its cause.
 //!
 //! The runs reach the server by webhook, or by a poll for a server the host cannot reach
 //! (DEC-0104). Either way the host is asked for the runs at the head, so a notice only
@@ -12,11 +13,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use minifactory_model::{
-    Change, ChangeId, ChangeRuns, CheckRun, EntityId, Group, Head, MissionEvent, MissionId,
-    MissionState, Role, RunState,
+    Board, Change, ChangeId, ChangeRuns, CheckRun, ChecksOutcome, Declaration, EntityId, FailedJob,
+    FixId, Group, Head, MilestoneSnapshot, MissionEvent, MissionId, MissionState, Role, RunState,
+    failure_findings,
 };
 use minifactory_protocol::{
-    Command, Entity, Event, GroupWrite, Kind, Logged, Recorded, TokenKind, Version, Versioned,
+    Allocate, Command, Entity, Event, GroupWrite, Kind, Logged, Recorded, Refusal, TokenKind,
+    Version, Versioned,
 };
 use ring::hmac;
 use serde_json::Value;
@@ -147,6 +150,36 @@ fn last_recorded<'a>(history: &'a [Logged], run: &CheckRun) -> Option<&'a CheckR
     })
 }
 
+/// The heads whose runs already moved the mission out of `checks`, once or more.
+fn judged_heads(history: &[Logged]) -> Vec<Head> {
+    let mut judged = Vec::new();
+    let mut since = Vec::new();
+    for logged in history {
+        if let Recorded::Event(Event::Mission(event)) = &logged.record {
+            match event {
+                MissionEvent::ChecksRecorded { run, .. } => since.push(run.head.clone()),
+                MissionEvent::ChecksPassed { .. } | MissionEvent::ChecksFailed { .. } => {
+                    judged.append(&mut since);
+                }
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::HumanRequested { .. }
+                | MissionEvent::HumanApproved { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Held { .. }
+                | MissionEvent::Released { .. }
+                | MissionEvent::Abandoned { .. }
+                | MissionEvent::Conflicted { .. }
+                | MissionEvent::Contradicted { .. } => {}
+            }
+        }
+    }
+    judged
+}
+
 async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, CodeError> + Send + 'static,
 ) -> Result<T, FlowError> {
@@ -181,10 +214,16 @@ pub async fn refresh(
     };
     let repository_owned = repository.to_owned();
     let backend_call = Arc::clone(backend);
+    let asked = change.clone();
     let ChangeRuns { head, runs } =
-        blocking(move || backend_call.runs(&repository_owned, &change)).await?;
+        blocking(move || backend_call.runs(&repository_owned, &asked)).await?;
     if seen.is_some_and(|seen| *seen != head) {
         return Ok(Seen::OtherHead);
+    }
+    // A round just finished: until the host shows the new push, the head is still the one
+    // whose runs already ended the last checks, and those runs say nothing new.
+    if judged_heads(&history).contains(&head) {
+        return Ok(Seen::Pending);
     }
     // Checked again here, whatever the backend lists: a run at another head says nothing.
     let runs: Vec<CheckRun> = runs
@@ -217,6 +256,25 @@ pub async fn refresh(
     if seen_state == Seen::Passed {
         changes.push(Change::Mission(MissionEvent::ChecksPassed { mission }));
     }
+    if seen_state == Seen::Failed {
+        let failed = failed_jobs(backend, repository, &change, &head, &runs).await?;
+        let board = board_of(project, &snapshot).await?;
+        // Numbers are taken before the group is judged, as the CLI does for a verdict: a
+        // lost race wastes numbers and nothing else.
+        let mut fixes = Vec::new();
+        if board.next_round().is_some() {
+            for _ in &failed {
+                fixes.push(allocate_fix(project).await?);
+            }
+        }
+        let group = board
+            .decide(&Declaration::ChecksFailed {
+                failures: failure_findings(&head, &failed),
+                fixes,
+            })
+            .map_err(|err| FlowError::Refused(Refusal::model(err.to_string())))?;
+        changes.extend(group.changes().iter().cloned());
+    }
     if changes.is_empty() {
         return Ok(seen_state);
     }
@@ -240,8 +298,128 @@ pub async fn refresh(
         | Done::Allocated(_)
         | Done::Saved(_)
         | Done::Logged { .. }
-        | Done::Imported { .. } => Ok(seen_state),
+        | Done::Imported { .. } => {}
     }
+    if seen_state == Seen::Failed {
+        // The round is written; a host that refuses the new text leaves the old one up
+        // until the next round, and the round is not undone for it.
+        if let Err(err) = rewrite_text(project, backend, repository, mission, &change).await {
+            eprintln!("text of change {change}: {err}");
+        }
+    }
+    Ok(seen_state)
+}
+
+/// The failed jobs at `head`, once each, with the end of their logs: the jobs of the
+/// failed runs, whose logs the host gives by name. A job whose log the host cannot give is
+/// kept with none, since the failure itself is what opens the round.
+async fn failed_jobs(
+    backend: &Arc<dyn CodeBackend>,
+    repository: &str,
+    change: &ChangeId,
+    head: &Head,
+    runs: &[CheckRun],
+) -> Result<Vec<FailedJob>, FlowError> {
+    let mut names: Vec<&str> = Vec::new();
+    for run in runs.iter().filter(|run| run.state() == RunState::Failed) {
+        for job in run.jobs.iter().filter(|job| job.state == RunState::Failed) {
+            if !names.contains(&job.name.as_str()) {
+                names.push(&job.name);
+            }
+        }
+    }
+    let repository = repository.to_owned();
+    let change = change.clone();
+    let backend = Arc::clone(backend);
+    let checks = blocking(move || backend.checks(&repository, &change)).await?;
+    let logs = match checks.outcome {
+        ChecksOutcome::Failed(jobs) if checks.head == *head => jobs,
+        ChecksOutcome::Failed(_) | ChecksOutcome::Pending | ChecksOutcome::Passed => Vec::new(),
+    };
+    Ok(names
+        .into_iter()
+        .map(|name| FailedJob {
+            name: name.to_owned(),
+            log_tail: logs
+                .iter()
+                .find(|job| job.name == name)
+                .map(|job| job.log_tail.clone())
+                .unwrap_or_default(),
+        })
+        .collect())
+}
+
+/// The mission's board as the writer reads it: its milestones and every fix item of it.
+async fn board_of(
+    project: &Project,
+    snapshot: &minifactory_model::MissionSnapshot,
+) -> Result<Board, FlowError> {
+    let mut milestones: Vec<MilestoneSnapshot> = Vec::new();
+    for id in &snapshot.mission.milestones {
+        if let Some(Versioned {
+            entity: Entity::Milestone(found),
+            ..
+        }) = project.entity(EntityId::Milestone(*id)).await?
+        {
+            milestones.push(found);
+        }
+    }
+    let mut fixes = Vec::new();
+    for versioned in project.entities(Kind::Fix).await? {
+        if let Entity::Fix(fix) = versioned.entity
+            && fix.item.mission == snapshot.mission.id
+        {
+            fixes.push(fix);
+        }
+    }
+    Board::from_snapshots(snapshot.clone(), milestones, fixes)
+        .map_err(|err| FlowError::Refused(Refusal::model(err.to_string())))
+}
+
+async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> {
+    let done = project
+        .write(
+            Caller::new(FLOW_TOKEN, TokenKind::Runner),
+            Work::Command(Command::Allocate(Allocate { kind: Kind::Fix })),
+        )
+        .await?;
+    match done {
+        Done::Allocated(allocated) => match allocated.id {
+            EntityId::Fix(id) => Ok(id),
+            other => Err(FlowError::Refused(Refusal::internal(format!(
+                "a fix number was asked for and {other} came back"
+            )))),
+        },
+        Done::Written(_)
+        | Done::Replayed(_)
+        | Done::Saved(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. } => Err(FlowError::Refused(Refusal::internal(
+            "a fix number was asked for and none came back",
+        ))),
+    }
+}
+
+/// Writes the change's title and body again, from the mission as it stands now.
+async fn rewrite_text(
+    project: &Project,
+    backend: &Arc<dyn CodeBackend>,
+    repository: &str,
+    mission: MissionId,
+    change: &ChangeId,
+) -> Result<(), FlowError> {
+    let Some(Versioned {
+        entity: Entity::Mission(snapshot),
+        ..
+    }) = project.entity(EntityId::Mission(mission)).await?
+    else {
+        return Ok(());
+    };
+    let text = crate::change_flow::text_of(project, &snapshot).await?;
+    let repository = repository.to_owned();
+    let change = change.clone();
+    let backend = Arc::clone(backend);
+    blocking(move || backend.update_change(&repository, &change, &text)).await
 }
 
 /// The missions in `checks` whose change is one of `numbers`, or every one without them.

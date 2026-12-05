@@ -238,18 +238,3 @@ fn restore_and_diff_name_the_caps_command_for_a_save_over_lowered_caps() {
     let after = crate::common::run(dir, &["diff", "DRV-0001"]);
     assert_eq!(after.code, 0, "{}", after.stderr);
 }
-
-#[test]
-fn notebook_names_the_caps_command_for_a_save_over_lowered_caps() {
-    let repo = Repo::new();
-    let dir = &repo.path;
-    saved_then_lowered(dir, "notebook");
-    let before = refs(dir);
-    let run = run(dir, &["notebook"]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    assert_cap_fix(run.assert_one_line_error());
-    assert_eq!(refs(dir), before);
-    step(dir, &["drive", "caps", "DRV-0001", "--bytes", "11"]);
-    let after = crate::common::run(dir, &["notebook"]);
-    assert_eq!(after.code, 0, "{}", after.stderr);
-}

@@ -1,7 +1,7 @@
 //! `minifactory note`: the six note types of DEC-0046 (debt, defect, risk, note, trap and
 //! alert), written from an agent session or by the human, and moved through their
 //! statuses. Every subcommand writes under the store lock (DEC-0034) and after the role
-//! marker check (DEC-0035); the human gates (accept, acknowledge, close and import) run
+//! marker check (DEC-0035); the human gates (accept, acknowledge and close) run
 //! `require_human` before the store is opened (DEC-0010).
 
 use crate::state::{Store, Writer};
@@ -35,8 +35,6 @@ use crate::question::{FromSession, live_session, session_of_env};
 use crate::rules::{self, Ran};
 use crate::shown;
 use crate::write::{Fault, now, retried, writer};
-
-mod import;
 
 const WRITE: &str = "cannot write a note";
 const WRITE_FIX: &str = "minifactory note write --help";
@@ -527,6 +525,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
             present::<minifactory_model::StrategicInitiative>(store, id)
         }
         EntityId::Ticket(id) => present::<minifactory_model::Ticket>(store, id),
+        EntityId::Product(id) => present::<minifactory_model::product::Product>(store, id),
     }
 }
 
@@ -608,7 +607,7 @@ fn create<K: Kind>(
         verb: "write",
     };
     let writer = writer(store)?;
-    let view = retried(WRITE, "minifactory status", || {
+    let view = retried(WRITE, "minifactory", || {
         let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;
@@ -846,7 +845,8 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
         | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_) => Err(Failure::new(
+        | EntityId::Ticket(_)
+        | EntityId::Product(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
             Some("minifactory note --help".to_owned()),
@@ -894,7 +894,8 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
         | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_) => Err(Failure::new(
+        | EntityId::Ticket(_)
+        | EntityId::Product(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
             None,
@@ -923,7 +924,8 @@ pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
         | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_) => Err(Failure::new(
+        | EntityId::Ticket(_)
+        | EntityId::Product(_) => Err(Failure::new(
             format!("cannot fix {id}"),
             "only a debt or a defect has the status fixed",
             Some(format!("minifactory show {id}")),
@@ -981,8 +983,4 @@ pub fn close(id: &str) -> Result<Output> {
 /// [`close`] on an opened store, for `actor`: what `minifactory view` calls.
 pub fn close_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
     moved_in(store, actor, id, &Move::Close)
-}
-
-pub fn import(dry_run: bool) -> Result<Output> {
-    import::run(dry_run)
 }

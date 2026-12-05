@@ -10,7 +10,7 @@ use crate::output::Output;
 
 /// One act on one item, with the text it needs. It is the act of an existing command: the
 /// view shows [`Act::command`] before it runs, and [`Act::run`] calls the function that
-/// command calls.
+/// command calls. `ChangeSetting` is Enter on a row of the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
     Answer { id: String, text: String },
@@ -27,6 +27,7 @@ pub enum Act {
     AcceptRisk { id: String },
     Close { id: String },
     AbandonMission { id: String },
+    ChangeSetting { setting: minifactory_model::Setting },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
@@ -73,6 +74,9 @@ impl Act {
             Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
             Self::Close { id } => format!("minifactory note close {id}"),
             Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
+            Self::ChangeSetting { setting } => {
+                format!("settings: {}", super::factory::said(setting))
+            }
         }
     }
 
@@ -103,6 +107,15 @@ impl Act {
             Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
             Self::Close { id } => crate::note::close_in(store, actor, id),
             Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
+            Self::ChangeSetting { setting } => {
+                store
+                    .client()?
+                    .change_settings(setting.clone(), crate::drive::role_of(actor))?;
+                Ok(Output::new(
+                    vec![super::factory::said(setting)],
+                    serde_json::json!({ "setting": setting }),
+                ))
+            }
         }
     }
 }

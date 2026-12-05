@@ -29,6 +29,8 @@ mod contradict;
 #[cfg(test)]
 mod create;
 #[cfg(test)]
+mod decision_template;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod drive;
@@ -44,10 +46,6 @@ mod flow;
 mod forms;
 #[cfg(test)]
 mod forms_commands;
-// Through the fake agent of `run`.
-#[cfg(test)]
-#[cfg(unix)]
-mod held;
 #[cfg(test)]
 mod help;
 #[cfg(test)]
@@ -61,31 +59,7 @@ mod logs;
 #[cfg(test)]
 mod marker;
 #[cfg(test)]
-mod status;
-// Its checks are shell scripts.
-#[cfg(test)]
-#[cfg(unix)]
-mod merge;
-#[cfg(test)]
-#[cfg(unix)]
-mod merge_round;
-#[cfg(test)]
-mod note_import;
-#[cfg(test)]
-mod notebook;
-#[cfg(test)]
 mod notes;
-// Through a fake agent.
-#[cfg(test)]
-#[cfg(unix)]
-mod orchestrate;
-// Through a fake agent.
-#[cfg(test)]
-#[cfg(unix)]
-mod orchestrate_queue;
-#[cfg(test)]
-#[cfg(unix)]
-mod orchestrate_steward;
 #[cfg(test)]
 mod overview;
 #[cfg(test)]
@@ -105,37 +79,11 @@ mod roles;
 #[cfg(test)]
 mod rules;
 #[cfg(test)]
-#[cfg(unix)]
-mod run_missions;
-// The fake agent is a shell script.
-#[cfg(test)]
-#[cfg(unix)]
-mod run;
-// Through an agent script of its own.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_detached;
-// Through the fake agent of `run`.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_sessions;
-// On a pseudo-terminal, through the fake agent of `orchestrate`.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_screen;
-// Through an agent script of its own that tells a resume from a fresh launch.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_questions;
-#[cfg(test)]
-#[cfg(unix)]
-mod run_resume;
-#[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
-mod steward;
+mod status;
 #[cfg(test)]
 mod view;
 #[cfg(test)]

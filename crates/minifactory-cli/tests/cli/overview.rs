@@ -125,7 +125,7 @@ fn it_prints_one_line_per_project_in_file_order_with_each_projects_own_counts() 
     let beta = world.project("beta", 0, 1);
     let gone = world.root.path().join("gone");
     world.projects(&[("alpha", &alpha), ("beta", &beta), ("gone", &gone)]);
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let lines: Vec<&str> = run.stdout.lines().collect();
@@ -158,7 +158,7 @@ fn json_gives_one_object_per_project_with_its_counts_and_its_error() {
     let alpha = world.project("alpha", 2, 1);
     let gone = world.root.path().join("gone");
     world.projects(&[("alpha", &alpha), ("gone", &gone)]);
-    let run = world.run(world.root.path(), &["--json", "view", "--all"]);
+    let run = world.run(world.root.path(), &["--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let value = run.json();
     let list = value["projects"].as_array().unwrap();
@@ -189,7 +189,7 @@ fn a_path_outside_any_repository_is_one_unreadable_line_and_the_others_are_shown
     let plain = world.root.path().join("plain");
     std::fs::create_dir(&plain).unwrap();
     world.projects(&[("plain", &plain), ("alpha", &alpha)]);
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert_eq!(lines.len(), 3, "{}", run.stdout);
@@ -211,7 +211,7 @@ fn it_runs_from_a_directory_outside_any_repository_and_opens_no_store_from_it() 
     let alpha = world.project("alpha", 2, 0);
     world.projects(&[("alpha", &alpha)]);
     let outside = tempfile::tempdir().unwrap();
-    let run = world.run(outside.path(), &["view", "--all"]);
+    let run = world.run(outside.path(), &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
@@ -220,12 +220,6 @@ fn it_runs_from_a_directory_outside_any_repository_and_opens_no_store_from_it() 
             alpha.display()
         )
     );
-    // From inside another repository, that repository is not listed either.
-    let other = world.project("other", 0, 3);
-    let run = world.run(&other, &["view", "--all"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
-    assert!(!run.stdout.contains("other"), "{}", run.stdout);
 }
 
 #[test]
@@ -233,7 +227,7 @@ fn each_refusal_of_the_file_is_one_line_naming_it_and_prints_nothing() {
     let world = World::new();
     let file = world.file().display().to_string();
     // A file that is not there.
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     let line = run.assert_one_line_error();
     assert!(line.contains(&file), "{line}");
     assert!(line.contains("[[projects]]"), "{line}");
@@ -250,7 +244,7 @@ fn each_refusal_of_the_file_is_one_line_naming_it_and_prints_nothing() {
         ("[[projects\n", "not valid TOML"),
     ] {
         world.write(text);
-        for args in [&["view", "--all"][..], &["--json", "view", "--all"][..]] {
+        for args in [&[][..], &["--json"][..]] {
             let run = world.run(world.root.path(), args);
             let line = run.assert_one_line_error();
             assert!(line.contains(&file), "{text:?}: {line}");
@@ -300,7 +294,7 @@ fn it_writes_nothing_in_any_project_or_in_the_configuration_directory() {
         files_of(&plain),
     );
     assert!(!before.2.is_empty(), "the projects hold refs");
-    for args in [&["view", "--all"][..], &["--json", "view", "--all"][..]] {
+    for args in [&[][..], &["--json"][..]] {
         let run = world.run(world.root.path(), args);
         assert_eq!(run.code, 0, "{}", run.stderr);
     }
@@ -347,13 +341,13 @@ fn a_done_mission_merged_into_the_base_is_not_queued_and_one_with_work_of_its_ow
     let world = World::new();
     let merged = done_project(&world, false);
     world.projects(&[("merged", &merged)]);
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("queued 0"), "{}", run.stdout);
     std::fs::remove_dir_all(&merged).unwrap();
     let ahead = done_project(&world, true);
     world.projects(&[("ahead", &ahead)]);
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     assert!(run.stdout.contains("queued 1"), "{}", run.stdout);
 }
 
@@ -363,7 +357,7 @@ fn a_project_on_an_unborn_base_is_listed_with_its_counts_and_the_mission_queued(
     let ahead = done_project(&world, true);
     git(&ahead, &["checkout", "-q", "--orphan", "unborn"]);
     world.projects(&[("ahead", &ahead)]);
-    let run = world.run(world.root.path(), &["view", "--all"]);
+    let run = world.run(world.root.path(), &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("queued 1"), "{}", run.stdout);
     assert!(!run.stdout.contains("unreadable"), "{}", run.stdout);

@@ -111,7 +111,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
         ],
         EntityKind::Fix => &["pending", "started", "done"],
-        EntityKind::Decision => &["proposed", "accepted", "rejected", "superseded"],
+        EntityKind::Decision => &["proposed", "draft", "accepted", "rejected", "superseded"],
         // A drive has no state: it is created and stays as it is.
         EntityKind::Drive => &[],
         // Computed by the reader from the time, not written (DEC-0016).
@@ -137,6 +137,8 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
             "wont_do",
         ],
+        // The Product has no state: its entries carry their own.
+        EntityKind::Product => &[],
     }
 }
 
@@ -235,6 +237,17 @@ pub enum MissionEvent {
     ChecksRecorded { mission: MissionId, run: CheckRun },
     /// The host's checks passed at the change's head: the reviewer may start.
     ChecksPassed { mission: MissionId },
+    /// A run of the host's checks failed at the change's head. It opens a round of fix like
+    /// a `not valid` verdict does, with one item per failure, listed in `fixes`; after the
+    /// last round it opens none, and the mission goes to problem with the failures kept in
+    /// `findings` (DEC-0021, DEC-0032). No agent read the failure first.
+    ChecksFailed {
+        mission: MissionId,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fixes: Vec<FixId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        findings: Vec<Finding>,
+    },
     /// The review is valid and the mission goes through a human before it merges.
     HumanRequested { mission: MissionId },
     /// A human approved the change, which merges it.
@@ -294,6 +307,7 @@ pub enum MissionStep {
     ChangeOpened,
     ChecksRecorded,
     ChecksPassed,
+    ChecksFailed,
     HumanRequested,
     HumanApproved,
     Verdict,
@@ -314,6 +328,7 @@ impl MissionStep {
             MissionStep::ChangeOpened => "change opening",
             MissionStep::ChecksRecorded => "checks recording",
             MissionStep::ChecksPassed => "checks passing",
+            MissionStep::ChecksFailed => "checks failure",
             MissionStep::HumanRequested => "human request",
             MissionStep::HumanApproved => "human approval",
             MissionStep::Verdict => "verdict",
@@ -342,6 +357,7 @@ impl MissionEvent {
             | MissionEvent::ChangeOpened { mission, .. }
             | MissionEvent::ChecksRecorded { mission, .. }
             | MissionEvent::ChecksPassed { mission }
+            | MissionEvent::ChecksFailed { mission, .. }
             | MissionEvent::HumanRequested { mission }
             | MissionEvent::HumanApproved { mission }
             | MissionEvent::Verdict { mission, .. }
@@ -362,6 +378,7 @@ impl MissionEvent {
             MissionEvent::ChangeOpened { .. } => MissionStep::ChangeOpened,
             MissionEvent::ChecksRecorded { .. } => MissionStep::ChecksRecorded,
             MissionEvent::ChecksPassed { .. } => MissionStep::ChecksPassed,
+            MissionEvent::ChecksFailed { .. } => MissionStep::ChecksFailed,
             MissionEvent::HumanRequested { .. } => MissionStep::HumanRequested,
             MissionEvent::HumanApproved { .. } => MissionStep::HumanApproved,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
@@ -409,6 +426,15 @@ pub struct MissionSnapshot {
     /// The item of the merge round that is open, until its review is requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_fix: Option<FixId>,
+    /// Whether a change was opened for the mission. Past it, finishing a round puts the new
+    /// head back to the checks rather than to the reviewer (DEC-0064). A snapshot stored
+    /// before changes reads back with false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub change_open: bool,
+}
+
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 const fn is_zero(value: &u8) -> bool {
@@ -425,6 +451,7 @@ impl MissionSnapshot {
             round_fixes: Vec::new(),
             merge_rounds: 0,
             merge_fix: None,
+            change_open: false,
         }
     }
 }
@@ -447,6 +474,7 @@ impl Snapshot for MissionSnapshot {
         let mut round_fixes = self.round_fixes.clone();
         let mut merge_rounds = self.merge_rounds;
         let mut merge_fix = self.merge_fix;
+        let mut change_open = self.change_open;
         let (state, round, held) = match (self.state, event) {
             (MissionState::Draft, MissionEvent::Validated { .. }) => {
                 (MissionState::Ready, self.round, None)
@@ -456,10 +484,25 @@ impl Snapshot for MissionSnapshot {
             }
             (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
                 merge_fix = None;
-                (MissionState::Review, self.round, None)
+                // A round's new head is checked before anyone reviews it.
+                let next = if self.change_open {
+                    MissionState::Checks
+                } else {
+                    MissionState::Review
+                };
+                (next, self.round, None)
             }
             (MissionState::Review, MissionEvent::ChangeOpened { .. }) => {
+                change_open = true;
                 (MissionState::Checks, self.round, None)
+            }
+            (MissionState::Checks, MissionEvent::ChecksFailed { fixes, .. }) => {
+                if self.round < MAX_FIX_ROUNDS {
+                    round_fixes.clone_from(fixes);
+                    (MissionState::Running, self.round.saturating_add(1), None)
+                } else {
+                    (MissionState::Problem, self.round, None)
+                }
             }
             (MissionState::Checks, MissionEvent::ChecksRecorded { .. }) => {
                 (MissionState::Checks, self.round, None)
@@ -709,6 +752,18 @@ impl Snapshot for MissionSnapshot {
                 | MissionState::Abandoned
                 | MissionState::Held,
                 MissionEvent::ChecksRecorded { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Human
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::ChecksFailed { .. },
             ) => {
                 return Err(refused());
             }
@@ -721,6 +776,7 @@ impl Snapshot for MissionSnapshot {
             round_fixes,
             merge_rounds,
             merge_fix,
+            change_open,
         })
     }
 
@@ -847,6 +903,13 @@ pub enum Declaration {
     /// and is empty otherwise.
     NotValid {
         findings: Vec<Finding>,
+        fixes: Vec<FixId>,
+    },
+    /// A run of the host's checks failed at the change's head: each failure becomes a fix
+    /// item of the next round, like a finding, and after the last round they open none
+    /// and the mission goes to problem. `fixes` is empty then.
+    ChecksFailed {
+        failures: Vec<Finding>,
         fixes: Vec<FixId>,
     },
     /// A human decides what becomes of a mission in problem.
@@ -1248,6 +1311,48 @@ impl Board {
                     })]
                 }
             }
+            Declaration::ChecksFailed { failures, fixes } => {
+                if self.mission.state != MissionState::Checks {
+                    return Err(Refusal::MissionOutOfOrder {
+                        mission,
+                        got: MissionStep::ChecksFailed,
+                        state: self.mission.state,
+                    });
+                }
+                if self.mission.round < MAX_FIX_ROUNDS {
+                    if fixes.len() != failures.len() {
+                        return Err(Refusal::FixesForFindings {
+                            findings: failures.len(),
+                            fixes: fixes.len(),
+                        });
+                    }
+                    let round = self.mission.round.saturating_add(1);
+                    let mut changes = vec![Change::Mission(MissionEvent::ChecksFailed {
+                        mission,
+                        fixes: fixes.clone(),
+                        findings: Vec::new(),
+                    })];
+                    changes.extend(fixes.iter().zip(failures).map(|(id, failure)| {
+                        Change::NewFix(
+                            FixItem::new(*id, mission, round, &failure.title)
+                                .with_body(&failure.body),
+                        )
+                    }));
+                    changes
+                } else {
+                    if !fixes.is_empty() {
+                        return Err(Refusal::FixesForFindings {
+                            findings: failures.len(),
+                            fixes: fixes.len(),
+                        });
+                    }
+                    vec![Change::Mission(MissionEvent::ChecksFailed {
+                        mission,
+                        fixes: Vec::new(),
+                        findings: failures.clone(),
+                    })]
+                }
+            }
             Declaration::Resolve { resolution } => {
                 vec![Change::Mission(MissionEvent::Resolved {
                     mission,
@@ -1330,7 +1435,10 @@ impl Board {
             let opened_here = next.mission.round > self.mission.round
                 || next.mission.merge_rounds > self.mission.merge_rounds;
             next.apply_change(change, opened_here)?;
-            if let Change::Mission(MissionEvent::Verdict { findings, .. }) = change
+            if let Change::Mission(
+                MissionEvent::Verdict { findings, .. }
+                | MissionEvent::ChecksFailed { findings, .. },
+            ) = change
                 && !findings.is_empty()
                 && next.mission.state != MissionState::Problem
             {
@@ -1373,7 +1481,10 @@ impl Board {
                 }
                 listed.push(*fix);
             }
-            if let Change::Mission(MissionEvent::Verdict { fixes, .. }) = change {
+            if let Change::Mission(
+                MissionEvent::Verdict { fixes, .. } | MissionEvent::ChecksFailed { fixes, .. },
+            ) = change
+            {
                 for id in fixes {
                     if listed.contains(id) {
                         return Err(Refusal::FixListedTwice { item: *id });
@@ -1438,6 +1549,7 @@ impl Board {
             | MissionEvent::ChangeOpened { .. }
             | MissionEvent::ChecksRecorded { .. }
             | MissionEvent::ChecksPassed { .. }
+            | MissionEvent::ChecksFailed { .. }
             | MissionEvent::HumanRequested { .. }
             | MissionEvent::HumanApproved { .. }
             | MissionEvent::Verdict { .. }

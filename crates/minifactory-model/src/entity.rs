@@ -8,10 +8,12 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
     StrategicInitiativeId,
 };
+use crate::product::ProductDraft;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
 use crate::rule::RuleName;
 
@@ -19,6 +21,8 @@ use crate::rule::RuleName;
 #[serde(rename_all = "snake_case")]
 pub enum DecisionStatus {
     Proposed,
+    /// Refused at acceptance because the entries it changes moved on: to be rewritten.
+    Draft,
     Accepted,
     Rejected,
     Superseded,
@@ -28,6 +32,7 @@ impl DecisionStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
             DecisionStatus::Proposed => "proposed",
+            DecisionStatus::Draft => "draft",
             DecisionStatus::Accepted => "accepted",
             DecisionStatus::Rejected => "rejected",
             DecisionStatus::Superseded => "superseded",
@@ -51,6 +56,7 @@ impl FromStr for DecisionStatus {
     fn from_str(input: &str) -> Result<Self, DecisionStatusError> {
         [
             DecisionStatus::Proposed,
+            DecisionStatus::Draft,
             DecisionStatus::Accepted,
             DecisionStatus::Rejected,
             DecisionStatus::Superseded,
@@ -89,6 +95,16 @@ pub struct Decision {
     /// Set on a plan decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorizes: Option<Authorizes>,
+    /// What is decided, what it gains and risks, how big it is (DEC-0068).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<Template>,
+    /// The drafts of the Product it applies when accepted, each on the version of the
+    /// entry it was written on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delta: Vec<ProductDraft>,
+    /// Why the decision went back to draft, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<String>,
 }
 
 impl Decision {
@@ -100,6 +116,9 @@ impl Decision {
             status: DecisionStatus::Proposed,
             body: String::new(),
             authorizes: None,
+            template: None,
+            delta: Vec::new(),
+            returned: None,
         }
     }
 
@@ -110,6 +129,21 @@ impl Decision {
             authorizes: Some(record),
             ..self
         }
+    }
+
+    /// The decision with its template.
+    #[must_use]
+    pub fn with_template(self, template: Template) -> Self {
+        Self {
+            template: Some(template),
+            ..self
+        }
+    }
+
+    /// The decision with the delta it applies when accepted.
+    #[must_use]
+    pub fn with_delta(self, delta: Vec<ProductDraft>) -> Self {
+        Self { delta, ..self }
     }
 
     /// The decision with its reasoning.
@@ -146,9 +180,10 @@ impl Decision {
     pub const fn is_settled(&self) -> bool {
         match self.status {
             DecisionStatus::Accepted => true,
-            DecisionStatus::Proposed | DecisionStatus::Rejected | DecisionStatus::Superseded => {
-                false
-            }
+            DecisionStatus::Proposed
+            | DecisionStatus::Draft
+            | DecisionStatus::Rejected
+            | DecisionStatus::Superseded => false,
         }
     }
 }
@@ -168,6 +203,17 @@ pub enum DecisionEvent {
         decision: DecisionId,
         by: DecisionId,
     },
+    /// Acceptance was refused because an entry of the delta changed since it was written:
+    /// the decision goes back to draft, to be rewritten on the current entry (DEC-0068).
+    Returned {
+        decision: DecisionId,
+        reason: String,
+    },
+    /// A draft decision, rewritten: its delta is replaced and it is proposed again.
+    Redrafted {
+        decision: DecisionId,
+        delta: Vec<ProductDraft>,
+    },
 }
 
 impl DecisionEvent {
@@ -175,7 +221,9 @@ impl DecisionEvent {
         match self {
             DecisionEvent::Accepted { decision }
             | DecisionEvent::Rejected { decision }
-            | DecisionEvent::Superseded { decision, .. } => *decision,
+            | DecisionEvent::Superseded { decision, .. }
+            | DecisionEvent::Returned { decision, .. }
+            | DecisionEvent::Redrafted { decision, .. } => *decision,
         }
     }
 
@@ -185,6 +233,8 @@ impl DecisionEvent {
             DecisionEvent::Accepted { .. } => DecisionStatus::Accepted,
             DecisionEvent::Rejected { .. } => DecisionStatus::Rejected,
             DecisionEvent::Superseded { .. } => DecisionStatus::Superseded,
+            DecisionEvent::Returned { .. } => DecisionStatus::Draft,
+            DecisionEvent::Redrafted { .. } => DecisionStatus::Proposed,
         }
     }
 }
@@ -209,19 +259,39 @@ impl Snapshot for Decision {
         let allowed = match (self.status, event) {
             (
                 DecisionStatus::Proposed,
-                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Returned { .. },
+            )
+            | (
+                DecisionStatus::Draft,
+                DecisionEvent::Rejected { .. } | DecisionEvent::Redrafted { .. },
             )
             | (DecisionStatus::Accepted, DecisionEvent::Superseded { .. }) => true,
-            (DecisionStatus::Proposed, DecisionEvent::Superseded { .. })
+            (
+                DecisionStatus::Proposed,
+                DecisionEvent::Superseded { .. } | DecisionEvent::Redrafted { .. },
+            )
+            | (
+                DecisionStatus::Draft,
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Superseded { .. }
+                | DecisionEvent::Returned { .. },
+            )
             | (
                 DecisionStatus::Accepted,
-                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Returned { .. }
+                | DecisionEvent::Redrafted { .. },
             )
             | (
                 DecisionStatus::Rejected | DecisionStatus::Superseded,
                 DecisionEvent::Accepted { .. }
                 | DecisionEvent::Rejected { .. }
-                | DecisionEvent::Superseded { .. },
+                | DecisionEvent::Superseded { .. }
+                | DecisionEvent::Returned { .. }
+                | DecisionEvent::Redrafted { .. },
             ) => false,
         };
         if !allowed {
@@ -231,14 +301,45 @@ impl Snapshot for Decision {
                 got: event.status(),
             });
         }
-        Ok(Self {
+        let mut next = Self {
             status: event.status(),
             ..self.clone()
-        })
+        };
+        match event {
+            DecisionEvent::Returned { reason, .. } => next.returned = Some(reason.clone()),
+            DecisionEvent::Redrafted { delta, .. } => {
+                next.delta = delta.clone();
+                next.returned = None;
+            }
+            DecisionEvent::Accepted { .. }
+            | DecisionEvent::Rejected { .. }
+            | DecisionEvent::Superseded { .. } => {}
+        }
+        Ok(next)
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
-        one_line(EntityId::Decision(self.id), "title", &self.title)
+        let entity = EntityId::Decision(self.id);
+        one_line(entity, "title", &self.title)?;
+        let Some(template) = &self.template else {
+            return if self.delta.is_empty() {
+                Ok(())
+            } else {
+                Err(SnapshotIssue::DeltaWithoutTemplate { decision: self.id })
+            };
+        };
+        if let Some(field) = template.missing() {
+            return Err(SnapshotIssue::TemplateMissing {
+                decision: self.id,
+                field,
+            });
+        }
+        one_line(entity, "decided", &template.decided)?;
+        one_line(entity, "gain", &template.gain)?;
+        one_line(entity, "risk", &template.risk)?;
+        one_line(entity, "size_means", &template.size_means)?;
+        one_line(entity, "review_if", &template.review_if)?;
+        one_line(entity, "from", &template.from)
     }
 }
 

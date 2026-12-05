@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.1 (2026-12-05)
+
+The binary's instructions no longer name `minifactory merge` and `minifactory orchestrate`, which DEC-0110 retires with the local run machinery.
+
+Removed:
+- `author`, `coder`, `reviewer`, `fixer` and `steward` (the texts shipped by the binary): `minifactory merge` and `minifactory orchestrate` in the list of commands that are not the role's.
+
 ## 3.1.0 (2026-12-05)
 
 Every skill and every file of the binary's instructions ends with a debrief of five fields (DEC-0091), and says that `minifactory report` writes the same thing at any time.

@@ -1,6 +1,5 @@
 //! The commands and their options.
 
-use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -78,17 +77,6 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         to: Option<usize>,
     },
-    /// The notes of the archive drive named notebook, from its last save: the open ones,
-    /// or those a mission's touches match. Notes written with `minifactory note` are
-    /// read with `minifactory notes`.
-    Notebook {
-        /// Only the notes whose file matches one of this mission's touches.
-        #[arg(long = "for", value_name = "MIS-ID")]
-        mission: Option<String>,
-        /// Fixed and obsolete notes too.
-        #[arg(long)]
-        all: bool,
-    },
     /// The notes of every type (debt, defect, risk, note, trap, alert), with filters: the
     /// live ones by default.
     Notes(NotesArgs),
@@ -125,26 +113,6 @@ pub enum Command {
         )]
         words: Vec<String>,
     },
-    /// What waits on a human, oldest first, then one line counting what runs and what is
-    /// queued, with the command that opens the view.
-    Status,
-    /// A full-screen view of the project, where one key acts on the selected item once you
-    /// confirm it: Home, Inbox, Initiatives, Missions, Sessions, Drives, Notes, Decisions,
-    /// Questions, Project, and Settings on `,`. `minifactory` alone opens it in a configured
-    /// project, a repository where `minifactory init` ran. It needs a terminal. With --all,
-    /// one read-only line per project of projects.toml, in the user's configuration
-    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
-    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
-    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
-    /// with --json, it prints the lines once.
-    View {
-        /// Bind no act key: the view only reads.
-        #[arg(long, conflicts_with = "all")]
-        read_only: bool,
-        /// The view of every project of projects.toml.
-        #[arg(long)]
-        all: bool,
-    },
     /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
@@ -165,54 +133,20 @@ pub enum Command {
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Carry each mission, in the order given, from where it is to merged: make its
-    /// worktree, launch the role whose turn it is from there (the coder resumes milestones
-    /// under way), read the mission after each session, and merge it when it is done, with
-    /// the agent from minifactory/agent.toml in the user's configuration directory
-    /// ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on Windows). It stops, saying why and
-    /// what to run next, where only a human can go on: exit 0 when every mission merged, 1
-    /// for any stop, and a stop on one mission ends the run. With --step it takes only the next
-    /// phase of one mission and names the one after it. A human gate.
-    ///
-    /// To stop a run started in the background, send it TERM: a shell starts a background
-    /// command with INT ignored, and run leaves an ignored signal ignored.
+    /// Ask the server to run missions, or one steward session, on a runner. Nothing runs on
+    /// this machine: the server queues the request for the next runner that is ready. A
+    /// human gate.
     Run {
         #[arg(
             value_name = "MIS-ID",
-            required_unless_present_any = ["launch", "steward"],
+            required_unless_present = "steward",
             num_args = 1..
         )]
         ids: Vec<String>,
-        /// Launch one steward session, bound to the project and not to a mission: it
-        /// reads the open notes, the initiatives, the decisions and the direction, and
-        /// writes only draft initiatives and non-blocking questions (DEC-0051). Starts at
-        /// the root of the main working tree. A human gate.
-        #[arg(long, conflicts_with_all = ["ids", "step", "launch"])]
+        /// Ask for one steward session, bound to the project and not to a mission
+        /// (DEC-0051).
+        #[arg(long, conflicts_with = "ids")]
         steward: bool,
-        /// Take only the next phase (one session of the role whose turn it is, or the
-        /// merge of a done mission), then stop and print `next:` with the phase after it.
-        #[arg(long)]
-        step: bool,
-        /// Stop a session and its children after this many seconds. The session then
-        /// runs in a process group of its own, so it cannot read the terminal. On Linux a
-        /// descendant that leaves the group is stopped too; on macOS and Windows such a
-        /// descendant can outlive the timeout.
-        #[arg(long, value_name = "SECONDS")]
-        timeout: Option<NonZeroU64>,
-        /// Print the next phase's command, its arguments and the environment change;
-        /// launch nothing.
-        #[arg(long)]
-        dry_run: bool,
-        /// Internal: the session of one role that `run` and `orchestrate` start from a
-        /// mission's worktree. Refused by hand: only they set MINIFACTORY_LAUNCHED_BY.
-        #[arg(
-            long,
-            hide = true,
-            value_name = "ROLE",
-            conflicts_with = "step",
-            requires = "ids"
-        )]
-        launch: Option<Role>,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -223,23 +157,6 @@ pub enum Command {
         /// Remove the worktree instead, refused while it holds unsaved work.
         #[arg(long)]
         remove: bool,
-    },
-    /// Merge a done mission's branch into the base in a temporary worktree, run the
-    /// repository's checks there, and move the base only if both succeed. Removes the
-    /// mission's worktree. A human gate.
-    Merge {
-        #[arg(value_name = "MIS-ID")]
-        id: String,
-    },
-    /// Carry every validated mission in turn, oldest validation first, as `run` carries
-    /// one, and look for newly validated missions after each, until none is left that it has
-    /// not stopped on. A mission that waits on a question or is in problem is left as it is,
-    /// any other stop holds the mission, and an interrupt ends the run. One session at a
-    /// time. Exit 0 when every mission merged. A human gate.
-    Orchestrate {
-        /// Passed to each session: stop it and its children after this many seconds.
-        #[arg(long, value_name = "SECONDS")]
-        timeout: Option<NonZeroU64>,
     },
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
@@ -310,9 +227,6 @@ pub enum EventsCommand {
         #[arg(value_name = "VIEW | SQL")]
         target: String,
     },
-    /// Run the sources of sources.toml, compact the closed days, drop content past 90
-    /// days and evaluate the alert rules.
-    Ingest,
 }
 
 #[derive(Debug, Subcommand)]
@@ -368,7 +282,6 @@ pub enum RulesCommand {
 impl Command {
     /// Whether this command writes (DEC-0035), so that a malformed role marker is
     /// refused before it runs. One exhaustive match: a new command must be classed here.
-    /// `view` is out: it reads the marker itself, after its terminal check.
     pub fn writes(&self) -> bool {
         match self {
             Command::Init
@@ -377,23 +290,19 @@ impl Command {
             | Command::Checks
             | Command::Run { .. }
             | Command::Worktree { .. }
-            | Command::Merge { .. }
-            | Command::Orchestrate { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => words.is_empty() && !check,
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
-            | Command::Notebook { .. }
             | Command::Notes(_)
             | Command::Log { .. }
             | Command::Logs { .. }
-            | Command::Status
-            | Command::Instructions { .. }
-            | Command::View { .. } => false,
+            | Command::Instructions { .. } => false,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
+                | DecisionCommand::Redraft { .. }
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => true,
@@ -444,7 +353,7 @@ impl Command {
             },
             // The warehouse is outside the store and the repository.
             Command::Events(command) => match command {
-                EventsCommand::Query { .. } | EventsCommand::Ingest => false,
+                EventsCommand::Query { .. } => false,
             },
             Command::Report(_) => false,
             Command::Check(command) => match command {
@@ -460,8 +369,7 @@ impl Command {
                 | NoteCommand::MoveToProject { .. }
                 | NoteCommand::Accept { .. }
                 | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. }
-                | NoteCommand::Import { .. } => true,
+                | NoteCommand::Close { .. } => true,
             },
         }
     }
@@ -480,23 +388,19 @@ impl Command {
             | Command::Checks
             | Command::Run { .. }
             | Command::Worktree { .. }
-            | Command::Merge { .. }
-            | Command::Orchestrate { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => *check || !words.is_empty(),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
-            | Command::Notebook { .. }
             | Command::Notes(_)
             | Command::Log { .. }
             | Command::Logs { .. }
-            | Command::Status
-            | Command::Instructions { .. }
-            | Command::View { .. } => true,
+            | Command::Instructions { .. } => true,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
+                | DecisionCommand::Redraft { .. }
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => false,
@@ -547,7 +451,7 @@ impl Command {
                 RulesCommand::Check => true,
             },
             Command::Events(command) => match command {
-                EventsCommand::Query { .. } | EventsCommand::Ingest => true,
+                EventsCommand::Query { .. } => true,
             },
             // Friction is the steward's to report too.
             Command::Report(_) => true,
@@ -564,8 +468,7 @@ impl Command {
                 | NoteCommand::MoveToProject { .. }
                 | NoteCommand::Accept { .. }
                 | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. }
-                | NoteCommand::Import { .. } => false,
+                | NoteCommand::Close { .. } => false,
             },
         }
     }
@@ -743,12 +646,6 @@ pub enum NoteCommand {
     Close {
         #[arg(value_name = "ID")]
         id: String,
-    },
-    /// Import the notes of the archive drive named notebook, once (DEC-0046). A human gate.
-    Import {
-        /// Print what each file would become and write nothing.
-        #[arg(long)]
-        dry_run: bool,
     },
 }
 
@@ -951,15 +848,84 @@ pub enum MilestoneCommand {
     },
 }
 
+/// The template of a decision (DEC-0068). Given whole or not at all.
+#[derive(Debug, Args)]
+pub struct TemplateArgs {
+    /// product, architecture or process.
+    #[arg(long, value_name = "KIND")]
+    pub kind: Option<String>,
+    /// What is decided, in one or two sentences.
+    #[arg(long, allow_hyphen_values = true)]
+    pub decided: Option<String>,
+    /// What we gain.
+    #[arg(long, allow_hyphen_values = true)]
+    pub gain: Option<String>,
+    /// What we risk.
+    #[arg(long, allow_hyphen_values = true)]
+    pub risk: Option<String>,
+    /// XS, S, M, L or XL.
+    #[arg(long, value_name = "SIZE")]
+    pub size: Option<String>,
+    /// What the size means here, such as "1 mission".
+    #[arg(long, allow_hyphen_values = true)]
+    pub size_means: Option<String>,
+    /// The condition that would make the decision wrong.
+    #[arg(long, allow_hyphen_values = true)]
+    pub review_if: Option<String>,
+    /// What it came from: a pitch, a bench, a question, a ticket or the human.
+    #[arg(long = "from", allow_hyphen_values = true)]
+    pub origin: Option<String>,
+}
+
+/// The drafts of a delta on the Product (DEC-0068), applied in this order: adds, changes,
+/// ends.
+#[derive(Debug, Args)]
+pub struct DeltaArgs {
+    /// Add an entry: its content as JSON, such as
+    /// `{"entry":"term","id":"TRM-0001","name":"Word","meaning":"..."}`.
+    #[arg(long, value_name = "JSON", allow_hyphen_values = true)]
+    pub add: Vec<String>,
+    /// Change an entry: the entry, the version it was written on and its new content as JSON.
+    #[arg(
+        long,
+        num_args = 3,
+        value_names = ["ENTRY", "VERSION", "JSON"],
+        allow_hyphen_values = true
+    )]
+    pub change: Vec<String>,
+    /// End an entry: the entry and the version it was written on.
+    #[arg(long, num_args = 2, value_names = ["ENTRY", "VERSION"])]
+    pub end: Vec<String>,
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a command is parsed once and moved once"
+)]
 #[derive(Debug, Subcommand)]
 pub enum DecisionCommand {
     /// Allocate a decision identifier and create the decision, proposed.
+    ///
+    /// With a template (`--kind` and the options after it, all required together) it says
+    /// what it gains, what it risks and how big it is (DEC-0068); `--add`, `--change` and
+    /// `--end` draft the delta it applies to the Product when accepted.
     Propose {
         #[arg(long, allow_hyphen_values = true)]
         title: String,
         /// The reasoning, in markdown.
         #[arg(long, allow_hyphen_values = true)]
         body: String,
+        #[command(flatten)]
+        template: TemplateArgs,
+        #[command(flatten)]
+        delta: DeltaArgs,
+    },
+    /// Rewrite the delta of a decision that went back to draft, and propose it again.
+    Redraft {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+        #[command(flatten)]
+        delta: DeltaArgs,
     },
     /// Accept a proposed decision. A human gate.
     Accept {

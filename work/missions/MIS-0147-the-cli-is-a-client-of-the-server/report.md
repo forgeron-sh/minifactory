@@ -220,3 +220,19 @@ Each asserted behaviour of the git-refs store, retired by DEC-0109 (the server i
 - `notebook::a_misnamed_drive_ref_beside_a_notebook_leaves_the_notes_listed`: DEC-0109: hand-built drive refs are retired
 - `notebook::an_unreadable_drive_and_no_notebook_fails_without_advising_a_second_one`: DEC-0109: hand-built drive refs are retired
 - `notebook::an_unreadable_drive_beside_a_readable_notebook_leaves_the_notes_listed`: DEC-0109: hand-built drive refs are retired
+
+## The command sort of DEC-0110 (PR 3)
+
+DEC-0110 retires the local run machinery, so this change removes it before the CLI is ported any further.
+
+Removed commands: `merge`, `orchestrate`, `notebook`, `note import`, `events ingest`, `status`, `view` and `view --all`. `run` lost `--step`, `--dry-run`, `--timeout` and `--launch`: `run MIS-ID...` and `run --steward` are now a request to the server for a runner, and until the server has a queue they exit 1 with `queue not available yet` and write nothing. A malformed `MIS-ID` is a usage error (exit 2).
+
+Removed code: the launch, session recorder, heartbeat, answers, timeout, merge round and queue loop of `run.rs` and `orchestrate.rs`, `merge.rs`, `notebook.rs`, `note/import.rs`, the steward launch, `run/watch.rs`, the log capture of `logs.rs`, the redraw loop of `live.rs`, the ingest of `events.rs`. Kept: the screens (`view/`, `overview/`) with their model, `status.rs` as the inbox they read, the queue order the view shows (`orchestrate.rs` now only reads the store), `live.rs` rendering for the ticket's Live tab, `run.rs` for `turn`, the configuration helpers the Project page reads, and `agent_readiness`.
+
+The bare command is the factory: in a configured repository it opens the view on a terminal and prints what `status` printed otherwise (also with `--json`); outside one it lists `projects.toml`, which `view --all` did.
+
+`next_step` and its tests moved to `next_step.rs`, behind `#[expect(dead_code, reason = "moved to the model by MIS-0165")]` outside tests.
+
+Differences from the brief: `init --authority REMOTE` was already gone in PR 2, and `project add <url>` is what sets a repository up for a server, so there is no `init --server`. The embedded instructions no longer name `merge` and `orchestrate` (version 3.1.1). `events ingest` is gone, so its three integration tests are removed; the warehouse stays queryable and `report` still spools.
+
+Tests removed with their commands: the unit tests of `run`, `orchestrate`, `merge`, the steward launch, `run/watch`, the log capture and the redraw; in `tests/cli`, `run*.rs`, `orchestrate*.rs`, `merge*.rs`, `steward.rs`, `held.rs`, `notebook.rs`, `note_import.rs`, and the tests of `view`, `view --all`, the notebook and the sessions fixtures that needed a launched agent in `clean.rs`, `read.rs`, `rules.rs`, `worktree.rs`, `caps.rs`, `forms*.rs`, `help.rs`, `exit_codes.rs`. The `status`, `overview` and `view` tests that survive now run the bare command.

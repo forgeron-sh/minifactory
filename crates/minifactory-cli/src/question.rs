@@ -224,6 +224,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     // Before the lock and the counter, so a refused question allocates nothing.
     Question::check_content(text, options).map_err(rule)?;
     let store = crate::init::open()?;
+    // No loop runs on this machine since DEC-0110, so what passed its delay is assumed by
+    // whoever next writes to the questions; a server tick is the follow-up.
+    assume_due(&store)?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
         let (author, place) = match session {
