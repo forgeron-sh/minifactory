@@ -44,3 +44,7 @@ None.
 - One open job per mission, cancelled when unwanted: `jobs::a_mission_has_one_open_job_and_a_job_nobody_wants_any_more_is_cancelled`.
 - Local runs: `cargo test -p minifactory-model -p minifactory-protocol` pass; `cargo test -p minifactory-server` gives 167 passed and 11 failed, all 11 in the warehouse tests (`NoDuckDb`: the `duckdb` binary is not installed in this session, CI installs it). `cargo check --workspace --all-targets` is clean and `cargo fmt` was run. Clippy and the full workspace suite are left to CI.
 - Not run here, for the same reason: the HTTP routes are not covered by a test of their own; the writer and server paths they call are.
+
+## Review fix round
+
+The one-pass review found that a runner ending its session through the plain end-of-session write left its job leased, so the lease put finished work back, and that a job's end did not ask the flow again about its mission. Both closed: any end of a session by a job token now closes the job (`done` on exit code 0, `failed` otherwise), and closing a job, by `finish` or not, re-evaluates the mission so the next job of the same role is made. Test: `jobs::a_runner_that_ends_its_session_without_finish_does_not_see_its_job_again`. Two matches on `Entity` that ended in `_` are now `let ... else`. Left as is, on purpose: a lapsed lease not yet swept still allows plain writes (they carry no clock), and `job_for` uses `next_step` without a last launch, as the mission says to move it unchanged.

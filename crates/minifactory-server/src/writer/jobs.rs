@@ -106,40 +106,58 @@ impl State<'_> {
         let Done::Written(written) = done else {
             return Ok(());
         };
-        let mut settings: Option<Settings> = None;
         for versioned in &written.entities {
-            let Entity::Mission(snapshot) = &versioned.entity else {
-                continue;
-            };
-            let settings = match &settings {
-                Some(settings) => settings,
-                None => settings.insert(self.settings_now()?),
-            };
-            let mission = snapshot.mission.id.to_string();
-            let wanted = job_for(snapshot, settings);
-            let role = wanted.as_ref().map(|needs| needs.role.to_string());
+            if let Entity::Mission(snapshot) = &versioned.entity {
+                self.queue(snapshot)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The job the flow calls for on `snapshot`, made if the mission has none open, and
+    /// no queued job the flow no longer calls for.
+    fn queue(&self, snapshot: &minifactory_model::MissionSnapshot) -> Result<(), Refusal> {
+        let settings = self.settings_now()?;
+        let mission = snapshot.mission.id.to_string();
+        let wanted = job_for(snapshot, &settings);
+        let role = wanted.as_ref().map(|needs| needs.role.to_string());
+        self.tx
+            .execute(
+                "UPDATE jobs SET state = 'cancelled'
+                 WHERE mission = ?1 AND state = 'queued' AND (?2 IS NULL OR role != ?2)",
+                params![mission, role],
+            )
+            .map_err(sql)?;
+        if let Some(needs) = wanted {
             self.tx
                 .execute(
-                    "UPDATE jobs SET state = 'cancelled'
-                     WHERE mission = ?1 AND state = 'queued' AND (?2 IS NULL OR role != ?2)",
-                    params![mission, role],
+                    "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created)
+                     VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
+                    params![
+                        mission,
+                        needs.role.to_string(),
+                        json(&needs)?,
+                        needs.priority,
+                        super::now()
+                    ],
                 )
                 .map_err(sql)?;
-            if let Some(needs) = wanted {
-                self.tx
-                    .execute(
-                        "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created)
-                         VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
-                        params![
-                            mission,
-                            needs.role.to_string(),
-                            json(&needs)?,
-                            needs.priority,
-                            super::now()
-                        ],
-                    )
-                    .map_err(sql)?;
-            }
+        }
+        Ok(())
+    }
+
+    /// A job's end, whichever way the runner wrote it: the job is closed, and the flow is
+    /// asked again about its mission, since the job that just ended may have blocked the
+    /// next one of the same role.
+    pub(super) fn close_job(&self, scope: JobScope, outcome: &str) -> Result<(), Refusal> {
+        self.tx
+            .execute(
+                "UPDATE jobs SET state = ?2, lease_expires = NULL WHERE id = ?1",
+                params![scope.job, outcome],
+            )
+            .map_err(sql)?;
+        if let Some((_, Entity::Mission(snapshot))) = self.load(EntityId::Mission(scope.mission))? {
+            self.queue(&snapshot)?;
         }
         Ok(())
     }
@@ -175,10 +193,10 @@ impl State<'_> {
             let Some((sequence, current)) = self.load(EntityId::Session(id))? else {
                 continue;
             };
-            let role = match &current {
-                Entity::Session(session) => session.role,
-                _ => continue,
+            let Entity::Session(session) = &current else {
+                continue;
             };
+            let role = session.role;
             let event = Event::Session(SessionEvent::Lost { at: timestamp(at) });
             let Ok(lost) = judge::append(&current, &event, role) else {
                 continue;
@@ -380,10 +398,10 @@ impl State<'_> {
         let (sequence, current) = self
             .load(id)?
             .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
-        let role = match &current {
-            Entity::Session(session) => session.role,
-            _ => return Err(Refusal::internal(format!("{id} is not a session"))),
+        let Entity::Session(session) = &current else {
+            return Err(Refusal::internal(format!("{id} is not a session")));
         };
+        let role = session.role;
         let event = Event::Session(SessionEvent::Heartbeat { at: timestamp(at) });
         let renewed = judge::append(&current, &event, role).map_err(super::refused)?;
         let sync_id = self.next_sync_id()?;
@@ -424,12 +442,7 @@ impl State<'_> {
             )));
         }
         let done = self.end_session(finish.end, log)?;
-        self.tx
-            .execute(
-                "UPDATE jobs SET state = ?2, lease_expires = NULL WHERE id = ?1",
-                params![job, finish.outcome.as_str()],
-            )
-            .map_err(sql)?;
+        self.close_job(scope, finish.outcome.as_str())?;
         Ok(done)
     }
 

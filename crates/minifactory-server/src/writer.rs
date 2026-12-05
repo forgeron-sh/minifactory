@@ -445,7 +445,22 @@ impl Writer {
                 (written.change_settings(change)?, None)
             }
             Work::Command(Command::CleanDrive(clean)) => (written.clean_drive(clean)?, None),
-            Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
+            Work::EndSession { command, log } => {
+                let outcome = match command.event {
+                    minifactory_model::SessionEvent::Ended {
+                        how: minifactory_model::Ending::Exited { code: 0 },
+                        ..
+                    } => "done",
+                    _ => "failed",
+                };
+                let done = written.end_session(command, &log)?;
+                // A job token that ends its session ends its job too; a runner that
+                // never calls `finish` must not see the work handed out again.
+                if let Some(scope) = caller.scope {
+                    written.close_job(scope, outcome)?;
+                }
+                (done, None)
+            }
             Work::Import(step) => written.import(step, importing)?,
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
             Work::Claim { claim, at } => (written.claim(claim, at)?, None),

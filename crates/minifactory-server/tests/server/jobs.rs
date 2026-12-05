@@ -654,3 +654,48 @@ async fn a_claim_mints_a_job_token_that_reaches_its_project_and_carries_its_scop
         TokenKind::Owner
     );
 }
+
+#[tokio::test]
+async fn a_runner_that_ends_its_session_without_finish_does_not_see_its_job_again() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    let job = claim(project, &runner(1), anything(), T)
+        .await
+        .unwrap()
+        .unwrap();
+    let sequence = project
+        .entity(EntityId::Session(job.session))
+        .await
+        .unwrap()
+        .unwrap()
+        .sequence;
+    let command = EndSession {
+        actor: Role::Coder,
+        id: job.session,
+        sequence,
+        event: SessionEvent::Ended {
+            at: Timestamp::from_unix_seconds(T + 30),
+            how: Ending::Exited { code: 1 },
+        },
+        log_actor: Role::Coder,
+    };
+    project
+        .write(
+            scoped(&job),
+            Work::EndSession {
+                command,
+                log: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(state_of(&jobs(project).await, job.id), "failed");
+    assert!(!expire(project, T + 10 * LEASE_SECONDS).await);
+    // The mission is asked again: the flow still calls for a coder, so a new job exists.
+    let next = claim(project, &runner(2), anything(), T + 10 * LEASE_SECONDS)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(next.id, job.id);
+}
