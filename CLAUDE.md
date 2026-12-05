@@ -6,6 +6,7 @@ Minifactory is a development method for software built by agents: a CLI, a model
 
 - `work/decisions/` the decisions. The `status` in a decision's front matter is the authority: `proposed`, `accepted`, `rejected` or `superseded`. Only a human changes it. Do not build on a `proposed` decision as if it were settled.
 - `work/missions/` the missions to carry out. One folder per mission, with a `mission.md`.
+- `work/plan.md` the one ordered sequence of waves for the missions still to run.
 - `docs/direction.fr.md` the direction the decisions come from. French, the one exception to the English rule. When it disagrees with an accepted decision, the decision wins.
 - `.claude/skills/` the method of each role (DEC-0011), versioned as one set in `instructions/`. `work/FLOW.md` says how a mission is run here and which role uses which skill.
 - `docs/research/` the research behind the instructions set, dated 2026-11-24.

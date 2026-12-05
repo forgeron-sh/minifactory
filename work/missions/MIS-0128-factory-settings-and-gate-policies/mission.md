@@ -20,8 +20,8 @@ touches = [
   "crates/minifactory-model/src/gate/**",
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-store/src/**",
-  "crates/minifactory-store/tests/**",
+  "crates/minifactory-protocol/**",
+  "crates/minifactory-server/**",
   "crates/minifactory-cli/src/settings.rs",
   "crates/minifactory-cli/src/settings/**",
   "crates/minifactory-cli/src/actor.rs",
@@ -49,6 +49,7 @@ The factory's settings are spread over `agent.toml`, constants in code and decis
 **Out of scope.**
 - The gates whose records do not exist yet (triage a ticket, freeze and cut a release, start a trial): their missions call the policy function; this mission lists them in the record so Settings shows them.
 - The budget warning's display on Cost: MIS-0139.
+- Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is in scope: milestone 1 reads it from Settings and drops the `server.toml` key.
 
 **Accepted risks.**
 - A `veto` deadline is checked when the orchestrator or a command next reads the gate, not by a timer. Accepted: nothing waits on the minute, and the passage is recorded with the time it became due.
@@ -82,3 +83,13 @@ Each milestone is a commit, tests first.
 
 - Depends on MIS-0126 (start a delivery) and MIS-0127 (the merge and the human gate). The role `optimizer` of DEC-0073 is named `inspection` (DEC-0091).
 - Exists, reuse: `require_human` in `actor.rs`, the store's record and event pattern of `decision.rs`, the Preferences page MIS-0123 left for drawing patterns.
+
+## Since DEC-0109
+
+This mission was cut when the factory's state lived in git refs. DEC-0109 makes the project server the only store, and this section wins over the text above where they differ:
+
+- Where the text says store, git store, refs or a ref, read the project's server: entities and their writes are protocol commands judged by the server with the model (MIS-0146, MIS-0147), drives and logs are the server's files, and the CLI reaches them through its client. A new kind of entity is a variant of the model and the protocol, not new storage code.
+- Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
+- No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
+- A line about git-refs projects keeping their behaviour is void.
+- Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.

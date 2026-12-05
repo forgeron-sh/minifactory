@@ -26,8 +26,8 @@ touches = [
   "crates/minifactory-model/src/question/**",
   "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-store/src/**",
-  "crates/minifactory-store/tests/**",
+  "crates/minifactory-protocol/**",
+  "crates/minifactory-server/**",
   "crates/minifactory-cli/src/decision.rs",
   "crates/minifactory-cli/src/decision/**",
   "crates/minifactory-cli/src/product.rs",
@@ -93,3 +93,13 @@ Each milestone is a commit, tests first.
 - Depends on MIS-0126 (plan decisions), MIS-0129 and MIS-0132 (ticket and question destinations). Parallel with MIS-0134 and MIS-0135, which do not touch these modules.
 - Author's choice: one `knowledge` module in the model holds citations, provenance, ends and the delta, so the Architecture (MIS-0136) and Research (MIS-0137) reuse it.
 - A mission is longer than one to two agent days if milestone 5 is not reached by the end of the first day: stop after milestone 4 and say so; the author will split the view out.
+
+## Since DEC-0109
+
+This mission was cut when the factory's state lived in git refs. DEC-0109 makes the project server the only store, and this section wins over the text above where they differ:
+
+- Where the text says store, git store, refs or a ref, read the project's server: entities and their writes are protocol commands judged by the server with the model (MIS-0146, MIS-0147), drives and logs are the server's files, and the CLI reaches them through its client. A new kind of entity is a variant of the model and the protocol, not new storage code.
+- Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
+- No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
+- A line about git-refs projects keeping their behaviour is void.
+- Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.

@@ -4,7 +4,7 @@ title = "One Rust crate, `minifactory-protocol`, is the contract between the ser
 status = "accepted"
 kind = "architecture"
 supersedes = ["DEC-0101"]
-amended_by = ["DEC-0108"]
+amended_by = ["DEC-0108", "DEC-0109"]
 +++
 
 ## Context

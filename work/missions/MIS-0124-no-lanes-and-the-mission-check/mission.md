@@ -1,7 +1,7 @@
 +++
 id = "MIS-0124"
 title = "No lanes, and `minifactory check mission` as a job of the checks: the reviewer reads, the checks run the code"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0085", "DEC-0086", "DEC-0099", "DEC-0029", "DEC-0011"]

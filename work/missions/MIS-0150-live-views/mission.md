@@ -17,9 +17,9 @@ touches = [
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/src/overview.rs",
   "crates/minifactory-cli/src/overview/**",
+  "crates/minifactory-cli/src/client.rs",
+  "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/tests/**",
-  "crates/minifactory-store/src/cache.rs",
-  "crates/minifactory-store/src/cache/**",
 ]
 drives = []
 +++
@@ -54,8 +54,7 @@ drives = []
 - [ ] An action in the view on a server project shows at once as pending and becomes confirmed after its delta, shown by a view test with a held-back delta.
 - [ ] An action the server refuses returns the screen to its previous state and shows the server's message, shown by a view test.
 - [ ] With the connection cut, the status line shows the time of the last delta, and it disappears when the connection returns, shown by a view test.
-- [ ] The overview lists git-refs and server projects together, each server project's line read from its cache, shown by an overview test.
-- [ ] On git-refs projects, every existing view and overview test passes unchanged, shown by `cargo test -p minifactory-cli`.
+- [ ] The overview lists every project added, each line read from its cache, shown by an overview test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
@@ -65,3 +64,13 @@ drives = []
 - Why `view.rs` and `overview/model.rs`: they hold the read loop that this mission replaces for server projects; the drawing code is reused unchanged.
 - The factory prototype is the reference for any new sign (DEC-0082); the pending sign reuses an existing icon if `view/icons.rs` has one for "in progress", and says which in the report.
 - Tests made false: none expected, since git-refs projects keep their read loop. Searches run: `git grep -n "fn poll\|refresh" crates/minifactory-cli/src/view*` to find the read loop; list the hits in the report.
+
+## Since DEC-0109
+
+This mission was cut when the factory's state lived in git refs. DEC-0109 makes the project server the only store, and this section wins over the text above where they differ:
+
+- Where the text says store, git store, refs or a ref, read the project's server: entities and their writes are protocol commands judged by the server with the model (MIS-0146, MIS-0147), drives and logs are the server's files, and the CLI reaches them through its client. A new kind of entity is a variant of the model and the protocol, not new storage code.
+- Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
+- No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
+- A line about git-refs projects keeping their behaviour is void.
+- Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
