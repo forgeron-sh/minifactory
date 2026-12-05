@@ -24,6 +24,16 @@ use crate::output::Output;
 /// Nothing runs on this machine. The server has no queue to take it yet, so the request is
 /// refused, and nothing is written.
 pub fn request(ids: &[String], steward: bool) -> Result<Output> {
+    for id in ids {
+        id.parse::<MissionId>().map_err(|err| {
+            Failure::new(
+                format!("cannot ask for a run of {id}"),
+                err,
+                Some("minifactory run <MIS-ID>".to_owned()),
+            )
+            .usage_error()
+        })?;
+    }
     let what = if steward {
         "cannot ask for a steward session".to_owned()
     } else {

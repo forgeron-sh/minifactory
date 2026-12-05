@@ -38,8 +38,7 @@ const WORK: Circle = Circle {
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),
-        ("run", "Carry missions to merged, or one phase with --step"),
-        ("orchestrate", "Carry the validated missions in turn"),
+        ("run", "Ask the server to run missions on a runner"),
         ("answer", "Answer an open question, blocking or not"),
         ("note", "Write a note, or move its status"),
     ],
@@ -49,8 +48,6 @@ const WORK: Circle = Circle {
 const READ: Circle = Circle {
     heading: "Read",
     commands: &[
-        ("status", "What waits on you, and what runs and is queued"),
-        ("view", "The terminal view; --all for every project"),
         ("show", "One entity; for a mission, its board"),
         ("logs", "The last lines of a session's log"),
         ("log", "The events of one entity, or of every entity"),
@@ -60,16 +57,12 @@ const READ: Circle = Circle {
         ),
         ("search", "The entities that hold a text"),
         ("notes", "The notes of every type, with filters"),
-        ("notebook", "The open notes of the archive drive; see notes"),
         ("diff", "What changed between two saves of a drive"),
         (
             "rules",
             "What each rule of .minifactory/rules.toml would do; writes nothing",
         ),
-        (
-            "events",
-            "Query the local warehouse of events, or ingest its sources",
-        ),
+        ("events", "Query the local warehouse of events"),
     ],
 };
 
@@ -93,7 +86,7 @@ const AGENT: Circle = Circle {
 /// Kept for repair and for CI: named in no list, answering `--help` by name. Only the test
 /// that every command is classed reads it.
 #[cfg(test)]
-const REPAIR: &[&str] = &["worktree", "merge", "checks", "check", "agents"];
+const REPAIR: &[&str] = &["worktree", "checks", "check", "agents"];
 
 /// Every command a circle or the repair list holds, so a test can compare them with the
 /// commands clap knows.

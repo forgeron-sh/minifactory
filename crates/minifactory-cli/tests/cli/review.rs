@@ -124,7 +124,7 @@ fn a_refusal_after_the_third_round_leaves_the_mission_in_problem() {
         counters,
         "no fix item is allocated once no round opens"
     );
-    let inbox = repo.run(&["status", "--json"]).json();
+    let inbox = repo.run(&["--json"]).json();
     assert_eq!(inbox["items"][0]["id"], "MIS-0001", "{inbox}");
     assert_eq!(inbox["items"][0]["state"], "problem");
 
@@ -138,7 +138,7 @@ fn a_refusal_after_the_third_round_leaves_the_mission_in_problem() {
         repo.run(&["show", "MIS-0001", "--json"]).json()["state"],
         "abandoned"
     );
-    assert_eq!(repo.run(&["status", "--json"]).json()["items"], json!([]));
+    assert_eq!(repo.run(&["--json"]).json()["items"], json!([]));
     let log = repo.run(&["log", "MIS-0001", "--json"]).json();
     assert_eq!(log.as_array().unwrap().last().unwrap()["event"], "resolved");
 }

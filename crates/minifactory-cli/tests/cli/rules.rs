@@ -594,7 +594,7 @@ fn the_fifth_small_debt_on_one_file_writes_one_draft_mission_that_links_the_five
         &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
     );
     // `status` lists it as waiting for `ready`.
-    let status = repo.run(&["status"]);
+    let status = repo.run(&[]);
     assert!(
         status.stdout.contains("MIS-0001") && status.stdout.contains("Harden a file"),
         "{}",
@@ -708,7 +708,7 @@ fn a_question_after_the_threshold_writes_one_open_non_blocking_inbox_question() 
     );
     assert_only(&repo, &before, &[], &["QST-0002", "QST-0003"]);
     // Listed by `status` among the questions that block nothing.
-    let status = repo.run(&["status"]);
+    let status = repo.run(&[]);
     assert!(status.stdout.contains("QST-0003"), "{}", status.stdout);
     // A second question afterwards proposes nothing for the same one.
     let again = step(

@@ -1022,7 +1022,7 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
         &repo.path,
         &["question", "ask", "Which way?", "--scope", "INI-0001"],
     );
-    let run = repo.run(&["status"]);
+    let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     let at = lines
@@ -1035,7 +1035,7 @@ fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mis
         "{}",
         run.stdout
     );
-    let json = repo.run(&["status", "--json"]).json();
+    let json = repo.run(&["--json"]).json();
     for id in ["ALR-0001", "QST-0001"] {
         let item = json["items"]
             .as_array()

@@ -73,7 +73,7 @@ fn views(dir: &std::path::Path) -> Vec<String> {
         vec!["list", "fixes"],
         vec!["list", "decisions"],
         vec!["log"],
-        vec!["status"],
+        vec![],
     ] {
         let text = run(dir, &args);
         assert_eq!(text.code, 0, "{args:?}: {}", text.stderr);
@@ -139,7 +139,7 @@ fn a_whole_mission_reaches_done_through_the_binary() {
         run(dir, &["show", "MIL-0002", "--json"]).json()["snapshot"]["tests"],
         second.as_str()
     );
-    assert_eq!(run(dir, &["status", "--json"]).json()["items"], json!([]));
+    assert_eq!(run(dir, &["--json"]).json()["items"], json!([]));
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn three_refusals_end_in_problem_through_the_binary() {
     );
     assert_eq!(last["mission_state"], "problem");
     assert_eq!(last["fixes"], json!([]));
-    let inbox = run(dir, &["status", "--json"]).json();
+    let inbox = run(dir, &["--json"]).json();
     assert_eq!(inbox["items"][0]["id"], "MIS-0001");
     assert_eq!(inbox["items"][0]["waits_for"], "a decision on what to do");
 }
