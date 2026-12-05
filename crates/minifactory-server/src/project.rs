@@ -20,7 +20,8 @@ use crate::db;
 use crate::error::ServerError;
 #[cfg(feature = "warehouse")]
 use crate::warehouse::Warehouse;
-use crate::writer::{Caller, Done, Work, WriterHandle};
+use crate::writer::{Announced, Announcer, Caller, Done, Work, WriterHandle};
+use tokio::sync::broadcast;
 
 const STATE: &str = "state.sqlite";
 const BLOBS: &str = "blobs";
@@ -59,7 +60,26 @@ impl Readers {
     }
 }
 
+/// How many announcements a project holds for a receiver that is slow: past it the
+/// receiver is told it missed some and its connection ends.
+const ANNOUNCED: usize = 1024;
+
+/// How far behind a client may be and still get only what changed since: the events a
+/// project retains for incremental bootstraps.
+pub const RETAINED: u64 = 10_000;
+
+/// What a bootstrap read, in one transaction.
+#[derive(Debug)]
+pub struct Bootstrapped {
+    /// The project's `syncId` the entities are as of.
+    pub sync_id: u64,
+    /// Whether `entities` is every entity, or only those changed since the client's.
+    pub full: bool,
+    pub entities: Vec<Versioned>,
+}
+
 pub struct Project {
+    announcer: Announcer,
     writer: WriterHandle,
     readers: Arc<Readers>,
     blobs: Arc<dyn Blobs>,
@@ -108,9 +128,17 @@ impl Project {
         }
         let connection = db::open_writer(&state, db::PROJECT)?;
         let blobs: Arc<dyn Blobs> = Arc::new(DiskBlobs::new(dir.join(BLOBS)));
-        let writer = WriterHandle::spawn(name, state.clone(), connection, Arc::clone(&blobs))
-            .map_err(ServerError::io(&state))?;
+        let (announcer, _) = broadcast::channel(ANNOUNCED);
+        let writer = WriterHandle::spawn(
+            name,
+            state.clone(),
+            connection,
+            Arc::clone(&blobs),
+            announcer.clone(),
+        )
+        .map_err(ServerError::io(&state))?;
         Ok(Self {
+            announcer,
             writer,
             readers: Arc::new(Readers {
                 path: state,
@@ -131,6 +159,55 @@ impl Project {
     /// Sends a write to the project's writer and waits for its answer.
     pub async fn write(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
         self.writer.run(caller, work).await
+    }
+
+    /// Listens to every accepted write from now on, in `syncId` order.
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Announced>> {
+        self.announcer.subscribe()
+    }
+
+    /// Reads what a client needs to catch up: every entity if it has no `syncId` or one
+    /// older than the retained window or from the future, else the entities written since.
+    pub async fn bootstrap(&self, since: Option<u64>) -> Result<Bootstrapped, Refusal> {
+        self.read(move |connection| {
+            // One transaction, so the entities and the `syncId` they are as of agree.
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let sync_id: u64 = tx
+                .prepare_cached("SELECT last FROM sync WHERE one = 1")
+                .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
+                .map_err(sql)?;
+            let since = since.filter(|since| *since <= sync_id && sync_id - *since <= RETAINED);
+            let query = match since {
+                Some(_) => {
+                    "SELECT sequence, snapshot FROM entities WHERE id IN
+                     (SELECT id FROM events WHERE sync_id > ?1) ORDER BY kind, number"
+                }
+                None => {
+                    "SELECT sequence, snapshot FROM entities WHERE ?1 >= 0 ORDER BY kind, number"
+                }
+            };
+            let rows: Vec<(u64, String)> = tx
+                .prepare_cached(query)
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([since.unwrap_or(0)], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect()
+                })
+                .map_err(sql)?;
+            let entities = rows
+                .into_iter()
+                .map(|(sequence, snapshot)| {
+                    parse::<Entity>("an entity", &snapshot)
+                        .map(|entity| Versioned { sequence, entity })
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Bootstrapped {
+                sync_id,
+                full: since.is_none(),
+                entities,
+            })
+        })
+        .await
     }
 
     async fn read<T: Send + 'static>(

@@ -20,16 +20,16 @@ anyhow.workspace = true
 # The binary's subcommands.
 clap.workspace = true
 # The HTTP server (DEC-0108). MIT.
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 # Serves HTTPS from the configured certificate (DEC-0104), with rustls and no OpenSSL so
 # the binary can stay static (DEC-0108). MIT.
 axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"] }
 # The crypto provider of rustls: ring builds without cmake, unlike aws-lc-rs. ISC and
 # Apache-2.0 for ring, MIT or Apache-2.0 for rustls.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-# The authority of each project, with its bundled SQLite (DEC-0108). MIT; SQLite is
-# public domain.
-rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+# The authority of each project, with its bundled SQLite (DEC-0108); `backup` is the
+# online backup of a running server. MIT; SQLite is public domain.
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint", "backup"] }
 # Snapshots and records are stored as JSON, the model's own serde format.
 serde.workspace = true
 serde_json.workspace = true
@@ -39,7 +39,7 @@ getrandom = "0.4"
 # The library's typed errors.
 thiserror.workspace = true
 # The async runtime of axum; the writer threads talk to it through its channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
 # Reads server.toml.
 toml.workspace = true
 # One DuckDB warehouse per project (DEC-0106), built from source with the server only: the
@@ -53,6 +53,9 @@ minifactory-store = { path = "../minifactory-store" }
 tempfile.workspace = true
 # The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
 ureq = { version = "3", default-features = false }
+# A blocking WebSocket client for the sync tests; the CLI will use the same one. MIT or
+# Apache-2.0.
+tungstenite = "0.28"
 
 [features]
 default = ["warehouse"]
