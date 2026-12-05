@@ -85,7 +85,9 @@ const IDLE: Mark = ("○", None);
 const fn of_mission(state: MissionState) -> Mark {
     match state {
         MissionState::Running => ("●", Some(Tone::Warning)),
+        MissionState::Checks => ("◔", Some(Tone::Warning)),
         MissionState::Review => ("◎", Some(Tone::Warning)),
+        MissionState::Human => ("◍", Some(Tone::Warning)),
         MissionState::Done => ("✓", Some(Tone::Success)),
         MissionState::Problem => ("✗", Some(Tone::Danger)),
         MissionState::Draft => ("◌", None),
@@ -376,7 +378,9 @@ mod tests {
                 MissionState::Draft => "◌",
                 MissionState::Ready => "○",
                 MissionState::Running => "●",
+                MissionState::Checks => "◔",
                 MissionState::Review => "◎",
+                MissionState::Human => "◍",
                 MissionState::Done => "✓",
                 MissionState::Problem => "✗",
                 MissionState::Abandoned => "⊘",

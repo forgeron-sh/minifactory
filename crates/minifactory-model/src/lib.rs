@@ -4,6 +4,7 @@
 //! in any future server.
 
 pub mod alert;
+pub mod change;
 pub mod debt;
 pub mod defect;
 pub mod delivery;
@@ -30,6 +31,10 @@ pub mod ticket;
 pub mod trap;
 pub mod workflow;
 
+pub use change::{
+    CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeText, Checks, ChecksOutcome,
+    FailedJob, Head, Mergeability, Rounds, change_text, mission_branch,
+};
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,
@@ -40,8 +45,8 @@ pub use drive::{
     Readers, Scope,
 };
 pub use entity::{
-    Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Milestone,
-    Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
+    Authorizes, Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem,
+    Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
 pub use flow::{
     Board, BoardError, Change, Declaration, Finding, FlowIssue, Group, Hold, MissionEvent,

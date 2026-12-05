@@ -189,7 +189,10 @@ fn mission_in(f: &Fixture, state: &str) -> (String, Vec<KeyEvent>) {
     for (id, mission) in &snapshot.missions {
         let section = match mission.state {
             MissionState::Done | MissionState::Abandoned => Section::Done,
-            MissionState::Running | MissionState::Review => Section::Running,
+            MissionState::Running
+            | MissionState::Checks
+            | MissionState::Review
+            | MissionState::Human => Section::Running,
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Problem

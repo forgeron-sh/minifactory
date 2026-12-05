@@ -373,7 +373,9 @@ const fn finished(state: MissionState) -> bool {
         MissionState::Draft
         | MissionState::Ready
         | MissionState::Running
+        | MissionState::Checks
         | MissionState::Review
+        | MissionState::Human
         | MissionState::Problem
         | MissionState::Held => false,
     }

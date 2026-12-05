@@ -180,6 +180,8 @@ impl TicketStatus {
             match state {
                 MissionState::Done => done = true,
                 MissionState::Running
+                | MissionState::Checks
+                | MissionState::Human
                 | MissionState::Review
                 | MissionState::Problem
                 | MissionState::Held => running = true,

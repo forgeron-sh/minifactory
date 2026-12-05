@@ -1,7 +1,7 @@
 +++
 id = "MIS-0155"
 title = "Flow: states `checks` and `human`, the change in the model, the code backend with GitHub behind it, and the pull request the server opens"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]
@@ -46,6 +46,11 @@ touches = [
   "crates/minifactory-cli/src/view/act.rs",
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/ui.rs",
+  "crates/minifactory-cli/src/rules.rs",
+  "crates/minifactory-cli/src/initiative.rs",
+  "crates/minifactory-store/tests/**",
   "Cargo.toml",
   "Cargo.lock",
   "deny.toml",
@@ -57,7 +62,7 @@ drives = []
 
 ## Objective
 
-This mission delivers the states, the `change` module, the `CodeBackend` trait with its GitHub App implementation, and the pull request opened and labelled by the server when the coder is done. It is one slice of the feature below, first written as one mission, MIS-0127, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0147 merged first.
+This mission delivers the states, the `change` module, the `CodeBackend` trait with its GitHub App implementation, and the pull request opened and labelled by the server when the coder is done. It is one slice of the feature below, first written as one mission, MIS-0127, and cut on 2026-12-05 into slices of a few hours each. MIS-0147 PR 1 is on `main` (the CLI's client and the protocol writes); the pushes of the coder's session wait for its PR 2, which rewrites the CLI.
 
 The feature as a whole, of which this slice does only its own milestones:
 
@@ -88,7 +93,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **The states, the change, and the pull request.** `checks` and `human` in the flow, as pure transitions of the model; a `change` module in the model naming a mission's change, its checks and its merge without git words (DEC-0107); the pull request text as a pure function of the mission, the report and the rounds. In the server, the `CodeBackend` trait (open or update a change, label it, read its checks at a head, read the end of a failed job's log, merge by squash, mergeability, read the base) and its GitHub implementation through the App (id, installation and key from `server.toml`, JWT then installation token). When the coder is done, its session pushes the branch and writes the step; the server opens the change and moves the mission to `checks`.
+1. **The states, the change, and the pull request.** Delivered here: the model, the protocol's reuse of the model's events, and the server (the trait, GitHub, the change opened when a mission is in review). Deferred to after MIS-0147 PR 2, with the coder's push in `run.rs` and `orchestrate`: the session that pushes the branch and the coder's report reaching the server, so until then the server opens the change from a mission in `review` whose branch the human pushed, and its body has an empty report part. `checks` and `human` in the flow, as pure transitions of the model; a `change` module in the model naming a mission's change, its checks and its merge without git words (DEC-0107); the pull request text as a pure function of the mission, the report and the rounds. In the server, the `CodeBackend` trait (open or update a change, label it, read its checks at a head, read the end of a failed job's log, merge by squash, mergeability, read the base) and its GitHub implementation through the App (id, installation and key from `server.toml`, JWT then installation token). When the coder is done, its session pushes the branch and writes the step; the server opens the change and moves the mission to `checks`.
 
 ## Checklist
 
@@ -101,7 +106,7 @@ Each milestone is a commit, tests first.
 
 - This slice comes from MIS-0127; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Read the reports of MIS-0146 and MIS-0147 first.
-- Author's choices: the server reaches GitHub over HTTPS with reqwest and rustls (MIT or Apache-2.0) and signs the App's JWT with jsonwebtoken (MIT), each with its reason in `Cargo.toml`; webhook signatures with the `hmac` and `sha2` crates. The App rather than `gh` in a process, because the server merges without a human's login (DEC-0102). The poll exists for a server on a loopback address that GitHub cannot reach (DEC-0104).
+- Author's choices: the server reaches GitHub over HTTPS with ureq and rustls on ring (MIT or Apache-2.0), as the CLI's client does, and signs the App's JWT with ring itself, so there is no async HTTP stack and no second RSA implementation; each with its reason in `Cargo.toml`. Webhook signatures (MIS-0156) with the `hmac` and `sha2` crates. The App rather than `gh` in a process, because the server merges without a human's login (DEC-0102). The poll exists for a server on a loopback address that GitHub cannot reach (DEC-0104).
 - The view changes here are the mission states in the model the view reads and the `v` and `c` acts on a mission at `human`; the pages are MIS-0130.
 - DEC-0093 (superseded) had the reviewer rerun tests and the orchestrator merge locally; DEC-0064 and DEC-0085 replace that. Say in the report which of its code you removed.
 - Stop condition: if opening a change needs a git operation on the server (a clone, a push), stop and name it: the server holds no clone of the code.

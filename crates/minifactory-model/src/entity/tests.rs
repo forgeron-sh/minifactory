@@ -849,3 +849,29 @@ fn a_mission_with_a_rule_and_links_reads_back_equal() {
     );
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
 }
+
+// MIS-0178: a plan decision names the record whose `draft → planned` it authorizes.
+
+#[test]
+fn a_plan_decision_keeps_the_record_it_authorizes() {
+    use crate::id::{DeliveryId, StrategicInitiativeId};
+    use crate::stored::Stored;
+
+    for authorizes in [
+        Authorizes::Delivery(DeliveryId::new(2)),
+        Authorizes::StrategicInitiative(StrategicInitiativeId::new(3)),
+    ] {
+        let proposed = Decision::new(dec(1), "Plan").authorizing(authorizes);
+        let text = serde_json::to_string(&proposed).unwrap();
+        assert_eq!(serde_json::from_str::<Decision>(&text).unwrap(), proposed);
+        // The creation keeps it, and the decision is proposed whatever it says.
+        let created = <Decision as Stored>::create(Decision {
+            status: DecisionStatus::Accepted,
+            ..proposed.clone()
+        });
+        assert_eq!(created.authorizes, Some(authorizes));
+        assert_eq!(created.status, DecisionStatus::Proposed);
+    }
+    let plain = serde_json::to_string(&Decision::new(dec(1), "Plain")).unwrap();
+    assert!(!plain.contains("authorizes"), "{plain}");
+}

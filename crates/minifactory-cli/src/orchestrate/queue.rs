@@ -65,6 +65,8 @@ const fn carried(state: MissionState) -> bool {
             true
         }
         MissionState::Draft
+        | MissionState::Checks
+        | MissionState::Human
         | MissionState::Problem
         | MissionState::Abandoned
         | MissionState::Held => false,
@@ -112,9 +114,11 @@ pub fn dispose(
     }
     match snapshot.state {
         MissionState::Problem => Disposition::Problem,
-        MissionState::Draft | MissionState::Abandoned | MissionState::Held => {
-            Disposition::Left(snapshot.state)
-        }
+        MissionState::Draft
+        | MissionState::Checks
+        | MissionState::Human
+        | MissionState::Abandoned
+        | MissionState::Held => Disposition::Left(snapshot.state),
         MissionState::Ready | MissionState::Running | MissionState::Review | MissionState::Done => {
             match waiting(snapshot, questions) {
                 Some(question) => Disposition::Waiting {

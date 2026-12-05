@@ -110,7 +110,9 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
         MissionState::Held => Some("release"),
         MissionState::Ready
         | MissionState::Running
+        | MissionState::Checks
         | MissionState::Review
+        | MissionState::Human
         | MissionState::Done
         | MissionState::Abandoned => None,
     }

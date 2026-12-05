@@ -182,9 +182,13 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Resolved { .. }
                 | MissionEvent::Held { .. }
                 | MissionEvent::Released { .. }
+                | MissionEvent::HumanApproved { .. }
                 | MissionEvent::Abandoned { .. } => true,
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::ChecksPassed { .. }
+                | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Conflicted { .. } => false,
             },
@@ -273,7 +277,10 @@ impl Stored for Decision {
     /// A decision is created proposed whatever its definition says: only an event, which
     /// the CLI lets a human alone send, accepts it.
     fn create(definition: Decision) -> Self {
-        Decision::new(definition.id, definition.title).with_body(definition.body)
+        Decision {
+            authorizes: definition.authorizes,
+            ..Decision::new(definition.id, definition.title).with_body(definition.body)
+        }
     }
 
     /// A decision belongs to no board.
@@ -451,6 +458,7 @@ impl Stored for StrategicInitiative {
             Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
             Record::Event(
                 StrategicEvent::Planned { .. }
+                | StrategicEvent::Retargeted { .. }
                 | StrategicEvent::Activated { .. }
                 | StrategicEvent::ReviewRequested { .. }
                 | StrategicEvent::Achieved { .. }

@@ -76,7 +76,9 @@ fn events_to(mission: MissionId, state: MissionState) -> Vec<MissionEvent> {
             reason: "an agent ended without moving the mission".to_owned(),
             next: "minifactory mission release".to_owned(),
         }),
-        MissionState::Draft | MissionState::Ready => unreachable!(),
+        MissionState::Draft | MissionState::Ready | MissionState::Checks | MissionState::Human => {
+            unreachable!()
+        }
     }
     events
 }
@@ -271,7 +273,9 @@ fn every_mission_state_but_done_and_abandoned_is_refused() {
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => {
                 assert!(
@@ -1178,7 +1182,9 @@ fn a_session_drive_is_cleaned_only_once_its_sessions_mission_is_done_or_abandone
             MissionState::Draft
             | MissionState::Ready
             | MissionState::Running
+            | MissionState::Checks
             | MissionState::Review
+            | MissionState::Human
             | MissionState::Problem
             | MissionState::Held => assert_kept(
                 &repo,

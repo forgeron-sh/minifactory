@@ -42,6 +42,14 @@ thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
 # Reads server.toml.
 toml.workspace = true
+# The code host's REST API (DEC-0107): blocking calls, run off the async workers, with
+# rustls on the ring provider the server already installs. MIT or Apache-2.0.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# Signs the GitHub App's JWT (RS256) with the key it was given: ring is already the TLS
+# provider, so no JWT crate and no second RSA implementation. ISC and Apache-2.0.
+ring = "0.17"
+# The JWT's and the PEM's base64. MIT or Apache-2.0.
+base64 = "0.22"
 # The project's event warehouse (DEC-0106): the server is its only writer, and DuckDB runs
 # as the `duckdb` binary, as in MIS-0125 (the bundled library is a 16 minute clean build).
 minifactory-events = { path = "../minifactory-events" }
@@ -51,8 +59,6 @@ minifactory-events = { path = "../minifactory-events" }
 minifactory-store = { path = "../minifactory-store" }
 # Each test works in its own data directory, removed afterwards.
 tempfile.workspace = true
-# The end-to-end tests drive the server over real HTTP; plain HTTP only, no TLS stack.
-ureq = { version = "3", default-features = false }
 # A blocking WebSocket client for the sync tests; the CLI will use the same one. MIT or
 # Apache-2.0.
 tungstenite = "0.28"
