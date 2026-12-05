@@ -42,6 +42,7 @@ fn entry(author: Role) -> Definition {
 
 fn recheck(by: Role) -> Event {
     Event::Research(ResearchEvent::Rechecked {
+        commit: None,
         research: res(),
         finding: "The queue holds 3k jobs per second.".to_owned(),
         sources: vec![web()],

@@ -184,6 +184,7 @@ fn a_recheck_sets_current_and_keeps_the_old_finding_in_history() {
 
     let after = before
         .apply(&ResearchEvent::Rechecked {
+            commit: None,
             research: res(),
             finding: "The queue holds 3k jobs per second.".to_owned(),
             sources: vec![web(), path("crates/queue")],
@@ -212,6 +213,7 @@ fn a_recheck_sets_current_and_keeps_the_old_finding_in_history() {
 fn a_recheck_with_a_blank_finding_or_no_source_is_refused() {
     let before = entry(ResearchKind::Watch, vec![web()]);
     let event = |finding: &str, sources: Vec<Source>| ResearchEvent::Rechecked {
+        commit: None,
         research: res(),
         finding: finding.to_owned(),
         sources,
@@ -229,6 +231,7 @@ fn a_recheck_cannot_go_back_in_time() {
         ..entry(ResearchKind::Watch, vec![web()])
     };
     let event = ResearchEvent::Rechecked {
+        commit: None,
         research: res(),
         finding: "Same.".to_owned(),
         sources: vec![web()],
@@ -241,6 +244,7 @@ fn a_recheck_cannot_go_back_in_time() {
 #[test]
 fn an_event_of_another_research_is_refused() {
     let event = ResearchEvent::Rechecked {
+        commit: None,
         research: ResearchId::new(2),
         finding: "Same.".to_owned(),
         sources: vec![web()],
@@ -295,4 +299,19 @@ fn every_role_may_write_research() {
 fn the_kinds_are_the_four_of_the_decision() {
     let names: Vec<_> = ResearchKind::ALL.iter().map(|k| k.as_str()).collect();
     assert_eq!(names, ["benchmark", "survey", "study", "watch"]);
+}
+
+#[test]
+fn a_recheck_records_the_commit_it_read() {
+    let after = entry(ResearchKind::Watch, vec![web()])
+        .apply(&ResearchEvent::Rechecked {
+            commit: Some("abc123".to_owned()),
+            research: res(),
+            finding: "Still true.".to_owned(),
+            sources: vec![web()],
+            at: at(3),
+            by: Role::Steward,
+        })
+        .unwrap();
+    assert_eq!(after.commit.as_deref(), Some("abc123"));
 }
