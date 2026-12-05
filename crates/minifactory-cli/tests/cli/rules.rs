@@ -1383,3 +1383,31 @@ fn without_a_steward_table_the_text_and_the_json_have_no_steward() {
             .is_none()
     );
 }
+
+// MIS-0226: checkpoints are files that `rules check` validates.
+
+const CHECKPOINT: &str = "name = \"check time\"\nview = \"per_day\"\nrecommendation = \"Split the slowest check.\"\n[thresholds]\ngreen = 5.0\norange = 10.0\n";
+
+#[test]
+fn a_valid_checkpoint_is_listed_by_rules_check() {
+    let repo = Repo::new();
+    write_file(&repo.path, "rules/inspection/check-time.toml", CHECKPOINT);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("checkpoint check time view per_day ok"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_checkpoint_naming_an_unknown_view_fails_rules_check_naming_the_file_and_the_view() {
+    let repo = Repo::new();
+    let text = CHECKPOINT.replace("per_day", "no_such_view");
+    write_file(&repo.path, "rules/inspection/check-time.toml", &text);
+    let run = repo.run(&["rules", "check"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("rules/inspection/check-time.toml"), "{line}");
+    assert!(line.contains("no_such_view"), "{line}");
+}
