@@ -26,6 +26,19 @@ touches = [
   "crates/minifactory-cli/src/question/**",
   "crates/minifactory-cli/tests/**",
   "Cargo.lock",
+  "crates/minifactory-model/src/role.rs",
+  "crates/minifactory-model/src/role/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/note.rs",
+  "crates/minifactory-model/src/alert/tests.rs",
+  "crates/minifactory-model/src/plain_note/tests.rs",
+  "crates/minifactory-model/src/risk/tests.rs",
+  "crates/minifactory-model/src/trap/tests.rs",
+  "crates/minifactory-cli/src/instructions.rs",
+  "crates/minifactory-cli/src/next_step.rs",
+  "crates/minifactory-cli/src/run.rs",
+  "work/missions/MIS-0251-the-server-sweeps-what-is-due/report.md",
 ]
 drives = []
 +++

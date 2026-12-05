@@ -228,7 +228,7 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
             Role::Author | Role::Coder | Role::Fixer => {
                 assert_eq!(project.unwrap_err(), NoteError::ProjectScope { role });
             }
-            Role::Steward | Role::Human(_) => unreachable!(),
+            Role::Steward | Role::Policy | Role::Human(_) => unreachable!(),
         }
     }
     assert!(write(NoteScope::Mission(mis(8)), human(), None).is_ok());

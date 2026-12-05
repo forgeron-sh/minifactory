@@ -1220,10 +1220,10 @@ fn the_author_alone_answers_from_the_record_or_declines_and_nobody_assumes_by_ha
     }
     assert!(Question::refused_for(&record(from_record(1)), Role::Author).is_none());
     assert!(Question::refused_for(&record(declined(1)), Role::Author).is_none());
-    // The orchestrator writes it, as the human it acts for (MIS-0192): no agent does.
+    // The server's sweep writes it as the policy (MIS-0251): no person and no agent does.
     for role in Role::ALL {
         let assumed = Question::refused_for(&record(QuestionEvent::Assumed { at: at(1) }), role);
-        assert_eq!(assumed.is_some(), !role.is_human(), "{role}");
+        assert_eq!(assumed.is_some(), role != Role::Policy, "{role}");
     }
 }
 
