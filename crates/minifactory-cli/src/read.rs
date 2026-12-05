@@ -544,6 +544,39 @@ fn shown<S: Shown>(
     Ok(output.with_human(human))
 }
 
+/// What a snapshot of research holds beyond the generic fields: its kind, the last check,
+/// the sources and the findings a recheck replaced. `kind` stays the entity kind, so the
+/// research kind is `research_kind`.
+fn research_detail(
+    research: &minifactory_model::research::Research,
+) -> (String, serde_json::Map<String, Value>) {
+    use minifactory_model::research::Source;
+    let names: Vec<String> = research.sources.iter().map(Source::name).collect();
+    let history: Vec<Value> = research
+        .history
+        .iter()
+        .map(|revision| {
+            json!({
+                "finding": revision.finding,
+                "sources": revision.sources.iter().map(Source::name).collect::<Vec<_>>(),
+                "checked": utc(revision.checked),
+            })
+        })
+        .collect();
+    let mut fields = serde_json::Map::new();
+    fields.insert("research_kind".to_owned(), json!(research.kind.as_str()));
+    fields.insert("checked".to_owned(), json!(utc(research.checked)));
+    fields.insert("sources".to_owned(), json!(names));
+    fields.insert("history".to_owned(), json!(history));
+    let line = format!(
+        "{} checked {} sources {}",
+        research.kind,
+        utc(research.checked),
+        names.join(", ")
+    );
+    (line, fields)
+}
+
 /// One field of an entity as plain lines: `<key> <value>`, one line for each item of a
 /// list and for each line of a text, nothing for an empty list.
 fn fact_lines(key: &str, value: &Value) -> Vec<String> {
@@ -930,7 +963,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             store,
             id,
             |_, _| Ok(Vec::new()),
-            |_, _| None,
+            |_, research| Some(research_detail(research)),
         ),
         EntityId::Bench(id) => {
             shown::<minifactory_model::bench::Bench>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
