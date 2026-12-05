@@ -50,7 +50,7 @@ pub fn session(
 
 /// The binary with an optional role marker and an optional session variable: neither
 /// is inherited from the process that runs the tests.
-fn with(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> Run {
+pub fn with(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> Run {
     let mut command = minifactory(dir);
     command.env_remove(SESSION_VAR);
     if let Some(role) = role {

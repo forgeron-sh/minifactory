@@ -340,12 +340,9 @@ pub fn refs(path: &Path) -> Vec<String> {
     of::<minifactory_model::SessionId>(&store, &mut out);
     of::<minifactory_model::QuestionId>(&store, &mut out);
     of::<minifactory_model::InitiativeId>(&store, &mut out);
-    of::<minifactory_model::DebtId>(&store, &mut out);
-    of::<minifactory_model::DefectId>(&store, &mut out);
-    of::<minifactory_model::RiskId>(&store, &mut out);
+    of::<minifactory_model::TicketId>(&store, &mut out);
     of::<minifactory_model::TrapId>(&store, &mut out);
     of::<minifactory_model::NoteId>(&store, &mut out);
-    of::<minifactory_model::AlertId>(&store, &mut out);
     out.push(format!(
         "sync {}",
         store.client().unwrap().sync_id().unwrap()

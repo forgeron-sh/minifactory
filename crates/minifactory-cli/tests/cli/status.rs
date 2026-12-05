@@ -349,7 +349,7 @@ fn waits_lines(stdout: &str) -> Vec<&str> {
         .collect()
 }
 
-// MIS-0078 milestone 4: a raised alert waits in the inbox until acknowledged.
+// MIS-0078 milestone 4: a ticket in triage waits in the inbox until the human accepts it.
 
 /// A note written by the human: its identifier.
 fn note(repo: &Repo, word: &str, scope: &str, title: &str, extra: &[&str]) -> String {
@@ -375,10 +375,30 @@ fn with_an_alert() -> Repo {
     declare(&store, ready, vec![Declaration::Validate]);
     decision(&store, "Proposed first");
     next_second();
-    note(&repo, "alert", "MIS-0001", "Disk almost full", &CRITICAL);
+    agent_alert(&repo, "MIS-0001", "Disk almost full");
     next_second();
     mission(&store, "Draft last", 1);
     repo
+}
+
+/// An alert written by a reviewer session of MIS-0001: an agent's ticket starts in triage, where it
+/// waits for the human, while the human's own are written into the backlog.
+fn agent_alert(repo: &Repo, scope: &str, title: &str) -> String {
+    let store = repo.store();
+    // A reviewer may write at the project too.
+    let coder = session(&store, MissionId::new(1), Role::Reviewer, &[]);
+    let mut args = vec![
+        "note", "write", "alert", "--title", title, "--scope", scope, "--link", "MIS-0001",
+    ];
+    args.extend_from_slice(&CRITICAL);
+    let run = crate::questions::with(
+        &repo.path,
+        Some("reviewer"),
+        Some(&coder.to_string()),
+        &args,
+    );
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
 }
 
 #[test]
@@ -388,8 +408,8 @@ fn a_raised_alert_waits_before_the_decisions_and_missions_with_its_command() {
     // DEC-0083: an alert is a ticket, which comes before decisions and missions.
     assert_eq!(item_ids(&items), ["ALR-0001", "DEC-0001", "MIS-0002"]);
     let alert = &items[0];
-    assert_eq!(alert["state"], "raised");
-    assert_eq!(alert["waits_for"], "acknowledge");
+    assert_eq!(alert["state"], "triage");
+    assert_eq!(alert["waits_for"], "triage");
     assert_eq!(alert["mission"], "MIS-0001");
     assert_eq!(alert["title"], "Disk almost full");
     let shown = repo.run(&["show", "ALR-0001", "--json"]).json();
@@ -411,28 +431,14 @@ fn a_raised_alert_waits_before_the_decisions_and_missions_with_its_command() {
     let lines: Vec<&str> = run.stdout.lines().collect();
     let at = lines
         .iter()
-        .position(|line| *line == "waits ALR-0001 raised acknowledge Disk almost full")
+        .position(|line| *line == "waits ALR-0001 triage triage Disk almost full")
         .unwrap_or_else(|| panic!("no waits line for the alert in {}", run.stdout));
-    assert_eq!(lines[at + 1], "next minifactory note acknowledge ALR-0001");
+    assert_eq!(lines[at + 1], "next minifactory ticket accept ALR-0001");
     // First, then the decision and the draft mission.
     assert_eq!(at, 0, "{}", run.stdout);
     assert!(lines[at + 2].contains("DEC-0001"), "{}", run.stdout);
     // The alert counts with the mission of its scope: MIS-0001, MIS-0002 and the decision.
     assert!(lines.contains(&"waiting 3"), "{}", run.stdout);
-}
-
-#[test]
-fn an_acknowledged_or_closed_alert_leaves_the_inbox() {
-    let repo = with_an_alert();
-    assert!(item_ids(&items(&repo)).contains(&"ALR-0001"));
-    step(&repo.path, &["note", "acknowledge", "ALR-0001"]);
-    let found = items(&repo);
-    assert_eq!(item_ids(&found), ["DEC-0001", "MIS-0002"]);
-    let run = repo.run(&[]);
-    assert!(!run.stdout.contains("ALR-0001"), "{}", run.stdout);
-    assert!(run.stdout.contains("waiting 2"), "{}", run.stdout);
-    step(&repo.path, &["note", "close", "ALR-0001"]);
-    assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
 }
 
 #[test]
@@ -459,12 +465,11 @@ fn no_other_note_waits_and_every_raised_alert_does() {
     note(&repo, "risk", "MIS-0001", "An open risk", &RISK);
     note(&repo, "note", "MIS-0001", "An open note", &[]);
     note(&repo, "trap", "MIS-0001", "An active trap", &[]);
-    let accepted = note(&repo, "risk", "project", "An accepted risk", &RISK);
-    step(&repo.path, &["note", "accept", &accepted]);
+    note(&repo, "risk", "project", "Another risk", &RISK);
     assert_eq!(items(&repo).len(), before);
     // A second alert, at the project, waits too and counts for itself.
     next_second();
-    note(&repo, "alert", "project", "Second alert", &CRITICAL);
+    agent_alert(&repo, "project", "Second alert");
     let found = items(&repo);
     assert_eq!(
         item_ids(&found),
@@ -474,12 +479,12 @@ fn no_other_note_waits_and_every_raised_alert_does() {
     let run = repo.run(&[]);
     assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
     // A third at MIS-0001 counts with the first, which has that mission already.
-    note(&repo, "alert", "MIS-0001", "Third alert", &CRITICAL);
+    agent_alert(&repo, "MIS-0001", "Third alert");
     let run = repo.run(&[]);
     assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
     assert!(
         run.stdout
-            .contains("next minifactory note acknowledge ALR-0003"),
+            .contains("next minifactory ticket accept ALR-0003"),
         "{}",
         run.stdout
     );

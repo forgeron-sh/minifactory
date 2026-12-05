@@ -6,12 +6,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
 use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::{
-    AlertId, DebtId, Declaration, EntityId, MissionId, MissionSnapshot, MissionState, Question,
-    QuestionId, Role, SessionId,
+    Declaration, EntityId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role,
+    SessionId,
 };
 use serde_json::{Value, json};
 
@@ -66,19 +64,6 @@ title = "A question has waited two missions"
 "#;
 
 /// Five notes of two types, counted together and not by file.
-const MIXED_RULE: &str = r#"
-[[rule]]
-name = "five-notes"
-types = ["debt", "defect"]
-status = ["open"]
-at_least = 5
-
-[rule.propose]
-title = "Fix five notes"
-difficulty = "low"
-model = "sonnet"
-"#;
-
 /// A repository with a commit, initialised, and no rules file: `init` writes one with
 /// only comments, which holds no rule.
 fn repo() -> Repo {
@@ -440,72 +425,6 @@ fn coder_session(repo: &Repo) -> SessionId {
 }
 
 #[test]
-fn a_critical_defect_by_the_human_writes_one_raised_project_alert_that_links_it() {
-    let repo = repo();
-    set_rules(&repo, ALERT_RULE);
-    let before = ref_map(&repo);
-    let run = go(&repo.path, &defect_args("critical", "project"));
-    assert_eq!(
-        lines(&run),
-        [
-            "defect DEF-0001 open project It breaks",
-            "rule critical-defect alert ALR-0001 1 notes"
-        ]
-    );
-    let alert = repo
-        .store()
-        .read::<Alert>(AlertId::new(1))
-        .unwrap()
-        .unwrap()
-        .snapshot;
-    assert_eq!(alert.status.as_str(), "raised");
-    assert_eq!(alert.base.scope, NoteScope::Project);
-    assert_eq!(alert.rule.as_ref().unwrap().as_str(), "critical-defect");
-    assert_eq!(
-        alert.base.links,
-        [NoteLink::Entity("DEF-0001".parse::<EntityId>().unwrap())]
-    );
-    assert_eq!(
-        alert.base.author.role,
-        Role::Human(minifactory_model::HumanForm::Terminal)
-    );
-    assert_eq!(alert.base.author.session, None);
-    assert_only(&repo, &before, &[], &["ALR-0001", "DEF-0001"]);
-}
-
-#[test]
-fn a_critical_defect_by_a_coder_writes_an_alert_whose_author_is_the_coder_and_its_session() {
-    let repo = repo();
-    set_rules(&repo, ALERT_RULE);
-    let session = coder_session(&repo);
-    let run = as_agent(
-        &repo.path,
-        "coder",
-        session,
-        &defect_args("critical", "MIS-0001"),
-    );
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(
-        lines(&run),
-        [
-            "defect DEF-0001 open MIS-0001 It breaks",
-            "rule critical-defect alert ALR-0001 1 notes"
-        ]
-    );
-    let alert = repo
-        .store()
-        .read::<Alert>(AlertId::new(1))
-        .unwrap()
-        .unwrap()
-        .snapshot;
-    assert_eq!(alert.status.as_str(), "raised");
-    assert_eq!(alert.base.scope, NoteScope::Project);
-    assert_eq!(alert.base.author.role, Role::Coder);
-    assert_eq!(alert.base.author.session, Some(session));
-    assert_eq!(alert.rule.as_ref().unwrap().as_str(), "critical-defect");
-}
-
-#[test]
 fn the_json_of_a_write_gains_the_entities_the_rules_wrote() {
     let repo = repo();
     set_rules(&repo, ALERT_RULE);
@@ -520,6 +439,30 @@ fn the_json_of_a_write_gains_the_entities_the_rules_wrote() {
         json!([{ "rule": "critical-defect", "action": "alert", "id": "ALR-0001", "notes": ["DEF-0001"] }])
     );
     assert!(json.get("rules_error").is_none(), "{json}");
+}
+
+#[test]
+fn a_critical_defect_writes_one_incident_in_triage_that_links_it() {
+    let repo = repo();
+    set_rules(&repo, ALERT_RULE);
+    go(&repo.path, &defect_args("critical", "project"));
+    // The alert action raises an incident ticket, which waits in triage for the human.
+    let shown = repo.run(&["show", "ALR-0001", "--json"]).json();
+    assert_eq!(shown["kind"], "ticket", "{shown}");
+    assert_eq!(shown["state"], "triage", "{shown}");
+    assert_eq!(shown["snapshot"]["base"]["scope"], "project", "{shown}");
+    assert!(
+        shown["snapshot"]["base"]["links"]
+            .to_string()
+            .contains("DEF-0001"),
+        "{shown}"
+    );
+    // Written once: a second critical defect writes a second incident, not a duplicate.
+    go(&repo.path, &defect_args("critical", "project"));
+    assert_eq!(
+        repo.run(&["show", "ALR-0002", "--json"]).json()["state"],
+        "triage"
+    );
 }
 
 #[test]
@@ -566,7 +509,7 @@ fn the_fifth_small_debt_on_one_file_writes_one_draft_mission_that_links_the_five
     assert_eq!(
         lines(&run),
         [
-            "debt DBT-0005 open project Tidy src/a.rs",
+            "debt DBT-0005 backlog project Tidy src/a.rs",
             "rule small-debts mission MIS-0001 5 notes"
         ]
     );
@@ -631,11 +574,11 @@ fn show_of_a_rules_mission_prints_its_rule_and_a_link_for_each_note() {
     assert_eq!(
         links,
         [
-            "link debt DBT-0001 open Tidy src/a.rs",
-            "link debt DBT-0002 open Tidy src/a.rs",
-            "link debt DBT-0003 open Tidy src/a.rs",
-            "link debt DBT-0004 open Tidy src/a.rs",
-            "link debt DBT-0005 open Tidy src/a.rs",
+            "link debt DBT-0001 backlog Tidy src/a.rs",
+            "link debt DBT-0002 backlog Tidy src/a.rs",
+            "link debt DBT-0003 backlog Tidy src/a.rs",
+            "link debt DBT-0004 backlog Tidy src/a.rs",
+            "link debt DBT-0005 backlog Tidy src/a.rs",
         ]
     );
     // After its other links.
@@ -826,47 +769,6 @@ fn an_agent_question_writes_the_inbox_entry_authored_by_the_agent() {
 }
 
 #[test]
-fn no_rule_decides_the_entities_it_writes_wait_on_a_human_and_nothing_else_moves() {
-    let repo = repo();
-    set_rules(&repo, &format!("{ALERT_RULE}{MISSION_RULE}"));
-    let first = debt(&repo, "src/a.rs");
-    assert_eq!(first.code, 0, "{}", first.stderr);
-    for _ in 0..3 {
-        debt(&repo, "src/a.rs");
-    }
-    go(&repo.path, &defect_args("critical", "project"));
-    let before = ref_map(&repo);
-    debt(&repo, "src/a.rs");
-    // Every ref but the counters and the new ones is what it was; the debts are open.
-    assert_only(
-        &repo,
-        &before,
-        &[],
-        &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
-    );
-    let store = repo.store();
-    for n in 1..=5 {
-        let debt = store
-            .read::<Debt>(DebtId::new(n))
-            .unwrap()
-            .unwrap()
-            .snapshot;
-        assert_eq!(debt.status.as_str(), "open");
-    }
-    let alert = store
-        .read::<Alert>(AlertId::new(1))
-        .unwrap()
-        .unwrap()
-        .snapshot;
-    assert_eq!(alert.status.as_str(), "raised");
-    let mission = store
-        .read::<MissionSnapshot>(MissionId::new(1))
-        .unwrap()
-        .unwrap();
-    assert_eq!(mission.snapshot.state, MissionState::Draft);
-}
-
-#[test]
 fn a_refused_file_after_note_write_leaves_the_note_and_says_the_rules_did_not_run() {
     let repo = repo();
     set_rules(&repo, "[[rule]]\nname = \"a\"\nbogus = 1\n");
@@ -986,38 +888,6 @@ fn reviewing() -> (Repo, SessionId) {
 }
 
 #[test]
-fn review_not_valid_runs_the_rules_after_the_verdict() {
-    let (repo, session) = reviewing();
-    // A critical defect written during the review, when no rules file was there.
-    std::fs::remove_file(repo.path.join(FILE)).unwrap();
-    go(&repo.path, &defect_args("critical", "project"));
-    set_rules(&repo, ALERT_RULE);
-    let run = as_agent(
-        &repo.path,
-        "reviewer",
-        session,
-        &["review", "not-valid", "MIS-0001", "--finding", "One"],
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        lines(&run),
-        [
-            "review MIS-0001 not-valid round 1 fixes FIX-0001",
-            "rule critical-defect alert ALR-0001 1 notes"
-        ]
-    );
-    let alert = repo
-        .store()
-        .read::<Alert>(AlertId::new(1))
-        .unwrap()
-        .unwrap()
-        .snapshot;
-    assert_eq!(alert.base.author.role, Role::Reviewer);
-    assert_eq!(alert.base.author.session, Some(session));
-    assert_eq!(alert.status.as_str(), "raised");
-}
-
-#[test]
 fn review_valid_runs_the_rules_after_the_verdict() {
     let (repo, session) = reviewing();
     std::fs::remove_file(repo.path.join(FILE)).unwrap();
@@ -1053,114 +923,6 @@ fn a_reviewer_without_a_session_gets_a_note_when_a_rule_has_something_to_write()
     assert!(out[1].contains("MINIFACTORY_SESSION"), "{}", run.stdout);
 }
 
-/// Three debts and two defects under the mixed rule: the fifth write proposes MIS-0001
-/// over all five.
-fn rule_mission() -> Repo {
-    let repo = repo();
-    set_rules(&repo, MIXED_RULE);
-    for _ in 0..3 {
-        assert_eq!(debt(&repo, "src/a.rs").code, 0);
-    }
-    for _ in 0..2 {
-        go(&repo.path, &defect_args("low", "project"));
-    }
-    repo
-}
-
-#[test]
-fn a_valid_rules_mission_sets_its_open_debts_and_defects_fixed_and_leaves_the_rest() {
-    let repo = rule_mission();
-    assert_eq!(
-        repo.store()
-            .read::<MissionSnapshot>(MissionId::new(1))
-            .unwrap()
-            .unwrap()
-            .snapshot
-            .mission
-            .links
-            .len(),
-        5
-    );
-    // DBT-0003 is fixed and DEF-0001 obsolete before the verdict; the others stay open.
-    step(&repo.path, &["note", "fix", "DBT-0003"]);
-    step(&repo.path, &["note", "obsolete", "DEF-0001", "gone"]);
-    // An open debt no rule mission links: one note is below the rule's threshold.
-    let unlinked = id_of(&debt(&repo, "src/b.rs"));
-    step(&repo.path, &["mission", "ready", "MIS-0001"]);
-    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
-    run_milestone(&repo.path, "MIL-0001", "tests");
-    let before = ref_map(&repo);
-    let run = run_as(
-        &repo.path,
-        "reviewer",
-        &["review", "valid", "MIS-0001", "--json"],
-    );
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    let json = run.json();
-    assert_eq!(json["fixed"], json!(["DBT-0001", "DBT-0002", "DEF-0002"]));
-    let status_of = |id: &str| -> String {
-        let shown = repo.run(&["show", id, "--json"]).json();
-        shown["state"].as_str().unwrap().to_owned()
-    };
-    for id in ["DBT-0001", "DBT-0002", "DBT-0003", "DEF-0002"] {
-        assert_eq!(status_of(id), "fixed", "{id}");
-    }
-    assert_eq!(status_of("DEF-0001"), "obsolete");
-    assert_eq!(status_of(&unlinked), "open");
-    for id in ["DBT-0001", "DBT-0002", "DEF-0002"] {
-        assert_eq!(
-            actors(&repo.path, id).last().unwrap(),
-            "agent:reviewer",
-            "{id}"
-        );
-    }
-    // DBT-0003 and DEF-0001 kept their histories: created, then one move.
-    assert_eq!(actors(&repo.path, "DBT-0003").len(), 2);
-    assert_eq!(actors(&repo.path, "DEF-0001").len(), 2);
-    // No ref appeared, and the only ones that moved are the three notes and the mission.
-    let after = ref_map(&repo);
-    assert_eq!(after.len(), before.len(), "a ref appeared");
-    for (name, target) in &before {
-        let short = name.rsplit('/').next().unwrap();
-        if after.get(name) != Some(target) {
-            assert!(
-                ["DBT-0001", "DBT-0002", "DEF-0002"].contains(&short)
-                    || short == "MIS-0001"
-                    || short == "MIL-0001"
-                    || short.starts_with("DRV")
-                    || name.contains("/counters/"),
-                "{name} moved"
-            );
-        }
-    }
-    // After it the rule counts none of those notes.
-    assert_eq!(
-        repo.run(&["rules", "check"]).stdout,
-        "rule five-notes none\n"
-    );
-}
-
-#[test]
-fn review_valid_of_a_rules_mission_prints_a_line_for_each_note_it_set_fixed() {
-    let repo = rule_mission();
-    step(&repo.path, &["mission", "ready", "MIS-0001"]);
-    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
-    run_milestone(&repo.path, "MIL-0001", "tests");
-    let run = run_as(&repo.path, "reviewer", &["review", "valid", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        lines(&run),
-        [
-            "review MIS-0001 valid done",
-            "fixed DBT-0001",
-            "fixed DBT-0002",
-            "fixed DBT-0003",
-            "fixed DEF-0001",
-            "fixed DEF-0002"
-        ]
-    );
-}
-
 #[test]
 fn review_valid_of_a_mission_with_no_links_changes_no_note_and_prints_no_fixed_line() {
     let repo = repo();
@@ -1175,7 +937,10 @@ fn review_valid_of_a_mission_with_no_links_changes_no_note_and_prints_no_fixed_l
     assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
     assert!(json.get("fixed").is_none(), "{json}");
-    assert_eq!(repo.run(&["show", &note, "--json"]).json()["state"], "open");
+    assert_eq!(
+        repo.run(&["show", &note, "--json"]).json()["state"],
+        "backlog"
+    );
     assert_eq!(
         ref_map(&repo).get("entity/dbt/DBT-0001"),
         before.get("entity/dbt/DBT-0001")
@@ -1184,27 +949,6 @@ fn review_valid_of_a_mission_with_no_links_changes_no_note_and_prints_no_fixed_l
     in_review(&text.path);
     let run = run_as(&text.path, "reviewer", &["review", "valid", "MIS-0001"]);
     assert_eq!(run.stdout, "review MIS-0001 valid done\n");
-}
-
-#[test]
-fn a_valid_verdict_recorded_by_the_human_sets_the_open_debt_fixed_by_the_human() {
-    let repo = rule_mission();
-    step(&repo.path, &["mission", "ready", "MIS-0001"]);
-    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
-    run_milestone(&repo.path, "MIL-0001", "tests");
-    let run = repo.run(&["review", "valid", "MIS-0001", "--json"]);
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(
-        run.json()["fixed"],
-        json!(["DBT-0001", "DBT-0002", "DBT-0003", "DEF-0001", "DEF-0002"])
-    );
-    let shown = repo.run(&["show", "DBT-0001", "--json"]).json();
-    assert_eq!(shown["state"], "fixed");
-    let log = repo.run(&["log", "DBT-0001"]);
-    assert_eq!(log.code, 0, "{}", log.stderr);
-    let last = log.stdout.lines().last().unwrap();
-    assert!(last.contains("fixed") && last.contains("human"), "{last}");
-    assert_eq!(actors(&repo.path, "DBT-0001").last().unwrap(), "human");
 }
 
 // MIS-0092: the `steward` line of `rules check`.

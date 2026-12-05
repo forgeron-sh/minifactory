@@ -2050,3 +2050,23 @@ fn the_launch_is_false_one_below_every_and_true_at_every() {
     assert!(due(2, &missions, &[], 100).launch);
     assert_eq!(due(4, &missions, &[], 100).done, 3);
 }
+
+#[test]
+fn an_incident_a_rule_raises_waits_in_triage_whoever_ran_the_rule() {
+    use crate::ticket::TicketStatus;
+    let proposal = proposal_of(Action::Alert {
+        title: "T".to_owned(),
+        level: Level::Critical,
+    });
+    // The human ran the rule, and a ticket the human writes goes to the backlog: this one
+    // is a rule's proposal, which the human still has to accept (DEC-0050).
+    let ticket = Ticket::raise_by_rule(
+        TicketId::new(TicketType::Incident, 1),
+        &proposal,
+        human(),
+        Timestamp::from_unix_seconds(5),
+    )
+    .unwrap();
+    assert_eq!(ticket.status, TicketStatus::Triage);
+    assert_eq!(ticket.rule, Some(name("r")));
+}

@@ -372,13 +372,7 @@ fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions
 }
 
 /// The glyph of each kind, in Unicode, from the identifier's prefix.
-const KIND_GLYPHS: [(&str, &str); 5] = [
-    ("MIS-", "◆"),
-    ("QST-", "?"),
-    ("ALR-", "!"),
-    ("INI-", "▲"),
-    ("DEC-", "◇"),
-];
+const KIND_GLYPHS: [(&str, &str); 4] = [("MIS-", "◆"), ("QST-", "?"), ("INI-", "▲"), ("DEC-", "◇")];
 
 #[test]
 fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kind() {

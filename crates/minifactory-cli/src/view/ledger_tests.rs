@@ -3,10 +3,6 @@
 
 use std::num::NonZeroU32;
 
-use minifactory_model::debt::{Debt, DebtStatus};
-use minifactory_model::defect::{Defect, DefectStatus};
-use minifactory_model::note::{NoteAuthor, NoteBase, NoteScope};
-use minifactory_model::{DebtId, DefectId};
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, DecisionStatus, Declaration, Drive, DriveId, Ending,
     InitiativeEvent, InitiativeId, InitiativeStatus, Layout, Milestone, MilestoneId, Mission,
@@ -165,11 +161,12 @@ fn note(f: &Fixture, kind: NoteType, title: &str) -> String {
 /// A note of `kind` whose grade is `grade`: the level of an alert, the severity of a defect
 /// or a risk, the priority of a debt. None leaves the property unset.
 pub(super) fn graded(f: &Fixture, kind: NoteType, title: &str, grade: Option<&str>) -> String {
-    // The command always asks for the grade; a note without one is what `note import`
-    // writes, so it is written to the store the way the import does.
-    if grade.is_none() && matches!(kind, NoteType::Debt | NoteType::Defect) {
-        return unset_grade(f, kind, title);
-    }
+    // A ticket always has its grade: the command asks for it, and an absent one is medium.
+    let grade = grade.or(Some(if kind == NoteType::Alert {
+        "warning"
+    } else {
+        "medium"
+    }));
     let args = NoteWrite {
         kind,
         title: title.to_owned(),
@@ -198,59 +195,6 @@ pub(super) fn graded(f: &Fixture, kind: NoteType, title: &str, grade: Option<&st
         .nth(1)
         .expect("an identifier")
         .to_owned()
-}
-
-/// A debt or a defect whose priority or severity is not stored.
-fn unset_grade(f: &Fixture, kind: NoteType, title: &str) -> String {
-    let author = NoteAuthor {
-        role: human(),
-        session: None,
-    };
-    let base = || {
-        NoteBase::new(
-            title,
-            "",
-            NoteScope::Project,
-            author,
-            None,
-            Vec::new(),
-            f.now,
-        )
-        .expect("a base")
-    };
-    if kind == NoteType::Debt {
-        let id = f.store.allocate::<DebtId>(human()).expect("id");
-        let debt = Debt {
-            id,
-            base: base(),
-            status: DebtStatus::Open,
-            priority: None,
-            effort: None,
-            claims: Vec::new(),
-            record: None,
-        };
-        f.store
-            .append::<Debt>(id, None, &Record::Created(debt), human())
-            .expect("written");
-        id.to_string()
-    } else {
-        let id = f.store.allocate::<DefectId>(human()).expect("id");
-        let defect = Defect {
-            id,
-            base: base(),
-            status: DefectStatus::Open,
-            severity: None,
-            effort: None,
-            evidence: None,
-            actor: None,
-            claims: Vec::new(),
-            record: None,
-        };
-        f.store
-            .append::<Defect>(id, None, &Record::Created(defect), human())
-            .expect("written");
-        id.to_string()
-    }
 }
 
 /// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
@@ -365,24 +309,22 @@ pub(super) fn ledger() -> Fixture {
     ] {
         let live = note(&f, kind, &format!("a live {title}"));
         let closed = note(&f, kind, &format!("a closed {title}"));
-        f.here(|| match kind {
-            NoteType::Debt | NoteType::Defect | NoteType::Trap => {
-                crate::note::obsolete(&closed, "no longer true")
-            }
-            NoteType::Risk => crate::note::accept(&closed),
-            NoteType::Note => crate::note::archive(&closed),
-            NoteType::Alert => {
-                // An alert is acknowledged before it is closed.
-                crate::note::acknowledge(&closed).and_then(|_| crate::note::close(&closed))
-            }
-        })
-        .unwrap_or_else(|err| panic!("{closed}: {err:#}"));
-        if kind == NoteType::Alert {
-            // A raised alert, an acknowledged one, and a closed one.
-            let acknowledged = note(&f, kind, "an acknowledged alert");
-            f.here(|| crate::note::acknowledge(&acknowledged))
-                .expect("acknowledged");
+        // A ticket is closed by the mission that closes it (DEC-0065): only a note and a
+        // trap are set aside by hand.
+        match kind {
+            NoteType::Trap => f.here(|| crate::note::obsolete(&closed, "no longer true")),
+            NoteType::Note => f.here(|| crate::note::archive(&closed)),
+            NoteType::Debt
+            | NoteType::Defect
+            | NoteType::Risk
+            | NoteType::Alert
+            | NoteType::Task
+            | NoteType::Request => Ok(crate::output::Output::new(
+                Vec::new(),
+                serde_json::json!({}),
+            )),
         }
+        .unwrap_or_else(|err| panic!("{closed}: {err:#}"));
         let _ = live;
     }
     f
