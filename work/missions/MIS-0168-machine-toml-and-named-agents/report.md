@@ -12,5 +12,7 @@ Design calls: `priority` and `url` are required for a project, `builds` defaults
 
 - Cloud refused by name with the report path: `a_cloud_pool_is_refused_by_name_with_the_spike_report`.
 - The listed refusals on one line: `a_priority_outside_one_to_one_hundred_is_refused`, `an_unknown_key_is_refused_at_every_level`, `a_container_pool_is_refused_by_name`, `a_pool_naming_an_agent_absent_from_agent_toml_is_refused`, `a_project_naming_an_unknown_pool_is_refused`.
-- Top-level `agent.toml` still loads as `default`: `the_top_level_form_is_the_agent_named_default` and the existing run tests, unchanged.
-- Local gates: `cargo fmt` and `cargo test -p minifactory-cli --bin minifactory`: 856 of 857 pass; the remaining failure, `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, needs the `duckdb` binary on PATH, absent in this container, and is unrelated. Clippy and the full suite are left to CI.
+- Top-level `agent.toml` still loads as `default`, and named tables load: `the_top_level_form_is_the_agent_named_default`, `a_named_agent_keeps_the_keys_of_a_configuration` and the existing run tests, unchanged.
+- Local gates: `cargo fmt` and `cargo test -p minifactory-cli --bin minifactory`: 856 of 857 pass, so this line is met except for one test that did not pass: the remaining failure, `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, needs the `duckdb` binary on PATH, absent in this container, and is unrelated. Clippy and the full suite are left to CI.
+
+Output of `cargo test -p minifactory-cli --bin minifactory -- machine:: run::named_tests`: `test result: ok. 24 passed; 0 failed; 0 ignored`. The mission file itself was refreshed (status `ready`, touches, checklist) as DEC-0109's section asks before a mission starts.
