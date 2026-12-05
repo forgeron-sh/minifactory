@@ -15,6 +15,8 @@ mod judge;
 #[cfg(test)]
 mod mcp;
 #[cfg(test)]
+mod plans;
+#[cfg(test)]
 mod sync;
 #[cfg(test)]
 mod tokens;
