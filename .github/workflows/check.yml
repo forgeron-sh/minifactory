@@ -8,11 +8,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # `checks: write` lets `codebase run check --checks github` post one check run per step
-    # (a pull request from a fork has a read-only token: the report stays in the step summary).
-    permissions:
-      contents: read
-      checks: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # `codebase` at the release of forgeron-sh/codebase the layers are read at: the binary
@@ -50,11 +45,6 @@ jobs:
           install -m 0755 "$dir/$asset" "$dir/bin/codebase"
           echo "$dir/bin" >> "$GITHUB_PATH"
       - run: codebase check --strict
-      # The workflow `check` of the layer `rust` as checks: the report is the step summary of
-      # the job, and every step shows as a check run of the commit. Nothing is cached.
-      # The tasks run in parallel and would each install the toolchain of rust-toolchain.toml at
-      # once; rustup cannot install the same toolchain concurrently, so it is installed first.
-      - run: rustup toolchain install
-      - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      # `codebase run check` is not run here yet: its tasks get a PATH without duckdb and no TERM
+      # (strict environment of Codebase v0.2.0), and the tests stay in ci.yml until Codebase
+      # passes them. Until then this job certifies the files only.
