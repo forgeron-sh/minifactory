@@ -1,6 +1,6 @@
 +++
 id = "MIS-0150"
-title = "View: the view and the overview read a server project from the cache and redraw on each delta, with pending actions shown as pending"
+title = "View: the bare `minifactory` view and its project list read a server project from the cache and redraw on each delta, with pending actions shown as pending"
 status = "draft"
 difficulty = "medium"
 model = "sonnet"
@@ -26,7 +26,7 @@ drives = []
 
 ## Objective
 
-`minifactory view` and `minifactory overview` read the git store again after a pause to see changes. After this mission, on a server project, both read the cache of MIS-0164 (with MIS-0162 and MIS-0163) and redraw when a `delta` changes what the screen shows, with no polling, within 200 ms of the delta's arrival. An action taken in the view (DEC-0028) shows at once, marked pending until its `delta` confirms it, and returns to the previous state with the server's message if refused. On git-refs projects both commands behave as today.
+The view reads the store again after a pause to see changes. After this mission, on a server project, the view that `minifactory` alone opens and the project list it shows outside a project (DEC-0110; `view` and `overview` are not commands) read the cache of MIS-0164 (with MIS-0162 and MIS-0163) and redraw when a `delta` changes what the screen shows, with no polling, within 200 ms of the delta's arrival. An action taken in the view (DEC-0028) shows at once, marked pending until its `delta` confirms it, and returns to the previous state with the server's message if refused.
 
 ## Scope
 

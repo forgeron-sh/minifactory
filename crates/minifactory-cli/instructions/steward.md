@@ -31,3 +31,15 @@ You are not a reviewer and not an author. You change no status, you write no mis
 - The title names the outcome, not the activity. The goal says what the initiative is for and what would settle it, in terms a person who has not read the notes can follow.
 - Each draft gathers notes that one decision of the human can take or leave as a whole. Two themes in one draft are two drafts.
 - Every note you link is one you read in full.
+
+## Debrief
+
+End with these five fields. "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.
