@@ -1,4 +1,5 @@
 use super::*;
+use crate::ticket::TicketType;
 
 #[test]
 fn mission_id_round_trips() {
@@ -630,4 +631,38 @@ fn an_initiative_identifier_is_an_entity_kind_of_its_own() {
     ] {
         assert_eq!((kind.prefix(), kind.as_str()), (prefix, word));
     }
+}
+
+/// DEC-0065: each ticket type has its own prefix; the provisional `TKT` is gone.
+#[test]
+fn a_ticket_identifier_prints_the_prefix_of_its_type() {
+    for (ticket_type, prefix) in [
+        (TicketType::Bug, "DEF"),
+        (TicketType::Incident, "ALR"),
+        (TicketType::Risk, "RSK"),
+        (TicketType::Debt, "DBT"),
+        (TicketType::Task, "TSK"),
+        (TicketType::Request, "REQ"),
+    ] {
+        let id = TicketId::new(ticket_type, 7);
+        assert_eq!(id.to_string(), format!("{prefix}-0007"));
+        assert_eq!(id.ticket_type(), ticket_type);
+        assert_eq!(id.number(), 7);
+        assert_eq!(id.to_string().parse::<TicketId>(), Ok(id));
+        assert_eq!(id.to_string().parse::<EntityId>(), Ok(EntityId::Ticket(id)));
+        assert_eq!(EntityId::Ticket(id).kind(), EntityKind::Ticket);
+    }
+    assert!("TKT-0001".parse::<TicketId>().is_err());
+    assert!("TKT-0001".parse::<EntityId>().is_err());
+    assert!("DEF-0000".parse::<TicketId>().is_err());
+    assert!("DEF-1".parse::<TicketId>().is_err());
+    assert!("MIS-0001".parse::<TicketId>().is_err());
+}
+
+#[test]
+fn tickets_of_two_types_with_one_number_are_two_identifiers() {
+    assert_ne!(
+        TicketId::new(TicketType::Bug, 1),
+        TicketId::new(TicketType::Debt, 1)
+    );
 }
