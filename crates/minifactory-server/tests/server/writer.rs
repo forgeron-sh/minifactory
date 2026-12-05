@@ -180,9 +180,14 @@ async fn sync_id_moves_by_one_per_accepted_write_and_not_on_a_refusal() {
     assert_eq!(project.sync_id().await.unwrap(), 3);
 
     // Refused before the model: an entity that does not exist.
-    let missing = append(project, EntityId::Decision(DecisionId::new(9)), 1, accepted())
-        .await
-        .unwrap_err();
+    let missing = append(
+        project,
+        EntityId::Decision(DecisionId::new(9)),
+        1,
+        accepted(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(missing, Refusal::NotFound { .. }), "{missing:?}");
     assert_eq!(project.sync_id().await.unwrap(), 3);
 
@@ -195,7 +200,10 @@ async fn sync_id_moves_by_one_per_accepted_write_and_not_on_a_refusal() {
             .collect::<Vec<_>>(),
         vec![(1, 1), (3, 2)]
     );
-    assert!(matches!(history.first().unwrap().record, Recorded::Created(_)));
+    assert!(matches!(
+        history.first().unwrap().record,
+        Recorded::Created(_)
+    ));
     assert!(history.iter().all(|logged| logged.token == "tok-human"));
     assert!(history.iter().all(|logged| logged.actor == HUMAN));
 }
@@ -220,7 +228,11 @@ async fn mission_with_plan(project: &Project) {
     }
 }
 
-async fn group(project: &Project, changes: Vec<Change>, read: Vec<Version>) -> Result<Written, Refusal> {
+async fn group(
+    project: &Project,
+    changes: Vec<Change>,
+    read: Vec<Version>,
+) -> Result<Written, Refusal> {
     let work = Work::Command(Command::Group(GroupWrite {
         actor: HUMAN,
         mission: mis(1),
@@ -240,9 +252,9 @@ async fn a_group_with_one_refused_change_writes_none_of_its_changes() {
     mission_with_plan(project).await;
     let validated = group(
         project,
-        vec![Change::Mission(minifactory_model::MissionEvent::Validated {
-            mission: mis(1),
-        })],
+        vec![Change::Mission(
+            minifactory_model::MissionEvent::Validated { mission: mis(1) },
+        )],
         Vec::new(),
     )
     .await
@@ -313,7 +325,10 @@ async fn a_group_with_one_refused_change_writes_none_of_its_changes() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(moved, Refusal::Moved { current: 2, .. }), "{moved:?}");
+    assert!(
+        matches!(moved, Refusal::Moved { current: 2, .. }),
+        "{moved:?}"
+    );
     assert_eq!(project.sync_id().await.unwrap(), before_sync + 1);
 }
 
@@ -395,7 +410,9 @@ async fn a_save_above_its_drive_caps_is_refused_before_any_file_is_written() {
     create(project, Definition::Drive(super::common::drive(1)))
         .await
         .unwrap();
-    create(project, Definition::Drive(notebook(2))).await.unwrap();
+    create(project, Definition::Drive(notebook(2)))
+        .await
+        .unwrap();
     let before = project.sync_id().await.unwrap();
 
     let large = Bundle {
@@ -407,10 +424,15 @@ async fn a_save_above_its_drive_caps_is_refused_before_any_file_is_written() {
         "{refused}"
     );
     let many = Bundle {
-        files: (0..1001).map(|n| text_file(&format!("n{n}.md"), 1)).collect(),
+        files: (0..1001)
+            .map(|n| text_file(&format!("n{n}.md"), 1))
+            .collect(),
     };
     let refused = save(project, drive, many.clone()).await.unwrap_err();
-    assert!(refused.to_string().contains("over the cap of 1000"), "{refused}");
+    assert!(
+        refused.to_string().contains("over the cap of 1000"),
+        "{refused}"
+    );
     assert_eq!(saves_on_disk(&opened, drive), 0);
     assert_eq!(project.sync_id().await.unwrap(), before);
 
@@ -430,7 +452,9 @@ async fn a_save_above_its_drive_caps_is_refused_before_any_file_is_written() {
         "{refused}"
     );
     let too_many = Bundle {
-        files: (0..10_001).map(|n| text_file(&format!("n{n}.md"), 1)).collect(),
+        files: (0..10_001)
+            .map(|n| text_file(&format!("n{n}.md"), 1))
+            .collect(),
     };
     let refused = save(project, notebook_drive, too_many).await.unwrap_err();
     assert!(
@@ -470,7 +494,13 @@ async fn a_save_reads_back_whole_and_a_bad_path_is_refused() {
     };
     let refused = save(project, drive, escape).await.unwrap_err();
     assert!(refused.to_string().contains("'..'"), "{refused}");
-    assert!(!opened.dir.path().join("demo/blobs/drives/outside.md").exists());
+    assert!(
+        !opened
+            .dir
+            .path()
+            .join("demo/blobs/drives/outside.md")
+            .exists()
+    );
 }
 
 #[tokio::test]
@@ -478,7 +508,9 @@ async fn a_session_log_is_appended_and_read_back() {
     let opened = opened();
     let project = &opened.project;
     let session_id = SessionId::new(1);
-    create(project, Definition::Session(session(1))).await.unwrap();
+    create(project, Definition::Session(session(1)))
+        .await
+        .unwrap();
     for chunk in ["one\n", "two\n"] {
         project
             .write(

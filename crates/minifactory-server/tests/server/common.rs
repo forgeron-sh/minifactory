@@ -87,7 +87,12 @@ pub fn question(n: u32) -> Question {
 }
 
 pub fn initiative(n: u32) -> Initiative {
-    Initiative::new(InitiativeId::new(n), "Typed notes", "Notes keep their kind.").unwrap()
+    Initiative::new(
+        InitiativeId::new(n),
+        "Typed notes",
+        "Notes keep their kind.",
+    )
+    .unwrap()
 }
 
 fn author() -> NoteAuthor {

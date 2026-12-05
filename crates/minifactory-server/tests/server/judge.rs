@@ -11,8 +11,8 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Board, Change, Decision, Declaration, Drive, DriveEvent, EntityId, FixEvent, FixId,
-    FixSnapshot, Group, Initiative, MilestoneEvent, MilestoneSnapshot, MissionSnapshot,
-    Question, Role, Session,
+    FixSnapshot, Group, Initiative, MilestoneEvent, MilestoneSnapshot, MissionSnapshot, Question,
+    Role, Session,
 };
 use minifactory_protocol::{Definition, Entity, Event};
 use minifactory_server::judge;
@@ -42,9 +42,7 @@ fn repo() -> Repo {
 /// the server its identifier.
 fn reason(message: &str) -> String {
     match message.split_once(": ") {
-        Some((head, rest))
-            if head.starts_with("refs/") || head.parse::<EntityId>().is_ok() =>
-        {
+        Some((head, rest)) if head.starts_with("refs/") || head.parse::<EntityId>().is_ok() => {
             rest.to_owned()
         }
         Some(_) | None => message.to_owned(),
@@ -217,7 +215,8 @@ fn groups_are_judged_as_the_store_judges_them() {
     for n in [1, 2] {
         store_creates(store, &Definition::Milestone(milestone(n, 1)), HUMAN).unwrap();
     }
-    let mut board = Board::new(mission(1, &[1, 2]), vec![milestone(1, 1), milestone(2, 1)]).unwrap();
+    let mut board =
+        Board::new(mission(1, &[1, 2]), vec![milestone(1, 1), milestone(2, 1)]).unwrap();
     let mut read = store.read_board(mis(1)).unwrap();
     assert_eq!(read.board(), &board);
 
@@ -225,7 +224,10 @@ fn groups_are_judged_as_the_store_judges_them() {
     let early = Group::new(vec![Change::Milestone(MilestoneEvent::Started {
         milestone: mil(2),
     })]);
-    let store_refusal = store.write_group(&read, &early, HUMAN).unwrap_err().to_string();
+    let store_refusal = store
+        .write_group(&read, &early, HUMAN)
+        .unwrap_err()
+        .to_string();
     let server_refusal = judge::group(&board, &early).unwrap_err().to_string();
     assert_eq!(store_refusal, server_refusal);
 
@@ -282,10 +284,7 @@ fn groups_are_judged_as_the_store_judges_them() {
 #[test]
 fn an_event_of_another_kind_is_refused() {
     let created = judge::create(&Definition::Decision(decision(1)), HUMAN).unwrap();
-    let event = Event::Drive(DriveEvent::CapsChanged {
-        bytes: 1,
-        files: 1,
-    });
+    let event = Event::Drive(DriveEvent::CapsChanged { bytes: 1, files: 1 });
     let refused = judge::append(&created, &event, HUMAN).unwrap_err();
     assert_eq!(
         refused.to_string(),

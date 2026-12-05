@@ -4,8 +4,7 @@
 
 use minifactory_model::{Change, EntityId, Group, MissionEvent, Role};
 use minifactory_protocol::{
-    Allocate, Command, Create, Definition, GroupWrite, Kind, Minted, Numbering, Refusal,
-    TokenKind,
+    Allocate, Command, Create, Definition, GroupWrite, Kind, Minted, Numbering, Refusal, TokenKind,
 };
 use minifactory_server::{Done, Server, Work};
 use tempfile::TempDir;
@@ -23,7 +22,9 @@ fn data() -> Data {
     let path = dir.path().join("data");
     let owner = Server::init(&path).unwrap();
     let server = Server::open(&path).unwrap();
-    server.create_project("demo", Some("forgeron-sh/demo")).unwrap();
+    server
+        .create_project("demo", Some("forgeron-sh/demo"))
+        .unwrap();
     server.create_project("other", None).unwrap();
     Data { dir, server, owner }
 }
@@ -37,7 +38,12 @@ fn a_token_is_kept_only_as_its_hash() {
     let data = data();
     let human = data
         .server
-        .mint(TokenKind::Human, "ely", &["demo".to_owned()], Some(&data.owner.id))
+        .mint(
+            TokenKind::Human,
+            "ely",
+            &["demo".to_owned()],
+            Some(&data.owner.id),
+        )
         .unwrap();
     assert!(data.owner.token.starts_with("mf_") && data.owner.token.len() == 67);
     for file in ["server.sqlite", "server.sqlite-wal"] {
@@ -46,7 +52,10 @@ fn a_token_is_kept_only_as_its_hash() {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
-        assert!(!text.contains(&data.owner.token), "{file} holds the owner token");
+        assert!(
+            !text.contains(&data.owner.token),
+            "{file} holds the owner token"
+        );
         assert!(!text.contains(&human.token), "{file} holds a token");
     }
 }
@@ -55,7 +64,12 @@ fn a_token_is_kept_only_as_its_hash() {
 fn no_token_an_unknown_one_or_a_revoked_one_is_unauthorized() {
     let data = data();
     let server = &data.server;
-    for authorization in [None, Some("Bearer "), Some("Bearer mf_unknown"), Some("Basic x")] {
+    for authorization in [
+        None,
+        Some("Bearer "),
+        Some("Bearer mf_unknown"),
+        Some("Basic x"),
+    ] {
         let refused = server.authorize(authorization, "demo").unwrap_err();
         assert!(
             matches!(refused, Refusal::Unauthorized { .. }),
@@ -89,10 +103,14 @@ fn a_token_reaches_only_the_projects_it_was_minted_for() {
         .mint(TokenKind::Runner, "laptop", &["demo".to_owned()], None)
         .unwrap();
     server.authorize(Some(&bearer(&runner)), "demo").unwrap();
-    let refused = server.authorize(Some(&bearer(&runner)), "other").unwrap_err();
+    let refused = server
+        .authorize(Some(&bearer(&runner)), "other")
+        .unwrap_err();
     assert!(matches!(refused, Refusal::Forbidden { .. }), "{refused:?}");
     // The owner reaches every project, and alone creates projects and mints tokens.
-    server.authorize(Some(&bearer(&data.owner)), "other").unwrap();
+    server
+        .authorize(Some(&bearer(&data.owner)), "other")
+        .unwrap();
     server.authorize_owner(Some(&bearer(&data.owner))).unwrap();
     let refused = server.authorize_owner(Some(&bearer(&runner))).unwrap_err();
     assert!(matches!(refused, Refusal::Forbidden { .. }), "{refused:?}");
@@ -192,7 +210,10 @@ async fn a_runner_token_never_writes_as_the_human_alone_or_in_a_group() {
     // A mission validated by the human: the runner's group is refused, the human's taken.
     for kind in [Kind::Mission, Kind::Milestone] {
         project
-            .write(as_human.clone(), Work::Command(Command::Allocate(Allocate { kind })))
+            .write(
+                as_human.clone(),
+                Work::Command(Command::Allocate(Allocate { kind })),
+            )
             .await
             .unwrap();
     }
