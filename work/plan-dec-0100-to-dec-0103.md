@@ -1,5 +1,7 @@
 # Plan: missions for DEC-0100 to DEC-0103
 
+Replaced by `plan-dec-0104-to-dec-0107.md` if the human accepts DEC-0104 to DEC-0107, which move the server from Cloudflare to a self-hosted Rust binary.
+
 Eight missions implement the factory server, its sync engine, the queue and the runners. The human accepted DEC-0100 to DEC-0103 on 2026-12-04; the `mission.md` files are written next, from this cut. Each mission is a vertical slice sized for one to two agent-days and one pull request, as in `plan-dec-0063-to-dec-0092.md`. Numbers are given when the missions are written.
 
 ## Missions
