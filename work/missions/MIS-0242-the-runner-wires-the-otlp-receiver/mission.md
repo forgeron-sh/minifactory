@@ -57,3 +57,8 @@ Each milestone is a commit, tests first.
 ## Notes for the coder
 
 - Needs MIS-0202 and MIS-0170 merged. Read the report of MIS-0202 first.
+
+## Since DEC-0111 and DEC-0112
+
+- The session's model, tokens and cost are no longer one record of sums: each session writes usage records per model, billing and speed (DEC-0112). The sums in the objective and the checklist are the sums of those records. MIS-0247 does the stamping of account and billing and waits for this mission; this one only wires the receiver and the spool.
+- Needs MIS-0245 as well as MIS-0202 and MIS-0170.

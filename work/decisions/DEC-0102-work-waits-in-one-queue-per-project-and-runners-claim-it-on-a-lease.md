@@ -2,7 +2,7 @@
 id = "DEC-0102"
 title = "Work waits in one queue per project on the server; runners claim jobs on a lease that a heartbeat renews; the server matches a job to a runner by its needs, the project's priority and the budget"
 status = "accepted"
-amended_by = ["DEC-0104", "DEC-0110"]
+amended_by = ["DEC-0104", "DEC-0110", "DEC-0111"]
 kind = "architecture"
 +++
 
