@@ -1,7 +1,7 @@
 +++
 id = "MIS-0182"
 title = "View: the Settings page cycling gate policies and models"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]
@@ -9,12 +9,15 @@ context = [
   "CLAUDE.md",
   "work/decisions/DEC-0074-factory-settings-gate-policies-and-preferences.md",
   "work/decisions/DEC-0010-human-gates-have-one-actor.md",
-  "crates/minifactory-cli/src/actor.rs",
-  "crates/minifactory-cli/src/run.rs",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/gate.rs",
+  "crates/minifactory-cli/src/view/preferences_draw.rs",
   "docs/prototypes/factory-shell.py",
 ]
 touches = [
   "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/view.rs",
+  "crates/minifactory-cli/src/client/mod.rs",
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
@@ -35,7 +38,7 @@ The feature as a whole, of which this slice does only its own milestones:
 - The gate policies on the merge: MIS-0181.
 - The gates whose records do not exist yet (triage a ticket, freeze and cut a release, start a trial): their missions call the policy function; this mission lists them in the record so Settings shows them.
 - The budget warning's display on Cost: MIS-0139.
-- Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is in scope: milestone 1 reads it from Settings and drops the `server.toml` key.
+- Moving into Settings the gating workflow MIS-0127 reads from `server.toml` is out of this slice: it changes the server's flow code, not the page. It goes to a server slice.
 
 **Accepted risks.**
 - A `veto` deadline is checked when the orchestrator or a command next reads the gate, not by a timer. Accepted: nothing waits on the minute, and the passage is recorded with the time it became due.
@@ -56,7 +59,7 @@ Each milestone is a commit, tests first.
 
 - This slice comes from MIS-0128; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Depends on MIS-0126 (start a delivery) and MIS-0127 (the merge and the human gate). The role `optimizer` of DEC-0073 is named `inspection` (DEC-0091).
-- Exists, reuse: `require_human` in `actor.rs`, the store's record and event pattern of `decision.rs`, the Preferences page MIS-0123 left for drawing patterns.
+- Exists, reuse: `Settings`, `Gate` and `Policy::next` of the model (MIS-0180), the server's `settings` query and `change_settings` command, the Preferences page for drawing patterns. The client gets `settings` and `change_settings`, the only file outside `view/` this slice touches.
 
 ## Since DEC-0109
 
