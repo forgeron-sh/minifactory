@@ -231,3 +231,9 @@ The tests below no longer exist under their names. Each line gives the reason an
 - `an_identifier_of_another_type_than_the_properties_is_refused` (minifactory-model/src/ticket/tests.rs)
 - `a_project_of_the_schema_before_the_ticket_types_is_refused` (minifactory-server/tests/server/tickets.rs)
 - `each_type_numbers_from_its_own_counter_under_its_own_prefix` (minifactory-server/tests/server/tickets.rs)
+
+## Notes for the reviewer
+
+- `mission.md` was changed from draft to ready and its touches widened to the crates that name the four note kinds, as the coordinator asked for this mission.
+- `docs/getting-started.md` was updated for the removed note commands. The Inbox next command `minifactory ticket accept` does not exist until MIS-0184.
+- The server `Next` numbering of a ticket now draws from the counter of the definition's own type, so a draft's placeholder id cannot pick another counter.

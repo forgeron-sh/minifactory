@@ -596,7 +596,13 @@ impl State<'_> {
     ) -> Result<(Definition, Entity), Refusal> {
         let definition = match numbering {
             Numbering::Next => {
-                let number = self.take_number(counter_key(definition.id()))?;
+                // A ticket draws from the counter of its definition's own type: the
+                // placeholder id of a draft may carry another.
+                let key = match &definition {
+                    Definition::Ticket(ticket) => ticket.properties.ticket_type().prefix(),
+                    _ => counter_key(definition.id()),
+                };
+                let number = self.take_number(key)?;
                 judge::numbered(definition, number)
             }
             Numbering::Allocated => {
