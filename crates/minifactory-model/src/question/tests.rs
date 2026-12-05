@@ -3,9 +3,12 @@
 use super::*;
 use crate::flow::{parse_state, state_names};
 use crate::id::InitiativeId;
+use crate::id::{DecisionId, TicketId};
 use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
 use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::role::HumanForm;
+use crate::stored::Record;
+use crate::ticket::TicketStatus;
 
 const ASKED: u64 = 1_000_000;
 
@@ -213,7 +216,9 @@ fn an_answer_is_accepted() {
             after.answer,
             Some(Answer {
                 text: "yes".to_owned(),
-                at: at(seconds)
+                at: at(seconds),
+                by: Answerer::Human,
+                reference: None,
             })
         );
         assert_eq!(after.validate(), Ok(()));
@@ -266,7 +271,10 @@ fn each_state() {
     assert_eq!(question.state(), QuestionState::Open);
     let question = question.apply(&answered(ASKED + 1, "no")).unwrap();
     assert_eq!(question.state(), QuestionState::Answered);
-    assert_eq!(state_names(EntityKind::Question), ["open", "answered"]);
+    assert_eq!(
+        state_names(EntityKind::Question),
+        ["open", "answered", "assumed"]
+    );
     for state in QuestionState::ALL {
         assert_eq!(
             parse_state(EntityKind::Question, state.as_str()),
@@ -291,11 +299,15 @@ fn a_stored_question_that_no_ask_makes_is_invalid() {
     early.answer = Some(Answer {
         text: "yes".to_owned(),
         at: at(ASKED - 1),
+        by: Answerer::Human,
+        reference: None,
     });
     let mut blank_answer = open();
     blank_answer.answer = Some(Answer {
         text: String::new(),
         at: at(ASKED + 1),
+        by: Answerer::Human,
+        reference: None,
     });
     for (snapshot, issue) in [
         (
@@ -1013,5 +1025,200 @@ fn a_steward_is_refused_at_a_mission_and_at_an_initiative_naming_the_project_sco
                 assert!(message.contains(text), "{message}");
             }
         }
+    }
+}
+
+// MIS-0191 milestone 1 and 2: the answerer, the route, the assumption, the ticket line.
+
+fn from_record(seconds: u64) -> QuestionEvent {
+    QuestionEvent::AnsweredFromRecord {
+        at: at(seconds),
+        text: "keep it".to_owned(),
+        reference: "DEC-0017".to_owned(),
+    }
+}
+
+fn declined(seconds: u64) -> QuestionEvent {
+    QuestionEvent::Declined {
+        at: at(seconds),
+        reason: "no decision covers it".to_owned(),
+    }
+}
+
+#[test]
+fn a_mission_question_is_routed_to_the_author_first() {
+    assert_eq!(open().route(), Some(Route::Agent(Role::Author)));
+}
+
+#[test]
+fn it_reaches_the_human_only_after_the_author_declines() {
+    let after = open().apply(&declined(ASKED + 5)).unwrap();
+    assert_eq!(after.route(), Some(Route::Human));
+    assert_eq!(after.state(), QuestionState::Open);
+    let declined = after.declined.clone().unwrap();
+    assert_eq!(declined.role, Role::Author);
+    assert_eq!(declined.reason, "no decision covers it");
+    assert_eq!(after.validate(), Ok(()));
+}
+
+#[test]
+fn a_question_outside_a_mission_and_the_authors_own_go_to_the_human() {
+    let mut project = open();
+    project.mission = None;
+    project.blocking = false;
+    assert_eq!(project.route(), Some(Route::Human));
+    let by_author = asked_by(Role::Author, "Which?", Vec::new()).unwrap();
+    assert_eq!(by_author.route(), Some(Route::Human));
+}
+
+#[test]
+fn the_authors_answer_carries_its_reference_and_the_answerer_agent() {
+    let after = open().apply(&from_record(ASKED + 1)).unwrap();
+    let answer = after.answer.clone().unwrap();
+    assert_eq!(answer.by, Answerer::Agent);
+    assert_eq!(answer.reference.as_deref(), Some("DEC-0017"));
+    assert_eq!(after.state(), QuestionState::Answered);
+    assert_eq!(after.route(), None);
+    assert_eq!(after.ticket_status(), TicketStatus::Done);
+    assert_eq!(after.validate(), Ok(()));
+}
+
+#[test]
+fn the_humans_answer_carries_the_answerer_human_with_no_reference() {
+    let after = open().apply(&answered(ASKED + 1, "yes")).unwrap();
+    let answer = after.answer.unwrap();
+    assert_eq!((answer.by, answer.reference), (Answerer::Human, None));
+}
+
+#[test]
+fn the_human_answers_before_the_author_does() {
+    assert!(open().apply(&answered(ASKED + 1, "no")).is_ok());
+}
+
+#[test]
+fn an_answer_from_the_record_needs_a_route_a_reference_and_a_text() {
+    let declined_first = open().apply(&declined(ASKED + 1)).unwrap();
+    assert_eq!(
+        declined_first.apply(&from_record(ASKED + 2)),
+        Err(Refusal::QuestionNotRouted { question: qst() })
+    );
+    let blank_reference = QuestionEvent::AnsweredFromRecord {
+        at: at(ASKED + 1),
+        text: "keep it".to_owned(),
+        reference: " ".to_owned(),
+    };
+    assert_eq!(
+        open().apply(&blank_reference),
+        Err(Refusal::BlankReference { question: qst() })
+    );
+    let blank_text = QuestionEvent::AnsweredFromRecord {
+        at: at(ASKED + 1),
+        text: String::new(),
+        reference: "DEC-0017".to_owned(),
+    };
+    assert_eq!(
+        open().apply(&blank_text),
+        Err(Refusal::BlankAnswer { question: qst() })
+    );
+}
+
+#[test]
+fn declining_needs_a_route_and_a_reason() {
+    let blank = QuestionEvent::Declined {
+        at: at(ASKED + 1),
+        reason: String::new(),
+    };
+    assert_eq!(
+        open().apply(&blank),
+        Err(Refusal::BlankReason { question: qst() })
+    );
+    let once = open().apply(&declined(ASKED + 1)).unwrap();
+    assert_eq!(
+        once.apply(&declined(ASKED + 2)),
+        Err(Refusal::QuestionNotRouted { question: qst() })
+    );
+}
+
+#[test]
+fn an_assumed_question_carries_the_answerer_nobody_and_is_done_as_a_ticket() {
+    let mut question = open();
+    question.blocking = false;
+    let question = question.assuming("the flag stays").unwrap();
+    let after = question
+        .apply(&QuestionEvent::Assumed { at: at(ASKED + 9) })
+        .unwrap();
+    assert_eq!(after.state(), QuestionState::Assumed);
+    let answer = after.answer.clone().unwrap();
+    assert_eq!(
+        (answer.by, answer.text.as_str()),
+        (Answerer::Nobody, "the flag stays")
+    );
+    assert_eq!(after.ticket_status(), TicketStatus::Done);
+    assert_eq!(after.validate(), Ok(()));
+}
+
+#[test]
+fn only_a_question_that_does_not_block_states_an_assumption() {
+    assert_eq!(
+        open().assuming("x").unwrap_err(),
+        QuestionError::BlockingAssumption
+    );
+    let mut quiet = open();
+    quiet.blocking = false;
+    assert_eq!(
+        quiet.clone().assuming(" ").unwrap_err(),
+        QuestionError::BlankAssumption
+    );
+    assert_eq!(
+        quiet.apply(&QuestionEvent::Assumed { at: at(ASKED + 1) }),
+        Err(Refusal::NothingAssumed { question: qst() })
+    );
+}
+
+#[test]
+fn an_open_question_is_in_triage_as_a_ticket() {
+    assert_eq!(open().ticket_status(), TicketStatus::Triage);
+}
+
+#[test]
+fn a_question_stored_before_the_route_reads_back_as_the_humans_answer() {
+    let old = r#"{"text":"yes","at":5}"#;
+    let answer: Answer = serde_json::from_str(old).unwrap();
+    assert_eq!((answer.by, answer.reference), (Answerer::Human, None));
+}
+
+#[test]
+fn the_destination_names_where_an_answer_goes() {
+    let mut question = open().apply(&answered(ASKED + 1, "yes")).unwrap();
+    for destination in [
+        Destination::Local,
+        Destination::Decision {
+            decision: DecisionId::new(17),
+        },
+        Destination::Ticket {
+            ticket: TicketId::new(3),
+        },
+    ] {
+        question.destination = Some(destination);
+        assert_eq!(question.validate(), Ok(()));
+        let json = serde_json::to_string(&question).unwrap();
+        assert_eq!(serde_json::from_str::<Question>(&json).unwrap(), question);
+    }
+}
+
+#[test]
+fn the_author_alone_answers_from_the_record_or_declines_and_nobody_assumes_by_hand() {
+    use crate::stored::Stored;
+    let record = |event| Record::Event(event);
+    for role in [Role::Coder, Role::Reviewer, Role::Fixer, Role::Steward] {
+        assert!(Question::refused_for(&record(from_record(1)), role).is_some());
+        assert!(Question::refused_for(&record(declined(1)), role).is_some());
+    }
+    assert!(Question::refused_for(&record(from_record(1)), Role::Author).is_none());
+    assert!(Question::refused_for(&record(declined(1)), Role::Author).is_none());
+    for role in Role::ALL {
+        assert!(
+            Question::refused_for(&record(QuestionEvent::Assumed { at: at(1) }), role).is_some()
+        );
     }
 }
