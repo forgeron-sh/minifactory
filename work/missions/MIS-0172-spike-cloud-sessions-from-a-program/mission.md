@@ -69,4 +69,4 @@ This mission was cut when the factory's state lived in git refs. DEC-0109 makes 
 
 ## Refreshed on 2026-12-05
 
-Set `ready` against `main` at 376379ba. This slice writes the spike and nothing else: the MCP endpoint is MIS-0171 and the `cloud` pool kind MIS-0173, so the code touches, the `rmcp` note and the test made false belong to them. `touches` keeps only the spike's folder and this mission's. DEC-0105 is dropped from `context`, since the spike does not touch the protocol; DEC-0104 replaces it, for the job token a delegated session carries.
+Set `ready` against `main` at 376379ba. This slice writes the spike and nothing else: the MCP endpoint is MIS-0171 and the `cloud` pool kind MIS-0173, so the code touches, the `rmcp` note and the test made false belong to them: those two notes above are void for this slice. `touches` keeps only the spike's folder and this mission's. DEC-0105 stays in `decided`, since the `cloud` pool will speak that protocol, but leaves `context`, since the spike does not touch it; DEC-0104 joins `context`, for the job token a delegated session carries.
