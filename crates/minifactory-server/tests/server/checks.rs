@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use minifactory_model::{
-    ChangeId, ChangeRuns, ChangeText, CheckJob, CheckRun, Checks, ChecksOutcome, EntityId, Head,
-    Mergeability, MissionEvent, MissionState,
+    Board, Change, ChangeId, ChangeRuns, ChangeText, CheckJob, CheckRun, Checks, ChecksOutcome,
+    Declaration, EntityId, FailedJob, FixEvent, Group, Head, Mergeability, MissionEvent,
+    MissionState,
 };
-use minifactory_protocol::{Event, Recorded};
+use minifactory_protocol::{Command, Entity, Event, GroupWrite, Kind, Recorded, Version};
 use minifactory_server::Project;
 use minifactory_server::Server;
+use minifactory_server::Work;
 use minifactory_server::change_flow::open_change_for;
 use minifactory_server::checks_flow::{self, ChecksSettings, Seen};
 use minifactory_server::code::{CodeBackend, CodeError, OpenChange};
@@ -19,7 +21,7 @@ use ring::hmac;
 
 use crate::common::*;
 use crate::github::{drive_to_review, state};
-use crate::writer::opened;
+use crate::writer::{human, opened};
 
 const HEAD: &str = "head1";
 const SECRET: &str = "s3cret";
@@ -27,6 +29,10 @@ const SECRET: &str = "s3cret";
 #[derive(Default)]
 struct Fake {
     runs: Mutex<Option<ChangeRuns>>,
+    /// The failed jobs the host reports with the end of their logs.
+    logs: Mutex<Vec<FailedJob>>,
+    /// Every title and body the server wrote to the change, oldest first.
+    texts: Mutex<Vec<ChangeText>>,
 }
 
 impl Fake {
@@ -42,16 +48,23 @@ impl CodeBackend for Fake {
     fn open_change(&self, _: &OpenChange<'_>) -> Result<ChangeId, CodeError> {
         Ok(ChangeId::new("7").unwrap())
     }
-    fn update_change(&self, _: &str, _: &ChangeId, _: &ChangeText) -> Result<(), CodeError> {
+    fn update_change(&self, _: &str, _: &ChangeId, text: &ChangeText) -> Result<(), CodeError> {
+        self.texts.lock().unwrap().push(text.clone());
         Ok(())
     }
     fn label_change(&self, _: &str, _: &ChangeId, _: &str) -> Result<(), CodeError> {
         Ok(())
     }
     fn checks(&self, _: &str, _: &ChangeId) -> Result<Checks, CodeError> {
+        let head = self.runs.lock().unwrap().clone().map(|runs| runs.head);
+        let logs = self.logs.lock().unwrap().clone();
         Ok(Checks {
-            head: Head(HEAD.to_owned()),
-            outcome: ChecksOutcome::Pending,
+            head: head.unwrap_or_else(|| Head(HEAD.to_owned())),
+            outcome: if logs.is_empty() {
+                ChecksOutcome::Pending
+            } else {
+                ChecksOutcome::Failed(logs)
+            },
         })
     }
     fn runs(&self, _: &str, _: &ChangeId) -> Result<ChangeRuns, CodeError> {
@@ -153,8 +166,16 @@ async fn a_pending_run_waits_a_failed_one_is_recorded_and_a_passing_one_moves_to
     fake.answer(HEAD, Vec::new());
     assert_eq!(look(project, &backend, None).await.unwrap(), Seen::Pending);
 
+    // A failed run is recorded, and since MIS-0157 it also opens a fix round.
     fake.answer(HEAD, vec![run(2, HEAD, &[("check", Failed)])]);
     assert_eq!(look(project, &backend, None).await.unwrap(), Seen::Failed);
+    assert_eq!(state(project).await, MissionState::Running);
+    assert_eq!(recorded(project).await[0].state(), Failed);
+
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fake.answer(HEAD, vec![run(2, HEAD, &[("check", Pending)])]);
+    assert_eq!(look(project, &backend, None).await.unwrap(), Seen::Pending);
     assert_eq!(state(project).await, MissionState::Checks);
 
     fake.answer(HEAD, vec![run(2, HEAD, &[("check", Passed)])]);
@@ -163,7 +184,7 @@ async fn a_pending_run_waits_a_failed_one_is_recorded_and_a_passing_one_moves_to
     let runs = recorded(project).await;
     assert_eq!(
         runs.iter().map(CheckRun::state).collect::<Vec<_>>(),
-        [Failed, Passed]
+        [Pending, Passed]
     );
     // Review is no longer waiting for checks.
     assert_eq!(
@@ -313,6 +334,326 @@ async fn a_webhook_with_a_wrong_signature_is_refused_with_401_and_changes_nothin
     .unwrap();
     assert_eq!(good, 202);
     assert_eq!(state(&project).await, MissionState::Review);
+}
+
+// MIS-0157: a failed run is a fix round.
+
+fn log(name: &str, tail: &str) -> FailedJob {
+    FailedJob {
+        name: name.to_owned(),
+        log_tail: tail.to_owned(),
+    }
+}
+
+async fn board(project: &Project) -> Board {
+    let Some(minifactory_protocol::Versioned {
+        entity: Entity::Mission(mission),
+        ..
+    }) = project.entity(EntityId::Mission(mis(1))).await.unwrap()
+    else {
+        panic!("mission 1 is missing");
+    };
+    let mut milestones = Vec::new();
+    for id in &mission.mission.milestones {
+        if let Some(minifactory_protocol::Versioned {
+            entity: Entity::Milestone(found),
+            ..
+        }) = project.entity(EntityId::Milestone(*id)).await.unwrap()
+        {
+            milestones.push(found);
+        }
+    }
+    let mut fixes = Vec::new();
+    for versioned in project.entities(Kind::Fix).await.unwrap() {
+        if let Entity::Fix(fix) = versioned.entity {
+            fixes.push(fix);
+        }
+    }
+    Board::from_snapshots(mission, milestones, fixes).unwrap()
+}
+
+/// The fixer's part: every item of the open round started and done, as the board writes it.
+async fn finish_round(project: &Project) {
+    let round = board(project).await.mission().round;
+    let items: Vec<_> = board(project)
+        .await
+        .fixes()
+        .iter()
+        .filter(|fix| fix.item.round == round)
+        .map(|fix| fix.item.id)
+        .collect();
+    for item in items {
+        for declaration in [
+            Declaration::Fix(FixEvent::Started { item }),
+            Declaration::Fix(FixEvent::Done { item, at: t(20) }),
+        ] {
+            let group = board(project).await.decide(&declaration).unwrap();
+            let mut read = Vec::new();
+            for id in group.entities() {
+                let sequence = project.entity(id).await.unwrap().map_or(0, |v| v.sequence);
+                read.push(Version { id, sequence });
+            }
+            let work = Work::Command(Command::Group(GroupWrite {
+                actor: HUMAN,
+                mission: mis(1),
+                changes: group,
+                read,
+            }));
+            project.write(human(), work).await.unwrap();
+        }
+    }
+}
+
+async fn fail_at(
+    project: &Project,
+    fake: &Fake,
+    backend: &Arc<dyn CodeBackend>,
+    head: &str,
+    run_number: u64,
+    jobs: &[(&str, FailedJob)],
+) {
+    fake.answer(
+        head,
+        vec![run(
+            run_number,
+            head,
+            &jobs
+                .iter()
+                .map(|(name, _)| (*name, Failed))
+                .collect::<Vec<_>>(),
+        )],
+    );
+    *fake.logs.lock().unwrap() = jobs.iter().map(|(_, log)| log.clone()).collect();
+    assert_eq!(look(project, backend, None).await.unwrap(), Seen::Failed);
+}
+
+async fn items(project: &Project) -> Vec<(u8, String, String)> {
+    board(project)
+        .await
+        .fixes()
+        .iter()
+        .map(|fix| {
+            (
+                fix.item.round,
+                fix.item.title.clone(),
+                fix.item.body.clone(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_run_sends_the_mission_to_a_fix_round_with_the_failing_jobs_and_their_logs() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        HEAD,
+        2,
+        &[
+            ("test", log("test", "assertion failed: left == right")),
+            ("lint", log("lint", "")),
+        ],
+    )
+    .await;
+
+    assert_eq!(state(project).await, MissionState::Running);
+    let board = board(project).await;
+    assert_eq!(board.mission().round, 1);
+    let found = items(project).await;
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|(round, ..)| *round == 1));
+    assert_eq!(found[0].1, "Check failed: test");
+    assert!(
+        found[0].2.contains("assertion failed: left == right"),
+        "{}",
+        found[0].2
+    );
+    assert!(found[1].2.contains("kept no log"), "{}", found[1].2);
+    assert_eq!(
+        recorded(project).await.len(),
+        1,
+        "the failed run is recorded too"
+    );
+    // No agent read it and nobody is asked: the mission is not in problem.
+    assert_ne!(state(project).await, MissionState::Problem);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_round_rewrites_the_change_text_and_lists_both_rounds_and_their_causes() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        HEAD,
+        2,
+        &[("test", log("test", "boom"))],
+    )
+    .await;
+    {
+        let texts = fake.texts.lock().unwrap();
+        assert_eq!(texts.len(), 1);
+        assert!(texts[0].body.contains("fix rounds: 1"), "{}", texts[0].body);
+        assert!(
+            texts[0]
+                .body
+                .contains("fix round 1, from the checks: Check failed: test"),
+            "{}",
+            texts[0].body
+        );
+    }
+
+    finish_round(project).await;
+    assert_eq!(
+        state(project).await,
+        MissionState::Checks,
+        "the new head is checked, not reviewed"
+    );
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        "head2",
+        3,
+        &[("lint", log("lint", "unused"))],
+    )
+    .await;
+
+    let texts = fake.texts.lock().unwrap();
+    assert_eq!(texts.len(), 2);
+    let body = &texts[1].body;
+    assert!(body.contains("fix rounds: 2"), "{body}");
+    let first = body
+        .find("fix round 1, from the checks: Check failed: test")
+        .unwrap();
+    let second = body
+        .find("fix round 2, from the checks: Check failed: lint")
+        .unwrap();
+    assert!(first < second, "{body}");
+    assert!(body.contains("1. "), "the earlier content stays: {body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_third_failure_makes_the_last_round_and_the_fourth_stops_the_mission_in_problem() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    for round in 1..=3_u64 {
+        let head = format!("head{round}");
+        fail_at(
+            project,
+            &fake,
+            &backend,
+            &head,
+            round,
+            &[("test", log("test", "boom"))],
+        )
+        .await;
+        assert_eq!(state(project).await, MissionState::Running);
+        assert_eq!(board(project).await.mission().round as u64, round);
+        finish_round(project).await;
+        assert_eq!(state(project).await, MissionState::Checks);
+    }
+
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        "head4",
+        4,
+        &[("test", log("test", "boom"))],
+    )
+    .await;
+
+    assert_eq!(state(project).await, MissionState::Problem);
+    assert_eq!(
+        items(project).await.len(),
+        3,
+        "the fourth failure makes no item"
+    );
+    let history = project.history(EntityId::Mission(mis(1))).await.unwrap();
+    let last = history
+        .iter()
+        .rev()
+        .find_map(|logged| match &logged.record {
+            Recorded::Event(Event::Mission(MissionEvent::ChecksFailed { findings, .. })) => {
+                Some(findings.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(last.len(), 1, "the failure is kept for the human");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_still_failed_in_a_later_look_does_not_open_another_round() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        HEAD,
+        2,
+        &[("test", log("test", "boom"))],
+    )
+    .await;
+    // The mission left `checks`, so a poll or a webhook for the same head finds nothing.
+    assert_eq!(
+        look(project, &backend, None).await.unwrap(),
+        Seen::NotWaiting
+    );
+    assert_eq!(board(project).await.mission().round, 1);
+    assert_eq!(items(project).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_alone_writes_a_failure() {
+    let (opened, _fake, _backend) = in_checks().await;
+    let project = &opened.project;
+    let group = Group::new(vec![Change::Mission(MissionEvent::ChecksFailed {
+        mission: mis(1),
+        fixes: Vec::new(),
+        findings: Vec::new(),
+    })]);
+    let refused = project
+        .write(
+            human(),
+            Work::Command(Command::Group(GroupWrite {
+                actor: HUMAN,
+                mission: mis(1),
+                changes: group,
+                read: Vec::new(),
+            })),
+        )
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(state(project).await, MissionState::Checks);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_head_after_a_finished_round_waits_for_the_push_and_opens_no_round() {
+    let (opened, fake, backend) = in_checks().await;
+    let project = &opened.project;
+    fail_at(
+        project,
+        &fake,
+        &backend,
+        HEAD,
+        2,
+        &[("test", log("test", "boom"))],
+    )
+    .await;
+    finish_round(project).await;
+    assert_eq!(state(project).await, MissionState::Checks);
+
+    // The host still shows the head that failed: nothing new yet.
+    assert_eq!(look(project, &backend, None).await.unwrap(), Seen::Pending);
+    assert_eq!(board(project).await.mission().round, 1);
+    assert_eq!(state(project).await, MissionState::Checks);
 }
 
 /// What the warehouse holds of source `checks`, as (type, run, head, mission, job).

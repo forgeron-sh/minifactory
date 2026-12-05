@@ -102,7 +102,8 @@ fn is_open(store: &Store, link: EntityId) -> Result<bool, Failure> {
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
         | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_) => Ok(false),
+        | EntityId::Ticket(_)
+        | EntityId::Product(_) => Ok(false),
     }
 }
 

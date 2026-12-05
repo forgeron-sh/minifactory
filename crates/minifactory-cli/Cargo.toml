@@ -37,6 +37,12 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 # The TLS provider of the client: ring builds without cmake. ISC and Apache-2.0 for ring,
 # MIT or Apache-2.0 for rustls.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The blocking WebSocket client of the sync thread (DEC-0105, DEC-0108), over a plain or
+# a rustls stream the client opens itself, so the TLS provider stays ring. MIT or Apache-2.0.
+tungstenite = "0.28"
+# The roots that stream trusts, the ones ureq already trusts, so the tree gains no crate.
+# CDLA-Permissive-2.0, certificates only.
+webpki-roots = "1"
 # The client's typed errors, as the code rules ask of libraries.
 thiserror.workspace = true
 # The per-project cache of the sync engine (DEC-0105, DEC-0108): the same bundled SQLite
@@ -83,9 +89,6 @@ rustix = { version = "1", features = ["pty", "termios", "process"] }
 [dev-dependencies]
 # The server the client tests talk to, started in the test process (DEC-0109).
 minifactory-server = { path = "../minifactory-server" }
-# The blocking WebSocket client the cache tests drive the server's sync with. MIT or
-# Apache-2.0.
-tungstenite = "0.28"
 # Runs that server's async side.
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 # Runs the compiled binary, as a human or an agent would, in the end-to-end tests.

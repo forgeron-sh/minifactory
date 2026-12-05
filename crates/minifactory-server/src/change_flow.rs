@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use minifactory_model::{
-    CHANGE_LABEL, Change, ChangeReport, EntityId, Group, Mission, MissionEvent, MissionId,
-    MissionSnapshot, MissionState, Role, Rounds, change_text, mission_branch,
+    CHANGE_LABEL, Change, ChangeReport, EntityId, FixItem, Group, Mission, MissionEvent, MissionId,
+    MissionSnapshot, MissionState, Role, Rounds, change_text, mission_branch, round_causes,
 };
 use minifactory_protocol::{
     Command, Entity, Event, GroupWrite, Kind, Recorded, Refusal, TokenKind, Version, Versioned,
@@ -113,7 +113,7 @@ pub async fn open_change_for(
 
 /// The title and body of a mission's change. The coder's report is not stored on the
 /// server yet, so the report part is empty until the session that pushes carries it.
-async fn text_of(
+pub(crate) async fn text_of(
     project: &Project,
     snapshot: &MissionSnapshot,
 ) -> Result<minifactory_model::ChangeText, FlowError> {
@@ -128,10 +128,29 @@ async fn text_of(
         }
     }
     let mission: &Mission = &snapshot.mission;
+    // The rounds so far and why each was opened, so a later round's text loses none.
+    let mut events = Vec::new();
+    for logged in project.history(EntityId::Mission(mission.id)).await? {
+        if let Recorded::Event(Event::Mission(event)) = logged.record {
+            events.push(event);
+        }
+    }
+    let mut items: Vec<FixItem> = Vec::new();
+    for versioned in project.entities(Kind::Fix).await? {
+        if let Entity::Fix(fix) = versioned.entity
+            && fix.item.mission == mission.id
+        {
+            items.push(fix.item);
+        }
+    }
+    let report = ChangeReport {
+        round_causes: round_causes(&events, &items),
+        ..ChangeReport::default()
+    };
     Ok(change_text(
         mission,
         &milestones,
-        &ChangeReport::default(),
+        &report,
         Rounds {
             fix: snapshot.round,
             merge: snapshot.merge_rounds,

@@ -43,6 +43,18 @@ impl Shown for MissionSnapshot {
     }
 }
 
+impl Shown for minifactory_model::product::Product {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed("Product")
+    }
+    fn state(&self) -> Option<&'static str> {
+        None
+    }
+    fn body(&self) -> Option<&str> {
+        None
+    }
+}
+
 impl Shown for MilestoneSnapshot {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.milestone.title)
@@ -258,6 +270,7 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Delivery => "deliveries",
         EntityKind::StrategicInitiative => "strategic-initiatives",
         EntityKind::Ticket => "tickets",
+        EntityKind::Product => "products",
     }
 }
 
@@ -677,7 +690,8 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => format!("minifactory list {}", plural(kind)),
+        | EntityKind::Ticket
+        | EntityKind::Product => format!("minifactory list {}", plural(kind)),
     }
 }
 

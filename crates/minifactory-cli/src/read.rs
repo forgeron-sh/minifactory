@@ -52,7 +52,8 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => false,
+        | EntityKind::Ticket
+        | EntityKind::Product => false,
     }
 }
 
@@ -198,6 +199,9 @@ pub fn list(
             listed_rows::<StrategicInitiative>(&store, filters, |_| None)?
         }
         EntityKind::Ticket => listed_rows::<minifactory_model::Ticket>(&store, filters, |_| None)?,
+        EntityKind::Product => {
+            listed_rows::<minifactory_model::product::Product>(&store, filters, |_| None)?
+        }
         EntityKind::Session => {
             listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
@@ -273,7 +277,8 @@ pub fn list(
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => {}
+        | EntityKind::Ticket
+        | EntityKind::Product => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -309,7 +314,8 @@ pub fn list(
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => Vec::new(),
+        | EntityKind::Ticket
+        | EntityKind::Product => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -332,7 +338,8 @@ pub fn list(
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => Vec::new(),
+        | EntityKind::Ticket
+        | EntityKind::Product => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -765,6 +772,7 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Delivery(id) => link::<Delivery>(store, relation, id),
         EntityId::StrategicInitiative(id) => link::<StrategicInitiative>(store, relation, id),
         EntityId::Ticket(id) => link::<minifactory_model::Ticket>(store, relation, id),
+        EntityId::Product(id) => link::<minifactory_model::product::Product>(store, relation, id),
     }
 }
 
@@ -881,7 +889,8 @@ pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteVie
         | EntityId::Initiative(_)
         | EntityId::Delivery(_)
         | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_) => None,
+        | EntityId::Ticket(_)
+        | EntityId::Product(_) => None,
     })
 }
 
@@ -970,6 +979,12 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
         EntityId::Ticket(id) => {
             shown::<minifactory_model::Ticket>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
         }
+        EntityId::Product(id) => shown::<minifactory_model::product::Product>(
+            store,
+            id,
+            |_, _| Ok(Vec::new()),
+            |_, _| None,
+        ),
         EntityId::Drive(id) => shown::<Drive>(
             store,
             id,
@@ -1157,6 +1172,7 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Delivery(id) => events_of::<Delivery>(store, id),
         EntityId::StrategicInitiative(id) => events_of::<StrategicInitiative>(store, id),
         EntityId::Ticket(id) => events_of::<minifactory_model::Ticket>(store, id),
+        EntityId::Product(id) => events_of::<minifactory_model::product::Product>(store, id),
     }
 }
 
@@ -1220,6 +1236,10 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
         EntityId::StrategicInitiative,
     )?);
     all.extend(ids::<minifactory_model::TicketId>(store, EntityId::Ticket)?);
+    all.extend(ids::<minifactory_model::ProductId>(
+        store,
+        EntityId::Product,
+    )?);
     Ok(all)
 }
 

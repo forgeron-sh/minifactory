@@ -11,8 +11,9 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::entity::{Milestone, Mission};
-use crate::id::MissionId;
+use crate::entity::{FixItem, Milestone, Mission};
+use crate::flow::{Finding, MissionEvent};
+use crate::id::{FixId, MissionId};
 
 /// The label the factory puts on every change it opens.
 pub const CHANGE_LABEL: &str = "minifactory";
@@ -178,6 +179,8 @@ pub struct ChangeReport {
     pub tickets_closed: Vec<String>,
     /// What the product does now that it did not, in a few lines.
     pub product_delta: String,
+    /// Why each fix round was opened, oldest first, one line each: see [`round_causes`].
+    pub round_causes: Vec<String>,
 }
 
 /// The rounds a mission went through before this text was written.
@@ -244,7 +247,84 @@ pub fn change_text(
         "- fix rounds: {}\n- merge rounds: {}\n",
         rounds.fix, rounds.merge
     ));
+    for cause in &report.round_causes {
+        body.push_str(&format!("- {}\n", one_line(cause)));
+    }
     ChangeText { title, body }
+}
+
+/// The findings of a failed run: one per failed job, naming the head and carrying the end
+/// of the job's log, for the fix item that job becomes.
+pub fn failure_findings(head: &Head, jobs: &[FailedJob]) -> Vec<Finding> {
+    jobs.iter()
+        .map(|job| {
+            let tail = job.log_tail.trim_end();
+            let log = if tail.is_empty() {
+                "The host kept no log for it.".to_owned()
+            } else {
+                // A fence longer than any run of backticks in the log keeps the log inside it.
+                let longest = tail
+                    .split(|c| c != '`')
+                    .map(str::len)
+                    .max()
+                    .unwrap_or(0)
+                    .max(2);
+                let fence = "`".repeat(longest.saturating_add(1));
+                format!("The end of its log:\n\n{fence}text\n{tail}\n{fence}")
+            };
+            Finding {
+                title: cut(
+                    &format!("Check failed: {}", one_line(&job.name)),
+                    TITLE_LIMIT,
+                ),
+                body: format!(
+                    "The job `{}` failed at head `{}`.\n\n{log}\n",
+                    one_line(&job.name),
+                    head.0
+                ),
+            }
+        })
+        .collect()
+}
+
+/// Why each fix round was opened, from the mission's events in order and its fix items:
+/// a `not valid` verdict or a failed run that opened a round, with the titles of the
+/// items it made. A merge round is no fix round and is not listed.
+pub fn round_causes(events: &[MissionEvent], fixes: &[FixItem]) -> Vec<String> {
+    let mut causes = Vec::new();
+    let mut round: u8 = 0;
+    for event in events {
+        let (origin, listed): (&str, &[FixId]) = match event {
+            MissionEvent::Verdict { fixes, .. } if !fixes.is_empty() => ("the review", fixes),
+            MissionEvent::ChecksFailed { fixes, .. } if !fixes.is_empty() => ("the checks", fixes),
+            MissionEvent::Validated { .. }
+            | MissionEvent::Started { .. }
+            | MissionEvent::ReviewRequested { .. }
+            | MissionEvent::ChangeOpened { .. }
+            | MissionEvent::ChecksRecorded { .. }
+            | MissionEvent::ChecksPassed { .. }
+            | MissionEvent::ChecksFailed { .. }
+            | MissionEvent::HumanRequested { .. }
+            | MissionEvent::HumanApproved { .. }
+            | MissionEvent::Verdict { .. }
+            | MissionEvent::Resolved { .. }
+            | MissionEvent::Held { .. }
+            | MissionEvent::Released { .. }
+            | MissionEvent::Abandoned { .. }
+            | MissionEvent::Conflicted { .. } => continue,
+        };
+        round = round.saturating_add(1);
+        let titles: Vec<String> = listed
+            .iter()
+            .filter_map(|id| fixes.iter().find(|item| item.id == *id))
+            .map(|item| one_line(&item.title))
+            .collect();
+        causes.push(format!(
+            "fix round {round}, from {origin}: {}",
+            titles.join("; ")
+        ));
+    }
+    causes
 }
 
 #[cfg(test)]
