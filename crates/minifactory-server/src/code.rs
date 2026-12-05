@@ -4,6 +4,7 @@
 //!
 //! Calls block: the flow runs them off the async workers.
 
+use minifactory_model::research::Changed;
 use minifactory_model::{ChangeId, ChangeRuns, ChangeText, Checks, Head, Mergeability};
 use thiserror::Error;
 
@@ -68,4 +69,8 @@ pub trait CodeBackend: Send + Sync {
 
     /// The branch changes are merged into.
     fn base(&self, repository: &str) -> Result<String, CodeError>;
+
+    /// The paths changed between `since` and the head of the base branch, with the old
+    /// path of each rename. The entries of the answer are empty.
+    fn changed_paths(&self, repository: &str, since: &str) -> Result<Changed, CodeError>;
 }
