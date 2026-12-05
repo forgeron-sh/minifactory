@@ -537,3 +537,43 @@ fn an_unknown_agent_is_refused_naming_the_agents() {
         assert!(result.stderr.contains("author"), "{}", result.stderr);
     }
 }
+
+#[test]
+fn run_of_a_mission_agent_names_the_mission_command_and_writes_nothing() {
+    let repo = Repo::new();
+    let before = refs_and_objects(&repo);
+    let result = repo.run(&["agents", "coder", "run"]);
+    assert_ne!(result.code, 0);
+    assert!(
+        result.stderr.contains("minifactory run <MIS-ID>"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(refs_and_objects(&repo), before);
+}
+
+#[test]
+fn run_of_an_agent_with_no_skill_says_so() {
+    let repo = Repo::new();
+    let result = repo.run(&["agents", "inspection", "run"]);
+    assert_ne!(result.code, 0);
+    assert!(
+        result.stderr.contains("has no skill yet"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn run_of_the_steward_is_a_request_the_server_cannot_queue_yet() {
+    let repo = Repo::new();
+    let before = refs_and_objects(&repo);
+    let result = repo.run(&["agents", "steward", "run"]);
+    assert_ne!(result.code, 0);
+    assert!(
+        result.stderr.contains("queue not available yet"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(refs_and_objects(&repo), before);
+}
