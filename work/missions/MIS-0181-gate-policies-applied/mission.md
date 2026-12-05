@@ -36,6 +36,16 @@ touches = [
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/tests/**",
   "docs/getting-started.md",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/flow/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/sweep.rs",
+  "crates/minifactory-model/src/sweep/tests.rs",
+  "crates/minifactory-model/src/schedule/tests.rs",
+  "crates/minifactory-model/src/schedule/job/tests.rs",
+  "crates/minifactory-cli/src/run/tests.rs",
+  "crates/minifactory-cli/src/orchestrate/queue/tests.rs",
+  "work/missions/MIS-0181-gate-policies-applied/report.md",
 ]
 drives = []
 +++
