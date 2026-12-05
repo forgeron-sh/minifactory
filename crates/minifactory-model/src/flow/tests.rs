@@ -3314,3 +3314,174 @@ fn only_a_human_approves_and_a_mission_in_checks_or_human_can_be_held_or_abandon
         }
     }
 }
+
+fn change_opened() -> Change {
+    Change::Mission(MissionEvent::ChangeOpened {
+        mission: mission(),
+        change: change_id(),
+    })
+}
+
+fn failure(name: &str) -> Finding {
+    Finding {
+        title: format!("Check failed: {name}"),
+        body: "the end of the log".to_owned(),
+    }
+}
+
+fn checks_failed(failures: &[&str], fixes: &[&str]) -> Declaration {
+    Declaration::ChecksFailed {
+        failures: failures.iter().map(|name| failure(name)).collect(),
+        fixes: fixes.iter().map(|id| fix(id)).collect(),
+    }
+}
+
+/// A mission whose change is open, with its checks running.
+fn in_checks() -> Board {
+    let board = run(after_milestones());
+    apply_raw(&board, vec![change_opened()]).unwrap()
+}
+
+/// Finishes the open round's one item, which sends the mission back to its checks.
+fn round_done(board: &Board, id: &str) -> Board {
+    [item_started(id), item_done(id)]
+        .into_iter()
+        .fold(board.clone(), |board, step| board.declare(&step).unwrap().1)
+}
+
+#[test]
+fn a_failed_run_opens_a_round_with_an_item_per_failure_and_the_new_head_goes_back_to_checks() {
+    let board = in_checks();
+    let (made, board) = board
+        .declare(&checks_failed(
+            &["build", "test"],
+            &["FIX-0001", "FIX-0002"],
+        ))
+        .unwrap();
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(
+        board.mission().round_fixes,
+        [fix("FIX-0001"), fix("FIX-0002")]
+    );
+    assert_eq!(
+        board.fix(fix("FIX-0001")).unwrap().item.title,
+        "Check failed: build"
+    );
+    assert_eq!(
+        board.fix(fix("FIX-0002")).unwrap().item.body,
+        "the end of the log"
+    );
+    assert!(matches!(
+        made.changes(),
+        [
+            Change::Mission(MissionEvent::ChecksFailed { .. }),
+            Change::NewFix(_),
+            Change::NewFix(_)
+        ]
+    ));
+    let board = round_done(&board, "FIX-0001");
+    assert_eq!(state(&board), MissionState::Running, "one item is left");
+    let board = round_done(&board, "FIX-0002");
+    assert_eq!(
+        state(&board),
+        MissionState::Checks,
+        "a round's head is checked before it is reviewed"
+    );
+}
+
+#[test]
+fn a_mission_with_no_change_goes_from_its_round_to_review() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    assert_eq!(state(&board), MissionState::Review);
+}
+
+#[test]
+fn the_third_failure_opens_the_last_round_and_the_fourth_sends_the_mission_to_problem() {
+    let mut board = in_checks();
+    for (round, id) in [(1, "FIX-0001"), (2, "FIX-0002"), (3, "FIX-0003")] {
+        board = board.declare(&checks_failed(&["test"], &[id])).unwrap().1;
+        assert_eq!(board.mission().round, round);
+        board = round_done(&board, id);
+        assert_eq!(state(&board), MissionState::Checks);
+    }
+    let (made, board) = board.declare(&checks_failed(&["test"], &[])).unwrap();
+    assert_eq!(state(&board), MissionState::Problem);
+    assert_eq!(board.mission().round, MAX_FIX_ROUNDS);
+    assert!(matches!(
+        made.changes(),
+        [Change::Mission(MissionEvent::ChecksFailed { fixes, findings, .. })]
+            if fixes.is_empty() && findings.len() == 1
+    ));
+}
+
+#[test]
+fn a_failure_needs_a_fix_item_each_before_the_last_round_and_none_after() {
+    let board = in_checks();
+    assert_eq!(
+        refusal(&board, checks_failed(&["build", "test"], &["FIX-0001"])),
+        Refusal::FixesForFindings {
+            findings: 2,
+            fixes: 1
+        }
+    );
+    assert_eq!(
+        refusal(&board, checks_failed(&[], &[])),
+        Refusal::EmptyRound,
+        "a round with nothing to fix is no round"
+    );
+    let mut board = board;
+    for id in ["FIX-0001", "FIX-0002", "FIX-0003"] {
+        board = board.declare(&checks_failed(&["test"], &[id])).unwrap().1;
+        board = round_done(&board, id);
+    }
+    assert_eq!(
+        refusal(&board, checks_failed(&["test"], &["FIX-0004"])),
+        Refusal::FixesForFindings {
+            findings: 1,
+            fixes: 1
+        }
+    );
+}
+
+#[test]
+fn a_failure_is_only_for_a_mission_in_checks_and_keeps_findings_to_problem() {
+    for board in [run(after_milestones()), planned()] {
+        assert!(matches!(
+            refusal(&board, checks_failed(&["test"], &["FIX-0001"])),
+            Refusal::MissionOutOfOrder { .. }
+        ));
+    }
+    let raw = Change::Mission(MissionEvent::ChecksFailed {
+        mission: mission(),
+        fixes: Vec::new(),
+        findings: vec![failure("test")],
+    });
+    assert_eq!(
+        apply_raw(&in_checks(), vec![raw]).unwrap_err(),
+        Refusal::FindingsOutsideProblem,
+        "findings are for the failure after the last round"
+    );
+}
+
+#[test]
+fn a_fixed_round_of_a_mission_with_a_change_is_checked_again_after_a_review_round_too() {
+    let board = in_checks();
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::ChecksPassed {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    let board = board.declare(&not_valid(1, &["FIX-0001"])).unwrap().1;
+    let board = round_done(&board, "FIX-0001");
+    assert_eq!(state(&board), MissionState::Checks);
+}
