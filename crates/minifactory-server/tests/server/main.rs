@@ -35,6 +35,8 @@ mod questions;
 #[cfg(test)]
 mod research;
 #[cfg(test)]
+mod research_changes;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sync;

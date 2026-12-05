@@ -204,6 +204,10 @@ pub struct Research {
     pub author: Role,
     /// When the sources were last checked.
     pub checked: Timestamp,
+    /// The base commit of the code at that check, so a path cited here is judged on what
+    /// changed after it. None until the first recheck that records one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     /// What it feeds: pitches, benches, sketches, decisions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feeds: Vec<EntityId>,
@@ -255,6 +259,7 @@ impl Research {
             sources,
             author,
             checked,
+            commit: None,
             feeds,
             history: Vec::new(),
         })
@@ -319,6 +324,9 @@ pub enum ResearchEvent {
         sources: Vec<Source>,
         at: Timestamp,
         by: Role,
+        /// The base commit of the code the check read, when the caller knows it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
     },
 }
 
@@ -345,6 +353,7 @@ impl Snapshot for Research {
             sources,
             at,
             by,
+            commit,
             ..
         } = event;
         let note = EntityId::Research(self.id);
@@ -371,6 +380,9 @@ impl Snapshot for Research {
             sources: sources.clone(),
             author: *by,
             checked: *at,
+            // Cleared on purpose when the recheck names none: the old commit predates this
+            // check, and a path changed since it would wrongly stale a rechecked entry.
+            commit: commit.clone(),
             history,
             ..self.clone()
         })

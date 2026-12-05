@@ -25,6 +25,8 @@ mod clean;
 #[cfg(test)]
 mod coder;
 #[cfg(test)]
+mod coder_push;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod contradict;
