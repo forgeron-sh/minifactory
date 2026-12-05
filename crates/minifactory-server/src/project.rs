@@ -81,6 +81,10 @@ pub struct Bootstrapped {
     pub entities: Vec<Versioned>,
 }
 
+/// The columns of a job read for `jobs`: `id`, `mission`, `role`, `state`, `needs`,
+/// `session`, spent.
+type JobRow = (u64, String, String, String, String, Option<String>, u64);
+
 /// One job of the queue, as a reader sees it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct JobInfo {
@@ -407,7 +411,7 @@ impl Project {
     /// Every job, oldest first: what the queue holds and what became of the rest.
     pub async fn jobs(&self) -> Result<Vec<JobInfo>, Refusal> {
         self.read(|connection| {
-            let rows: Vec<(u64, String, String, String, String, Option<String>, u64)> = connection
+            let rows: Vec<JobRow> = connection
                 .prepare_cached(
                     "SELECT id, mission, role, state, needs, session, cost_before + cost_micros
                      FROM jobs ORDER BY id",
