@@ -877,7 +877,7 @@ pub struct TemplateArgs {
     pub origin: Option<String>,
 }
 
-/// The drafts of a delta on the Product (DEC-0068), applied in this order: adds, changes,
+/// The drafts of a delta on the Product or the Architecture (DEC-0068, DEC-0070), applied in this order: adds, changes,
 /// ends.
 #[derive(Debug, Args)]
 pub struct DeltaArgs {
@@ -908,7 +908,7 @@ pub enum DecisionCommand {
     ///
     /// With a template (`--kind` and the options after it, all required together) it says
     /// what it gains, what it risks and how big it is (DEC-0068); `--add`, `--change` and
-    /// `--end` draft the delta it applies to the Product when accepted.
+    /// `--end` draft the delta it applies to the Product or the Architecture when accepted.
     Propose {
         #[arg(long, allow_hyphen_values = true)]
         title: String,

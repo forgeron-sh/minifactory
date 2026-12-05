@@ -1,7 +1,7 @@
 +++
 id = "MIS-0204"
 title = "Architecture: the six entry kinds as cited current state, in deltas, and `CLAUDE.md` rules read into conventions"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0070", "DEC-0067", "DEC-0068", "DEC-0089", "DEC-0066", "DEC-0065", "DEC-0076", "DEC-0084"]
@@ -37,6 +37,26 @@ touches = [
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-model/src/entity.rs",
+  "crates/minifactory-model/src/entity/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/debt/tests.rs",
+  "crates/minifactory-model/src/defect/tests.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/initiative.rs",
+  "crates/minifactory-model/src/id/tests.rs",
+  "crates/minifactory-model/src/event/registry.rs",
+  "crates/minifactory-model/schemas/dev.minifactory.architecture.recorded.v1.json",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/search.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/review.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
   ".minifactory/checks.toml",
   "Cargo.toml",
   "Cargo.lock",
@@ -74,6 +94,7 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
+- [ ] A decision of kind architecture with a delta applies it to `ARC-0001` in the accepting write, and a stale entry sends it back to draft: server tests in `tests/server/architecture.rs`.
 - [ ] Each code rule of this repository's `CLAUDE.md` exists as a convention with source `CLAUDE.md` after the import, shown by a test on a copy of the file.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
