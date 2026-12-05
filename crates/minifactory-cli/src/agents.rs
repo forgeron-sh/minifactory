@@ -156,9 +156,10 @@ fn list(agents: &Agents) -> Result<Output> {
 fn help(agent: &AgentDecl) -> Output {
     let name = &agent.name;
     let run = match agent.kind {
-        AgentKind::Mission => format!(
+        AgentKind::Mission => {
             "run            refused: a mission agent is launched by minifactory run <MIS-ID>"
-        ),
+                .to_owned()
+        }
         AgentKind::Factory if agent.has_skill => {
             "run            launch it on the project root, logged as a session".to_owned()
         }
