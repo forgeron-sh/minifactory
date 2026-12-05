@@ -12,8 +12,8 @@ Every skill under `.claude/skills/` and every file under `crates/minifactory-cli
 
 - The mission text calls `observed`, `workaround`, `cost`, `evidence` and `suspected-cause` the kinds. DEC-0091 is the authority: they are the fields, and the kinds are the nine of its list.
 - Only `observed` is required; the other fields are optional so that a report costs no work.
-- Touches refreshed: `cli.rs`, `main.rs`, `help.rs` (the command is in a help circle, which a test requires) and `events.rs` (its `Places`, `host`, `now_ms` and the `send` module are now `pub(crate)` so `report` reuses them rather than copying them). The CLI change is otherwise one new module and one registered command, to ease the rebase on MIS-0147's second PR.
-- The debrief is not versioned apart: `instructions/VERSION` is outside the touches. The next change of the instructions set should bump it and note the debrief in the changelog.
+- Touches refreshed by the mission author step (the coordinator asked for it): `cli.rs`, `main.rs`, `help.rs` (the command is in a help circle, which a test requires) and `events.rs` (its `Places`, `host`, `now_ms` and the `send` module are now `pub(crate)` so `report` reuses them rather than copying them). The CLI change is otherwise one new module and one registered command, to ease the rebase on MIS-0147's second PR.
+- The instructions set moves to 3.1.0 (VERSION, CHANGELOG, and the version test of `instructions.rs`), so reports say which debrief they answered. The three files were added to touches for it.
 - The report event has no `mission` attribute: the CLI does not know the session's mission without the server.
 
 ## Checklist
