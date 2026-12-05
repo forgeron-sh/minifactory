@@ -2383,16 +2383,22 @@ dependencies = [
  "getrandom 0.4.3",
  "minifactory-events",
  "minifactory-model",
+ "minifactory-protocol",
+ "minifactory-server",
  "minifactory-store",
  "ratatui",
  "rustix",
+ "rustls",
  "serde",
  "serde_json",
  "signal-hook",
  "similar",
  "tempfile",
+ "thiserror",
+ "tokio",
  "toml",
  "unicode-width",
+ "ureq",
 ]
 
 [[package]]

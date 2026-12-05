@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "minifactory_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "minifactory"
 path = "src/main.rs"
@@ -17,6 +21,8 @@ minifactory-model = { path = "../minifactory-model" }
 minifactory-store = { path = "../minifactory-store" }
 # The warehouse of events (DEC-0090): `events query` and `events ingest`.
 minifactory-events = { path = "../minifactory-events" }
+# The contract with the project server (DEC-0105): the commands, queries and refusals.
+minifactory-protocol = { path = "../minifactory-protocol" }
 # Parses the commands and their options, with the help text derived from them.
 clap.workspace = true
 # The binary's errors: one line built from the chain of causes.
@@ -24,6 +30,15 @@ anyhow.workspace = true
 # `--json` prints the model's own serialization, so the output of every command derives it.
 serde.workspace = true
 serde_json.workspace = true
+# The client's HTTP (DEC-0108): blocking, with rustls for https servers. MIT or Apache-2.0.
+# Without its default provider, aws-lc-rs, which needs a C toolchain the Windows check
+# does not have: the ring provider below is installed instead, as the server does.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# The TLS provider of the client: ring builds without cmake. ISC and Apache-2.0 for ring,
+# MIT or Apache-2.0 for rustls.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The client's typed errors, as the code rules ask of libraries.
+thiserror.workspace = true
 # Reads the plan `mission new --from` takes: TOML, as the missions of this repository are.
 toml.workspace = true
 # The line diff of `diff`: unified hunks with correct merging are easy to get wrong by
@@ -60,6 +75,10 @@ signal-hook = "0.3"
 rustix = { version = "1", features = ["pty", "termios", "process"] }
 
 [dev-dependencies]
+# The server the client tests talk to, started in the test process (DEC-0109).
+minifactory-server = { path = "../minifactory-server" }
+# Runs that server's async side.
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 # Runs the compiled binary, as a human or an agent would, in the end-to-end tests.
 assert_cmd = "2"
 # Each test works in its own repositories, in a directory removed afterwards.

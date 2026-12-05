@@ -1,6 +1,8 @@
 //! Commands, queries and their answers.
 
-use minifactory_model::{EntityId, Group, MissionId, Role};
+use minifactory_model::{
+    Drive, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{Definition, Entity, Event, Kind, Recorded};
@@ -60,6 +62,43 @@ pub struct Allocate {
     pub kind: Kind,
 }
 
+/// Creates a mission or a session together with the drive it owns, both or neither. Both
+/// identifiers were handed out by `allocate`; the drive is the one the model makes for
+/// its owner (`Drive::for_mission`, `Drive::for_session`), and the server refuses any
+/// other (DEC-0018).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateWithDrive {
+    pub actor: Role,
+    /// A mission or a session.
+    pub definition: Definition,
+    pub drive: Drive,
+}
+
+/// Activates an initiative read at `sequence` and, with `drive`, creates the drive it
+/// owns, both or neither. The drive is `Drive::for_initiative`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Activate {
+    pub actor: Role,
+    pub id: InitiativeId,
+    pub sequence: u64,
+    #[serde(default)]
+    pub drive: Option<Drive>,
+}
+
+/// Ends a session read at `sequence`. The log of the session travels beside the command
+/// and is kept in the same write, so a reader never sees the end without its log
+/// (DEC-0044).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EndSession {
+    pub actor: Role,
+    pub id: SessionId,
+    pub sequence: u64,
+    /// Only `SessionEvent::Ended` is written this way.
+    pub event: SessionEvent,
+    /// The role the log is written as.
+    pub log_actor: Role,
+}
+
 /// A write on one project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -68,6 +107,8 @@ pub enum Command {
     Append(Append),
     Group(GroupWrite),
     Allocate(Allocate),
+    CreateWithDrive(CreateWithDrive),
+    Activate(Activate),
 }
 
 /// Who holds a token (DEC-0104). Jobs come with MIS-0151.

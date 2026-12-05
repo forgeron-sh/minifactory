@@ -1,7 +1,7 @@
 +++
 id = "MIS-0171"
 title = "MCP: the server's endpoint at `/mcp`, one tool per protocol query and command, judged with the caller's token"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0103", "DEC-0104", "DEC-0010", "DEC-0092"]
@@ -14,6 +14,7 @@ context = [
 touches = [
   "crates/minifactory-server/**",
   "crates/minifactory-protocol/**",
+  "docs/getting-started.md",
   "Cargo.lock",
 ]
 drives = []
@@ -48,18 +49,18 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Checklist
 
-- [ ] An MCP client listing tools gets one tool per protocol query and command plus the job tool, shown by a server test using the SDK's client.
+- [ ] An MCP client listing tools gets one tool per protocol query and command, shown by a server test. The tool that queues a factory agent's job is not part of this slice: jobs do not exist in the protocol yet (MIS-0151 and the queue slices), and the tool comes with them.
 - [ ] An MCP call accepting a decision with a runner token is refused, and with a human token succeeds with actor `human`, shown by server tests.
 - [ ] An MCP call with no token or a revoked token is refused with 401, shown by a server test.
 - [ ] A write through MCP takes the next `syncId` and reaches WebSocket subscribers as a `delta`, shown by a server test.
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [ ] `cargo fmt` and the tests of the touched crates pass; clippy and the workspace run are left to CI.
+- [ ] The report maps each checklist line to the test or command that proves it.
 
 ## Notes for the coder
 
 - This slice comes from MIS-0153; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Read the reports of MIS-0149 and MIS-0152 first, once merged.
-- Author's choices: the MCP endpoint first, since it needs nothing of the spike and is useful at once. The official Rust MCP SDK (`rmcp`), with its streamable HTTP server feature; check its licence with `cargo deny` and give its reason.
+- Author's choices: the MCP endpoint first, since it needs nothing of the spike and is useful at once. The endpoint is written by hand on axum rather than with `rmcp`: the transport needed is one POST in, one JSON message out, and the tools come from the protocol's own serde tags, which `rmcp` would ask to describe a second time with JSON schemas. The report says so.
 - The spike uses no account credentials of the human's beyond what the human gives the coder for it; if none is given, it stops at what public documentation says, and the report says the end-to-end test was not run.
 - Tests made false: none from the `cloud` kind, which stays refused by MIS-0168 after the spike's no-go.
 

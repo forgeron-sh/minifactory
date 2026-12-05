@@ -10,6 +10,7 @@ mod db;
 pub mod error;
 pub mod http;
 pub mod judge;
+pub mod mcp;
 pub mod project;
 pub mod server;
 pub mod sync;
