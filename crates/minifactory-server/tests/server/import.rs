@@ -13,7 +13,7 @@ use minifactory_server::{Caller, Done, Import, Project, Server, Work};
 use crate::common::*;
 
 /// The version of a project's schema: the number of its migrations.
-const SCHEMA: u32 = 7;
+const SCHEMA: u32 = 8;
 
 fn started() -> (tempfile::TempDir, Arc<Project>) {
     let dir = tempfile::tempdir().unwrap();
