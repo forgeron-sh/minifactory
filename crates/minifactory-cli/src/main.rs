@@ -291,13 +291,21 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 scope,
                 links,
                 blocking,
+                assumption,
             } => question::ask(&Asking {
                 text,
                 options,
                 scope,
                 links,
                 blocking,
+                assumption,
             }),
+            QuestionCommand::Answer {
+                id,
+                text,
+                from_record,
+            } => question::answer_from_record(&id, &text, &from_record),
+            QuestionCommand::Decline { id, reason } => question::decline(&id, &reason),
         },
         Command::Rules(command) => match command {
             RulesCommand::Check => rules::check(),
