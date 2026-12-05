@@ -217,7 +217,13 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             orchestrate::run(&orchestrate::Request { timeout, json })
         }
         Command::Decision(command) => match command {
-            DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
+            DecisionCommand::Propose {
+                title,
+                body,
+                template,
+                delta,
+            } => decision::propose(&title, &body, &template, &delta),
+            DecisionCommand::Redraft { id, delta } => decision::redraft(&id, &delta),
             DecisionCommand::Accept { id } => decision::accept(&id),
             DecisionCommand::Reject { id } => decision::reject(&id),
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
