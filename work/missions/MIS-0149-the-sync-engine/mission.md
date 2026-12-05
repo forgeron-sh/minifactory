@@ -4,10 +4,11 @@ title = "Sync: bootstrap, mutate and delta over one WebSocket per client, a loca
 status = "draft"
 difficulty = "high"
 model = "sonnet"
-decided = ["DEC-0105", "DEC-0104"]
+decided = ["DEC-0105", "DEC-0104", "DEC-0108"]
 context = [
   "CLAUDE.md",
   "work/decisions/DEC-0105-one-protocol-crate-one-websocket-and-the-sync-engine.md",
+  "work/decisions/DEC-0108-the-server-stack-axum-rusqlite-websocket-no-graphql-no-orm.md",
   "docs/research/21-git-refs-limits-and-a-factory-server.md",
 ]
 touches = [
@@ -50,7 +51,7 @@ After MIS-0147 the remote store calls the server for every read and write. After
 
 ## Milestones
 
-1. **The server side, tests first.** axum accepts a WebSocket at `/p/<slug>/sync` with the same tokens. `bootstrap` answers with the snapshots of the asked groups when the client's `syncId` is absent or older than the retained window, else with the events since it. Every accepted command, whatever its transport, is broadcast as a `delta` to every connection subscribed to its group, the author included, through a bounded broadcast channel; a client that falls behind it is disconnected and bootstraps again, so it never slows the writer. A `mutate` whose client mutation id was already accepted gets the original `delta` and writes nothing.
+1. **The server side, tests first.** axum accepts a WebSocket at `/p/<slug>/sync` with the same tokens, with a 4 KB read buffer, no write buffer, a maximum message size and a ping every 30 s (DEC-0108: axum's 128 KB defaults would hold 130 KB per idle connection). `bootstrap` answers with the snapshots of the asked groups when the client's `syncId` is absent or older than the retained window, else with the events since it. Every accepted command, whatever its transport, is broadcast as a `delta` to every connection subscribed to its group, the author included, through a bounded broadcast channel; a client that falls behind it is disconnected and bootstraps again, so it never slows the writer. A `mutate` whose client mutation id was already accepted gets the original `delta` and writes nothing.
 2. **The cache, tests first.** A SQLite file per project holds snapshots, events, the last confirmed `syncId` and the queue of pending mutations. Deltas apply in `syncId` order; a gap triggers a `bootstrap` from the last confirmed `syncId`. Pending mutations replay on top of confirmed state after each delta, through the model.
 3. **The remote store on the cache, end to end.** Reads come from the cache; writes become pending mutations applied at once and sent; the call returns when the mutation is pending, and a command that needs the confirmation (a gate, an identifier) waits for its `delta`. A refusal undoes the pending result and returns the server's message. Offline writes queue and are sent in order on reconnection. Tests cut the connection at each step of a mutation, against a server started in the test process.
 
