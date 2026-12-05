@@ -1185,7 +1185,7 @@ fn a_note_of_an_unlisted_scope_kind_is_not_counted() {
     let mut mission = note(2);
     mission.scope = scope_of(1);
     let mut initiative = note(3);
-    initiative.scope = NoteScope::Initiative(crate::id::InitiativeId::new(1));
+    initiative.scope = NoteScope::Initiative(crate::id::DeliveryId::new(1));
     assert_eq!(
         counted(r, &facts(vec![note(1), mission, initiative])),
         debts(&[1, 3])

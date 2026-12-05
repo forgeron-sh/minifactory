@@ -300,7 +300,7 @@ fn drive_create_caps_and_clean_name_the_human() {
 
 // MIS-0085 milestone 3: `drive clean` judges initiative and session drives (DEC-0047).
 
-use crate::drive::{agent, bare_initiative};
+use crate::drive::{agent, bare_initiative, delivery_in, finish_delivery};
 use crate::questions::session;
 use minifactory_model::Role;
 
@@ -335,7 +335,7 @@ fn clean_judges_project_initiative_and_session_drives() {
         ],
     );
     // An initiative drive of a done initiative, cleaned.
-    let finished = bare_initiative(&repo);
+    let finished = delivery_in(&repo, "active");
     let over = created(
         dir,
         &[
@@ -347,7 +347,7 @@ fn clean_judges_project_initiative_and_session_drives() {
             &finished,
         ],
     );
-    step(dir, &["initiative", "done", &finished]);
+    finish_delivery(&repo, &finished);
     // A session drive of a running mission, kept; of a done mission, cleaned.
     let store = repo.store();
     let milestones = mission_with_drive(dir, 1);

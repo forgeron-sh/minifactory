@@ -636,8 +636,8 @@ fn a_drive_with_a_zero_cap_fails_validate() {
 
 // MIS-0085: four scopes (DEC-0047), each with its lifetime, its writers and its cleaning.
 
-use crate::id::{InitiativeId, SessionId};
-use crate::initiative::InitiativeStatus;
+use crate::delivery::DeliveryStatus;
+use crate::id::{DeliveryId, SessionId};
 use crate::progress::SnapshotIssue;
 
 const SCOPES: [Scope; 4] = [
@@ -647,8 +647,8 @@ const SCOPES: [Scope; 4] = [
     Scope::Session,
 ];
 
-fn ini(number: u32) -> InitiativeId {
-    InitiativeId::new(number)
+fn ini(number: u32) -> DeliveryId {
+    DeliveryId::new(number)
 }
 
 fn ses(number: u32) -> SessionId {
@@ -714,7 +714,7 @@ fn each_scope_has_its_default_writers() {
 #[test]
 fn the_constructors_follow_dec_0047_and_dec_0048() {
     let initiative = Drive::for_initiative(DriveId::new(4), ini(2));
-    assert_eq!(initiative.name, "INI-0002");
+    assert_eq!(initiative.name, "DLV-0002");
     assert_eq!(initiative.scope, Scope::Initiative);
     assert_eq!(initiative.lifetime, Lifetime::Initiative);
     assert_eq!(initiative.layout, Layout::Free);
@@ -742,7 +742,7 @@ fn a_drive_that_names_neither_writes_back_as_before() {
         "{text}"
     );
     let text = serde_json::to_string(&of_scope(Scope::Initiative)).unwrap();
-    assert!(text.contains(r#""initiative":"INI-0001""#), "{text}");
+    assert!(text.contains(r#""initiative":"DLV-0001""#), "{text}");
     assert_eq!(
         serde_json::from_str::<Drive>(&text).unwrap(),
         of_scope(Scope::Initiative)
@@ -916,7 +916,7 @@ fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
         drive.may_clean(&[], BoundState::None),
         Err(CleanRefusal::NoInitiative { drive: id })
     );
-    for status in [InitiativeStatus::Draft, InitiativeStatus::Active] {
+    for status in [DeliveryStatus::Draft, DeliveryStatus::Active] {
         let refused = drive.may_clean(&[], BoundState::Initiative(status));
         assert_eq!(
             refused,
@@ -929,11 +929,11 @@ fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
         );
         let line = refused.unwrap_err().to_string();
         assert!(
-            line.contains("INI-0001") && line.contains(status.as_str()),
+            line.contains("DLV-0001") && line.contains(status.as_str()),
             "{line}"
         );
     }
-    for status in [InitiativeStatus::Done, InitiativeStatus::Abandoned] {
+    for status in [DeliveryStatus::Done, DeliveryStatus::Abandoned] {
         assert_eq!(
             drive.may_clean(&[], BoundState::Initiative(status)),
             Ok(()),
@@ -960,7 +960,7 @@ fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
     }
     // A cleaned drive is refused as cleaned, whatever its initiative.
     assert!(matches!(
-        cleaned_at(&drive, 5).may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        cleaned_at(&drive, 5).may_clean(&[], BoundState::Initiative(DeliveryStatus::Done)),
         Err(CleanRefusal::Cleaned { .. })
     ));
 }
@@ -976,7 +976,7 @@ fn a_session_drive_is_cleaned_once_its_missions_are_over() {
     );
     // An initiative's state does not stand for a session's.
     assert_eq!(
-        drive.may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        drive.may_clean(&[], BoundState::Initiative(DeliveryStatus::Done)),
         Err(CleanRefusal::NoSession { drive: id })
     );
     for state in SIX_UNDER_WAY {
@@ -1016,7 +1016,7 @@ fn a_mission_drive_is_cleaned_as_before_whatever_binds_it() {
     let drive = mission_drive();
     for bound in [
         BoundState::None,
-        BoundState::Initiative(InitiativeStatus::Active),
+        BoundState::Initiative(DeliveryStatus::Active),
         BoundState::Session(MissionId::new(9), MissionState::Running),
     ] {
         assert_eq!(drive.may_clean(&owner(MissionState::Done), bound), Ok(()));

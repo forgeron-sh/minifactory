@@ -325,9 +325,8 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
         from += at;
     }
     let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    for kind in ["INI-0001", &free.to_string()] {
-        assert!(ids.contains(&kind), "{kind} in {ids:?}");
-    }
+    let free = free.to_string();
+    assert!(ids.contains(&free.as_str()), "{free} in {ids:?}");
     // A question that blocks nothing is still a question to the human: it comes with the
     // questions, after those a mission is blocked on, and before every other kind
     // (DEC-0083).

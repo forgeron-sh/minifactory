@@ -764,32 +764,21 @@ fn a_mission_created_without_a_drive_is_reported_by_list_never_an_error() {
 // (DEC-0047).
 
 use minifactory_model::{
-    Ending, Initiative, InitiativeEvent, InitiativeId, MissionId, Role, SessionEvent,
+    Delivery, DeliveryEvent, DeliveryId, Ending, MissionId, Role, SessionEvent,
 };
 use minifactory_store::Record;
 
 use crate::questions::{now, session};
 
-/// An active initiative that has no drive, as one activated before MIS-0085 is: made by
-/// the CLI, then activated by appending `Activated` through the store.
+/// An active delivery that has no drive: written through the store, as one started
+/// before MIS-0085 was.
 pub fn bare_initiative(repo: &Repo) -> String {
-    let created = step(
-        &repo.path,
-        &["initiative", "new", "--title", "Bare", "--goal", "A goal."],
-    );
-    let id = created.stdout.split_whitespace().nth(1).unwrap().to_owned();
-    let initiative: InitiativeId = id.parse().unwrap();
-    let store = repo.store();
-    let head = store.head(initiative).unwrap();
-    store
-        .append::<Initiative>(
-            initiative,
-            head,
-            &Record::Event(InitiativeEvent::Activated { initiative }),
-            HUMAN_ACTOR,
-        )
-        .unwrap();
-    id
+    delivery_at(&repo.store(), "active").to_string()
+}
+
+/// A delivery at `status`, as its identifier.
+pub fn delivery_in(repo: &Repo, status: &str) -> String {
+    delivery_at(&repo.store(), status).to_string()
 }
 
 /// The binary as an agent of `role`, with `MINIFACTORY_SESSION` set to `session` when
@@ -923,22 +912,16 @@ fn refused_create(repo: &Repo, args: &[&str], needle: &str) {
 #[test]
 fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
     let repo = Repo::new();
-    let draft = step(
-        &repo.path,
-        &["initiative", "new", "--title", "D", "--goal", "g"],
-    );
-    let draft = draft.stdout.split_whitespace().nth(1).unwrap().to_owned();
-    let done = bare_initiative(&repo);
-    step(&repo.path, &["initiative", "done", &done]);
-    let abandoned = bare_initiative(&repo);
-    step(&repo.path, &["initiative", "abandon", &abandoned]);
+    let draft = delivery_in(&repo, "draft");
+    let done = delivery_in(&repo, "done");
+    let abandoned = delivery_in(&repo, "abandoned");
     let active = bare_initiative(&repo);
 
     refused_create(&repo, &["--scope", "initiative"], "--initiative");
     refused_create(
         &repo,
-        &["--scope", "initiative", "--initiative", "INI-0099"],
-        "INI-0099",
+        &["--scope", "initiative", "--initiative", "DLV-0099"],
+        "DLV-0099",
     );
     refused_create(
         &repo,
@@ -1182,5 +1165,20 @@ fn a_project_and_a_mission_drive_do_not_read_the_session_variable() {
         saves(&repo, &project, "coder", session, false);
         saves(&repo, &work, "coder", session, true);
         saves(&repo, &work, "reviewer", session, false);
+    }
+}
+
+/// Ends an active delivery: review requested, then done.
+pub fn finish_delivery(repo: &Repo, id: &str) {
+    let id: DeliveryId = id.parse().unwrap();
+    let store = repo.store();
+    for event in [
+        DeliveryEvent::ReviewRequested { delivery: id },
+        DeliveryEvent::Done { delivery: id },
+    ] {
+        let head = store.head(id).unwrap();
+        store
+            .append::<Delivery>(id, head, &Record::Event(event), HUMAN_ACTOR)
+            .unwrap();
     }
 }

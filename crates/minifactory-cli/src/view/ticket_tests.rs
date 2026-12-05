@@ -147,14 +147,14 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
         (
             '3',
             "Active initiative",
-            Kind::Initiative,
+            Kind::Delivery,
             "◍",
             "Active initiative",
         ),
         (
             '3',
             "Draft initiative",
-            Kind::Initiative,
+            Kind::Delivery,
             "○",
             "Draft initiative",
         ),
@@ -175,24 +175,6 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
         );
         assert!(first.contains(&top.id), "{needle}: {first}");
     }
-}
-
-#[test]
-fn an_inbox_row_that_is_no_listed_kind_opens_a_ticket_too() {
-    // A draft initiative waits on the human and has no act, but it has a ticket.
-    let f = ledger();
-    let snapshot = read(&f.store, f.now).expect("reads");
-    let row = super::pages::inbox(&snapshot, f.now)
-        .iter()
-        .position(|row| row.id.starts_with("INI-"))
-        .expect("a draft initiative waits");
-    let mut keys = typed("2");
-    keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
-    keys.push(key(KeyCode::Enter));
-    let mut app = app_of(&f);
-    f.here(|| press_all(&mut app, keys));
-    let top = app.tickets.last().expect("a ticket");
-    assert_eq!(top.kind, Kind::Initiative);
 }
 
 #[test]
@@ -554,9 +536,9 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
         screen.contains("2/4 merged"),
         "progress in the properties:\n{screen}"
     );
-    // Gathers is the second tab (MIS-0121): the missions are the third.
-    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
-    assert_eq!(app.tickets.last().expect("a ticket").tab, 2);
+    // The missions are the second tab (DEC-0063: a delivery gathers no note).
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    assert_eq!(app.tickets.last().expect("a ticket").tab, 1);
     let screen = screen_of(&render(&app, 170, 40, false));
     // Four missions of the initiative, as rows with their glyph, id and title.
     let rows = screen
@@ -571,7 +553,7 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
     // The second mission of the initiative, by identifier.
     assert_eq!(top.id, "MIS-0008");
     press_all(&mut app, vec![key(KeyCode::Esc)]);
-    assert_eq!(app.tickets.last().expect("a ticket").id, "INI-0002");
+    assert_eq!(app.tickets.last().expect("a ticket").id, "DLV-0002");
 }
 
 /// A question asked on `mission` by `session` at `asked`, with the text `text`.
@@ -806,7 +788,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         ledger(),
         vec![
             ('6', "project drive", ""),
-            ('3', "Active initiative", "vx"),
+            ('3', "Active initiative", ""),
             ('7', "a live debt", ""),
             ('7', "a live alert", "v"),
         ],
@@ -1081,12 +1063,12 @@ fn an_empty_drive_and_a_drive_never_saved_say_so() {
 }
 #[test]
 fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
-    use minifactory_model::{Drive, DriveId, InitiativeId, Role};
+    use minifactory_model::{DeliveryId, Drive, DriveId, Role};
     let f = ledger();
-    // The drive of the finished INI-0003, saved and then cleaned as `drive clean` does it:
+    // The drive of the finished DLV-0003, saved and then cleaned as `drive clean` does it:
     // the content ref is deleted with its saves (DEC-0014).
     let id = f.store.allocate::<DriveId>(human()).expect("id");
-    let mut drive = Drive::for_initiative(id, InitiativeId::new(3));
+    let mut drive = Drive::for_initiative(id, DeliveryId::new(3));
     drive.writers.push(Role::Coder);
     f.store
         .append::<Drive>(

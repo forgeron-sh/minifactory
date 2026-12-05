@@ -8,9 +8,9 @@ use minifactory_model::defect::{Defect, DefectStatus};
 use minifactory_model::note::{NoteAuthor, NoteBase, NoteScope};
 use minifactory_model::{DebtId, DefectId};
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, DecisionStatus, Declaration, Drive, DriveId, Ending,
-    InitiativeEvent, InitiativeId, InitiativeStatus, Layout, Milestone, MilestoneId, Mission,
-    MissionId, MissionSnapshot, Role, Scope, SessionEvent, SessionId, Timestamp,
+    Decision, DecisionEvent, DecisionId, DecisionStatus, Declaration, DeliveryEvent, DeliveryId,
+    DeliveryStatus, Drive, DriveId, Ending, Layout, Milestone, MilestoneId, Mission, MissionId,
+    MissionSnapshot, Role, Scope, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_store::Record;
 
@@ -28,16 +28,16 @@ fn human() -> Role {
 }
 
 /// A mission with one milestone that belongs to `initiative` and owns `drive`, finished.
-fn finished_mission(f: &Fixture, initiative: Option<InitiativeId>, drive: Option<DriveId>) {
+fn finished_mission(f: &Fixture, initiative: Option<DeliveryId>, drive: Option<DriveId>) {
     mission_with(f, initiative, drive, true);
 }
 
 /// A mission of `initiative`, finished when `done`, else a draft.
-fn mission_in(f: &Fixture, initiative: InitiativeId, done: bool) {
+fn mission_in(f: &Fixture, initiative: DeliveryId, done: bool) {
     mission_with(f, Some(initiative), None, done);
 }
 
-fn mission_with(f: &Fixture, initiative: Option<InitiativeId>, drive: Option<DriveId>, done: bool) {
+fn mission_with(f: &Fixture, initiative: Option<DeliveryId>, drive: Option<DriveId>, done: bool) {
     let id = f.store.allocate::<MissionId>(human()).expect("id");
     let milestone = f.store.allocate::<MilestoneId>(human()).expect("id");
     let mut definition = Mission::new(id, "A mission").with_body("## Objective\n\nShow it.\n");
@@ -88,7 +88,7 @@ fn decision(f: &Fixture, title: &str, events: &[fn(DecisionId) -> DecisionEvent]
 /// A drive of `scope`, saved once when `saved`, cleaned when `cleaned`.
 fn drive(f: &Fixture, name: &str, scope: Scope, saved: bool, cleaned: bool) -> DriveId {
     // The initiative of a cleaned drive is a finished one, as cleaning requires.
-    let initiative = InitiativeId::new(if cleaned { 3 } else { 2 });
+    let initiative = DeliveryId::new(if cleaned { 3 } else { 2 });
     let id = f.store.allocate::<DriveId>(human()).expect("id");
     // A cleaned session drive belongs to a session of the finished MIS-0004.
     let session = if cleaned {
@@ -260,25 +260,25 @@ pub(super) fn ledger() -> Fixture {
     let draft = f.initiative("Draft initiative", vec![]);
     let active = f.initiative(
         "Active initiative",
-        vec![InitiativeEvent::Activated {
-            initiative: InitiativeId::new(2),
+        vec![DeliveryEvent::Activated {
+            delivery: DeliveryId::new(2),
         }],
     );
     f.initiative(
         "Done initiative",
         vec![
-            InitiativeEvent::Activated {
-                initiative: InitiativeId::new(3),
+            DeliveryEvent::Activated {
+                delivery: DeliveryId::new(3),
             },
-            InitiativeEvent::Done {
-                initiative: InitiativeId::new(3),
+            DeliveryEvent::Done {
+                delivery: DeliveryId::new(3),
             },
         ],
     );
     f.initiative(
         "Dropped initiative",
-        vec![InitiativeEvent::Abandoned {
-            initiative: InitiativeId::new(4),
+        vec![DeliveryEvent::Abandoned {
+            delivery: DeliveryId::new(4),
         }],
     );
     for done in [true, true, false, false] {
@@ -402,26 +402,26 @@ fn an_initiative_row_has_the_glyph_of_its_status_its_progress_bar_and_its_counts
     let rows = initiatives(&snapshot(&f));
     // Newest first: the highest identifier on top.
     let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    assert_eq!(ids, ["INI-0004", "INI-0003", "INI-0002", "INI-0001"]);
+    assert_eq!(ids, ["DLV-0004", "DLV-0003", "DLV-0002", "DLV-0001"]);
     let by = |id: &str| rows.iter().find(|row| row.id == id).expect(id);
     for (id, status, glyph) in [
-        ("INI-0001", InitiativeStatus::Draft, "○"),
-        ("INI-0002", InitiativeStatus::Active, "◍"),
-        ("INI-0003", InitiativeStatus::Done, "●"),
-        ("INI-0004", InitiativeStatus::Abandoned, "⊘"),
+        ("DLV-0001", DeliveryStatus::Draft, "○"),
+        ("DLV-0002", DeliveryStatus::Active, "◍"),
+        ("DLV-0003", DeliveryStatus::Done, "●"),
+        ("DLV-0004", DeliveryStatus::Abandoned, "⊘"),
     ] {
         assert_eq!(by(id).status, status, "{id}");
         assert_eq!(by(id).glyph.glyph(IconSet::Unicode), glyph, "{id}");
     }
-    assert_eq!(by("INI-0002").title, "Active initiative");
+    assert_eq!(by("DLV-0002").title, "Active initiative");
     // Two of its four missions are done: half the ten cells, and `2/4`.
-    assert_eq!((by("INI-0002").done, by("INI-0002").total), (2, 4));
-    assert_eq!(by("INI-0002").bar, "▮▮▮▮▮▯▯▯▯▯");
+    assert_eq!((by("DLV-0002").done, by("DLV-0002").total), (2, 4));
+    assert_eq!(by("DLV-0002").bar, "▮▮▮▮▮▯▯▯▯▯");
     // One mission, none done; and none at all.
-    assert_eq!((by("INI-0001").done, by("INI-0001").total), (0, 1));
-    assert_eq!(by("INI-0001").bar, "▯▯▯▯▯▯▯▯▯▯");
-    assert_eq!((by("INI-0003").done, by("INI-0003").total), (0, 0));
-    assert_eq!(by("INI-0003").bar, "▯▯▯▯▯▯▯▯▯▯");
+    assert_eq!((by("DLV-0001").done, by("DLV-0001").total), (0, 1));
+    assert_eq!(by("DLV-0001").bar, "▯▯▯▯▯▯▯▯▯▯");
+    assert_eq!((by("DLV-0003").done, by("DLV-0003").total), (0, 0));
+    assert_eq!(by("DLV-0003").bar, "▯▯▯▯▯▯▯▯▯▯");
 }
 
 #[test]
