@@ -200,52 +200,6 @@ fn the_human_activates_then_finishes_and_abandons() {
 }
 
 #[test]
-fn with_an_authority_a_gate_ends_with_the_unsent_lines() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    let id = step(
-        &pair.a,
-        &[
-            "initiative",
-            "new",
-            "--title",
-            "T",
-            "--goal",
-            GOAL,
-            "--json",
-        ],
-    )
-    .json()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    for (gate, line) in [
-        (
-            "activate",
-            "initiative INI-0001 active T\ndrive DRV-0002 INI-0001",
-        ),
-        ("done", "initiative INI-0001 done T"),
-    ] {
-        let run = step(&pair.a, &["initiative", gate, &id]);
-        assert_eq!(
-            run.stdout,
-            format!("{line}\nunsent origin\nnext minifactory sync\n"),
-            "{gate}"
-        );
-    }
-    let other = step(
-        &pair.a,
-        &["initiative", "new", "--title", "U", "--goal", GOAL],
-    );
-    assert!(other.stdout.contains("initiative INI-0002 draft U"));
-    let run = step(&pair.a, &["initiative", "abandon", "INI-0002"]);
-    assert_eq!(
-        run.stdout,
-        "initiative INI-0002 abandoned U\nunsent origin\nnext minifactory sync\n"
-    );
-}
-
-#[test]
 fn a_move_the_life_cycle_does_not_allow_is_refused_naming_the_status_and_writes_nothing() {
     let repo = repo();
     let draft = new(&repo, "Draft");
@@ -503,7 +457,8 @@ use minifactory_model::{
     Declaration, Drive, DriveId, InitiativeId, MAX_FIX_ROUNDS, MissionId, MissionSnapshot,
     MissionState,
 };
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 
 const STATES: [&str; 8] = [
     "draft",

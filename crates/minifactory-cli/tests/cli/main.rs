@@ -2,6 +2,9 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
+#[path = "../support/mod.rs"]
+mod support;
+#[cfg(test)]
 mod abandon;
 #[cfg(test)]
 mod agents;
@@ -118,10 +121,6 @@ mod run_screen;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_resume;
-// Through an agent of `run` that asks.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_push;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_questions;
@@ -131,8 +130,6 @@ mod search;
 mod sessions;
 #[cfg(test)]
 mod steward;
-#[cfg(test)]
-mod sync;
 #[cfg(test)]
 mod view;
 #[cfg(test)]

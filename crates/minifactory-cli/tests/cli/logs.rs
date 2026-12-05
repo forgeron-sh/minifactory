@@ -6,7 +6,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 
 use crate::common::*;
 
@@ -26,7 +27,7 @@ fn session(store: &Store, mission: MissionId, started: u64, ended: bool) -> Sess
     id
 }
 
-fn end(store: &Store, id: SessionId, when: u64, head: minifactory_store::Head) {
+fn end(store: &Store, id: SessionId, when: u64, head: minifactory_cli::state::Head) {
     store
         .append::<Session>(
             id,

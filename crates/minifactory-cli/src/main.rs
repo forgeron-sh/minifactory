@@ -45,6 +45,11 @@ mod view;
 mod worktree;
 mod write;
 
+// A project server started in the test process, for the tests that read or write state.
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 use std::ffi::OsString;
 use std::process::ExitCode;
 

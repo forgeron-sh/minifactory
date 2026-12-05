@@ -10,9 +10,13 @@ use minifactory_model::{
     Declaration, Finding, FixEvent, FixId, FixItem, HumanForm, MilestoneEvent, MilestoneId,
     MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Timestamp,
 };
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_protocol::TokenKind;
+use minifactory_store::Record;
 use serde_json::Value;
 use tempfile::TempDir;
+
+use crate::support::Served;
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 /// Nine characters, in the mission's title and in the environment of `ingest`.
@@ -37,6 +41,8 @@ struct Setup {
     config: PathBuf,
     data: PathBuf,
     home: PathBuf,
+    _served: Served,
+    token: String,
 }
 
 impl Setup {
@@ -52,7 +58,12 @@ impl Setup {
             std::fs::create_dir_all(path).unwrap();
         }
         git(&repo, &["init", "-q"]);
-        reviewed_mission(&Store::open(&repo).unwrap());
+        let served = Served::start("demo");
+        let token = served.token(TokenKind::Human, "demo");
+        let address = format!("{}/p/demo", served.url);
+        git(&repo, &["config", "minifactory.server", &address]);
+        let client = served.client("demo", &token);
+        reviewed_mission(&Store::open(&repo).unwrap().with_client(client));
         std::fs::create_dir_all(config.join("minifactory")).unwrap();
         std::fs::write(
             config.join("minifactory").join("sources.toml"),
@@ -65,6 +76,8 @@ impl Setup {
             config,
             data,
             home,
+            _served: served,
+            token,
         }
     }
 
@@ -74,6 +87,7 @@ impl Setup {
             .current_dir(&self.repo)
             .env_remove("MINIFACTORY_ROLE")
             .env_remove("MINIFACTORY_SESSION")
+            .env("MINIFACTORY_TOKEN", &self.token)
             .env("XDG_CONFIG_HOME", &self.config)
             .env("XDG_DATA_HOME", &self.data)
             .env("HOME", &self.home)

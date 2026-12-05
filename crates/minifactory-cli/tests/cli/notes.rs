@@ -16,7 +16,8 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, DefectId, EntityId, MissionId, NoteId, RiskId, Role, SessionId,
 };
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 
 use crate::common::*;
 use crate::questions::{now, session};
@@ -1141,68 +1142,6 @@ fn a_close_dated_before_the_acknowledgment_is_refused() {
         .unwrap();
     let line = fails(&repo, 1, None, None, &["note", "close", &id]);
     assert!(line.contains("before"), "{line}");
-}
-
-#[test]
-fn a_gate_with_an_authority_ends_with_what_sends_it() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    let store = Store::open(&pair.a).unwrap();
-    mission(&store, "First", 1);
-    let risk = with(
-        &pair.a,
-        None,
-        None,
-        &[
-            "note",
-            "write",
-            "risk",
-            "--title",
-            "R",
-            "--scope",
-            "project",
-            "--severity",
-            "low",
-            "--actor",
-            "crafted",
-        ],
-    );
-    assert_eq!(risk.code, 0, "{}", risk.stderr);
-    let run = step(&pair.a, &["note", "accept", "RSK-0001"]);
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 3, "{}", run.stdout);
-    assert_eq!(lines[1], "unsent origin");
-    assert_eq!(lines[2], "next minifactory sync");
-    let json = with(
-        &pair.a,
-        None,
-        None,
-        &[
-            "note", "write", "alert", "--title", "A", "--scope", "project", "--level", "critical",
-            "--link", "MIS-0001",
-        ],
-    );
-    assert_eq!(json.code, 0, "{}", json.stderr);
-    let run = step(&pair.a, &["note", "acknowledge", "ALR-0001", "--json"]);
-    assert_eq!(run.json()["sent"], false);
-    // The plain forms of the two gates on an alert end as `accept` does.
-    let json = with(
-        &pair.a,
-        None,
-        None,
-        &[
-            "note", "write", "alert", "--title", "B", "--scope", "project", "--level", "critical",
-            "--link", "MIS-0001",
-        ],
-    );
-    assert_eq!(json.code, 0, "{}", json.stderr);
-    for gate in ["acknowledge", "close"] {
-        let run = step(&pair.a, &["note", gate, "ALR-0002"]);
-        let lines: Vec<&str> = run.stdout.lines().collect();
-        assert_eq!(lines.len(), 3, "{gate}: {}", run.stdout);
-        assert_eq!(lines[1], "unsent origin", "{gate}");
-        assert_eq!(lines[2], "next minifactory sync", "{gate}");
-    }
 }
 
 #[test]

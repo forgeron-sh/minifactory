@@ -549,36 +549,6 @@ fn the_human_form_holds_the_count_line_and_the_skipped_lines_only() {
     assert_eq!(out.lines().count(), 4, "{out}");
 }
 
-#[test]
-fn with_an_authority_the_plain_output_ends_with_the_unsent_lines() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    std::fs::write(pair.a.join("README.md"), "code\n").unwrap();
-    git(&pair.a, &["add", "README.md"]);
-    git(&pair.a, &["commit", "-q", "-m", "code"]);
-    create_notebook(&pair.a);
-    save(
-        &pair.a,
-        &[open_note("0900", "first"), open_note("0901", "second")],
-    );
-    let run = step_unfiltered(&pair.a, &["note", "import"]);
-    let found = lines(&run);
-    let count = found
-        .iter()
-        .position(|line| line.starts_with("import "))
-        .unwrap();
-    assert_eq!(
-        found[count],
-        "import DRV-0002 done imported 2 completed 0 already 0 skipped 0"
-    );
-    assert!(found[count + 1].starts_with("unsent "), "{found:?}");
-    assert_eq!(found[count + 2], "next minifactory sync");
-    assert_eq!(found.len(), count + 3, "{found:?}");
-    // The JSON says it was not sent.
-    let json = run_in(&pair.a, &["note", "import", "--json"]).json();
-    assert_eq!(json["sent"], false);
-}
-
 /// A write run as the human, which must exit 0, with every line kept.
 fn step_unfiltered(dir: &Path, args: &[&str]) -> Run {
     let run = run_in(dir, args);
@@ -1270,23 +1240,6 @@ fn the_json_of_a_dry_run_says_so_and_names_each_outcome() {
     let complete = outcome(&name_of("0109"));
     assert_eq!(text(&complete, "outcome"), "would-complete");
     assert_eq!(text(&complete, "id"), hand);
-}
-
-#[test]
-fn a_dry_run_prints_no_unsent_line_and_an_import_with_an_authority_does() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    std::fs::write(pair.a.join("README.md"), "code\n").unwrap();
-    git(&pair.a, &["add", "README.md"]);
-    git(&pair.a, &["commit", "-q", "-m", "code"]);
-    create_notebook(&pair.a);
-    save(&pair.a, &[open_note("0900", "first")]);
-    let before = state_of(&pair.a);
-    let run = step_unfiltered(&pair.a, &["note", "import", "--dry-run"]);
-    assert!(!run.stdout.contains("unsent"), "{}", run.stdout);
-    assert_eq!(state_of(&pair.a), before);
-    let json = run_in(&pair.a, &["note", "import", "--dry-run", "--json"]).json();
-    assert!(json.get("sent").is_none(), "{json}");
 }
 
 #[test]

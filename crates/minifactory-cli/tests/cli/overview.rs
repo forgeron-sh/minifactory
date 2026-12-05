@@ -39,7 +39,7 @@ impl World {
         let path = self.root.path().join(name);
         std::fs::create_dir(&path).unwrap();
         git(&path, &["init", "-q"]);
-        let store = minifactory_store::Store::open(&path).unwrap();
+        let store = crate::common::open(&path);
         for n in 0..ready + drafts {
             let (id, _) = mission(&store, &format!("mission {n}"), 1);
             if n < ready {
@@ -286,7 +286,7 @@ fn done_project(world: &World, own: bool) -> PathBuf {
     write_file(&path, "README.md", "code\n");
     git(&path, &["add", "README.md"]);
     git(&path, &["commit", "-q", "-m", "code"]);
-    let store = minifactory_store::Store::open(&path).unwrap();
+    let store = crate::common::open(&path);
     let (id, milestones) = mission(&store, "done", 1);
     to_review(&store, id, &milestones);
     declare(&store, id, vec![Declaration::Valid]);

@@ -5,7 +5,8 @@ use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, MilestoneId, MilestoneSnapshot,
     Mission, MissionId, MissionSnapshot, Role, Scope,
 };
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 use serde_json::Value;
 
 use crate::common::*;

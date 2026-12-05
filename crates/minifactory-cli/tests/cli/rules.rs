@@ -252,8 +252,8 @@ fn a_file_the_model_refuses_exits_1_on_one_line_naming_the_file_and_the_cause() 
 
 #[test]
 fn in_a_bare_repository_rules_check_exits_1() {
-    let pair = Pair::new();
-    let run = run(&pair.authority, &["rules", "check"]);
+    let bare = Repo::bare();
+    let run = run(&bare.path, &["rules", "check"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("bare repository"), "{line}");
 }

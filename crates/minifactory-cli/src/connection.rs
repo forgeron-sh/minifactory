@@ -84,6 +84,19 @@ fn entry(server: &str) -> Result<keyring::Entry, ConnectionError> {
     keyring::Entry::new(SERVICE, server).map_err(|err| ConnectionError::Store(err.to_string()))
 }
 
+/// Tokens kept for this process only, by server: a test that runs a server in its own
+/// process gives its commands the token of that server without the environment.
+static REMEMBERED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Uses `token` for `server` in this process, before the credential store.
+pub fn remember(server: &str, token: &str) {
+    let mut kept = REMEMBERED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    kept.retain(|(known, _)| known != server);
+    kept.push((server.to_owned(), token.to_owned()));
+}
+
 /// The token to reach `server` with: `MINIFACTORY_TOKEN` when it is set, else the one
 /// `login` stored. An agent's variable wins, so a session of an agent never writes with
 /// the token of the human whose machine it runs on.
@@ -92,6 +105,15 @@ pub fn token_for(server: &str) -> Result<String, ConnectionError> {
         && !token.trim().is_empty()
     {
         return Ok(token.trim().to_owned());
+    }
+    let remembered = REMEMBERED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(known, _)| known == server)
+        .map(|(_, token)| token.clone());
+    if let Some(token) = remembered {
+        return Ok(token);
     }
     match entry(server)?.get_password() {
         Ok(token) => Ok(token),

@@ -307,201 +307,18 @@ fn a_stale_session_is_recorded_lost_and_the_run_launches() {
     assert_eq!(end_of(&all[1]), Some(Ending::Exited { code: 0 }));
 }
 
-/// A bare repository outside the setup's, named `origin` and recorded as the authority.
-fn with_authority(setup: &Setup, reachable: bool) -> PathBuf {
-    let bare = setup.repo.outside().join("authority.git");
-    if reachable {
-        std::fs::create_dir_all(&bare).unwrap();
-        git(&bare, &["init", "-q", "--bare"]);
-    }
-    setup.repo.git(&["remote", "add", "origin", path(&bare)]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    bare
-}
-
-#[test]
-fn with_an_authority_the_session_reaches_it() {
-    let setup = sessioned();
-    let bare = with_authority(&setup, true);
-    let seen = setup.repo.outside().join("seen");
-    let waiting = setup.repo.outside().join("waiting");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_SESSION", path(&seen)),
-            ("AGENT_AUTHORITY", path(&bare)),
-            ("AGENT_WAIT", path(&waiting)),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr, "");
-    // The creation was there before the agent started.
-    let seen = std::fs::read_to_string(&seen).unwrap();
-    assert!(
-        seen.lines()
-            .any(|line| line == "authority refs/minifactory/sessions/SES-0001"),
-        "{seen}"
-    );
-    // The heartbeats and the end too: the authority's ref is the local one.
-    let reference = "refs/minifactory/sessions/SES-0001";
-    assert_eq!(
-        git(&bare, &["rev-parse", reference]),
-        setup.repo.git(&["rev-parse", reference])
-    );
-    assert!(heartbeats(&setup, ses(1)) >= 2);
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 0 })
-    );
-}
-
-#[test]
-fn an_unreachable_authority_warns_once_and_the_agent_runs_to_its_end() {
-    let setup = sessioned();
-    with_authority(&setup, false);
-    let waiting = setup.repo.outside().join("waiting");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[("AGENT_WAIT", path(&waiting)), ("AGENT_EXIT", "5")],
-        &CODER,
-    );
-    assert_eq!(run.code, 5, "{}", run.stderr);
-    assert!(run.stdout.contains("waited"), "{}", run.stdout);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("origin"), "{}", lines[0]);
-    assert!(lines[0].contains("SES-0001"), "{}", lines[0]);
-    // Every write was still made here.
-    assert!(heartbeats(&setup, ses(1)) >= 2);
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-}
-
 #[test]
 fn a_dry_run_writes_no_session() {
     let setup = sessioned();
-    let before = Pair::refs(&setup.repo.path);
     let mut args = CODER.to_vec();
     args.push("--dry-run");
     let run = setup.run(&args);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!setup.ran());
-    assert_eq!(Pair::refs(&setup.repo.path), before);
     assert!(sessions(&setup).is_empty());
 }
 
 // MIS-0021 fix round 1: the time `run` spends recording the session is not the agent's.
-
-/// An authority whose push waits three seconds, then fails: an ssh remote that does not
-/// answer, as from a laptop offline.
-fn with_slow_authority(setup: &Setup) {
-    setup.repo.git(&[
-        "remote",
-        "add",
-        "origin",
-        "ssh://unreachable.invalid/repo.git",
-    ]);
-    // `init` contacts the authority twice: it must meet a transport that fails at once,
-    // and the slow one is set after it.
-    setup.repo.git(&["config", "core.sshCommand", "false"]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    setup
-        .repo
-        .git(&["config", "core.sshCommand", "sleep 3; false"]);
-}
-
-#[test]
-fn a_slow_creation_push_does_not_time_out_an_agent_that_exits() {
-    let setup = sessioned();
-    with_slow_authority(&setup);
-    let mut args = CODER.to_vec();
-    args.extend(["--timeout", "2"]);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "5")], &args);
-    assert_eq!(run.code, 5, "{}", run.stderr);
-    assert_eq!(run.stderr.trim_end().lines().count(), 1, "{:?}", run.stderr);
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-}
-
-#[test]
-fn an_agent_that_exits_during_a_heartbeat_push_ends_exited() {
-    let setup = sessioned();
-    with_slow_authority(&setup);
-    let mut args = CODER.to_vec();
-    args.extend(["--timeout", "4"]);
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[("AGENT_PAUSE", "1.5"), ("AGENT_EXIT", "5")],
-        &args,
-    );
-    assert_eq!(run.code, 5, "{}", run.stderr);
-    assert!(heartbeats(&setup, ses(1)) >= 1);
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-}
-
-#[test]
-fn an_agent_that_exits_while_the_store_lock_is_held_ends_exited() {
-    let setup = sessioned();
-    let started = setup.repo.outside().join("started");
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&setup.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .envs(setup.config_env())
-        .env("AGENT_MARK", &started)
-        .env("AGENT_PAUSE", "1.5")
-        .env("AGENT_EXIT", "5")
-        .args(CODER)
-        .args(["--timeout", "2"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    wait_for(&started);
-    // The lock another writer of this repository holds, taken as run takes it, over the
-    // first heartbeat and past the agent's exit and its deadline.
-    let store = setup.repo.store();
-    let writer = store.writer().unwrap();
-    std::thread::sleep(Duration::from_secs(3));
-    drop(writer);
-    let output = wait_with_deadline(
-        child,
-        "an_agent_that_exits_while_the_store_lock_is_held_ends_exited",
-        WAIT,
-    );
-    assert_eq!(output.status.code(), Some(5), "{output:?}");
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-}
-
-#[test]
-fn a_slow_authority_still_lets_the_timeout_stop_a_hanging_agent() {
-    let setup = sessioned();
-    with_slow_authority(&setup);
-    let hang = setup.repo.outside().join("hang");
-    let mut args = CODER.to_vec();
-    args.extend(["--timeout", "2"]);
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[("AGENT_HANG", path(&hang))],
-        &args,
-    );
-    assert_eq!(run.code, 124, "{}", run.stderr);
-    assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
-}
 
 // MIS-0024 milestone 2: `run` saves the drives its session may write once writing stops,
 // and at the end (DEC-0020).
@@ -519,72 +336,6 @@ fn drive_folder(setup: &Setup, id: &str) -> PathBuf {
 fn restored(setup: &Setup, id: &str) -> PathBuf {
     step(&setup.repo.path, &["drive", "restore", id]);
     drive_folder(setup, id)
-}
-
-fn has_ref(dir: &Path, reference: &str) -> bool {
-    !git(dir, &["for-each-ref", "--format=%(refname)", reference]).is_empty()
-}
-
-/// The subjects of the commits of `reference`, oldest first; none when it is absent.
-fn subjects(dir: &Path, reference: &str) -> Vec<String> {
-    if !has_ref(dir, reference) {
-        return Vec::new();
-    }
-    let mut subjects: Vec<String> = git(dir, &["log", "--format=%s", reference])
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    subjects.reverse();
-    subjects
-}
-
-/// The files of the tree `reference` points to.
-fn files_at(dir: &Path, reference: &str) -> Vec<String> {
-    git(dir, &["ls-tree", "-r", "--name-only", reference])
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
-/// An authority whose pre-receive hook appends the ref updates of each push it gets,
-/// then a line `--`, to the returned file: the order in which `run` pushed.
-fn logged_authority(setup: &Setup) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let bare = with_authority(setup, true);
-    let log = setup.repo.outside().join("pushes");
-    let hook = bare.join("hooks").join("pre-receive");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(
-        &hook,
-        format!(
-            "#!/bin/sh\ncat >> '{log}'\necho -- >> '{log}'\n",
-            log = path(&log)
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    log
-}
-
-/// The end save reached the authority in an earlier push than the session's end.
-fn saved_before_the_end(setup: &Setup, log: &Path) {
-    let pushes = std::fs::read_to_string(log).unwrap();
-    let batches: Vec<&str> = pushes.split("--\n").collect();
-    let pushed_in = |reference: &str| {
-        let head = setup.repo.git(&["rev-parse", reference]);
-        batches
-            .iter()
-            .position(|batch| {
-                batch.lines().any(|line| {
-                    let words: Vec<&str> = line.split(' ').collect();
-                    words.get(1) == Some(&head.as_str()) && words.get(2) == Some(&reference)
-                })
-            })
-            .unwrap_or_else(|| panic!("{reference} at {head} never pushed: {pushes}"))
-    };
-    let content = pushed_in(CONTENT);
-    let session = pushed_in("refs/minifactory/sessions/SES-0001");
-    assert!(content < session, "{content} {session}: {pushes}");
 }
 
 #[test]
@@ -632,7 +383,6 @@ fn a_file_left_unchanged_for_five_seconds_is_saved_while_the_agent_runs() {
 #[test]
 fn a_file_written_just_before_the_exit_is_saved_at_the_end() {
     let setup = sessioned();
-    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let run = setup.run_with(
         &setup.repo.path,
@@ -654,13 +404,11 @@ fn a_file_written_just_before_the_exit_is_saved_at_the_end() {
         end_of(&sessions(&setup)[0]),
         Some(Ending::Exited { code: 3 })
     );
-    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_file_written_before_a_timeout_is_saved_at_the_end() {
     let setup = sessioned();
-    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let hang = setup.repo.outside().join("hang");
     let mut args = CODER.to_vec();
@@ -681,13 +429,11 @@ fn a_file_written_before_a_timeout_is_saved_at_the_end() {
     );
     assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
-    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
     let setup = sessioned();
-    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let started = setup.repo.outside().join("started");
     let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
@@ -719,13 +465,11 @@ fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
         ["DRV-0001: SES-0001 at its end"]
     );
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::Interrupted));
-    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
     let setup = sessioned();
-    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     write_file(&folder, NOTES, "before the launch\n");
     let missing = setup.repo.outside().join("no-such-agent");
@@ -748,7 +492,6 @@ fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
         subjects(&setup.repo.path, CONTENT),
         ["DRV-0001: SES-0001 at its end"]
     );
-    saved_before_the_end(&setup, &log);
 }
 
 fn drv(number: u32) -> DriveId {
@@ -854,60 +597,6 @@ fn only_the_drives_the_role_may_write_are_saved() {
     assert!(!has_ref(&setup.repo.path, &content("DRV-0003")));
     // MIS-0001's drive is no drive of this mission.
     assert!(!has_ref(&setup.repo.path, CONTENT));
-}
-
-#[test]
-fn with_an_authority_the_drive_saves_reach_it() {
-    let setup = sessioned();
-    let bare = with_authority(&setup, true);
-    let folder = restored(&setup, "DRV-0001");
-    let saved = setup.repo.outside().join("saved");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_SAVED", path(&saved)),
-            ("AGENT_AUTHORITY", path(&bare)),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr, "");
-    // The save while running reached the authority before the agent exited.
-    assert_eq!(
-        std::fs::read_to_string(&saved).unwrap(),
-        format!("{NOTES}\nauthority {NOTES}\n")
-    );
-    assert_eq!(
-        git(&bare, &["rev-parse", CONTENT]),
-        setup.repo.git(&["rev-parse", CONTENT])
-    );
-}
-
-#[test]
-fn an_unreachable_authority_with_a_drive_warns_once_and_keeps_the_agents_code() {
-    let setup = sessioned();
-    with_authority(&setup, false);
-    let folder = restored(&setup, "DRV-0001");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_EXIT", "5"),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 5, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("origin"), "{}", lines[0]);
-    assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
 }
 
 #[test]
@@ -1062,189 +751,18 @@ fn a_dry_run_saves_no_drive() {
     let setup = sessioned();
     let folder = restored(&setup, "DRV-0001");
     write_file(&folder, NOTES, "unsaved\n");
-    let before = Pair::refs(&setup.repo.path);
     let mut args = CODER.to_vec();
     args.push("--dry-run");
     let run = setup.run(&args);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(Pair::refs(&setup.repo.path), before);
     assert!(!has_ref(&setup.repo.path, CONTENT));
 }
 
 // MIS-0027 fix round 1: drive saves under an authority whose pushes take seconds
 // (review 1, REPRO-A and REPRO-B).
 
-/// An ssh authority whose transport runs `transport`. Git runs it twice per push, once
-/// with -G to probe the kind of ssh, so `sleep 8; false` is a push of about 16 s.
-fn with_ssh_authority(setup: &Setup, transport: &str) {
-    setup.repo.git(&[
-        "remote",
-        "add",
-        "origin",
-        "ssh://unreachable.invalid/repo.git",
-    ]);
-    // `init` contacts the authority twice: it must meet a transport that fails at once,
-    // and the slow one is set after it.
-    setup.repo.git(&["config", "core.sshCommand", "false"]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    setup.repo.git(&["config", "core.sshCommand", transport]);
-}
-
-#[test]
-fn the_end_save_is_made_while_a_long_push_runs() {
-    let setup = sessioned();
-    with_ssh_authority(&setup, "sleep 8; false");
-    let folder = restored(&setup, "DRV-0001");
-    let start = Instant::now();
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_PAUSE", "2"),
-            ("AGENT_EXIT", "3"),
-        ],
-        &CODER,
-    );
-    let took = start.elapsed();
-    assert_eq!(run.code, 3, "{}", run.stderr);
-    assert!(took < Duration::from_secs(15), "run took {took:?}");
-    assert_eq!(
-        subjects(&setup.repo.path, CONTENT),
-        ["DRV-0001: SES-0001 at its end"],
-        "{}",
-        run.stderr
-    );
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 3 })
-    );
-    // The push run gave up on left no store lock: the next writer takes it.
-    assert!(
-        !setup.repo.path.join(".git/minifactory.lock").exists(),
-        "the store lock was left behind"
-    );
-    let sync = setup.repo.run(&["sync"]);
-    assert!(!sync.stderr.contains("minifactory.lock"), "{}", sync.stderr);
-}
-
-#[test]
-fn a_folder_is_saved_while_running_whatever_the_pusher_does() {
-    let setup = sessioned();
-    // About 6 s a push, and a heartbeat push asked for every second: the pusher is
-    // never idle while the agent runs.
-    with_ssh_authority(&setup, "sleep 3; false");
-    let folder = restored(&setup, "DRV-0001");
-    let saved = setup.repo.outside().join("saved");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_SAVED", path(&saved)),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    // Listed by the agent nine seconds after it wrote the file, before it exited.
-    assert_eq!(
-        std::fs::read_to_string(&saved).unwrap(),
-        format!("{NOTES}\n")
-    );
-    assert_eq!(
-        subjects(&setup.repo.path, CONTENT)
-            .first()
-            .map(String::as_str),
-        Some("DRV-0001: SES-0001 while running")
-    );
-}
-
-/// NB-0134, the drive and slow authority that `run.rs`'s end test lacks: the authority
-/// holds each push for two seconds, so a TERM sent just after the agent exited lands
-/// while `run` saves the drive and pushes. The writes finish (DEC-0026): the end save,
-/// the `Ended` record and the agent's code.
-#[test]
-fn a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code() {
-    let setup = sessioned();
-    let bare = with_authority(&setup, true);
-    let hook = bare.join("hooks").join("pre-receive");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nsleep 2\n").unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let folder = restored(&setup, "DRV-0001");
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&setup.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .env_remove("MINIFACTORY_SESSION")
-        .envs(setup.config_env())
-        .env("AGENT_WRITE", path(&folder.join(NOTES)))
-        .env("AGENT_MARK", &setup.mark)
-        .env("AGENT_EXIT", "5")
-        .args(CODER)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !setup.mark.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(setup.mark.exists(), "the agent never ran");
-    // The agent has exited by now; `run` saves the drive, held two seconds by the hook.
-    std::thread::sleep(Duration::from_millis(500));
-    let sent = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
-    let output = wait_with_deadline(
-        child,
-        "a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code",
-        WAIT,
-    );
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.code(), Some(5), "{stderr}");
-    assert_eq!(
-        subjects(&setup.repo.path, CONTENT),
-        ["DRV-0001: SES-0001 at its end"],
-        "the end save"
-    );
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-    assert_eq!(
-        subjects(&bare, CONTENT),
-        ["DRV-0001: SES-0001 at its end"],
-        "the end save reached the authority"
-    );
-}
-
 // MIS-0049 milestone 2: a drive save a refused full push left behind reaches the
 // authority at the next push `run` asks for (DEC-0020).
-
-/// An authority whose pre-receive hook refuses the first push that updates `CONTENT` and
-/// accepts every later one; a marker outside the repository records the refusal.
-fn refusing_once_authority(setup: &Setup) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let bare = with_authority(setup, true);
-    let marker = setup.repo.outside().join("refused");
-    let hook = bare.join("hooks").join("pre-receive");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(
-        &hook,
-        format!(
-            "#!/bin/sh\nwhile read old new ref; do\n  if [ \"$ref\" = '{CONTENT}' ] && [ ! -e '{marker}' ]; then\n    : > '{marker}'\n    echo refused >&2\n    exit 1\n  fi\ndone\n",
-            marker = path(&marker)
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    bare
-}
 
 const SESSION: &str = "refs/minifactory/sessions/SES-0001";
 
@@ -1255,241 +773,10 @@ fn warning_lines(stderr: &str) -> Vec<&str> {
         .collect()
 }
 
-#[test]
-fn a_save_refused_once_reaches_the_authority_at_the_next_heartbeat() {
-    let setup = sessioned();
-    let bare = refusing_once_authority(&setup);
-    let folder = restored(&setup, "DRV-0001");
-    let saved = setup.repo.outside().join("saved");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_SAVED", path(&saved)),
-            ("AGENT_AUTHORITY", path(&bare)),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    // The retried full push reached the authority while the agent ran.
-    assert_eq!(
-        std::fs::read_to_string(&saved).unwrap(),
-        format!("{NOTES}\nauthority {NOTES}\n")
-    );
-    for reference in [CONTENT, SESSION] {
-        assert_eq!(
-            git(&bare, &["rev-parse", reference]),
-            setup.repo.git(&["rev-parse", reference]),
-            "{reference}"
-        );
-    }
-    assert_eq!(warning_lines(&run.stderr).len(), 1, "{}", run.stderr);
-}
-
-#[test]
-fn a_save_refused_once_reaches_the_authority_at_the_end_when_no_heartbeat_comes() {
-    let setup = Setup::new();
-    setup.config(&format!(
-        "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\nheartbeat_seconds = 3600\n",
-        setup.agent()
-    ));
-    let bare = refusing_once_authority(&setup);
-    let folder = restored(&setup, "DRV-0001");
-    let saved = setup.repo.outside().join("saved");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_SAVED", path(&saved)),
-            ("AGENT_PAUSE", "3"),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    // No end save wrote a commit that would have asked a push of its own.
-    assert_eq!(
-        subjects(&setup.repo.path, CONTENT),
-        ["DRV-0001: SES-0001 while running"]
-    );
-    for reference in [CONTENT, SESSION] {
-        assert_eq!(
-            git(&bare, &["rev-parse", reference]),
-            setup.repo.git(&["rev-parse", reference]),
-            "{reference}"
-        );
-    }
-}
-
-#[test]
-fn a_broken_ref_after_a_drive_save_is_named_once_and_the_session_ref_still_arrives() {
-    let setup = sessioned();
-    let bare = with_authority(&setup, true);
-    let folder = restored(&setup, "DRV-0001");
-    let broken = "refs/minifactory/broken";
-    std::fs::write(
-        setup.repo.path.join(".git").join(broken),
-        "this is not an object id\n",
-    )
-    .unwrap();
-    let saved = setup.repo.outside().join("saved");
-    let run = setup.run_with(
-        &setup.repo.path,
-        None,
-        &[
-            ("AGENT_WRITE", path(&folder.join(NOTES))),
-            ("AGENT_SAVED", path(&saved)),
-        ],
-        &CODER,
-    );
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    assert_eq!(lines.len(), 1, "{}", run.stderr);
-    assert!(
-        lines[0].contains(broken) && lines[0].contains("minifactory sync"),
-        "{}",
-        run.stderr
-    );
-    assert!(!has_ref(&bare, CONTENT));
-    assert!(!has_ref(&bare, broken));
-    assert_eq!(
-        git(&bare, &["rev-parse", SESSION]),
-        setup.repo.git(&["rev-parse", SESSION])
-    );
-}
-
 // MIS-0052 (DEC-0034): `run` records its heartbeats with `Store::append`, so another
 // process holding the store lock does not hold them up. Since MIS-0066 (DEC-0044) its end
 // is written with its log under the lock, so the end waits for the lock and is recorded
 // once it is free.
-
-#[test]
-fn run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after() {
-    let setup = sessioned();
-    let started = setup.repo.outside().join("started");
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&setup.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .envs(setup.config_env())
-        .env("AGENT_MARK", &started)
-        .env("AGENT_PAUSE", "5")
-        .env("AGENT_EXIT", "5")
-        .args(CODER)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    wait_for(&started);
-    // The session was created before the agent started. Hold the lock, as another process
-    // of this repository would, until three heartbeats are on SES-0001 or ten seconds
-    // have passed.
-    let store = setup.repo.store();
-    let writer = store.writer().unwrap();
-    let held_since = Instant::now();
-    while heartbeats(&setup, ses(1)) < 3 && held_since.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // Read while the lock is still held: an append that waited for it cannot be counted.
-    let beats = heartbeats(&setup, ses(1));
-    let lock_held = setup.repo.path.join(".git/minifactory.lock").exists();
-    drop(writer);
-    let output = wait_with_deadline(
-        child,
-        "run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after",
-        WAIT,
-    );
-    assert!(beats >= 3, "{beats} heartbeats while the lock was held");
-    let end = end_of(&sessions(&setup)[0]);
-    assert_eq!(end, Some(Ending::Exited { code: 5 }));
-    assert!(
-        lock_held,
-        "the lock was not held while the records were read"
-    );
-    assert_eq!(output.status.code(), Some(5), "{output:?}");
-    let stderr = Run {
-        code: 5,
-        stdout: String::new(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
-    .without_worktree_warning()
-    .stderr;
-    assert_eq!(stderr, "");
-}
-
-// DEC-0044: the end is written with its log under the store lock, which it waits for during
-// 10 s. This test is over the 10 s budget of DEC-0096 on purpose (MIS-0113, accepted by the
-// human): the fallback it proves is defined by that wait, which the binary has no option to
-// shorten.
-#[test]
-fn an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning() {
-    let setup = sessioned();
-    let started = setup.repo.outside().join("started");
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&setup.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .envs(setup.config_env())
-        .env("AGENT_MARK", &started)
-        // Output for the log to keep, and an exit while the lock is held.
-        .env("AGENT_STDIO", "1")
-        .env("AGENT_PAUSE", "1")
-        .env("AGENT_EXIT", "5")
-        .args(CODER)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    wait_for(&started);
-    // A drive folder that exists is saved before the end, and that save waits for the lock
-    // too: with no folder, the end is the only write that waits for it.
-    std::fs::remove_dir_all(drive_folder(&setup, "DRV-0002")).unwrap();
-    let names = |dir: &Path| -> Vec<String> {
-        refs(dir)
-            .into_iter()
-            .map(|line| {
-                line.split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .collect()
-    };
-    // The session and its counter exist already; only a log ref could be new.
-    let before = names(&setup.repo.path);
-    let store = setup.repo.store();
-    let writer = store.writer().unwrap();
-    let output = wait_with_deadline(
-        child,
-        "an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning",
-        Duration::from_secs(20),
-    );
-    drop(writer);
-    assert_eq!(output.status.code(), Some(5), "{output:?}");
-    assert_eq!(
-        end_of(&sessions(&setup)[0]),
-        Some(Ending::Exited { code: 5 })
-    );
-    assert_eq!(
-        names(&setup.repo.path),
-        before,
-        "a ref was added or removed"
-    );
-    assert!(
-        !names(&setup.repo.path)
-            .iter()
-            .any(|name| name.contains("logs/")),
-        "the log was kept"
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let warnings: Vec<&str> = stderr
-        .lines()
-        .filter(|line| line.contains("cannot keep the log of SES-0001"))
-        .collect();
-    assert_eq!(warnings.len(), 1, "{stderr}");
-    // Another process can write again: the lock was not left held.
-    assert!(setup.repo.store().writer().is_ok());
-}
 
 // MIS-0055 (DEC-0032): `run` is a human gate, so its session records name the human; its
 // saves keep the session's role in their `Saved-by:` line.

@@ -34,6 +34,7 @@ impl Drop for Back {
 
 pub struct Fixture {
     _dir: tempfile::TempDir,
+    _served: crate::support::Served,
     pub store: Store,
     pub now: Timestamp,
 }
@@ -55,9 +56,11 @@ impl Fixture {
     pub fn empty() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         git(dir.path(), &["init", "-q"]);
-        let store = Store::open(dir.path()).expect("store opens");
+        let served = crate::support::Served::start("demo");
+        let store = served.connect(dir.path(), "demo");
         Self {
             _dir: dir,
+            _served: served,
             store,
             now: crate::write::now(),
         }

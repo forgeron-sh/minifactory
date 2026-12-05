@@ -1582,6 +1582,7 @@ mod tests {
                 at: Timestamp::from_unix_seconds(0),
                 record: json!({ "created": {} }),
                 actor,
+                token: String::new(),
             },
         }
     }

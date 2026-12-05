@@ -690,20 +690,27 @@ pub fn write_images(root: &Path, id: &str) {
 }
 
 #[test]
-fn the_three_images_are_saved_synced_and_restored_in_a_second_clone_unchanged() {
-    let pair = Pair::new();
-    for dir in [&pair.a, &pair.b] {
-        step(dir, &["init"]);
-    }
-    create(&pair.a, "shots", &[], &[]);
-    write_images(&pair.a, "DRV-0002");
-    step(&pair.a, &["drive", "save", "DRV-0002"]);
-    assert_eq!(run(&pair.a, &["sync"]).code, 0);
-    assert_eq!(run(&pair.b, &["sync"]).code, 0);
-    let restored = step(&pair.b, &["drive", "restore", "DRV-0002"]);
+fn the_three_images_are_saved_and_restored_in_a_second_clone_unchanged() {
+    let repo = Repo::new();
+    let other = repo.outside().join("clone");
+    std::fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q"]);
+    git(
+        &other,
+        &[
+            "config",
+            "minifactory.server",
+            &format!("{}/p/{PROJECT}", repo.served.url),
+        ],
+    );
+    step(&repo.path, &["init"]);
+    create(&repo.path, "shots", &[], &[]);
+    write_images(&repo.path, "DRV-0002");
+    step(&repo.path, &["drive", "save", "DRV-0002"]);
+    let restored = step(&other, &["drive", "restore", "DRV-0002"]);
     assert_eq!(restored.code, 0, "{}", restored.stderr);
-    let there = files_of(&folder(&pair.b, "DRV-0002"));
-    assert_eq!(there, files_of(&folder(&pair.a, "DRV-0002")));
+    let there = files_of(&folder(&other, "DRV-0002"));
+    assert_eq!(there, files_of(&folder(&repo.path, "DRV-0002")));
     assert_eq!(there.get("shots/a.png").map(Vec::as_slice), Some(PNG_BYTES));
     assert_eq!(
         there.get("shots/b.JPG").map(Vec::as_slice),

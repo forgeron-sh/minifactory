@@ -129,7 +129,7 @@ fn drive(f: &Fixture, name: &str, scope: Scope, saved: bool, cleaned: bool) -> D
     }
     if cleaned {
         f.store
-            .clean_drive(id, f.now, None, human())
+            .clean_drive(id, f.now, human())
             .expect("cleaned");
     }
     id

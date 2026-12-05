@@ -2,7 +2,8 @@
 //! the store is read by `list`, `show`, `logs`, `view` and `status` without a mission.
 
 use minifactory_model::{MissionId, Role, Session, SessionEvent, SessionId};
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 use serde_json::Value;
 
 use crate::common::*;
@@ -831,14 +832,14 @@ fn a_mission_run_cannot_launch_the_steward_and_names_run_steward() {
 #[test]
 fn run_steward_in_a_repository_with_no_working_tree_exits_1() {
     let (setup, _) = setup();
-    let pair = Pair::new();
-    run(&pair.authority, &["init"]);
+    let bare = Repo::bare();
+    run(&bare.path, &["init"]);
     let refs = |dir: &Path| git(dir, &["for-each-ref", "--format=%(refname) %(objectname)"]);
-    let before = refs(&pair.authority);
-    let run = setup.run_with(&pair.authority, None, &[], &["run", "--steward"]);
+    let before = refs(&bare.path);
+    let run = setup.run_with(&bare.path, None, &[], &["run", "--steward"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("working tree"), "{line}");
-    assert_eq!(refs(&pair.authority), before);
+    assert_eq!(refs(&bare.path), before);
 }
 
 #[test]

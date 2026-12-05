@@ -22,7 +22,7 @@ fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
     let outside = dir.parent().unwrap();
     let plan = plan_file(outside, &format!("plan-{n}"), &plan_text("Clean", &[]));
     step(dir, &["mission", "new", "--from", &plan]);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     let mission = store
         .read::<MissionSnapshot>(MissionId::new(n))
         .unwrap()
@@ -38,7 +38,7 @@ fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
 /// Mission `n` with its drive, found valid: done.
 fn done(dir: &Path, n: u32) {
     let milestones = mission_with_drive(dir, n);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     to_review(&store, MissionId::new(n), &milestones);
     declare(&store, MissionId::new(n), vec![Declaration::Valid]);
 }
@@ -46,7 +46,7 @@ fn done(dir: &Path, n: u32) {
 /// Mission `n` with its drive, refused after its last round and given up: abandoned.
 fn abandoned(dir: &Path, n: u32) {
     let milestones = mission_with_drive(dir, n);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     let id = MissionId::new(n);
     to_review(&store, id, &milestones);
     for round_number in 1..=MAX_FIX_ROUNDS {
@@ -126,44 +126,6 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     assert_eq!(json["skipped"], serde_json::json!([]));
     assert_eq!(json["authority"], serde_json::Value::Null);
     assert_eq!(json["reached"], false);
-}
-
-#[test]
-fn with_an_authority_the_clean_reaches_it() {
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    step(&pair.a, &["sync"]);
-    assert!(
-        Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-
-    let run = step(&pair.a, &["--json", "drive", "clean", "DRV-0002"]);
-
-    let json = run.json();
-    assert_eq!(json["cleaned"][0]["id"], "DRV-0002");
-    assert_eq!(json["authority"], "origin");
-    assert_eq!(json["reached"], true);
-    assert!(
-        !Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-    assert!(
-        !refs(&pair.a)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-
-    // The text says so too, for a drive cleaned the same way.
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    step(&pair.a, &["sync"]);
-    let run = step(&pair.a, &["drive", "clean", "DRV-0002"]);
-    assert!(run.stdout.contains(" origin "), "{}", run.stdout);
 }
 
 #[test]
@@ -337,42 +299,6 @@ fn traced_clean(dir: &Path) -> (Run, String) {
         stderr: String::from_utf8(output.stderr).unwrap(),
     };
     (run, std::fs::read_to_string(&trace).unwrap_or_default())
-}
-
-#[test]
-fn with_an_authority_and_several_drives_the_clean_fetches_once() {
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    done(&pair.a, 2);
-    ready(&pair.a, 3);
-    step(&pair.a, &["sync"]);
-
-    let (run, trace) = traced_clean(&pair.a);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    for id in ["DRV-0002", "DRV-0003"] {
-        assert!(
-            run.stdout.contains(&format!("cleaned {id} ")),
-            "{}",
-            run.stdout
-        );
-    }
-    assert!(run.stdout.contains("DRV-0004"), "{}", run.stdout);
-    assert!(
-        trace.contains("push"),
-        "the trace covers the pushes: {trace}"
-    );
-    let fetches = trace
-        .lines()
-        .filter(|line| line.contains("built-in: git fetch"))
-        .count();
-    assert_eq!(fetches, 1, "{trace}");
-    assert!(
-        !Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")) || r.starts_with(&content("DRV-0003"))),
-    );
 }
 
 // MIS-0055 (DEC-0032): the human gates of the drive commands name the human.

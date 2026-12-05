@@ -4,7 +4,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
-use minifactory_store::{Record, Store};
+use minifactory_cli::state::Store;
+use minifactory_store::Record;
 use serde_json::Value;
 
 use crate::common::*;

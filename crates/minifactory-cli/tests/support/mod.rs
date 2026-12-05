@@ -54,3 +54,20 @@ impl Served {
         Client::new(&self.url, slug, token).unwrap()
     }
 }
+
+impl Served {
+    /// The repository at `path` as a project of `slug` on this server: its address is
+    /// recorded in its git config, and a human's token for it is kept for this process.
+    pub fn connect(&self, path: &std::path::Path, slug: &str) -> minifactory_cli::state::Store {
+        let token = self.token(TokenKind::Human, slug);
+        minifactory_cli::connection::remember(&self.url, &token);
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(["config", "minifactory.server", &format!("{}/p/{slug}", self.url)])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        minifactory_cli::state::Store::open(path).unwrap()
+    }
+}

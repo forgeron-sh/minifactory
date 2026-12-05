@@ -909,26 +909,6 @@ pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
     Some(rows)
 }
 
-/// `acting()` with an authority: a remote is added, then recorded.
-fn with_authority() -> Fixture {
-    authority_on(acting())
-}
-
-fn authority_on(mut f: Fixture) -> Fixture {
-    let added = std::process::Command::new("git")
-        .args(["remote", "add", "origin", "/nonexistent/origin.git"])
-        .current_dir(f.path())
-        .status()
-        .expect("git runs");
-    assert!(added.success());
-    // The store reads the remotes when it is opened.
-    f.store = crate::state::Store::open(f.path()).expect("store opens");
-    f.store.set_authority("origin").expect("an authority");
-    f.store = crate::state::Store::open(f.path()).expect("store opens");
-    assert_eq!(f.store.authority().as_deref(), Some("origin"));
-    f
-}
-
 const ACCEPT: &str = "minifactory decision accept DEC-0001";
 const UNCOMMITTED: &str = "note AGENTS.md is not committed: mission worktrees start from the base and see it once it is; git add AGENTS.md, then git commit";
 
@@ -937,23 +917,7 @@ fn accepting(f: &Fixture) -> Vec<KeyEvent> {
 }
 
 #[test]
-fn accepting_with_an_authority_shows_every_line_of_the_result_in_a_panel() {
-    let f = with_authority();
-    let screen = play(&f, accepting(&f));
-    assert_eq!(
-        panel_of(&screen, ACCEPT),
-        Some(vec![
-            "decision DEC-0001 accepted Use X".to_owned(),
-            UNCOMMITTED.to_owned(),
-            "unsent origin".to_owned(),
-            "next minifactory sync".to_owned(),
-        ]),
-        "{screen}"
-    );
-}
-
-#[test]
-fn accepting_without_an_authority_shows_the_first_two_lines_only() {
+fn accepting_shows_the_two_lines_of_the_result_in_a_panel() {
     let f = acting();
     let screen = play(&f, accepting(&f));
     assert_eq!(
@@ -968,7 +932,7 @@ fn accepting_without_an_authority_shows_the_first_two_lines_only() {
 
 #[test]
 fn a_line_wider_than_the_panel_wraps_on_spaces_and_is_never_cut() {
-    let f = with_authority();
+    let f = acting();
     let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("terminal");
     let mut input = Script(accepting(&f).into_iter().map(Next::Key).collect());
     let mut world = Seen {
@@ -980,12 +944,10 @@ fn a_line_wider_than_the_panel_wraps_on_spaces_and_is_never_cut() {
     event_loop(&mut terminal, &mut input, &mut world, false).expect("quits");
     let screen = screen_of(&terminal);
     let rows = panel_of(&screen, ACCEPT).expect("a panel");
-    assert!(rows.len() > 4, "the note wraps:\n{screen}");
+    assert!(rows.len() > 2, "the note wraps:\n{screen}");
     assert_eq!(
         rows.join(" "),
-        format!(
-            "decision DEC-0001 accepted Use X {UNCOMMITTED} unsent origin next minifactory sync"
-        ),
+        format!("decision DEC-0001 accepted Use X {UNCOMMITTED}"),
         "{screen}"
     );
 }
@@ -1010,18 +972,18 @@ fn a_refused_act_shows_its_error_as_one_line() {
 
 #[test]
 fn the_next_key_removes_the_panel_and_does_what_it_does_today() {
-    let f = with_authority();
+    let f = acting();
     let shown = play(&f, accepting(&f));
     assert!(panel_of(&shown, ACCEPT).is_some(), "{shown}");
     // `7` goes to Missions: the panel is gone and the page changed.
-    let f = with_authority();
+    let f = acting();
     let mut keys = accepting(&f);
     keys.extend(typed("7"));
     let screen = play(&f, keys);
     assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
     assert!(screen.contains("Draft"), "the key acted:\n{screen}");
     // Any other key too, a cancelling `n` among them.
-    let f = with_authority();
+    let f = acting();
     let mut keys = accepting(&f);
     keys.push(k('n'));
     let screen = play(&f, keys);
@@ -1049,42 +1011,6 @@ fn the_seven_acts() -> Vec<Act> {
             reason: id("no budget"),
         },
     ]
-}
-
-#[test]
-fn each_act_ends_with_the_unsent_line_and_the_next_command_on_a_store_with_an_authority() {
-    for act in the_seven_acts() {
-        let plain = act.run(&acting().store, Actor::Human).expect("runs");
-        let sent = act
-            .run(&with_authority().store, Actor::Human)
-            .expect("runs");
-        // The time an act was written is the clock's, to the second.
-        let untimed = |text: String| -> Vec<String> {
-            text.lines()
-                .map(|line| {
-                    line.split(' ')
-                        .filter(|word| !(word.ends_with('Z') && word.contains('T')))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .collect()
-        };
-        let lines = untimed(plain.text());
-        let sent = untimed(sent.text());
-        // Without an authority neither line is there, with one both end the output.
-        assert!(
-            !lines.iter().any(|line| line.starts_with("unsent ")),
-            "{act:?}"
-        );
-        assert!(
-            !lines.iter().any(|line| line == "next minifactory sync"),
-            "{act:?}"
-        );
-        let (head, tail) = sent.split_at(sent.len().saturating_sub(2));
-        assert_eq!(tail, ["unsent origin", "next minifactory sync"], "{act:?}");
-        assert_eq!(head.last(), lines.last(), "{act:?}");
-        assert_eq!(head, &lines[..], "{act:?}");
-    }
 }
 
 #[test]
@@ -1828,15 +1754,10 @@ fn plain() -> Fixture {
     ledger_and_a_free_initiative()
 }
 
-fn sent() -> Fixture {
-    authority_on(ledger_and_a_free_initiative())
-}
-
 #[test]
 fn y_carries_each_new_act_out_and_the_panel_holds_every_line_of_its_output() {
     use minifactory_model::InitiativeStatus as S;
-    for make in [plain as fn() -> Fixture, sent] {
-        let with_authority = make().store.authority().is_some();
+    for make in [plain as fn() -> Fixture] {
         for (name, keys, act) in new_act_cases(&make()) {
             let f = make();
             let screen = play(&f, with_y(keys));
@@ -1864,15 +1785,6 @@ fn y_carries_each_new_act_out_and_the_panel_holds_every_line_of_its_output() {
                     rows.iter()
                         .any(|row| row.starts_with("drive DRV-") && row.ends_with(" INI-0001")),
                     "{rows:?}"
-                );
-            }
-            if with_authority {
-                let tail = &rows[rows.len() - 2..];
-                assert_eq!(tail, ["unsent origin", "next minifactory sync"], "{name}");
-            } else {
-                assert!(
-                    !rows.iter().any(|row| row.starts_with("unsent ")),
-                    "{name}: {rows:?}"
                 );
             }
         }
