@@ -15,6 +15,7 @@ pub(crate) const PROJECT: &[&str] = &[
     include_str!("../migrations/project/0002-mutations.sql"),
     include_str!("../migrations/project/0003-save-message.sql"),
     include_str!("../migrations/project/0004-settings.sql"),
+    include_str!("../migrations/project/0005-import.sql"),
 ];
 
 /// The server's own migrations.

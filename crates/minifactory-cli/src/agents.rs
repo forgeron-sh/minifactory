@@ -5,12 +5,193 @@ use std::path::Path;
 
 use crate::state::Store;
 use anyhow::Result;
-use minifactory_model::{Decision, DecisionStatus};
+use minifactory_model::{
+    AgentDecl, AgentKind, AgentRole, Agents, Decision, DecisionStatus, Role, Session, Settings,
+    Timestamp,
+};
 use serde_json::json;
 
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::read::{self, Listed};
+
+/// `agents`: the file with no word, `list`, or one agent by name.
+pub fn run(check: bool, words: &[String]) -> Result<Output> {
+    let Some((first, rest)) = words.split_first() else {
+        return file(check);
+    };
+    if check {
+        return Err(Failure::new(
+            "--check goes with the file alone",
+            format!("agents {first} takes no --check"),
+            Some("minifactory agents --check".to_owned()),
+        )
+        .into());
+    }
+    let agents =
+        Agents::declared().map_err(|err| Failure::new("cannot load the agents", err, None))?;
+    if first == "list" {
+        if let Some(extra) = rest.first() {
+            return Err(unexpected(extra));
+        }
+        return list(&agents);
+    }
+    let Some(agent) = agents.get(first) else {
+        return Err(Failure::new(
+            format!("no agent named {first}"),
+            "it is not declared",
+            Some(format!("one of {}", names(&agents))),
+        )
+        .into());
+    };
+    match rest {
+        [flag] if flag == "--help" || flag == "-h" => Ok(help(agent)),
+        [] => Ok(help(agent)),
+        [verb, ..] => Err(Failure::new(
+            format!("cannot run agents {first} {verb}"),
+            "the verbs of an agent are not built yet",
+            Some(format!("minifactory agents {first} --help")),
+        )
+        .into()),
+    }
+}
+
+fn unexpected(word: &str) -> anyhow::Error {
+    Failure::new(
+        format!("unexpected {word}"),
+        "agents list takes nothing more",
+        Some("minifactory agents list".to_owned()),
+    )
+    .into()
+}
+
+fn names(agents: &Agents) -> String {
+    let all: Vec<&str> = agents.all().iter().map(|a| a.name.as_str()).collect();
+    all.join(", ")
+}
+
+/// The session role an agent's runs are recorded under; the agents that have no skill yet
+/// have never run.
+fn session_role(role: AgentRole) -> Option<Role> {
+    match role {
+        AgentRole::Author => Some(Role::Author),
+        AgentRole::Coder => Some(Role::Coder),
+        AgentRole::Reviewer => Some(Role::Reviewer),
+        AgentRole::Fixer => Some(Role::Fixer),
+        AgentRole::Steward => Some(Role::Steward),
+        AgentRole::Product | AgentRole::Bench | AgentRole::Inspection => None,
+    }
+}
+
+fn last_run(agent: &AgentDecl, sessions: &[Session]) -> Option<Timestamp> {
+    let role = session_role(agent.name.parse().ok()?)?;
+    sessions
+        .iter()
+        .filter(|session| session.role == role)
+        .map(|session| session.started_at)
+        .max()
+}
+
+/// The model Settings gives an agent, or `default` for the machine's own choice.
+fn model_of(settings: &Settings, agent: &AgentDecl) -> String {
+    agent
+        .name
+        .parse::<AgentRole>()
+        .ok()
+        .and_then(|role| settings.agent(role).model)
+        .map_or_else(|| "default".to_owned(), |model| model.to_string())
+}
+
+fn list(agents: &Agents) -> Result<Output> {
+    let store = crate::init::open()?;
+    let settings = store
+        .settings()
+        .map_err(|err| Failure::store("cannot read the settings", &err))?;
+    let sessions: Vec<Session> = store
+        .read_all::<Session>()
+        .map_err(|err| Failure::store("cannot read the sessions", &err))?
+        .into_iter()
+        .map(|entry| entry.snapshot)
+        .collect();
+    let mut lines = Vec::new();
+    let mut rows = Vec::new();
+    for agent in agents.all() {
+        let model = model_of(&settings, agent);
+        let last = last_run(agent, &sessions);
+        let shown = last.map_or_else(|| "never".to_owned(), crate::time::utc);
+        lines.push(format!(
+            "agent {} {} {} {model} {shown}",
+            agent.name,
+            agent.kind,
+            agent.trigger.replace(' ', "-")
+        ));
+        rows.push(json!({
+            "name": agent.name,
+            "kind": agent.kind.as_str(),
+            "trigger": agent.trigger,
+            "model": model,
+            "last_run": last.map(crate::time::utc),
+        }));
+    }
+    let width = agents.all().iter().map(|a| a.name.len()).max().unwrap_or(0);
+    let human = agents
+        .all()
+        .iter()
+        .zip(&rows)
+        .map(|(agent, row)| {
+            format!(
+                "{:<width$}  {:<7}  {}  {}  last run {}",
+                agent.name,
+                agent.kind,
+                agent.trigger,
+                row["model"].as_str().unwrap_or_default(),
+                row["last_run"].as_str().unwrap_or("never"),
+            )
+        })
+        .collect();
+    Ok(Output::new(lines, json!({ "agents": rows })).with_human(human))
+}
+
+/// What one agent is for, when it runs, what it reads and writes, and its verbs.
+fn help(agent: &AgentDecl) -> Output {
+    let name = &agent.name;
+    let run = match agent.kind {
+        AgentKind::Mission => {
+            "run            refused: a mission agent is launched by minifactory run <MIS-ID>"
+                .to_owned()
+        }
+        AgentKind::Factory if agent.has_skill => {
+            "run            launch it on the project root, logged as a session".to_owned()
+        }
+        AgentKind::Factory => "run            says it has no skill yet".to_owned(),
+    };
+    let text = vec![
+        format!("{name}: {}", agent.purpose),
+        format!("kind    {}", agent.kind),
+        format!("starts  {}", agent.trigger),
+        format!("reads   {}", agent.reads),
+        format!("writes  {}", agent.writes),
+        "verbs".to_owned(),
+        format!("  {run}"),
+        "  instructions   print its method".to_owned(),
+        "  status         what it is doing now".to_owned(),
+        "  history        its past sessions".to_owned(),
+    ];
+    Output::new(
+        text.clone(),
+        json!({
+            "name": name,
+            "kind": agent.kind.as_str(),
+            "purpose": agent.purpose,
+            "trigger": agent.trigger,
+            "reads": agent.reads,
+            "writes": agent.writes,
+            "has_skill": agent.has_skill,
+            "verbs": ["run", "instructions", "status", "history"],
+        }),
+    )
+    .with_human(text)
+}
 
 /// The file, at the root of the working tree.
 const FILE: &str = "AGENTS.md";
@@ -95,7 +276,7 @@ fn uncommitted_note(store: &Store, text: &str) -> Result<Option<String>, Failure
     }))
 }
 
-pub fn run(check: bool) -> Result<Output> {
+fn file(check: bool) -> Result<Output> {
     let store = crate::init::open()?;
     let Some(root) = store.workdir() else {
         return Err(Failure::new(

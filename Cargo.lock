@@ -1926,6 +1926,7 @@ dependencies = [
  "minifactory-server",
  "minifactory-store",
  "ratatui",
+ "rusqlite",
  "rustix",
  "rustls",
  "serde",
@@ -1936,6 +1937,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "tungstenite 0.28.0",
  "unicode-width",
  "ureq",
 ]

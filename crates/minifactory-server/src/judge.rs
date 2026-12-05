@@ -144,6 +144,50 @@ macro_rules! append_fn {
 }
 by_kind!(append_fn);
 
+macro_rules! replay_fn {
+    ($($variant:ident: $snapshot:ty),+ $(,)?) => {
+        /// The snapshot after a record already judged when it was written, for an import:
+        /// the model's fold and its validation, without the checks of who may write it
+        /// (the writer's own actors are kept) or of how it may be written (a group's
+        /// records are written alone here, one by one).
+        pub fn replay(
+            id: EntityId,
+            current: Option<&Entity>,
+            record: &Recorded,
+        ) -> Result<Entity, JudgeError> {
+            match (current, record) {
+                $((None, Recorded::Created(Definition::$variant(definition))) => {
+                    let snapshot = <$snapshot as Stored>::create(definition.clone());
+                    snapshot
+                        .validate()
+                        .map_err(|issue| JudgeError::Invalid { id, issue })?;
+                    Ok(Entity::$variant(snapshot))
+                })+
+                $((Some(Entity::$variant(current)), Recorded::Event(Event::$variant(event))) => {
+                    let snapshot = current.apply(event)?;
+                    snapshot
+                        .validate()
+                        .map_err(|issue| JudgeError::Invalid { id, issue })?;
+                    Ok(Entity::$variant(snapshot))
+                })+
+                (Some(_), Recorded::Created(_)) => Err(JudgeError::Wrong {
+                    id,
+                    reason: "a creation follows no head",
+                }),
+                (Some(_), Recorded::Event(_)) => Err(JudgeError::Wrong {
+                    id,
+                    reason: "the event is of another kind of entity",
+                }),
+                (None, Recorded::Event(_)) => Err(JudgeError::Wrong {
+                    id,
+                    reason: "an event needs the head it follows",
+                }),
+            }
+        }
+    };
+}
+by_kind!(replay_fn);
+
 /// A drive cleaned: the one event `append` refuses, since only the clean that checked the
 /// missions owning the drive may write it (DEC-0014).
 pub fn cleaned(

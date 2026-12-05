@@ -25,6 +25,9 @@ pub trait Blobs: Send + Sync {
     fn append_log(&self, session: SessionId, bytes: &[u8]) -> Result<u64, ServerError>;
 
     fn read_log(&self, session: SessionId) -> Result<Option<Vec<u8>>, ServerError>;
+
+    /// Removes every save and every log: an import that starts over begins from nothing.
+    fn clear(&self) -> Result<(), ServerError>;
 }
 
 /// `blobs/drives/<DRV-ID>/<save>/` and `blobs/logs/<SES-ID>.log` under a project's
@@ -150,6 +153,18 @@ impl Blobs for DiskBlobs {
             .and_then(|()| handle.metadata())
             .map(|metadata| metadata.len())
             .map_err(ServerError::io(&path))
+    }
+
+    fn clear(&self) -> Result<(), ServerError> {
+        for folder in ["drives", "logs"] {
+            let path = self.root.join(folder);
+            match fs::remove_dir_all(&path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(ServerError::io(&path)(err)),
+            }
+        }
+        Ok(())
     }
 
     fn read_log(&self, session: SessionId) -> Result<Option<Vec<u8>>, ServerError> {

@@ -3,6 +3,7 @@
 //! This crate does no I/O: the same rules must run in the CLI, in a supervision app and
 //! in any future server.
 
+pub mod agent;
 pub mod alert;
 pub mod change;
 pub mod debt;
@@ -25,6 +26,7 @@ pub mod plain_note;
 pub mod product;
 pub mod progress;
 pub mod question;
+pub mod review;
 pub mod risk;
 pub mod role;
 pub mod rule;
@@ -36,6 +38,7 @@ pub mod ticket;
 pub mod trap;
 pub mod workflow;
 
+pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
@@ -72,7 +75,9 @@ pub use progress::{
 };
 pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
-pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
+pub use session::{
+    Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,
+};
 pub use settings::{
     AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,

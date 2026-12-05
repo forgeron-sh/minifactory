@@ -1,7 +1,7 @@
 +++
 id = "MIS-0159"
 title = "Self-hosting: export a project to JSONL and files, and import that export into an empty project"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]
@@ -14,6 +14,8 @@ touches = [
   "crates/minifactory-cli/src/project.rs",
   "crates/minifactory-cli/src/project/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/src/help.rs",
   "crates/minifactory-cli/tests/**",
   "crates/minifactory-protocol/**",
@@ -29,7 +31,7 @@ drives = []
 
 ## Objective
 
-This mission delivers export and import. It is one slice of the feature below, first written as one mission, MIS-0148, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0147 merged first.
+This mission delivers export and import. It is one slice of the feature below, first written as one mission, MIS-0148, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0147 merged first, and it is.
 
 The feature as a whole, of which this slice does only its own milestones:
 

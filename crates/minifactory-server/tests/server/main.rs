@@ -15,6 +15,8 @@ mod github;
 #[cfg(test)]
 mod http;
 #[cfg(test)]
+mod import;
+#[cfg(test)]
 mod judge;
 #[cfg(test)]
 mod mcp;

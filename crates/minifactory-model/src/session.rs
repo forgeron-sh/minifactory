@@ -77,6 +77,27 @@ pub struct Session {
     /// the steward's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<u8>,
+    /// What the agent's own telemetry says the session used, summed once at its end. Absent
+    /// when the agent exports none, so Cost shows no figure rather than an estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<SessionCost>,
+}
+
+/// The model and the tokens a session used, as the agent counted them (DEC-0087).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SessionCost {
+    /// The model that produced the most output tokens, when a session used several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Input tokens the agent counts apart from the prompt cache.
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    /// Input served from the prompt cache.
+    pub cached_input_tokens: u64,
+    /// Input written to the prompt cache.
+    pub cache_creation_tokens: u64,
+    /// The cost the agent reports, in millionths of a US dollar: an integer so sums are exact.
+    pub cost_micros_usd: u64,
 }
 
 /// A random UUID, version 4: the id of an agent's session, made by `run` and offered to
@@ -268,6 +289,7 @@ impl Session {
             agent_session: None,
             resumed: None,
             round: None,
+            cost: None,
         })
     }
 
@@ -320,9 +342,21 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionEvent {
-    Heartbeat { at: Timestamp },
-    Ended { at: Timestamp, how: Ending },
-    Lost { at: Timestamp },
+    Heartbeat {
+        at: Timestamp,
+    },
+    Ended {
+        at: Timestamp,
+        how: Ending,
+    },
+    Lost {
+        at: Timestamp,
+    },
+    /// The cost of the session, written once before its end; a second one replaces it.
+    Costed {
+        at: Timestamp,
+        cost: SessionCost,
+    },
 }
 
 impl Snapshot for Session {
@@ -335,7 +369,8 @@ impl Snapshot for Session {
         let at = match event {
             SessionEvent::Heartbeat { at }
             | SessionEvent::Ended { at, .. }
-            | SessionEvent::Lost { at } => *at,
+            | SessionEvent::Lost { at }
+            | SessionEvent::Costed { at, .. } => *at,
         };
         if at < self.last_heartbeat {
             return Err(Refusal::SessionBackwards {
@@ -359,6 +394,10 @@ impl Snapshot for Session {
                 next.end = Some(SessionEnd::Ended { at, how: *how });
             }
             SessionEvent::Lost { .. } => next.end = Some(SessionEnd::Lost { at }),
+            SessionEvent::Costed { cost, .. } => {
+                next.last_heartbeat = at;
+                next.cost = Some(cost.clone());
+            }
         }
         Ok(next)
     }

@@ -109,12 +109,21 @@ pub enum Command {
         #[arg(short = 'f', long)]
         follow: bool,
     },
-    /// Write AGENTS.md at the root of the working tree from the accepted decisions.
+    /// Write AGENTS.md at the root of the working tree from the accepted decisions. `agents
+    /// list` prints each agent with its kind, trigger, model and last run; `agents <name>
+    /// --help` says what one is for.
     Agents {
         /// Write nothing; exit 1 when AGENTS.md is missing or differs from what would be
         /// written.
         #[arg(long)]
         check: bool,
+        /// `list`, or the name of an agent and what to ask of it.
+        #[arg(
+            value_name = "WORDS",
+            trailing_var_arg = true,
+            allow_hyphen_values = true
+        )]
+        words: Vec<String>,
     },
     /// What waits on a human, oldest first, then one line counting what runs and what is
     /// queued, with the command that opens the view.
@@ -332,6 +341,22 @@ pub enum ProjectCommand {
         #[arg(value_name = "URL")]
         url: String,
     },
+    /// Write every event of the project in `syncId` order as JSONL, with its snapshots,
+    /// the files of its drives and its logs, as plain files that need no server to read
+    /// (DEC-0109). The folder must not exist or be empty.
+    Export {
+        /// The folder to write.
+        #[arg(value_name = "DIR")]
+        dir: String,
+    },
+    /// Restore an export into this repository's project, which must be empty, with an
+    /// owner token. The project refuses other writes until a final check finds every
+    /// snapshot equal to the export's. An import that stopped starts over when run again.
+    Import {
+        /// The folder `project export` wrote.
+        #[arg(value_name = "DIR")]
+        dir: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -355,7 +380,7 @@ impl Command {
             | Command::Merge { .. }
             | Command::Orchestrate { .. }
             | Command::Answer { .. } => true,
-            Command::Agents { check } => !check,
+            Command::Agents { check, words } => words.is_empty() && !check,
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -456,7 +481,7 @@ impl Command {
             | Command::Merge { .. }
             | Command::Orchestrate { .. }
             | Command::Answer { .. } => false,
-            Command::Agents { check } => *check,
+            Command::Agents { check, words } => *check || !words.is_empty(),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }

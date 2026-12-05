@@ -705,6 +705,7 @@ mod tests {
                 agent_session: None,
                 resumed: None,
                 round: None,
+                cost: None,
             }
         }
 

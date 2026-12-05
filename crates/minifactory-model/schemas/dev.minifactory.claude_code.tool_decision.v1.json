@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.claude_code.tool_decision.v1",
+  "title": "A permission decision on a tool call of a Claude Code session",
+  "type": "object",
+  "required": [
+    "agent_session",
+    "tool_name",
+    "decision"
+  ],
+  "properties": {
+    "agent_session": {
+      "type": "string",
+      "description": "The id Claude Code knows the session by (`session.id`)."
+    },
+    "tool_name": {
+      "type": "string"
+    },
+    "tool_use_id": {
+      "type": "string"
+    },
+    "decision": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "tool_source": {
+      "type": "string"
+    }
+  }
+}
