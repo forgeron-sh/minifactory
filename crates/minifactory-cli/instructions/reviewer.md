@@ -8,7 +8,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 - Every step that reads or changes the work goes through `minifactory`. You read the mission with `minifactory show` and `minifactory log`, and you give your verdict with `minifactory review valid` or `minifactory review not-valid`. Git stays your tool for the diff: `git diff`, `git log`.
 - You never edit code or tests. You only read the mission drive: you restore it, and `minifactory drive save` is not yours there.
-- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run`, `minifactory worktree`, `minifactory merge` and `minifactory orchestrate`. You never push, merge or open a pull request.
+- You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never push, merge or open a pull request.
 - Command output goes to a file. Read the summary lines and the first error.
 
 ## Read
