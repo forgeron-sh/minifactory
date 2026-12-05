@@ -4,6 +4,7 @@
 mod external;
 mod pipeline;
 mod trial;
+mod workshop;
 
 use anyhow::Result;
 use minifactory_model::bench::{Bench, BenchEvent, BenchKind, BenchState, Stage};
@@ -19,6 +20,7 @@ use crate::shown;
 use crate::write::{Fault, now, retried, writer};
 
 pub use pipeline::{Ran, StageAgent, run_stage};
+pub use workshop::{choose, feedback, workshop};
 
 const NEW_FIX: &str =
     "minifactory bench new <TITLE> --kind <tech|product|process> --problem <TEXT> [--for <ID>]";
@@ -138,6 +140,9 @@ fn lines_of(bench: &Bench) -> Vec<String> {
             "recommendation: {} ({:?} confidence)",
             rec.option, rec.confidence
         ));
+    }
+    if let Some(chosen) = &bench.chosen {
+        lines.push(format!("chosen: {} in {}", chosen.option, chosen.decision));
     }
     if let Some(reason) = &bench.dropped {
         lines.push(format!("dropped: {reason}"));

@@ -408,7 +408,11 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Bench(command) => match command {
-                BenchCommand::New { .. } | BenchCommand::Drop { .. } => true,
+                BenchCommand::New { .. }
+                | BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => true,
                 BenchCommand::List { .. } | BenchCommand::Show { .. } => false,
             },
             Command::Question(command) => match command {
@@ -511,7 +515,10 @@ impl Command {
                 BenchCommand::New { .. }
                 | BenchCommand::List { .. }
                 | BenchCommand::Show { .. } => true,
-                BenchCommand::Drop { .. } => false,
+                BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => false,
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
@@ -745,6 +752,40 @@ pub enum BenchCommand {
         id: String,
         #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
         reason: String,
+    },
+    /// Answer the workshop as the human, from the shell: what you said, and what it changed.
+    /// A change sends the bench back to try; with none the agent recommends.
+    Feedback {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// A criterion, an option or a must that changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Read a bench in the workshop, and with `--said` answer it: for the human's own Claude.
+    Workshop {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The human's answer.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        said: Option<String>,
+        /// What the answer changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Choose an option of a recommended bench, as the human: writes a proposed decision whose
+    /// gain, risk and size come from the measures. A tech bench with no delta given drafts the
+    /// chosen library as adopted.
+    Choose {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The option to choose; the recommended one by default.
+        #[arg(long, value_name = "NAME", allow_hyphen_values = true)]
+        option: Option<String>,
+        #[command(flatten)]
+        delta: DeltaArgs,
     },
 }
 

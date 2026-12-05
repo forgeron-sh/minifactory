@@ -262,6 +262,15 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             BenchCommand::List { state } => bench::list(state.as_deref(), json),
             BenchCommand::Show { id } => bench::show(&id),
             BenchCommand::Drop { id, reason } => bench::drop(&id, &reason),
+            BenchCommand::Feedback { id, text, changed } => {
+                bench::feedback(&id, &text, changed.as_deref())
+            }
+            BenchCommand::Workshop { id, said, changed } => {
+                bench::workshop(&id, said.as_deref(), changed.as_deref())
+            }
+            BenchCommand::Choose { id, option, delta } => {
+                bench::choose(&id, option.as_deref(), &delta)
+            }
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask {
