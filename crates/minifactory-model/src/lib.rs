@@ -69,8 +69,8 @@ pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
     AlertId, ArchitectureId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId,
     EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
-    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, TicketId, TrapId,
-    WorkItemId, next,
+    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, TicketId, TrapId, WorkItemId,
+    next,
 };
 pub use initiative::{Initiative, InitiativeEvent, InitiativeStatus, Reading};
 pub use progress::{
