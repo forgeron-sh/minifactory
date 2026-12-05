@@ -200,3 +200,7 @@ Missions are named here by their former number; the table of slices above gives 
 - Whether a Claude Code cloud session can be started from a program in a way the project may rely on: MIS-0153 checks it first.
 - When the website gets its decision, and in which stack (DEC-0105 leaves it open).
 - When release 1 is cut: from then on, model changes carry data migrations (DEC-0109).
+
+## Follow-up of MIS-0177
+
+MIS-0177 adds `Delivery` (`DLV`) and `StrategicInitiative` (`SIN`) beside the old `Initiative` (`INI`). Once MIS-0147 PR 2 has removed the CLI's use of the old type, one small slice removes it, renames `StrategicInitiative` to `Initiative` and `SIN` to `INI`, and renames the `initiative` drive and note scope to `delivery`. MIS-0178 and MIS-0183 build on the new names.

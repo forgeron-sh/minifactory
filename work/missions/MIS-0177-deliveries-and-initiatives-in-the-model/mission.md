@@ -1,7 +1,7 @@
 +++
 id = "MIS-0177"
 title = "Deliveries: `DLV` and the strategic `INI` with measure and target in the model and on the server, with their moves and gates"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0068", "DEC-0048", "DEC-0051", "DEC-0046", "DEC-0047", "DEC-0010", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -10,7 +10,7 @@ context = [
   "work/decisions/DEC-0063-initiative-is-strategic-and-delivery-groups-missions.md",
   "work/decisions/DEC-0068-a-decision-says-what-we-gain-and-risk-and-carries-a-delta.md",
   "crates/minifactory-model/src/initiative.rs",
-  "crates/minifactory-cli/src/initiative.rs",
+  "crates/minifactory-model/src/stored.rs",
   "docs/prototypes/factory-shell.py",
 ]
 touches = [
@@ -30,6 +30,28 @@ touches = [
   "crates/minifactory-model/src/rule/**",
   "crates/minifactory-model/src/role.rs",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/event/registry.rs",
+  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-model/src/strategic_initiative.rs",
+  "crates/minifactory-model/src/strategic_initiative/**",
+  "crates/minifactory-model/src/debt.rs",
+  "crates/minifactory-model/src/debt/**",
+  "crates/minifactory-model/src/defect/**",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-store/src/layout.rs",
+  "crates/minifactory-store/src/transport.rs",
+  "crates/minifactory-store/tests/store/group.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/note.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/review.rs",
+  "crates/minifactory-cli/src/search.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/view/ticket.rs",
+  "work/plan.md",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
 ]
@@ -58,20 +80,28 @@ The feature as a whole, of which this slice does only its own milestones:
 - A clone that has not synced since the renaming still reads `INI-NNNN` as a delivery through the alias until it syncs. Accepted: the alias is read-only and the next sync rewrites.
 
 **Review focus.**
-- The renaming run twice, or on a clone, or interrupted half way: milestone 2.
-- `INI-0001` naming both an old and a new record: milestone 2.
+- A move that an agent role can still write: milestones 1 and 2.
+
+## Refresh against main (2026-12-05)
+
+MIS-0147 is only partly merged: its second PR rewrites the CLI and removes the git store. This slice therefore does not touch the CLI or the store beyond one-line match arms that keep them compiling, and it renames nothing that they use.
+
+- The two kinds are added beside the old `Initiative`: `Delivery` (`DLV`) and `StrategicInitiative`, whose id is provisionally `SIN`. The old `INI` still names the DEC-0048 delivery until the CLI stops using it.
+- Follow-up, after MIS-0147 PR 2: remove the old `Initiative`, rename `StrategicInitiative` to `Initiative` and `SIN` to `INI`, and rename the `initiative` drive and note scope to `delivery`. It is listed in `work/plan.md`.
+- Dropped by DEC-0109: the migration and alias of milestone 2, and `activate_initiative`.
+- `current` is the last of `history`; the event `Measured` records a reading, and it is the one move an agent may write.
 
 ## Milestones
 
 Each milestone is a commit, tests first.
 
 1. **The model.** `Delivery` (the renamed type, with `origin` and `initiative`) and the new `Initiative`, their ids, life cycles and transitions as pure functions with the actor checks of DEC-0010. The `initiative` drive and note scope becomes `delivery`.
-2. **The store and the renaming.** One idempotent migration that rewrites each `INI` record as `DLV` with the same number, rewrites links, records the alias, and resets the `INI` counter; reads accept the alias. `activate_initiative` and the role checks of DEC-0051 renamed.
+2. **The server.** Both kinds are variants of the protocol and judged by the server with the model's gates; the CLI and the git store only gain the match arms that keep them compiling.
 
 ## Checklist
 
 - [ ] Each move but the draft is refused to each agent role (author, coder, reviewer, fixer, steward) with the gate failure, for both entities, shown by one test per role and entity.
-- [ ] `git grep -n "Initiative" crates/` hits only the strategic initiative and the alias, each named in the report.
+- [ ] The old `Initiative` is untouched, and the report names what the follow-up renames.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
