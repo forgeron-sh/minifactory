@@ -12,7 +12,16 @@ use crate::drive::{files_of, folder};
 const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 
 fn content(id: &str) -> String {
-    format!("refs/minifactory/drive-content/{id}")
+    format!("drive-content/{id}")
+}
+
+/// The drives that still hold a save, named as `content` names them.
+fn left_of(dir: &Path) -> Vec<String> {
+    (1..=30)
+        .map(|n| format!("DRV-{n:04}"))
+        .filter(|id| crate::common::has_ref(dir, id))
+        .map(|id| content(&id))
+        .collect()
 }
 
 /// Mission `n`, created from a plan with its own drive, saved once by the human: DRV-000n
@@ -22,7 +31,7 @@ fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
     let outside = dir.parent().unwrap();
     let plan = plan_file(outside, &format!("plan-{n}"), &plan_text("Clean", &[]));
     step(dir, &["mission", "new", "--from", &plan]);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     let mission = store
         .read::<MissionSnapshot>(MissionId::new(n))
         .unwrap()
@@ -38,7 +47,7 @@ fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
 /// Mission `n` with its drive, found valid: done.
 fn done(dir: &Path, n: u32) {
     let milestones = mission_with_drive(dir, n);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     to_review(&store, MissionId::new(n), &milestones);
     declare(&store, MissionId::new(n), vec![Declaration::Valid]);
 }
@@ -46,7 +55,7 @@ fn done(dir: &Path, n: u32) {
 /// Mission `n` with its drive, refused after its last round and given up: abandoned.
 fn abandoned(dir: &Path, n: u32) {
     let milestones = mission_with_drive(dir, n);
-    let store = minifactory_store::Store::open(dir).unwrap();
+    let store = crate::common::open(dir);
     let id = MissionId::new(n);
     to_review(&store, id, &milestones);
     for round_number in 1..=MAX_FIX_ROUNDS {
@@ -90,11 +99,7 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     done(&repo.path, 1);
     let drive_folder = folder(&repo.path, "DRV-0001");
     let before = files_of(&drive_folder);
-    assert!(
-        refs(&repo.path)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
-    );
+    assert!(left_of(&repo.path).contains(&content("DRV-0001")));
 
     let run = step(&repo.path, &["drive", "clean", "DRV-0001"]);
 
@@ -104,12 +109,11 @@ fn one_drive_is_cleaned_and_its_folder_left() {
         line.ends_with(&drive_folder.display().to_string()),
         "{line}"
     );
-    assert!(line.contains(" none "), "no authority: {line}");
     assert!(
-        !refs(&repo.path)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
+        line.starts_with("cleaned DRV-0001 1 "),
+        "recorded at the last save: {line}"
     );
+    assert!(!left_of(&repo.path).contains(&content("DRV-0001")));
     // The folder is the user's: it is left as it was.
     assert_eq!(files_of(&drive_folder), before);
 
@@ -124,46 +128,6 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     );
     assert!(json["cleaned"][0]["content"].is_string(), "{json}");
     assert_eq!(json["skipped"], serde_json::json!([]));
-    assert_eq!(json["authority"], serde_json::Value::Null);
-    assert_eq!(json["reached"], false);
-}
-
-#[test]
-fn with_an_authority_the_clean_reaches_it() {
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    step(&pair.a, &["sync"]);
-    assert!(
-        Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-
-    let run = step(&pair.a, &["--json", "drive", "clean", "DRV-0002"]);
-
-    let json = run.json();
-    assert_eq!(json["cleaned"][0]["id"], "DRV-0002");
-    assert_eq!(json["authority"], "origin");
-    assert_eq!(json["reached"], true);
-    assert!(
-        !Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-    assert!(
-        !refs(&pair.a)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")))
-    );
-
-    // The text says so too, for a drive cleaned the same way.
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    step(&pair.a, &["sync"]);
-    let run = step(&pair.a, &["drive", "clean", "DRV-0002"]);
-    assert!(run.stdout.contains(" origin "), "{}", run.stdout);
 }
 
 #[test]
@@ -187,11 +151,7 @@ fn all_eligible_drives_are_cleaned_and_the_others_listed() {
     );
     assert!(text[3].starts_with("skipped DRV-0004 "), "{text:?}");
     assert!(text[3].contains("permanent"), "{text:?}");
-    let left: Vec<String> = refs(&repo.path)
-        .into_iter()
-        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
-        .map(|r| r.split(' ').next().unwrap().to_owned())
-        .collect();
+    let left = left_of(&repo.path);
     assert_eq!(left, [content("DRV-0003")]);
 
     // Again: nothing left to clean, each drive listed with why.
@@ -319,62 +279,6 @@ fn status_on_a_cleaned_drive_says_so_with_or_without_its_folder() {
         assert_eq!(refs(&repo.path), before);
     }
 }
-
-// MIS-0048 milestone 3: `drive clean` with no identifier fetches once (NB-0077).
-
-/// Runs `drive clean` in `dir` with git's trace written to a file, and returns the trace.
-fn traced_clean(dir: &Path) -> (Run, String) {
-    let trace = dir.parent().unwrap().join("trace.txt");
-    let _removed = std::fs::remove_file(&trace);
-    let output = minifactory(dir)
-        .env("GIT_TRACE", &trace)
-        .args(["drive", "clean"])
-        .output()
-        .unwrap();
-    let run = Run {
-        code: output.status.code().unwrap_or(-1),
-        stdout: String::from_utf8(output.stdout).unwrap(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    };
-    (run, std::fs::read_to_string(&trace).unwrap_or_default())
-}
-
-#[test]
-fn with_an_authority_and_several_drives_the_clean_fetches_once() {
-    let pair = Pair::new();
-    step(&pair.a, &["init", "--authority", "origin"]);
-    done(&pair.a, 1);
-    done(&pair.a, 2);
-    ready(&pair.a, 3);
-    step(&pair.a, &["sync"]);
-
-    let (run, trace) = traced_clean(&pair.a);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    for id in ["DRV-0002", "DRV-0003"] {
-        assert!(
-            run.stdout.contains(&format!("cleaned {id} ")),
-            "{}",
-            run.stdout
-        );
-    }
-    assert!(run.stdout.contains("DRV-0004"), "{}", run.stdout);
-    assert!(
-        trace.contains("push"),
-        "the trace covers the pushes: {trace}"
-    );
-    let fetches = trace
-        .lines()
-        .filter(|line| line.contains("built-in: git fetch"))
-        .count();
-    assert_eq!(fetches, 1, "{trace}");
-    assert!(
-        !Pair::refs(&pair.authority)
-            .iter()
-            .any(|r| r.starts_with(&content("DRV-0002")) || r.starts_with(&content("DRV-0003"))),
-    );
-}
-
 // MIS-0055 (DEC-0032): the human gates of the drive commands name the human.
 
 #[test]
@@ -505,11 +409,7 @@ fn clean_judges_project_initiative_and_session_drives() {
     );
     line_of("cleaned", &over);
     line_of("cleaned", &swept_session);
-    let left: Vec<String> = refs(dir)
-        .into_iter()
-        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
-        .map(|r| r.split(' ').next().unwrap().to_owned())
-        .collect();
+    let left = left_of(dir);
     for kept in [&project, &open, &kept_session] {
         assert!(left.contains(&content(kept)), "{kept}: {left:?}");
     }

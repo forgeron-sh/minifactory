@@ -5,12 +5,13 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 
+use crate::state::Store;
 use minifactory_model::{
     Declaration, Ending, Milestone, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission,
     MissionId, MissionSnapshot, Question, QuestionId, Role, Session, SessionEvent, SessionId,
     Timestamp,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 use serde_json::Value;
 
 use super::look::Look;
@@ -33,6 +34,7 @@ impl Drop for Back {
 
 pub struct Fixture {
     _dir: tempfile::TempDir,
+    pub(crate) served: crate::support::Served,
     pub store: Store,
     pub now: Timestamp,
 }
@@ -54,9 +56,11 @@ impl Fixture {
     pub fn empty() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         git(dir.path(), &["init", "-q"]);
-        let store = Store::open(dir.path()).expect("store opens");
+        let served = crate::support::Served::start("demo");
+        let store = served.connect(dir.path(), "demo");
         Self {
             _dir: dir,
+            served,
             store,
             now: crate::write::now(),
         }
@@ -1033,8 +1037,11 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     let finished = row("MIS-0004", &done);
     assert_eq!(finished.state, "done");
     assert_eq!(finished.title, "Done one");
-    assert_eq!(finished.right.len(), 7, "{}", finished.right);
-    assert!(finished.right.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(
+        finished.right.chars().all(|c| c.is_ascii_digit()),
+        "{}",
+        finished.right
+    );
 }
 
 /// MIS-0001 in state `running` at round 0 with a coder session that ended (`session`

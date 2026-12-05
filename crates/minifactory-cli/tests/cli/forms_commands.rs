@@ -176,68 +176,16 @@ fn drive_clean_says_what_was_skipped_and_when_there_is_nothing() {
 
 // The gates tell the human what sends them.
 
-#[test]
-fn a_gate_in_a_repository_with_an_authority_says_it_sent_nothing_in_each_form() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    let plain = run_form(&pair.a, "plain", &create_args());
-    assert_eq!(
-        plain.stdout,
-        "drive DRV-0002 created project permanent free reviewer everyone notes\nunsent origin\nnext minifactory sync\n"
-    );
-    let human = run_form(&pair.a, "human", &create_args());
-    assert_eq!(
-        human.stdout,
-        "✓ DRV-0003 created  notes\n  project · permanent · free · writers reviewer · readers everyone\n  not sent to origin\n  → minifactory sync\n"
-    );
-}
-
 // `sync`.
-
-#[test]
-fn sync_in_the_plain_form_names_each_ref_it_moved_and_the_push() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    step(&pair.b, &["init"]);
-    step(
-        &pair.a,
-        &["decision", "propose", "--title", "Sent", "--body", BODY],
-    );
-    let first = run_form(&pair.a, "plain", &["sync"]);
-    assert_eq!(first.stdout, "pushed origin\n");
-    let there = run_form(&pair.b, "plain", &["sync"]);
-    assert_eq!(
-        there.stdout,
-        "fetched refs/minifactory/counters/decisions\nfetched refs/minifactory/decisions/DEC-0001\npushed origin\n"
-    );
-}
-
-#[test]
-fn sync_in_the_human_form_marks_what_moved_and_the_push() {
-    let pair = Pair::new();
-    step(&pair.a, &["init"]);
-    step(&pair.b, &["init"]);
-    step(
-        &pair.a,
-        &["decision", "propose", "--title", "Sent", "--body", BODY],
-    );
-    let first = run_form(&pair.a, "human", &["sync"]);
-    assert_eq!(first.stdout, "✓ pushed to origin\n");
-    let there = run_form(&pair.b, "human", &["sync"]);
-    assert_eq!(
-        there.stdout,
-        "✓ fetched refs/minifactory/counters/decisions\n✓ fetched refs/minifactory/decisions/DEC-0001\n✓ pushed to origin\n"
-    );
-}
 
 // `init`.
 
 #[test]
-fn init_in_the_plain_form_gives_the_authority_and_where_it_writes() {
-    let pair = Pair::new();
-    let run = run_form(&pair.a, "plain", &["init"]);
-    let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
-    assert_eq!(lines(&run)[0], format!("init origin {}", git_dir.display()));
+fn init_in_the_plain_form_gives_where_it_writes() {
+    let repo = Repo::new();
+    let run = run_form(&repo.path, "plain", &["init"]);
+    let git_dir = std::fs::canonicalize(repo.path.join(".git")).unwrap();
+    assert_eq!(lines(&run)[0], format!("init {}", git_dir.display()));
     assert!(
         lines(&run)[1].starts_with("drive DRV-0001 created project "),
         "{}",
@@ -251,16 +199,18 @@ fn init_in_the_plain_form_gives_the_authority_and_where_it_writes() {
 }
 
 #[test]
-fn init_in_the_human_form_says_it_is_initialised_and_with_which_remote() {
-    let pair = Pair::new();
-    let run = run_form(&pair.a, "human", &["init"]);
-    let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
+fn init_in_the_human_form_says_it_is_initialised_and_on_which_server() {
+    let repo = Repo::new();
+    let run = run_form(&repo.path, "human", &["init"]);
+    let git_dir = std::fs::canonicalize(repo.path.join(".git")).unwrap();
     let out = lines(&run);
+    assert_eq!(out[0], format!("✓ initialised  {}", git_dir.display()));
     assert_eq!(
-        out[0],
-        format!("✓ initialised  refs/minifactory/ in {}", git_dir.display())
+        out[1],
+        format!("  project on {}", repo.served.url),
+        "{}",
+        run.stdout
     );
-    assert_eq!(out[1], "  synced with remote origin");
 }
 
 // `agents`.
@@ -573,9 +523,9 @@ fn instructions_is_the_same_document_in_every_form() {
 #[test]
 fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
     let root = tempfile::tempdir().unwrap();
-    let project = root.path().join("alpha");
-    std::fs::create_dir(&project).unwrap();
-    git(&project, &["init", "-q"]);
+    // A repository that records its server: the project is read from there.
+    let repo = Repo::new();
+    let project = repo.path.clone();
     let config = root.path().join("config/minifactory");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
@@ -587,7 +537,7 @@ fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
     )
     .unwrap();
     let go = |form: &str| {
-        let output = minifactory(root.path())
+        let output = minifactory(&project)
             .args(["view", "--all"])
             .env("MINIFACTORY_FORM", form)
             .env("NO_COLOR", "1")

@@ -3,8 +3,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::state::{Store, Writer};
 use minifactory_model::{Refusal, Timestamp};
-use minifactory_store::{Store, StoreError, Writer};
+use minifactory_store::StoreError;
 
 use crate::failure::Failure;
 
@@ -96,7 +97,7 @@ mod tests {
 
     fn conflict() -> Fault {
         Fault::Store(StoreError::Conflict {
-            reference: "refs/minifactory/missions/MIS-0001".to_owned(),
+            reference: "missions/MIS-0001".to_owned(),
             expected: None,
             actual: None,
         })
@@ -127,10 +128,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(calls.get(), 3);
         let line = failure.to_string();
-        assert!(
-            line.contains("refs/minifactory/missions/MIS-0001"),
-            "{line}"
-        );
+        assert!(line.contains("missions/MIS-0001"), "{line}");
         assert!(line.contains("3 attempts"), "{line}");
         assert!(line.contains("head is now"), "{line}");
         assert!(line.contains("minifactory show MIS-0001"), "{line}");

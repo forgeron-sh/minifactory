@@ -1,5 +1,6 @@
 //! `search`: the entities whose title, body or name holds a text. It writes nothing.
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
@@ -11,7 +12,6 @@ use minifactory_model::{
     Decision, Drive, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot, MissionSnapshot,
     NumberedId, Question, Session,
 };
-use minifactory_store::Store;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;

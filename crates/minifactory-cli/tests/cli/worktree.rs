@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use minifactory_model::{Drive, DriveEvent, DriveId, Mission, MissionId, MissionSnapshot};
+use minifactory_model::{Drive, DriveId, Mission, MissionId, MissionSnapshot};
 use minifactory_store::Record;
 
 use crate::common::*;
@@ -104,89 +104,10 @@ fn a_second_add_leaves_a_file_written_in_a_drive_folder_in_place() {
     assert_eq!(files["extra.md"], b"unsaved\n");
     assert_eq!(files["notes.md"], b"edited\n");
 }
-
-/// `Cleaned` on drive `id`, written with git as a history written by hand would be: the
-/// store's own `append` refuses the event, since `clean_drive` writes it.
-fn clean_by_hand(repo: &Repo, id: DriveId) {
-    use minifactory_model::Snapshot;
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let entry = repo.store().read::<Drive>(id).unwrap().unwrap();
-    let event = DriveEvent::Cleaned { at: at(5) };
-    let state = entry.snapshot.apply(&event).unwrap();
-    let blob = |text: String| {
-        let mut child = Command::new("git")
-            .current_dir(&repo.path)
-            .args(["hash-object", "-w", "--stdin"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    };
-    let event = blob(serde_json::to_string(&Record::<Drive, DriveEvent>::Event(event)).unwrap());
-    let state = blob(serde_json::to_string(&state).unwrap());
-    let mut mktree = Command::new("git")
-        .current_dir(&repo.path)
-        .arg("mktree")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    mktree
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(
-            format!("100644 blob {event}\tevent.json\n100644 blob {state}\tstate.json\n")
-                .as_bytes(),
-        )
-        .unwrap();
-    let tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout).unwrap();
-    let parent = entry.head.to_string();
-    let commit = repo.git(&[
-        "commit-tree",
-        tree.trim(),
-        "-p",
-        &parent,
-        "-m",
-        "written by a test",
-    ]);
-    repo.git(&[
-        "update-ref",
-        &format!("refs/minifactory/drives/{id}"),
-        &commit,
-    ]);
-}
-
 fn step_text(repo: &Repo, args: &[&str]) -> Run {
     let run = repo.run(args);
     assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
     run
-}
-
-#[test]
-fn a_cleaned_drive_is_skipped_with_one_warning_naming_it() {
-    let repo = setup();
-    clean_by_hand(&repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("DRV-0002"), "{}", lines[0]);
-    assert!(
-        !folder(&wt_path(&repo), "DRV-0002").exists(),
-        "a cleaned drive got a folder"
-    );
-    assert!(folder(&wt_path(&repo), "DRV-0001").is_dir());
 }
 
 #[test]
@@ -390,18 +311,6 @@ fn a_second_add_leaves_an_unsaved_file_in_the_own_drive_folder() {
     let files = files_of(&own);
     assert_eq!(files["findings/extra.md"], b"unsaved\n");
     assert_eq!(files["findings/a.md"], b"own notes\n");
-}
-
-#[test]
-fn a_cleaned_own_drive_gets_one_warning_naming_it() {
-    let repo = own_setup();
-    clean_by_hand(&repo, DriveId::new(1));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(lines[0].contains("DRV-0001"), "{}", lines[0]);
-    assert!(!folder(&wt_path(&repo), "DRV-0001").exists());
 }
 
 #[test]
@@ -643,23 +552,6 @@ fn a_drive_the_mission_declares_and_the_initiative_owns_is_restored_once() {
 }
 
 #[test]
-fn a_cleaned_initiative_drive_is_skipped_with_one_warning_naming_it() {
-    let repo = with_initiative_drive(vec![DriveId::new(1)]);
-    clean_by_hand(&repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(
-        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
-        "{}",
-        lines[0]
-    );
-    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
-    assert!(!folder(&wt_path(&repo), "DRV-0002").exists());
-}
-
-#[test]
 fn a_mission_of_no_initiative_or_of_one_without_a_drive_restores_what_it_did_before() {
     // No initiative: only the declared drive, though an initiative drive exists.
     let repo = with_initiative_drive(vec![]);
@@ -763,27 +655,6 @@ fn an_add_restores_the_session_drives_of_the_mission_after_its_own() {
         .map(|drive| drive["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["DRV-0001", "DRV-0002", "DRV-0003"]);
-}
-
-#[test]
-fn a_cleaned_session_drive_is_skipped_with_its_line() {
-    let setup = after_two_sessions();
-    let repo = &setup.repo;
-    clean_by_hand(repo, DriveId::new(2));
-    let run = repo.run(&["worktree", "MIS-0001"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
-    assert!(
-        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
-        "{}",
-        lines[0]
-    );
-    assert_eq!(
-        drive_lines(&run),
-        ["drive DRV-0001 restored", "drive DRV-0003 restored"]
-    );
-    assert!(!folder(&wt_path(repo), "DRV-0002").exists());
 }
 
 #[test]

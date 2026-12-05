@@ -9,6 +9,9 @@ mod agents;
 mod boundary;
 #[cfg(test)]
 mod caps;
+#[cfg(test)]
+#[path = "../support/mod.rs"]
+mod support;
 // Its checks are shell scripts.
 #[cfg(test)]
 mod check_mission;
@@ -84,6 +87,8 @@ mod overview;
 #[cfg(test)]
 mod pipe;
 #[cfg(test)]
+mod project_add;
+#[cfg(test)]
 mod questions;
 #[cfg(test)]
 mod race;
@@ -117,22 +122,16 @@ mod run_screen;
 // Through an agent script of its own that tells a resume from a fresh launch.
 #[cfg(test)]
 #[cfg(unix)]
-mod run_resume;
-// Through an agent of `run` that asks.
-#[cfg(test)]
-#[cfg(unix)]
-mod run_push;
-#[cfg(test)]
-#[cfg(unix)]
 mod run_questions;
+#[cfg(test)]
+#[cfg(unix)]
+mod run_resume;
 #[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
 mod steward;
-#[cfg(test)]
-mod sync;
 #[cfg(test)]
 mod view;
 #[cfg(test)]

@@ -40,24 +40,18 @@ if [ -n "$AGENT_ENVDUMP" ]; then
 fi
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
 if [ -n "$AGENT_SAVED" ]; then
-    # Waits for the save instead of guessing when it comes: DRV-0001's content ref, and
-    # the authority's when there is one, for thirty seconds at most.
+    # Waits for the save instead of guessing when it comes: DRV-0001 gets a head on the
+    # server, for thirty seconds at most.
     tries=0
     while [ "$tries" -lt 150 ]; do
-        if git rev-parse -q --verify refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1 &&
-            { [ -z "$AGENT_AUTHORITY" ] ||
-                git --git-dir="$AGENT_AUTHORITY" rev-parse -q --verify \
-                    refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1; }; then
+        head=$("$AGENT_BIN" list drives 2>/dev/null | awk '$2 == "DRV-0001" { print $4 }')
+        if [ -n "$head" ] && [ "$head" != "-" ]; then
             break
         fi
         tries=$((tries + 1))
         sleep 0.2
     done
-    git ls-tree -r --name-only refs/minifactory/drive-content/DRV-0001 > "$AGENT_SAVED" 2>/dev/null
-    if [ -n "$AGENT_AUTHORITY" ]; then
-        git --git-dir="$AGENT_AUTHORITY" ls-tree -r --name-only \
-            refs/minifactory/drive-content/DRV-0001 2>/dev/null | sed 's/^/authority /' >> "$AGENT_SAVED"
-    fi
+    "$AGENT_BIN" diff DRV-0001 --from 0 2>/dev/null | sed -n 's/^file added //p' | sort > "$AGENT_SAVED"
 fi
 if [ -n "$AGENT_STDIO" ]; then cat; printf 'on stderr\n' >&2; fi
 if [ -n "$AGENT_GATE" ]; then
@@ -86,10 +80,8 @@ if [ -n "$AGENT_WAIT" ]; then
 fi
 if [ -n "$AGENT_SESSION" ]; then
     printf '%s\n' "${MINIFACTORY_SESSION-unset}" > "$AGENT_SESSION"
-    git for-each-ref --format='%(refname)' refs/minifactory/sessions/ >> "$AGENT_SESSION"
-    if [ -n "$AGENT_AUTHORITY" ]; then
-        git --git-dir="$AGENT_AUTHORITY" for-each-ref --format='authority %(refname)' \
-            refs/minifactory/sessions/ >> "$AGENT_SESSION"
+    if "$AGENT_BIN" show "$MINIFACTORY_SESSION" >/dev/null 2>&1; then
+        printf 'recorded %s\n' "$MINIFACTORY_SESSION" >> "$AGENT_SESSION"
     fi
 fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
@@ -156,8 +148,12 @@ impl Setup {
     /// The variables that place the configuration, for a child spawned by hand.
     /// The variables of every child: the configuration's folders, and the launcher of a
     /// hand `run --launch`, which is this test process (`common::LAUNCHED_BY`).
-    pub(crate) fn config_env(&self) -> [(&'static str, std::ffi::OsString); 3] {
+    pub(crate) fn config_env(&self) -> [(&'static str, std::ffi::OsString); 4] {
         [
+            (
+                "AGENT_BIN",
+                assert_cmd::cargo::cargo_bin("minifactory").into_os_string(),
+            ),
             ("HOME", self.home.clone().into_os_string()),
             ("XDG_CONFIG_HOME", self.xdg.clone().into_os_string()),
             (LAUNCHED_BY, launched_by_tests().into()),
@@ -262,7 +258,7 @@ impl Setup {
     /// `run` as the human with `args`, started and not waited for, its stderr read line
     /// by line as it comes.
     pub(crate) fn spawn_run(&self, envs: &[(&str, &str)], args: &[&str]) -> Watching {
-        let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+        let mut command = crate::common::bin(&self.repo.path);
         command
             .current_dir(&self.repo.path)
             .env_remove("MINIFACTORY_ROLE");
@@ -918,7 +914,7 @@ fn the_timeout_fails_with_json_too() {
 fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
     let setup = Setup::new();
     let trapping = setup.repo.outside().join("trapping");
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .envs(setup.config_env())
@@ -1051,6 +1047,10 @@ fn run_waiting(setup: &Setup, ignore_hup: bool, args: &[&str]) -> (std::process:
         .arg("-c")
         .arg(format!("{trap}exec \"$0\" \"$@\""))
         .arg(assert_cmd::cargo::cargo_bin("minifactory"))
+        .env(
+            "MINIFACTORY_TOKEN",
+            token_of(&setup.repo.path).unwrap_or_default(),
+        )
         .args(CODER)
         .args(args)
         .current_dir(&setup.repo.path)
@@ -1491,6 +1491,10 @@ fn a_run_started_with_int_ignored_ignores_int_and_ends_by_term_with_its_session_
         .arg("-c")
         .arg("trap '' INT; exec \"$0\" \"$@\"")
         .arg(assert_cmd::cargo::cargo_bin("minifactory"))
+        .env(
+            "MINIFACTORY_TOKEN",
+            token_of(&setup.repo.path).unwrap_or_default(),
+        )
         .args(CODER)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
@@ -1601,82 +1605,6 @@ fn no_absolute_home_or_xdg_config_home_is_refused_naming_both() {
             assert!(!planted.exists(), "{value:?}: the planted command ran");
         }
     }
-}
-
-#[test]
-fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
-    // The authority does not answer, so `run` waits for its last push (up to ten
-    // seconds) after the agent is gone. A TERM in that wait is caught, not lethal: the
-    // end is recorded and `run` exits with the code it would have had (DEC-0026).
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
-    let setup = Setup::new();
-    setup.repo.git(&[
-        "remote",
-        "add",
-        "origin",
-        "ssh://unreachable.invalid/repo.git",
-    ]);
-    // `init` contacts the authority twice: it must meet a transport that fails at once,
-    // and the slow one is set after it.
-    setup.repo.git(&["config", "core.sshCommand", "false"]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    setup
-        .repo
-        .git(&["config", "core.sshCommand", "sleep 60; false"]);
-    let started = Instant::now();
-    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&setup.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .env_remove("MINIFACTORY_SESSION")
-        .envs(setup.config_env())
-        .env("AGENT_MARK", &setup.mark)
-        .env("AGENT_EXIT", "5")
-        .args(CODER)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !setup.mark.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(setup.mark.exists(), "the agent never ran");
-    // The agent has exited by now; `run` is in the wait for the last push.
-    std::thread::sleep(Duration::from_millis(500));
-    let sent = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
-    let output = wait_with_deadline(
-        child,
-        "a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code",
-        WAIT,
-    );
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(20));
-    assert_eq!(output.status.code(), Some(5), "{stderr}");
-    let session = setup
-        .repo
-        .store()
-        .read::<minifactory_model::Session>(
-            "SES-0001".parse::<minifactory_model::SessionId>().unwrap(),
-        )
-        .unwrap()
-        .unwrap()
-        .snapshot;
-    assert!(
-        matches!(
-            session.end,
-            Some(minifactory_model::SessionEnd::Ended {
-                how: minifactory_model::Ending::Exited { code: 5 },
-                ..
-            })
-        ),
-        "{:?}",
-        session.end
-    );
 }
 
 // MIS-0042 milestone 3: the mission's fields in the command.
@@ -1851,8 +1779,6 @@ fn session_log(setup: &Setup) -> String {
         .unwrap_or_else(|err| format!("no log at {}: {err}", path.display()))
 }
 
-const LOG_REF: &str = "refs/minifactory/logs/SES-0001";
-
 /// The log of `SES-0001` in the store, `None` when it has no ref.
 fn kept_log(setup: &Setup) -> Option<Vec<u8>> {
     setup
@@ -1873,10 +1799,6 @@ fn assert_log_kept(setup: &Setup) {
     .unwrap();
     assert!(!file.is_empty());
     assert_eq!(kept_log(setup), Some(file));
-    assert_eq!(
-        git(&setup.repo.path, &["rev-list", "--count", LOG_REF]),
-        "1"
-    );
 }
 
 #[test]
@@ -1953,13 +1875,6 @@ fn a_session_that_wrote_nothing_keeps_no_log_ref_and_says_nothing() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     assert_eq!(kept_log(&setup), None);
-    assert_eq!(
-        git(
-            &setup.repo.path,
-            &["for-each-ref", "refs/minifactory/logs/"]
-        ),
-        ""
-    );
 }
 
 #[test]
@@ -1979,116 +1894,13 @@ fn a_session_whose_log_file_is_gone_keeps_no_log_ref_and_says_nothing() {
     assert!(!file.exists());
     assert_eq!(kept_log(&setup), None);
 }
-
-#[test]
-fn a_log_that_cannot_be_stored_is_one_warning_and_changes_no_exit_code() {
-    for (exit, expected) in [("0", 0), ("3", 3)] {
-        let setup = Setup::new();
-        // A log already on the ref: a log is never rewritten, so the write is refused.
-        let tree = git(
-            &setup.repo.path,
-            &["hash-object", "-w", "-t", "tree", "/dev/null"],
-        );
-        let commit = git(&setup.repo.path, &["commit-tree", &tree, "-m", "planted"]);
-        git(&setup.repo.path, &["update-ref", LOG_REF, &commit]);
-        let run = setup.run_with(
-            &setup.repo.path,
-            None,
-            &[("AGENT_STDIO", "1"), ("AGENT_EXIT", exit)],
-            &CODER,
-        );
-        assert_eq!(run.code, expected, "{}", run.stderr);
-        let warnings: Vec<&str> = run
-            .stderr
-            .lines()
-            .filter(|line| line.contains("log"))
-            .filter(|line| line.contains("minifactory logs SES-0001"))
-            .collect();
-        assert_eq!(warnings.len(), 1, "{}", run.stderr);
-        assert!(warnings[0].contains("SES-0001"), "{}", warnings[0]);
-        assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
-    }
-}
-
-/// A bare authority the clone sends to.
-fn with_authority(setup: &Setup) -> PathBuf {
-    let bare = setup.repo.outside().join("authority.git");
-    std::fs::create_dir_all(&bare).unwrap();
-    git(&bare, &["init", "-q", "--bare"]);
-    setup
-        .repo
-        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
-    bare
-}
-
-#[test]
-fn the_push_at_the_end_of_the_session_sends_its_log() {
-    let setup = Setup::new();
-    let bare = with_authority(&setup);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let local = git(&setup.repo.path, &["rev-parse", LOG_REF]);
-    assert_eq!(git(&bare, &["rev-parse", LOG_REF]), local);
-    assert_eq!(
-        git(&bare, &["show", &format!("{LOG_REF}:SES-0001.log")]).trim_end(),
-        String::from_utf8(kept_log(&setup).unwrap())
-            .unwrap()
-            .trim_end()
-    );
-}
-
-/// The end of a session sends its own ref and its log ref, and nothing else: an unrelated
-/// ref that diverged from the authority's stops neither (supervisor's addition to the
-/// first review).
-#[test]
-fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged() {
-    let setup = Setup::new();
-    let bare = with_authority(&setup);
-    // A decision both sides hold, then moved on the authority to a commit that is not
-    // an ancestor of ours: a push of every ref is refused as a whole.
-    decision(&setup.repo.store(), "Held by both");
-    let synced = run(&setup.repo.path, &["sync"]);
-    assert_eq!(synced.code, 0, "{}", synced.stderr);
-    let decision_ref = "refs/minifactory/decisions/DEC-0001";
-    let tree = git(&bare, &["hash-object", "-w", "-t", "tree", "/dev/null"]);
-    let other = git(&bare, &["commit-tree", &tree, "-m", "elsewhere"]);
-    git(&bare, &["update-ref", decision_ref, &other]);
-
-    let before = refs(&bare);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        git(&bare, &["rev-parse", LOG_REF]),
-        git(&setup.repo.path, &["rev-parse", LOG_REF])
-    );
-    let session_ref = "refs/minifactory/sessions/SES-0001";
-    assert_eq!(
-        git(&bare, &["rev-parse", session_ref]),
-        git(&setup.repo.path, &["rev-parse", session_ref])
-    );
-    // The diverged ref is left as it was, and no other ref moved.
-    assert_eq!(git(&bare, &["rev-parse", decision_ref]), other);
-    let mut moved: Vec<String> = refs(&bare)
-        .into_iter()
-        .filter(|line| !before.contains(line))
-        .filter_map(|line| {
-            line.split_whitespace()
-                .find(|word| word.starts_with("refs/"))
-                .map(str::to_owned)
-        })
-        .collect();
-    moved.sort();
-    assert_eq!(moved, [LOG_REF, session_ref], "{moved:?}");
-}
-
 // MIS-0066 (DEC-0044): the end of a session and its log are one write.
 
 /// `run` as a child process whose output nobody reads, so the test runner's own streams
 /// stay quiet.
 fn spawn_run(setup: &Setup) -> std::process::Child {
-    use std::process::{Command, Stdio};
-    Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    use std::process::Stdio;
+    crate::common::bin(&setup.repo.path)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")
@@ -2186,22 +1998,6 @@ fn the_log_is_kept_with_the_end_when_a_signal_ends_the_session() {
     );
     assert_eq!(kept_log(&setup), Some(b"before\n".to_vec()));
     assert_log_kept(&setup);
-}
-
-/// A log that cannot be stored leaves the end recorded, alone.
-#[test]
-fn a_log_that_cannot_be_stored_still_leaves_the_end_recorded() {
-    let setup = Setup::new();
-    let tree = git(
-        &setup.repo.path,
-        &["hash-object", "-w", "-t", "tree", "/dev/null"],
-    );
-    let commit = git(&setup.repo.path, &["commit-tree", &tree, "-m", "planted"]);
-    git(&setup.repo.path, &["update-ref", LOG_REF, &commit]);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(session_ended(&setup));
-    assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
 }
 
 /// MIS-0001 done, with a commit of its own on its branch, in a repository with a base

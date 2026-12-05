@@ -376,6 +376,8 @@ async fn save(project: &Project, drive: DriveId, bundle: Bundle) -> Result<Done,
                 drive,
                 actor: HUMAN,
                 bundle,
+                message: String::new(),
+                expected: None,
             },
         )
         .await

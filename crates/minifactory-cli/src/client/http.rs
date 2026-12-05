@@ -15,7 +15,7 @@ const CONNECT: Duration = Duration::from_secs(10);
 /// and a client that gave up after the server committed would save it twice.
 const REQUEST: Duration = Duration::from_secs(600);
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
     url: String,
@@ -116,5 +116,27 @@ impl Http {
             url: self.url.clone(),
             cause: format!("its answer to {path} does not parse: {err}"),
         })
+    }
+}
+
+/// `text` as a query value: every byte but an unreserved one as `%XX`.
+pub fn encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+impl std::fmt::Debug for Http {
+    /// Without the authorization header: a token must not reach a log or a panic message.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Http")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
     }
 }

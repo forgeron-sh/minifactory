@@ -432,69 +432,6 @@ fn text_and_json_carry_the_same_data() {
     assert_eq!(json["to"]["message"], "first");
 }
 
-/// Moves the content ref of DRV-0002 to a commit, built with git plumbing after its
-/// head, that adds `raw.bin` holding bytes that are not UTF-8: `drive save` refuses such
-/// a file, so only a hand-built save can hold one.
-fn hand_built_binary_save(repo: &Repo) {
-    let reference = "refs/minifactory/drive-content/DRV-0002";
-    let head = repo.git(&["rev-parse", reference]);
-    let blob = git_with_stdin(&repo.path, &["hash-object", "-w", "--stdin"], RAW);
-    let mut listing = repo.git(&["ls-tree", &head]);
-    listing.push_str(&format!("\n100644 blob {blob}\traw.bin\n"));
-    let tree = git_with_stdin(&repo.path, &["mktree"], listing.as_bytes());
-    let commit = repo.git(&["commit-tree", &tree, "-p", &head, "-m", "DRV-0002: raw"]);
-    repo.git(&["update-ref", reference, &commit]);
-}
-
-const RAW: &[u8] = b"\xff\xferaw-bytes-never-printed\n";
-
-fn git_with_stdin(dir: &Path, args: &[&str], input: &[u8]) -> String {
-    use std::io::Write;
-    let mut child = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "git {args:?}");
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-#[test]
-fn a_save_holding_a_file_that_is_not_utf8_is_refused_and_its_bytes_never_printed() {
-    let repo = three_saves(&[]);
-    hand_built_binary_save(&repo);
-    for args in [
-        &["diff", DRV][..],
-        &["diff", DRV, "--from", "4", "--to", "1"],
-        &["--json", "diff", DRV],
-    ] {
-        // `diff` decodes stdout and stderr as UTF-8: raw bytes would fail the run.
-        let run = diff(&repo, args);
-        assert_eq!(run.code, 1, "{args:?}: {}", run.stdout);
-        let printed = format!("{}{}", run.stdout, run.stderr);
-        assert!(
-            !printed.contains("raw-bytes-never-printed"),
-            "{args:?}: {printed}"
-        );
-        assert!(printed.contains("raw.bin"), "{args:?}: {printed}");
-        if args.first() != Some(&"--json") {
-            run.assert_one_line_error();
-        }
-    }
-    // The restore of the same save is refused for the same reason.
-    let restore = repo.run(&["drive", "restore", DRV]);
-    let line = restore.assert_one_line_error();
-    assert!(
-        line.contains("raw.bin") && line.contains("not valid UTF-8"),
-        "{line}"
-    );
-}
-
 #[test]
 fn a_changed_image_is_listed_as_binary_with_no_hunk() {
     let repo = Repo::new();

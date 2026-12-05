@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::state::Store;
 use minifactory_model::Timestamp;
-use minifactory_store::Store;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;

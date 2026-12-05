@@ -4,10 +4,11 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Ending, MissionId, Question, QuestionId, QuestionState, Role, Session, SessionEvent, SessionId,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 
 use crate::common::*;
 
@@ -362,26 +363,6 @@ fn answer_refuses_an_unknown_question_and_a_blank_answer() {
         assert!(line.contains("blank"), "{blank:?}: {line}");
     }
     assert_eq!(read(&repo, "QST-0001").answer, None);
-}
-
-#[test]
-fn ask_and_answer_push_nothing() {
-    let pair = Pair::new();
-    assert_eq!(run(&pair.a, &["init"]).code, 0);
-    let store = Store::open(&pair.a).unwrap();
-    let (id, _) = mission(&store, "Pushed", 1);
-    let coder = session(&store, id, Role::Coder, &[]);
-    assert_eq!(run(&pair.a, &["sync"]).code, 0);
-    let authority = Pair::refs(&pair.authority);
-
-    ask(&pair.a, "coder", coder, &["Keep it?"]);
-    step(&pair.a, &["answer", "QST-0001", "yes"]);
-    assert_eq!(Pair::refs(&pair.authority), authority);
-    assert!(
-        Pair::refs(&pair.a)
-            .iter()
-            .any(|line| line.starts_with("refs/minifactory/questions/QST-0001 "))
-    );
 }
 
 // Milestone 4: the read commands.

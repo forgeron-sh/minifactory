@@ -30,6 +30,8 @@ fn the_help_lists_work_then_read_in_their_order() {
         under(&run.stdout, "Work"),
         [
             "init",
+            "project",
+            "login",
             "decision",
             "initiative",
             "mission",
@@ -37,7 +39,6 @@ fn the_help_lists_work_then_read_in_their_order() {
             "orchestrate",
             "answer",
             "note",
-            "sync"
         ]
     );
     assert_eq!(
