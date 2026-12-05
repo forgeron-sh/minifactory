@@ -15,7 +15,7 @@ use minifactory_server::Project;
 use minifactory_server::Work;
 use minifactory_server::change_flow::open_change_for;
 use minifactory_server::checks_flow::{self, Seen};
-use minifactory_server::code::{CodeBackend, CodeError, OpenChange};
+use minifactory_server::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use minifactory_server::merge_flow::{self, Merging};
 
 use crate::common::*;
@@ -76,6 +76,18 @@ impl CodeBackend for Fake {
                 }],
             }],
         })
+    }
+    fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
+        Ok(String::new())
+    }
+    fn workflow(&self, _: &str, _: u64) -> Result<WorkflowText, CodeError> {
+        Ok(WorkflowText {
+            path: String::new(),
+            text: String::new(),
+        })
+    }
+    fn rerun_failed(&self, _: &str, _: u64) -> Result<(), CodeError> {
+        Ok(())
     }
     fn merge(&self, _: &str, _: &ChangeId, head: &Head) -> Result<(), CodeError> {
         self.merged.lock().unwrap().push(head.clone());

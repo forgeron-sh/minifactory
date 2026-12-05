@@ -331,5 +331,8 @@ pub fn round_causes(events: &[MissionEvent], fixes: &[FixItem]) -> Vec<String> {
     causes
 }
 
+pub mod logs;
+pub mod runs;
+
 #[cfg(test)]
 mod tests;

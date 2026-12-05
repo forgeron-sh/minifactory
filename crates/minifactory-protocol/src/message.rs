@@ -322,3 +322,20 @@ pub struct EventsTable {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<serde_json::Value>>,
 }
+
+/// Asks the server to rerun the failed jobs of a run of a mission's change (DEC-0078). It
+/// is no `Command`: it writes no record, and the client's queue resends every command
+/// after a lost connection, while a rerun must be asked once, by a human, at the time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rerun {
+    pub actor: Role,
+    pub mission: MissionId,
+    pub run: u64,
+}
+
+/// The workflow file of a run as it was at the run's head, read through the code host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunWorkflow {
+    pub path: String,
+    pub text: String,
+}

@@ -10,7 +10,7 @@ use minifactory_model::research::{
 use minifactory_model::{
     ChangeId, ChangeRuns, ChangeText, Checks, Head, Mergeability, ResearchId, Role, Timestamp,
 };
-use minifactory_server::code::{CodeBackend, CodeError, OpenChange};
+use minifactory_server::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use minifactory_server::research_flow::{CODE_UNREADABLE, ChangedSources};
 
 /// A host whose history is a fixed answer, counting the times it is asked.
@@ -40,6 +40,15 @@ impl CodeBackend for History {
         nothing()
     }
     fn runs(&self, _: &str, _: &ChangeId) -> Result<ChangeRuns, CodeError> {
+        nothing()
+    }
+    fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
+        nothing()
+    }
+    fn workflow(&self, _: &str, _: u64) -> Result<WorkflowText, CodeError> {
+        nothing()
+    }
+    fn rerun_failed(&self, _: &str, _: u64) -> Result<(), CodeError> {
         nothing()
     }
     fn merge(&self, _: &str, _: &ChangeId, _: &Head) -> Result<(), CodeError> {

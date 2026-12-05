@@ -18,7 +18,7 @@ use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::code::{CodeBackend, CodeError, OpenChange};
+use crate::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use crate::config::GithubApp;
 use minifactory_model::research::Changed;
 
@@ -376,6 +376,28 @@ fn job_state(run: &Run) -> RunState {
     }
 }
 
+#[derive(Deserialize)]
+struct RunJobs {
+    jobs: Vec<RunJob>,
+}
+
+#[derive(Deserialize)]
+struct RunJob {
+    id: u64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RunFile {
+    path: String,
+    head_sha: String,
+}
+
+#[derive(Deserialize)]
+struct Contents {
+    content: String,
+}
+
 fn change_id(number: u64) -> Result<ChangeId, CodeError> {
     ChangeId::new(number.to_string()).map_err(unreachable)
 }
@@ -525,6 +547,68 @@ impl CodeBackend for GitHub {
             }
         }
         Ok(ChangeRuns { head, runs })
+    }
+
+    fn job_log(&self, repository: &str, run: u64, job: &str) -> Result<String, CodeError> {
+        let jobs: RunJobs = self.call(
+            "GET",
+            &format!("/repos/{repository}/actions/runs/{run}/jobs?per_page=100"),
+            None,
+            "the jobs of a run",
+        )?;
+        let Some(found) = jobs.jobs.iter().find(|candidate| candidate.name == job) else {
+            return Err(CodeError::Refused {
+                host: HOST,
+                what: "the log of a job".to_owned(),
+                status: 404,
+                message: format!("run {run} has no job called {job}"),
+            });
+        };
+        let token = self.installation_token()?;
+        let (status, bytes) = self.request(
+            "GET",
+            &format!("/repos/{repository}/actions/jobs/{}/logs", found.id),
+            &token,
+            None,
+        )?;
+        self.read(status, &bytes, "the log of a job")?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn workflow(&self, repository: &str, run: u64) -> Result<WorkflowText, CodeError> {
+        let found: RunFile = self.call(
+            "GET",
+            &format!("/repos/{repository}/actions/runs/{run}"),
+            None,
+            "a run",
+        )?;
+        // A run's path may carry the ref it ran on after an `@`.
+        let path = found.path.split('@').next().unwrap_or_default().to_owned();
+        let content: Contents = self.call(
+            "GET",
+            &format!("/repos/{repository}/contents/{path}?ref={}", found.head_sha),
+            None,
+            "the workflow of a run",
+        )?;
+        let packed: String = content
+            .content
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let bytes = STANDARD.decode(packed).map_err(unreachable)?;
+        Ok(WorkflowText {
+            path,
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        })
+    }
+
+    fn rerun_failed(&self, repository: &str, run: u64) -> Result<(), CodeError> {
+        self.call_unit(
+            "POST",
+            &format!("/repos/{repository}/actions/runs/{run}/rerun-failed-jobs"),
+            None,
+            "the rerun of a run",
+        )
     }
 
     fn merge(&self, repository: &str, change: &ChangeId, head: &Head) -> Result<(), CodeError> {

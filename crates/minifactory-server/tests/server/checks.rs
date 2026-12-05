@@ -16,7 +16,7 @@ use minifactory_server::Server;
 use minifactory_server::Work;
 use minifactory_server::change_flow::open_change_for;
 use minifactory_server::checks_flow::{self, ChecksSettings, Seen};
-use minifactory_server::code::{CodeBackend, CodeError, OpenChange};
+use minifactory_server::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use ring::hmac;
 
 use crate::common::*;
@@ -33,6 +33,10 @@ struct Fake {
     logs: Mutex<Vec<FailedJob>>,
     /// Every title and body the server wrote to the change, oldest first.
     texts: Mutex<Vec<ChangeText>>,
+    /// The full log the host keeps for every job.
+    job_log: Mutex<String>,
+    /// The runs the server asked the host to run again.
+    reran: Mutex<Vec<u64>>,
 }
 
 impl Fake {
@@ -69,6 +73,19 @@ impl CodeBackend for Fake {
     }
     fn runs(&self, _: &str, _: &ChangeId) -> Result<ChangeRuns, CodeError> {
         Ok(self.runs.lock().unwrap().clone().unwrap())
+    }
+    fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
+        Ok(self.job_log.lock().unwrap().clone())
+    }
+    fn workflow(&self, _: &str, _: u64) -> Result<WorkflowText, CodeError> {
+        Ok(WorkflowText {
+            path: ".github/workflows/ci.yml".to_owned(),
+            text: "name: ci\njobs:\n  check:\n    runs-on: ubuntu-latest\n".to_owned(),
+        })
+    }
+    fn rerun_failed(&self, _: &str, run: u64) -> Result<(), CodeError> {
+        self.reran.lock().unwrap().push(run);
+        Ok(())
     }
     fn merge(&self, _: &str, _: &ChangeId, _: &Head) -> Result<(), CodeError> {
         Ok(())
@@ -714,4 +731,189 @@ async fn a_run_with_four_jobs_enters_the_warehouse_as_five_events_once() {
     // The same webhook again records nothing, so the warehouse gains nothing.
     look(&opened.project, &backend, None).await.unwrap();
     assert_eq!(warehoused(&opened.project).len(), 5);
+}
+
+/// A running server with a mission in `checks` whose run 2 is recorded, and a token of
+/// each kind: the owner's, a human's and a runner's.
+struct Served {
+    fake: Arc<Fake>,
+    url: String,
+    owner: String,
+    human: String,
+    runner: String,
+}
+
+async fn served() -> Served {
+    let dir = tempfile::tempdir().unwrap().keep();
+    let data = dir.join("data");
+    let owner = Server::init(&data).unwrap();
+    let mut server = Server::open(&data).unwrap();
+    server.create_project("demo", Some("acme/app")).unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.answer(HEAD, vec![run(2, HEAD, &[("check", Pending)])]);
+    server.set_code_backend(fake.clone());
+    let mint = |kind, name: &str| {
+        server
+            .mint(kind, name, &["demo".to_owned()], Some(&owner.id))
+            .unwrap()
+            .token
+    };
+    let human = mint(minifactory_protocol::TokenKind::Human, "ely");
+    let runner = mint(minifactory_protocol::TokenKind::Runner, "job");
+    let server = Arc::new(server);
+    let project = server.project("demo").unwrap();
+    drive_to_review(&project).await;
+    for _ in 0..200 {
+        if state(&project).await == MissionState::Checks {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let backend: Arc<dyn CodeBackend> = fake.clone();
+    checks_flow::refresh(&project, &backend, "acme/app", &[], mis(1), None)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/p/demo", listener.local_addr().unwrap());
+    tokio::spawn(minifactory_server::http::serve_plain(
+        listener,
+        server,
+        std::future::pending(),
+    ));
+    Served {
+        fake,
+        url,
+        owner: owner.token,
+        human,
+        runner,
+    }
+}
+
+/// One request as `token`: the status and the body.
+async fn ask(
+    token: &str,
+    method: &'static str,
+    url: String,
+    body: Option<String>,
+) -> (u16, String) {
+    let token = token.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let bearer = format!("Bearer {token}");
+        let mut response = if method == "GET" {
+            agent.get(&url).header("authorization", &bearer).call()
+        } else {
+            agent
+                .post(&url)
+                .header("authorization", &bearer)
+                .send(body.unwrap_or_default().as_bytes())
+        }
+        .unwrap();
+        let status = response.status().as_u16();
+        (status, response.body_mut().read_to_string().unwrap())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_log_window_and_the_workflow_are_served_from_the_recorded_run() {
+    let served = served().await;
+    let log: String = (0..300)
+        .map(|n| format!("\u{1b}[32mline {n}\u{1b}[0m\n"))
+        .collect();
+    *served.fake.job_log.lock().unwrap() = log;
+
+    let (status, body) = ask(
+        &served.runner,
+        "GET",
+        format!(
+            "{}/runs/MIS-0001/2/log?job=check&start=290&limit=50",
+            served.url
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let window: minifactory_model::LogWindow = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (window.total, window.start, window.lines.len()),
+        (300, 290, 10)
+    );
+    assert_eq!(window.lines[0], "line 290");
+    assert!(!body.contains("\\u001b"));
+
+    let (status, body) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/workflow", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let file: minifactory_protocol::RunWorkflow = serde_json::from_str(&body).unwrap();
+    assert_eq!(file.path, ".github/workflows/ci.yml");
+    assert!(file.text.starts_with("name: ci"));
+
+    let (status, body) = ask(
+        &served.runner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/log?job=check&limit=2", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let tail: minifactory_model::LogWindow = serde_json::from_str(&body).unwrap();
+    assert_eq!(tail.lines, ["line 298", "line 299"]);
+
+    // A run the mission never recorded, and a job it does not have, are not read.
+    let (status, _) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/99/log?job=check", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/log?job=nope", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_token_cannot_rerun_and_a_human_can() {
+    let served = served().await;
+    let body = |actor: &str| format!(r#"{{"actor":{actor},"mission":"MIS-0001","run":2}}"#);
+    let human = serde_json::to_string(&minifactory_model::Role::Human(
+        minifactory_model::HumanForm::Terminal,
+    ))
+    .unwrap();
+
+    let (status, _) = ask(
+        &served.runner,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body(&human)),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(served.fake.reran.lock().unwrap().is_empty());
+
+    let (status, text) = ask(
+        &served.human,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body(&human)),
+    )
+    .await;
+    assert_eq!(status, 204, "{text}");
+    assert_eq!(*served.fake.reran.lock().unwrap(), vec![2]);
 }

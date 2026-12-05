@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod merge_flow;
 pub mod project;
 pub mod research_flow;
+pub mod runs_flow;
 pub mod server;
 pub mod sweep;
 pub mod sync;
