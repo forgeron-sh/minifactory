@@ -341,6 +341,9 @@ struct Runs {
     check_runs: Vec<Run>,
 }
 
+/// Pages of 100 check runs read for one head.
+const MAX_PAGES: u32 = 10;
+
 #[derive(Deserialize)]
 struct Run {
     id: u64,
@@ -483,15 +486,26 @@ impl CodeBackend for GitHub {
 
     fn runs(&self, repository: &str, change: &ChangeId) -> Result<ChangeRuns, CodeError> {
         let pull = self.pull(repository, change)?;
-        let listed: Runs = self.call(
-            "GET",
-            &format!(
-                "/repos/{repository}/commits/{}/check-runs?per_page=100",
-                pull.head.sha
-            ),
-            None,
-            "the runs of a head",
-        )?;
+        // A failed job on a later page must not be missed, or a failing change would pass.
+        let mut listed = Runs {
+            check_runs: Vec::new(),
+        };
+        for page in 1..=MAX_PAGES {
+            let batch: Runs = self.call(
+                "GET",
+                &format!(
+                    "/repos/{repository}/commits/{}/check-runs?per_page=100&page={page}",
+                    pull.head.sha
+                ),
+                None,
+                "the runs of a head",
+            )?;
+            let full = batch.check_runs.len() >= 100;
+            listed.check_runs.extend(batch.check_runs);
+            if !full {
+                break;
+            }
+        }
         let head = Head(pull.head.sha);
         let mut runs: Vec<CheckRun> = Vec::new();
         for job in &listed.check_runs {

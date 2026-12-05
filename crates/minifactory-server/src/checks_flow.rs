@@ -120,27 +120,31 @@ pub enum Seen {
 }
 
 fn change_of(history: &[Logged]) -> Option<ChangeId> {
-    history.iter().find_map(|logged| match &logged.record {
-        Recorded::Event(Event::Mission(MissionEvent::ChangeOpened { change, .. })) => {
+    // The latest one: a change opened after another is the one the checks belong to.
+    history.iter().rev().find_map(|logged| {
+        if let Recorded::Event(Event::Mission(MissionEvent::ChangeOpened { change, .. })) =
+            &logged.record
+        {
             Some(change.clone())
+        } else {
+            None
         }
-        _ => None,
     })
 }
 
 /// The last record of `run` at `head`, so an unchanged run is not recorded again.
 fn last_recorded<'a>(history: &'a [Logged], run: &CheckRun) -> Option<&'a CheckRun> {
-    history
-        .iter()
-        .rev()
-        .find_map(|logged| match &logged.record {
-            Recorded::Event(Event::Mission(MissionEvent::ChecksRecorded { run: seen, .. }))
-                if seen.run == run.run && seen.head == run.head =>
-            {
-                Some(seen)
-            }
-            _ => None,
-        })
+    history.iter().rev().find_map(|logged| {
+        if let Recorded::Event(Event::Mission(MissionEvent::ChecksRecorded { run: seen, .. })) =
+            &logged.record
+            && seen.run == run.run
+            && seen.head == run.head
+        {
+            Some(seen)
+        } else {
+            None
+        }
+    })
 }
 
 async fn blocking<T: Send + 'static>(
@@ -275,10 +279,17 @@ pub async fn refresh_waiting(
     let numbers = notice.map(|notice| notice.changes.as_slice());
     let head = notice.and_then(|notice| notice.head.as_ref());
     let missions = waiting(project, numbers).await?;
+    // One mission's failure must not hide the others' checks from this delivery.
+    let mut first_failure = None;
     for mission in &missions {
-        refresh(project, backend, repository, gate, *mission, head).await?;
+        if let Err(err) = refresh(project, backend, repository, gate, *mission, head).await {
+            first_failure.get_or_insert(err);
+        }
     }
-    Ok(missions.len())
+    match first_failure {
+        Some(err) => Err(err),
+        None => Ok(missions.len()),
+    }
 }
 
 /// Reads every change's checks at `every` interval. A failure is said once on stderr and
