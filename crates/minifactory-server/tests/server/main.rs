@@ -7,6 +7,8 @@ mod binary;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod deliveries;
+#[cfg(test)]
 mod http;
 #[cfg(test)]
 mod judge;
