@@ -22,6 +22,7 @@ pub mod note;
 pub mod plain_note;
 pub mod progress;
 pub mod question;
+pub mod review;
 pub mod risk;
 pub mod role;
 pub mod rule;
