@@ -55,6 +55,20 @@ impl Shown for minifactory_model::product::Product {
     }
 }
 
+impl Shown for minifactory_model::research::Research {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    /// Current or stale depends on the clock and on what changed, which a snapshot does
+    /// not hold: `research list` says it.
+    fn state(&self) -> Option<&'static str> {
+        None
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.finding)
+    }
+}
+
 impl Shown for MilestoneSnapshot {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.milestone.title)
@@ -271,6 +285,7 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::StrategicInitiative => "strategic-initiatives",
         EntityKind::Ticket => "tickets",
         EntityKind::Product => "products",
+        EntityKind::Research => "research",
     }
 }
 
@@ -691,7 +706,8 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
         | EntityKind::Ticket
-        | EntityKind::Product => format!("minifactory list {}", plural(kind)),
+        | EntityKind::Product
+        | EntityKind::Research => format!("minifactory list {}", plural(kind)),
     }
 }
 

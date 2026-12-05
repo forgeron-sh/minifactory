@@ -27,6 +27,8 @@ mod product;
 #[cfg(test)]
 mod questions;
 #[cfg(test)]
+mod research;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sync;
