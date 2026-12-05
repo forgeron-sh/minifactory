@@ -1220,9 +1220,147 @@ fn the_author_alone_answers_from_the_record_or_declines_and_nobody_assumes_by_ha
     }
     assert!(Question::refused_for(&record(from_record(1)), Role::Author).is_none());
     assert!(Question::refused_for(&record(declined(1)), Role::Author).is_none());
+    // The orchestrator writes it, as the human it acts for (MIS-0192): no agent does.
     for role in Role::ALL {
-        assert!(
-            Question::refused_for(&record(QuestionEvent::Assumed { at: at(1) }), role).is_some()
+        let assumed = Question::refused_for(&record(QuestionEvent::Assumed { at: at(1) }), role);
+        assert_eq!(assumed.is_some(), !role.is_human(), "{role}");
+    }
+}
+
+// MIS-0192 milestone 1: assumed past the delay, contradicted later.
+
+const DAY: u64 = 86_400;
+
+fn assuming() -> Question {
+    let mut question = open();
+    question.blocking = false;
+    question.assuming("the flag stays").unwrap()
+}
+
+fn assumed(question: &Question, seconds: u64) -> Question {
+    question
+        .apply(&QuestionEvent::Assumed { at: at(seconds) })
+        .unwrap()
+}
+
+fn contradicted(seconds: u64, text: &str) -> QuestionEvent {
+    QuestionEvent::Contradicted {
+        at: at(seconds),
+        text: text.to_owned(),
+    }
+}
+
+#[test]
+fn a_non_blocking_question_with_an_assumption_is_due_after_the_delay_and_not_before() {
+    let question = assuming();
+    assert!(!question.assumption_due(1, at(ASKED + DAY - 1)));
+    assert!(question.assumption_due(1, at(ASKED + DAY)));
+    assert!(question.assumption_due(1, at(ASKED + 5 * DAY)));
+    assert!(!question.assumption_due(2, at(ASKED + DAY)));
+}
+
+#[test]
+fn a_blocking_question_one_without_assumption_and_a_closed_one_are_never_due() {
+    let late = at(ASKED + 30 * DAY);
+    assert!(!open().assumption_due(1, late));
+    let mut quiet = open();
+    quiet.blocking = false;
+    assert!(!quiet.assumption_due(1, late));
+    let question = assuming();
+    assert!(
+        !question
+            .apply(&answered(ASKED + 5, "no"))
+            .unwrap()
+            .assumption_due(1, late)
+    );
+    assert!(!assumed(&question, ASKED + DAY).assumption_due(1, late));
+}
+
+#[test]
+fn the_delay_counts_from_when_it_was_asked_so_a_restart_forgets_nothing() {
+    let question = assuming();
+    // A restart keeps only what was stored: the question read back is due at the same time.
+    let stored = serde_json::to_string(&question).unwrap();
+    let restarted: Question = serde_json::from_str(&stored).unwrap();
+    assert!(!restarted.assumption_due(1, at(ASKED + DAY - 1)));
+    assert!(restarted.assumption_due(1, at(ASKED + DAY)));
+}
+
+#[test]
+fn contradicting_an_assumed_question_records_the_new_answer_and_keeps_the_assumption() {
+    let question = assumed(&assuming(), ASKED + DAY);
+    let after = question
+        .apply(&contradicted(ASKED + 3 * DAY, "drop the flag"))
+        .unwrap();
+    assert_eq!(after.state(), QuestionState::Answered);
+    let answer = after.answer.clone().unwrap();
+    assert_eq!(
+        (answer.by, answer.text.as_str(), answer.at),
+        (Answerer::Human, "drop the flag", at(ASKED + 3 * DAY))
+    );
+    let before = after.superseded.clone().unwrap();
+    assert_eq!(
+        (before.by, before.text.as_str(), before.at),
+        (Answerer::Nobody, "the flag stays", at(ASKED + DAY))
+    );
+    assert_eq!(after.validate(), Ok(()));
+    let json = serde_json::to_string(&after).unwrap();
+    assert_eq!(serde_json::from_str::<Question>(&json).unwrap(), after);
+}
+
+#[test]
+fn contradicting_a_question_that_is_not_assumed_is_refused() {
+    let event = contradicted(ASKED + DAY, "no");
+    let refused = Refusal::QuestionNotAssumed { question: qst() };
+    assert_eq!(assuming().apply(&event), Err(refused.clone()));
+    let answered = assuming().apply(&answered(ASKED + 5, "yes")).unwrap();
+    assert_eq!(answered.apply(&event), Err(refused.clone()));
+    let from_record = open().apply(&from_record(5)).unwrap();
+    assert_eq!(from_record.apply(&event), Err(refused.clone()));
+    // Once contradicted it is answered, so it cannot be contradicted twice.
+    let once = assumed(&assuming(), ASKED + DAY).apply(&event).unwrap();
+    assert_eq!(once.apply(&event), Err(refused));
+}
+
+#[test]
+fn a_contradiction_needs_a_text_and_cannot_come_before_the_question() {
+    let question = assumed(&assuming(), ASKED + DAY);
+    assert_eq!(
+        question.apply(&contradicted(ASKED + DAY, " ")),
+        Err(Refusal::BlankAnswer { question: qst() })
+    );
+    assert!(matches!(
+        question.apply(&contradicted(ASKED - 1, "no")),
+        Err(Refusal::AnswerBeforeQuestion { .. })
+    ));
+}
+
+#[test]
+fn only_the_human_contradicts() {
+    use crate::stored::Stored;
+    let record = Record::Event(contradicted(1, "no"));
+    for role in Role::ALL {
+        assert_eq!(
+            Question::refused_for(&record, role).is_some(),
+            !role.is_human(),
+            "{role}"
         );
     }
+}
+
+#[test]
+fn a_mission_relied_on_a_question_when_it_named_it_and_ran_after_it_was_asked() {
+    use crate::entity::Mission;
+    let question = assuming();
+    let asking = MissionSnapshot::new(Mission::new(MissionId::new(7), "asked it"));
+    let mut naming = MissionSnapshot::new(Mission::new(MissionId::new(8), "names it"));
+    naming.mission.links = vec![EntityId::Question(qst())];
+    let other = MissionSnapshot::new(Mission::new(MissionId::new(9), "never heard of it"));
+    let ran = Some(at(ASKED + 10));
+    assert!(question.relied_on_by(&asking, ran));
+    assert!(question.relied_on_by(&naming, ran));
+    assert!(!question.relied_on_by(&other, ran));
+    // A mission that named it but ran only before it was asked relied on nothing.
+    assert!(!question.relied_on_by(&naming, Some(at(ASKED - 1))));
+    assert!(!question.relied_on_by(&naming, None));
 }

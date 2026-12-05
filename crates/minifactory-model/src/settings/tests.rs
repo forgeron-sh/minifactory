@@ -124,3 +124,21 @@ fn settings_round_trip_through_json() {
     let json = serde_json::to_string(&settings).unwrap();
     assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
 }
+
+#[test]
+fn the_question_delay_is_in_days_defaults_to_two_and_is_the_humans_to_set() {
+    let settings = Settings::default();
+    assert_eq!(settings.flow.question_delay_days, 2);
+    let set = settings
+        .apply(&change(human(), Setting::QuestionDelayDays(1)))
+        .unwrap();
+    assert_eq!(set.flow.question_delay_days, 1);
+    assert!(matches!(
+        settings.apply(&change(Role::Coder, Setting::QuestionDelayDays(1))),
+        Err(SettingsRefusal::NotHuman { .. })
+    ));
+    assert!(matches!(
+        settings.apply(&change(human(), Setting::QuestionDelayDays(0))),
+        Err(SettingsRefusal::OutOfRange { .. })
+    ));
+}

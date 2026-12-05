@@ -25,6 +25,8 @@ mod coder;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod contradict;
+#[cfg(test)]
 mod create;
 #[cfg(test)]
 mod diff;

@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
-use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::id::{EntityId, FixId, MilestoneId, MissionId, QuestionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
@@ -3313,4 +3313,113 @@ fn only_a_human_approves_and_a_mission_in_checks_or_human_can_be_held_or_abandon
             assert!(snapshot_after(&events).is_ok());
         }
     }
+}
+
+// MIS-0192 milestone 1: contradicting an assumption sends the mission back with a fix item.
+
+fn contradict(id: &str) -> Declaration {
+    Declaration::Contradict {
+        question: QuestionId::new(4),
+        fix: fix(id),
+        title: "QST-0004 was contradicted".to_owned(),
+        body: "body\n".to_owned(),
+    }
+}
+
+#[test]
+fn a_contradiction_sends_a_reviewed_or_done_mission_back_to_running_in_a_new_round() {
+    for (name, board) in [
+        ("review", run(after_milestones())),
+        ("done", done_board()),
+    ] {
+        let (group, after) = board.declare(&contradict("FIX-0001")).unwrap();
+        assert_eq!(
+            group.changes(),
+            [
+                Change::Mission(MissionEvent::Contradicted {
+                    mission: mission(),
+                    question: QuestionId::new(4),
+                    fix: fix("FIX-0001"),
+                }),
+                Change::NewFix(
+                    FixItem::new(fix("FIX-0001"), mission(), 1, "QST-0004 was contradicted")
+                        .with_body("body\n")
+                ),
+            ],
+            "{name}"
+        );
+        assert_eq!(state(&after), MissionState::Running, "{name}");
+        assert_eq!(after.mission().round, 1, "{name}");
+        assert_eq!(after.mission().round_fixes, vec![fix("FIX-0001")], "{name}");
+        assert_eq!(board.apply(&group).unwrap(), after, "{name}");
+        Board::from_snapshots(
+            after.mission().clone(),
+            after.milestones().to_vec(),
+            after.fixes().to_vec(),
+        )
+        .unwrap();
+        // The round is worked like any round of fix, then reviewed.
+        let finished = after
+            .declare(&item_started("FIX-0001"))
+            .and_then(|(_, board)| board.declare(&item_done("FIX-0001")))
+            .unwrap()
+            .1;
+        assert_eq!(state(&finished), MissionState::Review, "{name}");
+    }
+}
+
+#[test]
+fn a_contradiction_is_refused_on_a_mission_that_has_not_reached_review() {
+    let boards: Vec<(&str, Board)> = vec![
+        ("draft", draft()),
+        ("ready", planned()),
+        ("running", run([started("MIL-0001")])),
+        (
+            "fixing",
+            run(with(after_milestones(), [not_valid(1, &["FIX-0001"])])),
+        ),
+        ("problem", in_problem()),
+        (
+            "abandoned",
+            run(with(after_milestones(), [Declaration::Abandon])),
+        ),
+        ("held", run(with(after_milestones(), [hold()]))),
+    ];
+    for (name, board) in &boards {
+        let err = board.decide(&contradict("FIX-0009")).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Refusal::MissionOutOfOrder {
+                    got: MissionStep::Contradiction,
+                    ..
+                }
+            ),
+            "{name}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_contradiction_after_the_last_round_of_fix_is_refused() {
+    let board = run(with(three_rounds(), [Declaration::Valid]));
+    assert_eq!(state(&board), MissionState::Done);
+    assert_eq!(
+        refusal(&board, contradict("FIX-0009")),
+        Refusal::FixRoundsExhausted {
+            max: MAX_FIX_ROUNDS
+        }
+    );
+}
+
+#[test]
+fn a_contradiction_event_has_a_name_and_round_trips() {
+    assert_eq!(MissionStep::Contradiction.to_string(), "contradiction");
+    let event = MissionEvent::Contradicted {
+        mission: mission(),
+        question: QuestionId::new(4),
+        fix: fix("FIX-0001"),
+    };
+    let text = serde_json::to_string(&event).unwrap();
+    assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
 }
