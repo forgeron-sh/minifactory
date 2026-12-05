@@ -15,10 +15,16 @@ fn change(by: Role, setting: Setting) -> SettingsEvent {
 }
 
 #[test]
-fn every_gate_is_human_on_a_store_with_no_record() {
+fn every_gate_but_the_merge_on_a_valid_review_is_human_on_a_store_with_no_record() {
     let settings = Settings::default();
     for gate in Gate::ALL {
-        assert_eq!(settings.policy(gate), Policy::Human, "{gate}");
+        // A valid review merged without a human before policies existed.
+        let expected = if gate == Gate::MergeOnValidReview {
+            Policy::Auto
+        } else {
+            Policy::Human
+        };
+        assert_eq!(settings.policy(gate), expected, "{gate}");
     }
 }
 

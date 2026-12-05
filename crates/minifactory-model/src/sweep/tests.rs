@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::progress::Snapshot;
-use crate::{MissionId, SessionId};
+use crate::{MissionId, Policy, SessionId};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 10 * DAY;
@@ -115,4 +115,61 @@ fn applied_writes_are_not_due_again() {
             .collect();
     }
     assert!(due(&questions, &settings(), at(NOW + 1)).is_empty());
+}
+
+fn waiting(gate: Gate, target: EntityId, opened: u64) -> Open {
+    Open {
+        gate,
+        target,
+        opened: at(opened),
+    }
+}
+
+fn with_policy(gate: Gate, policy: Policy) -> Settings {
+    let mut settings = Settings::default();
+    settings.gates.insert(gate, policy);
+    settings
+}
+
+#[test]
+fn a_gate_passes_by_its_policy_at_the_time_it_became_due() {
+    let mission = EntityId::Mission(MissionId::new(1));
+    let open = [waiting(Gate::ValidateMission, mission, 1_000)];
+    // `human` waits whatever the time.
+    assert!(gates_due(&open, &Settings::default(), at(1_000 + 90 * DAY)).is_empty());
+    // `auto` passes at once, at `now`.
+    let auto = with_policy(Gate::ValidateMission, Policy::Auto);
+    assert_eq!(
+        gates_due(&open, &auto, at(1_000)),
+        [Due::PassGate {
+            gate: Gate::ValidateMission,
+            target: mission,
+            at: at(1_000)
+        }]
+    );
+    // `veto` passes at the deadline, recorded with the deadline and not the read time.
+    let veto = with_policy(Gate::ValidateMission, Policy::Veto { delay: 3_600 });
+    assert!(gates_due(&open, &veto, at(1_000 + 3_599)).is_empty());
+    assert_eq!(
+        gates_due(&open, &veto, at(1_000 + 5_000)),
+        [Due::PassGate {
+            gate: Gate::ValidateMission,
+            target: mission,
+            at: at(1_000 + 3_600)
+        }]
+    );
+}
+
+#[test]
+fn a_fixed_gate_is_never_due_and_the_policy_is_never_the_human() {
+    let decision = EntityId::Decision(crate::DecisionId::new(1));
+    let open = [waiting(Gate::AcceptDecision, decision, 0)];
+    let loose = with_policy(Gate::AcceptDecision, Policy::Auto);
+    assert!(gates_due(&open, &loose, at(NOW)).is_empty());
+    let delivery = EntityId::Delivery(crate::DeliveryId::new(1));
+    let start = with_policy(Gate::StartDelivery, Policy::Auto);
+    let due = gates_due(&[waiting(Gate::StartDelivery, delivery, 0)], &start, at(5));
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].actor(), Role::Policy);
+    assert!(!due[0].actor().is_human());
 }

@@ -67,3 +67,47 @@ fn a_fixed_gate_waits_whatever_the_policy() {
         }
     }
 }
+
+#[test]
+fn a_valid_review_is_routed_by_the_gate_that_applies() {
+    let veto = Policy::Veto { delay: 60 };
+    // A mission that asks for a human waits on the human gate before the merge.
+    assert_eq!(
+        review_route(true, Policy::Human, Policy::Auto),
+        ReviewRoute::Human(Gate::HumanBeforeMerge)
+    );
+    assert_eq!(
+        review_route(true, veto, Policy::Auto),
+        ReviewRoute::Human(Gate::HumanBeforeMerge)
+    );
+    // `auto` lets it through, and then the merge policy says.
+    assert_eq!(
+        review_route(true, Policy::Auto, Policy::Auto),
+        ReviewRoute::Merge
+    );
+    assert_eq!(
+        review_route(true, Policy::Auto, veto),
+        ReviewRoute::Human(Gate::MergeOnValidReview)
+    );
+    // Any other mission follows the merge policy alone.
+    assert_eq!(
+        review_route(false, Policy::Human, Policy::Auto),
+        ReviewRoute::Merge
+    );
+    assert_eq!(
+        review_route(false, Policy::Human, Policy::Human),
+        ReviewRoute::Human(Gate::MergeOnValidReview)
+    );
+}
+
+#[test]
+fn only_the_merge_on_a_valid_review_passes_with_no_record() {
+    for gate in Gate::ALL {
+        let expected = if gate == Gate::MergeOnValidReview {
+            Policy::Auto
+        } else {
+            Policy::Human
+        };
+        assert_eq!(gate.default_policy(), expected, "{gate}");
+    }
+}
