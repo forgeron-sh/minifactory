@@ -314,3 +314,56 @@ async fn a_webhook_with_a_wrong_signature_is_refused_with_401_and_changes_nothin
     assert_eq!(good, 202);
     assert_eq!(state(&project).await, MissionState::Review);
 }
+
+/// What the warehouse holds of source `checks`, as (type, run, head, mission, job).
+fn warehoused(project: &Project) -> Vec<(String, u64, String, String, Option<String>)> {
+    let table = project
+        .warehouse()
+        .query(
+            "select type, data->>'run', data->>'head', mission, data->>'job' from events \
+             where source like 'checks://%' order by type, data->>'job'",
+        )
+        .unwrap();
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                row[0].as_str().unwrap().to_owned(),
+                row[1].as_str().unwrap().parse().unwrap(),
+                row[2].as_str().unwrap().to_owned(),
+                row[3].as_str().unwrap().to_owned(),
+                row[4].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_with_four_jobs_enters_the_warehouse_as_five_events_once() {
+    let (opened, fake, backend) = in_checks().await;
+    fake.answer(
+        HEAD,
+        vec![run(
+            2,
+            HEAD,
+            &[
+                ("check", Pending),
+                ("lint", Passed),
+                ("test", Passed),
+                ("docs", Passed),
+            ],
+        )],
+    );
+
+    look(&opened.project, &backend, None).await.unwrap();
+    let events = warehoused(&opened.project);
+    assert_eq!(events.len(), 5, "{events:?}");
+    assert!(events.iter().all(|event| event.1 == 2 && event.2 == HEAD));
+    assert!(events.iter().all(|event| event.3 == "MIS-0001"));
+    assert_eq!(events.iter().filter(|event| event.4.is_none()).count(), 1);
+
+    // The same webhook again records nothing, so the warehouse gains nothing.
+    look(&opened.project, &backend, None).await.unwrap();
+    assert_eq!(warehoused(&opened.project).len(), 5);
+}

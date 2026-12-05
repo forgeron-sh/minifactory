@@ -80,6 +80,15 @@ impl Setup {
         }
     }
 
+    /// Like `command`, with the server named as `project add` will (MIS-0147).
+    fn on_server(&self, args: &[&str]) -> Command {
+        let mut command = self.command(args);
+        command
+            .env("MINIFACTORY_SERVER", &self._served.url)
+            .env("MINIFACTORY_PROJECT", "demo");
+        command
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::cargo_bin("minifactory").unwrap();
         command
@@ -176,4 +185,56 @@ fn ingest_without_sources_names_the_file_to_write() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("sources.toml"), "{stderr}");
     assert!(stderr.contains("kind = \"cli\""), "{stderr}");
+}
+
+#[test]
+fn events_sent_by_ingest_are_answered_by_the_server() {
+    let setup = Setup::new();
+    let ingest = setup.on_server(&["events", "ingest"]).output().unwrap();
+    assert!(ingest.status.success(), "{ingest:?}");
+    let output = setup
+        .on_server(&["events", "query", "select count(*) as n from events"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let count: u64 = stdout.lines().last().unwrap().trim().parse().unwrap();
+    assert!(count > 0, "{stdout}");
+    // Nothing of the warehouse is kept on this machine: there is no local engine.
+    assert!(!setup.data.join("minifactory").join("events").join("raw").exists());
+}
+
+#[test]
+fn every_builtin_view_answers_on_an_empty_server_warehouse() {
+    let setup = Setup::new();
+    for view in ["per_type", "per_day", "verdicts"] {
+        let output = setup.on_server(&["events", "query", view]).output().unwrap();
+        assert!(output.status.success(), "{view}: {output:?}");
+    }
+}
+
+#[test]
+fn a_query_that_writes_is_refused_by_the_server_in_one_line() {
+    let setup = Setup::new();
+    let output = setup
+        .on_server(&["events", "query", "insert into events select * from events"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.trim().lines().count(), 1, "{stderr}");
+}
+
+#[test]
+fn a_query_without_a_server_says_which_variable_is_missing() {
+    let setup = Setup::new();
+    let output = setup
+        .command(&["events", "query", "select 1"])
+        .env_remove("MINIFACTORY_SERVER")
+        .env_remove("MINIFACTORY_PROJECT")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("MINIFACTORY_SERVER"), "{stderr}");
 }

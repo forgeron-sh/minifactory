@@ -18,14 +18,3 @@ fn the_data_directory_follows_xdg_then_home() {
     assert_eq!(data_location(Platform::Unix, None, None, None), None);
     assert_eq!(data_location(Platform::Windows, None, None, None), None);
 }
-
-#[test]
-fn every_builtin_view_answers_on_an_empty_warehouse() {
-    let dir = tempfile::tempdir().expect("a directory");
-    let warehouse = Warehouse::new(dir.path().join("events"));
-    for (name, sql) in BUILTIN_VIEWS {
-        warehouse
-            .query(sql)
-            .unwrap_or_else(|err| panic!("{name}: {err}"));
-    }
-}
