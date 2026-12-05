@@ -20,6 +20,7 @@ touches = [
   "crates/minifactory-store/tests/store/main.rs",
   "crates/minifactory-store/tests/store/merge.rs",
   "crates/minifactory-store/tests/store/worktree.rs",
+  "crates/minifactory-cli/src/state.rs",
 ]
 drives = []
 +++
