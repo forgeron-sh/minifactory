@@ -42,6 +42,14 @@ const WORK: Circle = Circle {
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),
+        (
+            "delivery",
+            "Create a delivery, plan it, or start, review, finish or abandon it",
+        ),
+        (
+            "initiative",
+            "Create an initiative, plan it, move it, or record a reading of its measure",
+        ),
         ("run", "Ask the server to run missions on a runner"),
         (
             "replay",
