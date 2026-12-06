@@ -20,9 +20,9 @@ use crate::common::*;
 use crate::writer::{create, human, opened};
 
 /// 2026-12-05, a Saturday, in the middle of the month.
-const T: u64 = 1_796_083_200 + 4 * 86_400;
+pub(crate) const T: u64 = 1_796_083_200 + 4 * 86_400;
 
-fn runner(n: u32) -> Caller {
+pub(crate) fn runner(n: u32) -> Caller {
     Caller::new(format!("tok-runner-{n}"), TokenKind::Runner)
 }
 
@@ -38,11 +38,11 @@ fn offer(tools: &[&str], models: &[&str], builds: bool) -> Offer {
     }
 }
 
-fn anything() -> Offer {
+pub(crate) fn anything() -> Offer {
     offer(&["claude"], &[], true)
 }
 
-async fn claim(
+pub(crate) async fn claim(
     project: &Project,
     caller: &Caller,
     offer: Offer,
@@ -61,7 +61,7 @@ async fn claim(
     }
 }
 
-fn scoped(job: &Job) -> Caller {
+pub(crate) fn scoped(job: &Job) -> Caller {
     Caller::job(
         format!("tok-job-{}", job.id),
         JobScope {
@@ -101,7 +101,7 @@ async fn expire(project: &Project, at: u64) -> bool {
 }
 
 /// A mission made ready by its human: the flow then calls for a coder.
-async fn ready(
+pub(crate) async fn ready(
     project: &Project,
     number: u32,
     configure: impl FnOnce(&mut minifactory_model::Mission),
@@ -128,7 +128,7 @@ async fn ready(
     project.write(human(), work).await.unwrap();
 }
 
-async fn setting(project: &Project, setting: Setting) {
+pub(crate) async fn setting(project: &Project, setting: Setting) {
     let work = Work::Command(Command::ChangeSettings(ChangeSettings {
         actor: HUMAN,
         setting,
@@ -136,11 +136,11 @@ async fn setting(project: &Project, setting: Setting) {
     project.write(human(), work).await.unwrap();
 }
 
-async fn jobs(project: &Project) -> Vec<JobInfo> {
+pub(crate) async fn jobs(project: &Project) -> Vec<JobInfo> {
     project.jobs().await.unwrap()
 }
 
-fn state_of(jobs: &[JobInfo], id: u64) -> String {
+pub(crate) fn state_of(jobs: &[JobInfo], id: u64) -> String {
     jobs.iter().find(|job| job.id == id).unwrap().state.clone()
 }
 
@@ -188,7 +188,7 @@ async fn human_writes(project: &Project, number: u32, event: MissionEvent) {
     project.write(human(), work).await.unwrap();
 }
 
-fn open_jobs(all: &[JobInfo]) -> usize {
+pub(crate) fn open_jobs(all: &[JobInfo]) -> usize {
     all.iter()
         .filter(|job| job.state == "queued" || job.state == "leased")
         .count()

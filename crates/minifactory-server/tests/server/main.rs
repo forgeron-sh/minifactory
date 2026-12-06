@@ -15,6 +15,8 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
 mod github;
 #[cfg(test)]
 mod http;
