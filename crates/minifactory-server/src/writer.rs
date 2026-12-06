@@ -324,10 +324,10 @@ impl WriterHandle {
                 while let Some(job) = receiver.blocking_recv() {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
+                        Work::Files(batch) => Some(batch.batch.clone()),
                         Work::Command(_)
                         | Work::Save { .. }
                         | Work::Log { .. }
-                        | Work::Files(_)
                         | Work::EndSession { .. }
                         | Work::Import(_)
                         | Work::Claim { .. }

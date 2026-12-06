@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use minifactory_model::DriveId;
 use minifactory_protocol::{ClientMessage, Delta, Refusal, ServerMessage, SyncGroup, Versioned};
 use tokio::sync::broadcast::{
     self,
@@ -54,6 +55,11 @@ struct Client {
     floor: Option<u64>,
     /// Mutations sent and not yet confirmed: their `delta` goes whole, whatever the groups.
     pending: HashSet<String>,
+    /// The drives it sent a batch to: it hears the changes of the others to them.
+    drives: HashSet<DriveId>,
+    /// Batches of file changes sent and not yet answered: their announcement is not sent
+    /// back to this connection, whose answer holds it.
+    files_pending: HashSet<String>,
 }
 
 impl Client {
@@ -165,6 +171,19 @@ async fn forward(
     client: &mut Client,
     announced: &Announced,
 ) -> bool {
+    if let Some(files) = &announced.files {
+        let own = announced.token == caller.token
+            && announced
+                .mutation
+                .as_ref()
+                .is_some_and(|batch| client.files_pending.remove(batch));
+        if !own
+            && client.drives.contains(&files.drive)
+            && !send(socket, limits, &ServerMessage::FilesDelta(files.clone())).await
+        {
+            return false;
+        }
+    }
     let Some(floor) = client.floor else {
         return true;
     };
@@ -240,6 +259,30 @@ async fn handle(
                 }
             };
             send(socket, limits, &answer).await
+        }
+        ClientMessage::Files(batch) => {
+            let id = batch.batch.clone();
+            let drive = batch.drive;
+            client.files_pending.insert(id.clone());
+            match project.write(caller.clone(), Work::Files(batch)).await {
+                Ok(Done::Files(done)) => {
+                    client.drives.insert(drive);
+                    // A batch that wrote nothing is announced to no one.
+                    if !done.written {
+                        client.files_pending.remove(&id);
+                    }
+                    send(socket, limits, &ServerMessage::Files(done.answer)).await
+                }
+                Ok(_) => {
+                    client.files_pending.remove(&id);
+                    let refusal = Refusal::internal("a batch of files wrote something else");
+                    send(socket, limits, &refused(Some(id), refusal)).await
+                }
+                Err(refusal) => {
+                    client.files_pending.remove(&id);
+                    send(socket, limits, &refused(Some(id), refusal)).await
+                }
+            }
         }
         ClientMessage::Mutate { mutation, command } => {
             if client.floor.is_none() {
