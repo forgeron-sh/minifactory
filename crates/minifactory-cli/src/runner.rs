@@ -5,9 +5,12 @@
 //! The server counts the same limit across machines, since it hands out the leases; this
 //! is the machine's own check, which holds even when the server cannot be reached.
 
-#![expect(
-    dead_code,
-    reason = "`runner start` (MIS-0170) is the caller; until it lands the module is only exercised by its tests"
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "`runner start` (MIS-0170) is the caller; until it lands only the tests use the module"
+    )
 )]
 
 use std::collections::BTreeMap;
