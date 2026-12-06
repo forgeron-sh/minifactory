@@ -271,11 +271,11 @@ fn agent(store: &Store, file: Result<&Path, &str>) -> (Section, Vec<Role>) {
     )
 }
 
-/// Each rule of `rules.toml` and what `rules check` would do of it now, and the triage agent's
+/// Each rule of `rules.toml` and what `rules check` would do of it now, and the steward's
 /// schedule.
 fn rules(store: &Store) -> Section {
     let none = |label: &str, value: &str| Item::new(label, value, State::Plain, None);
-    let no_schedule = || none("Triage", "no [triage] schedule");
+    let no_schedule = || none("Steward", "no [steward] schedule");
     let mut items = Vec::new();
     let set = match store.workdir() {
         Some(root) => crate::rules::read_set(root),
@@ -307,6 +307,23 @@ fn rules(store: &Store) -> Section {
                 };
                 items.push(none(&name, &value));
             }
+            items.push(match judged.steward {
+                None => no_schedule(),
+                Some((steward, due)) => {
+                    let when = match due.running {
+                        Some(session) => format!("running {session}"),
+                        None if due.launch => "due now".to_owned(),
+                        None => format!(
+                            "due after {} more done",
+                            steward.every.get().saturating_sub(due.done)
+                        ),
+                    };
+                    none(
+                        "Steward",
+                        &format!("every {} missions done · {when}", steward.every),
+                    )
+                }
+            });
         }
     }
     Section {

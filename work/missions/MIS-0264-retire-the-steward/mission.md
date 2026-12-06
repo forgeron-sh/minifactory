@@ -1,7 +1,7 @@
 +++
 id = "MIS-0264"
 title = "Triage: the steward is retired from the model, the server and the CLI, and its role becomes `triage`"
-status = "ready"
+status = "draft"
 difficulty = "high"
 model = "sonnet"
 decided = [

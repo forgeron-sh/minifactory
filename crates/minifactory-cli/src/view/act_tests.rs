@@ -552,7 +552,7 @@ fn an_agent_role_is_refused_by_every_gate_with_its_message() {
         Role::Author,
         Role::Reviewer,
         Role::Fixer,
-        Role::Triage,
+        Role::Steward,
     ] {
         let f = acting();
         let before = refs(&f);

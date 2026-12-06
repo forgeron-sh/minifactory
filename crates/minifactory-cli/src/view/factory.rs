@@ -106,6 +106,7 @@ pub fn rows(settings: &Settings, pools: &[PoolBusy]) -> Vec<Row> {
         shown("pull request label", flow.pull_request_label.clone()),
         shown("sessions at once", flow.sessions_at_once.to_string()),
         shown("dispatch", flow.dispatch.as_str().to_owned()),
+        shown("steward every", format!("{} missions", flow.steward_every)),
         shown(
             "inspection every",
             format!("{} missions", flow.inspection_every),
@@ -174,6 +175,7 @@ pub fn said(setting: &Setting) -> String {
         | Setting::PullRequestLabel(_)
         | Setting::SessionsAtOnce(_)
         | Setting::Dispatch(_)
+        | Setting::StewardEvery(_)
         | Setting::InspectionEvery(_)
         | Setting::MonthlyBudget(_)
         | Setting::BudgetWarning(_)

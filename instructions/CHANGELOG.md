@@ -1,19 +1,5 @@
 # Changelog
 
-## 4.5.0 (2026-12-06)
-
-The steward is retired and the `triage` agent takes its place (DEC-0114). Its text is a short placeholder until MIS-0265 writes the procedure.
-
-Removed:
-- `steward`: the whole text, with its grouping of notes into draft deliveries and the interval that started it.
-
-Added:
-- `triage`: a placeholder text for the agent bound to the project that treats the tickets in `triage`. It reads, asks non-blocking questions at the project scope, and changes nothing.
-
-Expected effect: no session runs under the old name; the `triage` agent exists and waits for its procedure.
-
-Measure: sessions of the `triage` role started before MIS-0265 merges, expected none.
-
 ## 4.4.0 (2026-12-06)
 
 The role texts become skills that `minifactory start` loads into the worktree (DEC-0116), and read the workspace of `.minifactory/` instead of asking the CLI for it (DEC-0115).

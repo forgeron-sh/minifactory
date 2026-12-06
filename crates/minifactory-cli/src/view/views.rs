@@ -119,7 +119,7 @@ impl ViewPage {
                 (Field::State, &["running", "waiting", "ended", "failed"]),
                 (
                     Field::Role,
-                    &["author", "coder", "reviewer", "fixer", "triage"],
+                    &["author", "coder", "reviewer", "fixer", "steward"],
                 ),
             ],
             Self::Drives => &[

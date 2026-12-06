@@ -97,7 +97,7 @@ pub fn new(
     // initiative is written, which would burn the number.
     Initiative::check(title, why, measure, from, to)
         .map_err(|err| Failure::new(what, err, Some(fix.to_owned())))?;
-    // Open to every role but the triage agent, which the server refuses (DEC-0063): a draft
+    // Open to every role but the steward, which the server refuses (DEC-0063): a draft
     // waits on the human, which is the gate.
     let actor = role_of(Actor::from_env()?);
     let store = crate::init::open()?;

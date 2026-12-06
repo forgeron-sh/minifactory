@@ -3,7 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use minifactory_model::{DecisionEvent, Ending, Session, SessionEvent, SessionId};
+use minifactory_model::{
+    DecisionEvent, Declaration, Ending, MissionId, Session, SessionEvent, SessionId, Setting,
+};
 use serde_json::{Value, json};
 
 use crate::common::*;
@@ -473,7 +475,7 @@ const NAMES: [&str; 8] = [
     "reviewer",
     "fixer",
     "inspection",
-    "triage",
+    "steward",
     "product",
     "bench",
 ];
@@ -567,10 +569,10 @@ fn run_of_an_agent_with_no_skill_says_so() {
 }
 
 #[test]
-fn run_of_the_triage_is_a_request_the_server_cannot_queue_yet() {
+fn run_of_the_steward_is_a_request_the_server_cannot_queue_yet() {
     let repo = Repo::new();
     let before = refs_and_objects(&repo);
-    let result = repo.run(&["agents", "triage", "run"]);
+    let result = repo.run(&["agents", "steward", "run"]);
     assert_ne!(result.code, 0);
     assert!(
         result.stderr.contains("queue not available yet"),
@@ -580,15 +582,15 @@ fn run_of_the_triage_is_a_request_the_server_cannot_queue_yet() {
     assert_eq!(refs_and_objects(&repo), before);
 }
 
-/// A triage session created through the store, then `events` after it.
-fn triage_session(
+/// A steward session created through the store, then `events` after it.
+fn steward_session(
     store: &minifactory_cli::state::Store,
     host: &str,
     started: u64,
     events: &[SessionEvent],
 ) -> SessionId {
     let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
-    let definition = Session::for_triage(id, host, at(started), INTERVAL).unwrap();
+    let definition = Session::for_steward(id, host, at(started), INTERVAL).unwrap();
     let mut head = store
         .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
@@ -603,11 +605,55 @@ fn triage_session(
 // MIS-0190 milestone 1: `status`, `history`, `instructions`, `agents file`, and the old
 // commands moved.
 
+/// A mission done through the store, as a human and a reviewer would leave it.
+fn done_mission(repo: &Repo, title: &str) -> MissionId {
+    let store = repo.store();
+    let (id, milestones) = mission(&store, title, 1);
+    to_review(&store, id, &milestones);
+    declare(&store, id, vec![Declaration::Valid]);
+    id
+}
+
+fn change_every(repo: &Repo, missions: u32) {
+    repo.store()
+        .client()
+        .unwrap()
+        .change_settings(Setting::StewardEvery(missions), HUMAN_ACTOR)
+        .unwrap();
+}
+
 #[test]
-fn triage_status_names_a_running_session_and_the_last_run() {
+fn steward_status_says_in_how_many_missions_it_starts_from_the_settings_interval() {
+    let repo = Repo::new();
+    change_every(&repo, 3);
+    done_mission(&repo, "One");
+    let run = ok(&repo.path, &["agents", "steward", "status"]);
+    assert_eq!(
+        run.stdout, "status steward idle last never next in-2-missions\n",
+        "{}",
+        run.stdout
+    );
+    let json = ok(&repo.path, &["agents", "steward", "status", "--json"]).json();
+    assert_eq!(json["agent"], "steward");
+    assert_eq!(json["running"], Value::Null);
+    assert_eq!(json["last_run"], Value::Null);
+    assert_eq!(json["next"], json!({ "in_missions": 2 }));
+
+    done_mission(&repo, "Two");
+    done_mission(&repo, "Three");
+    let run = ok(&repo.path, &["agents", "steward", "status"]);
+    assert_eq!(
+        run.stdout, "status steward idle last never next due-now\n",
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn steward_status_names_a_running_session_and_the_last_run() {
     let repo = Repo::new();
     let store = repo.store();
-    let old = triage_session(
+    let old = steward_session(
         &store,
         "desk",
         now() - 7200,
@@ -616,15 +662,15 @@ fn triage_status_names_a_running_session_and_the_last_run() {
             how: Ending::Exited { code: 0 },
         }],
     );
-    let live = triage_session(&store, "desk", now() - 60, &[]);
+    let live = steward_session(&store, "desk", now() - 60, &[]);
     assert_eq!((old, live), (SessionId::new(1), SessionId::new(2)));
-    let json = ok(&repo.path, &["agents", "triage", "status", "--json"]).json();
+    let json = ok(&repo.path, &["agents", "steward", "status", "--json"]).json();
     assert_eq!(json["running"], "SES-0002");
     assert!(json["last_run"].is_string(), "{json}");
-    let run = ok(&repo.path, &["agents", "triage", "status"]);
+    let run = ok(&repo.path, &["agents", "steward", "status"]);
     assert!(
         run.stdout
-            .starts_with("status triage running SES-0002 last "),
+            .starts_with("status steward running SES-0002 last "),
         "{}",
         run.stdout
     );
@@ -633,7 +679,7 @@ fn triage_status_names_a_running_session_and_the_last_run() {
 #[test]
 fn an_agent_with_no_run_says_what_starts_it_in_its_status() {
     let repo = Repo::new();
-    for name in ["inspection", "triage", "coder"] {
+    for name in ["inspection", "coder"] {
         let run = ok(&repo.path, &["agents", name, "status"]);
         assert!(
             run.stdout
@@ -647,10 +693,10 @@ fn an_agent_with_no_run_says_what_starts_it_in_its_status() {
 }
 
 #[test]
-fn triage_history_lists_its_sessions_newest_first_with_the_records_each_wrote() {
+fn steward_history_lists_its_sessions_newest_first_with_the_records_each_wrote() {
     let repo = crate::marker::repository();
     let store = repo.store();
-    let old = triage_session(
+    let old = steward_session(
         &store,
         "desk",
         now() - 7200,
@@ -659,15 +705,15 @@ fn triage_history_lists_its_sessions_newest_first_with_the_records_each_wrote() 
             how: Ending::Exited { code: 0 },
         }],
     );
-    let live = triage_session(&store, "desk", now() - 60, &[]);
+    let live = steward_session(&store, "desk", now() - 60, &[]);
     let asked = agent(
         &repo.path,
-        "triage",
+        "steward",
         Some(&live.to_string()),
         &["question", "ask", "Why?", "--scope", "project"],
     );
     assert_eq!(asked.code, 0, "{}", asked.stderr);
-    let run = ok(&repo.path, &["agents", "triage", "history"]);
+    let run = ok(&repo.path, &["agents", "steward", "history"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(
@@ -682,7 +728,7 @@ fn triage_history_lists_its_sessions_newest_first_with_the_records_each_wrote() 
         "{}",
         lines[1]
     );
-    let json = ok(&repo.path, &["agents", "triage", "history", "--json"]).json();
+    let json = ok(&repo.path, &["agents", "steward", "history", "--json"]).json();
     let sessions = json["sessions"].as_array().unwrap();
     assert_eq!(sessions[0]["id"], live.to_string());
     assert_eq!(sessions[0]["wrote"], json!(["QST-0001"]));
@@ -702,7 +748,7 @@ fn the_history_of_an_agent_that_never_ran_is_empty() {
 #[test]
 fn instructions_of_an_agent_prints_what_the_old_command_printed() {
     let repo = Repo::new();
-    for name in ["author", "coder", "reviewer", "fixer", "triage"] {
+    for name in ["author", "coder", "reviewer", "fixer", "steward"] {
         let old = ok(&repo.path, &["instructions", name]);
         let new = ok(&repo.path, &["agents", name, "instructions"]);
         assert!(!new.stdout.is_empty(), "{name}");

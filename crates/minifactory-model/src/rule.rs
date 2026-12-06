@@ -18,10 +18,12 @@ use crate::ticket::TicketType;
 mod evaluate;
 mod facts;
 mod parse;
+mod steward;
 
 pub use evaluate::{Proposal, evaluate};
 pub use facts::{Facts, MissionFacts, NoteFacts};
 pub use parse::parse;
+pub use steward::{StewardDue, steward_due};
 
 /// The most characters of a rule's name: it is read in a title and a body.
 pub const NAME_MAX: usize = 40;
@@ -306,6 +308,14 @@ pub struct Rule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuleSet {
     rules: Vec<Rule>,
+    steward: Option<Steward>,
+}
+
+/// The `[steward]` table of DEC-0051: `orchestrate` launches a steward session once
+/// `every` missions are done since the last one ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Steward {
+    pub every: NonZeroU32,
 }
 
 impl Rule {
@@ -321,6 +331,10 @@ impl Rule {
 impl RuleSet {
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    pub fn steward(&self) -> Option<Steward> {
+        self.steward
     }
 }
 
@@ -352,6 +366,9 @@ pub enum RuleError {
     /// `propose.colour` for a key of an action table.
     #[error("{}unknown key {key}", match rule { Some(rule) => format!("{rule}: "), None => String::new() })]
     UnknownKey { rule: Option<RuleRef>, key: String },
+    /// A fault in the `[steward]` table; `key` is `steward` or `steward.every`.
+    #[error("{key} {cause}")]
+    Steward { key: String, cause: String },
     #[error("{rule}: {key} {cause}")]
     Refused {
         rule: RuleRef,

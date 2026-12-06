@@ -154,7 +154,7 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
             ViewPage::Sessions,
             &[
                 ("state", &["running", "waiting", "ended", "failed"]),
-                ("role", &["author", "coder", "reviewer", "fixer", "triage"]),
+                ("role", &["author", "coder", "reviewer", "fixer", "steward"]),
             ],
         ),
         (

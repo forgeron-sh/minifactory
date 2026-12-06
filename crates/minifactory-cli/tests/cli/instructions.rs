@@ -6,14 +6,14 @@ const AUTHOR: &str = include_str!("../../instructions/author.md");
 const CODER: &str = include_str!("../../instructions/coder.md");
 const REVIEWER: &str = include_str!("../../instructions/reviewer.md");
 const FIXER: &str = include_str!("../../instructions/fixer.md");
-const TRIAGE: &str = include_str!("../../instructions/triage.md");
+const STEWARD: &str = include_str!("../../instructions/steward.md");
 
 const ROLES: [(&str, &str); 5] = [
     ("author", AUTHOR),
     ("coder", CODER),
     ("reviewer", REVIEWER),
     ("fixer", FIXER),
-    ("triage", TRIAGE),
+    ("steward", STEWARD),
 ];
 
 /// A directory that is not a git repository.
@@ -54,7 +54,7 @@ fn human_is_not_an_agent_role() {
     let line = result.assert_one_line_error();
     assert!(line.contains("human"), "{line}");
     assert!(line.contains("not an agent role"), "{line}");
-    for role in ["author", "coder", "reviewer", "fixer", "triage"] {
+    for role in ["author", "coder", "reviewer", "fixer", "steward"] {
         assert!(line.contains(role), "{line}");
     }
     assert_eq!(result.stdout, "");

@@ -121,8 +121,8 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
                 "a draft is written and validated by the human first",
                 format!("minifactory mission ready {id}"),
             ),
-            // Never a mission's turn: the triage agent is bound to the project (DEC-0114).
-            Role::Triage => stop("the triage agent has no turn on a mission", board),
+            // Never a mission's turn: the steward is bound to the project (DEC-0051).
+            Role::Steward => stop("the steward has no turn on a mission", board),
         },
         // Milestones under way at the start of a run are resumed; after a session of this
         // run they are something the human looks at before more sessions are spent.

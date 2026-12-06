@@ -13,7 +13,7 @@ pub const ROLE_VAR: &str = "MINIFACTORY_ROLE";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
     Human,
-    /// Holds an agent role only: `author`, `coder`, `reviewer`, `fixer` or `triage`.
+    /// Holds an agent role only: `author`, `coder`, `reviewer`, `fixer` or `steward`.
     Agent(Role),
 }
 
@@ -39,7 +39,7 @@ impl Actor {
             Ok(_) | Err(_) => Err(Failure::new(
                 format!("cannot run with {ROLE_VAR}={marker:?}"),
                 "a role marker that is set must be exactly one of author, coder, reviewer, \
-                 fixer, triage (DEC-0012)",
+                 fixer, steward (DEC-0012)",
                 Some(format!("unset {ROLE_VAR}, or set it to one of them")),
             )
             .refused()),
@@ -119,7 +119,7 @@ mod tests {
         ("coder", Role::Coder),
         ("reviewer", Role::Reviewer),
         ("fixer", Role::Fixer),
-        ("triage", Role::Triage),
+        ("steward", Role::Steward),
     ];
 
     #[test]
@@ -166,7 +166,7 @@ mod tests {
             assert!(line.contains(ROLE_VAR), "{line}");
             assert!(line.contains(&format!("{marker:?}")), "{line}");
             assert!(
-                line.contains("author, coder, reviewer, fixer, triage"),
+                line.contains("author, coder, reviewer, fixer, steward"),
                 "{line}"
             );
             assert!(

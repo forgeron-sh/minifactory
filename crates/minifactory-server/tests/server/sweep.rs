@@ -258,7 +258,9 @@ mod gates {
         let id = DeliveryId::new(1);
         create(
             project,
-            Definition::Delivery(Delivery::new(id, "Title", "Goal", Origin::Triage, None).unwrap()),
+            Definition::Delivery(
+                Delivery::new(id, "Title", "Goal", Origin::Steward, None).unwrap(),
+            ),
         )
         .await
         .unwrap();

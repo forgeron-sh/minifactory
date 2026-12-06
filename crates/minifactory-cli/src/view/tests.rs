@@ -334,11 +334,11 @@ impl Fixture {
         id
     }
 
-    /// The triage agent's session, bound to the project, started at `started`, then `events`.
-    pub fn triage_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
+    /// The steward's session, bound to the project, started at `started`, then `events`.
+    pub fn steward_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
         let human = crate::drive::role_of(crate::actor::Actor::Human);
         let id = self.store.allocate::<SessionId>(human).expect("id");
-        let definition = Session::for_triage(id, "laptop", at(started), 300).expect("start");
+        let definition = Session::for_steward(id, "laptop", at(started), 300).expect("start");
         let mut head = self
             .store
             .append::<Session>(id, None, &Record::Created(definition), human)

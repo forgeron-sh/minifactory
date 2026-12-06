@@ -113,16 +113,19 @@ fn file(path: impl Into<String>, content: String) -> PackFile {
 const fn brief_goes_to(role: Role) -> bool {
     match role {
         Role::Reviewer | Role::Fixer => true,
-        Role::Author | Role::Coder | Role::Triage | Role::Human(_) | Role::Policy => false,
+        Role::Author | Role::Coder | Role::Steward | Role::Human(_) | Role::Policy => false,
     }
 }
 
 fn reads_drive(role: Role, drive: &Drive) -> bool {
     match role {
         Role::Reviewer => matches!(&drive.readers, Readers::Only(roles) if roles.contains(&role)),
-        Role::Author | Role::Coder | Role::Fixer | Role::Triage | Role::Human(_) | Role::Policy => {
-            drive.may_read(role)
-        }
+        Role::Author
+        | Role::Coder
+        | Role::Fixer
+        | Role::Steward
+        | Role::Human(_)
+        | Role::Policy => drive.may_read(role),
     }
 }
 

@@ -960,7 +960,7 @@ fn ask_by_rule_is_refused_for_a_proposal_of_another_action() {
     }
 }
 
-// MIS-0091 milestone 1: the triage agent asks only at the project scope, not blocking.
+// MIS-0091 milestone 1: the steward asks only at the project scope, not blocking.
 fn written_by(
     role: Role,
     place: Option<SessionPlace>,
@@ -984,9 +984,9 @@ fn written_by(
 }
 
 #[test]
-fn a_triage_asks_at_the_project_scope_not_blocking() {
-    let question = written_by(Role::Triage, None, NoteScope::Project, false).unwrap();
-    assert_eq!(question.role, Role::Triage);
+fn a_steward_asks_at_the_project_scope_not_blocking() {
+    let question = written_by(Role::Steward, None, NoteScope::Project, false).unwrap();
+    assert_eq!(question.role, Role::Steward);
     assert_eq!(question.session, Some(SessionId::new(3)));
     assert_eq!(question.mission, None);
     assert_eq!(question.delivery, None);
@@ -995,15 +995,15 @@ fn a_triage_asks_at_the_project_scope_not_blocking() {
 }
 
 #[test]
-fn a_triage_cannot_block_at_the_project_scope() {
+fn a_steward_cannot_block_at_the_project_scope() {
     assert_eq!(
-        written_by(Role::Triage, None, NoteScope::Project, true),
+        written_by(Role::Steward, None, NoteScope::Project, true),
         Err(QuestionError::CannotBlock)
     );
 }
 
 #[test]
-fn a_triage_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope() {
+fn a_steward_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope() {
     let place = Some(SessionPlace {
         mission: MissionId::new(7),
         delivery: Some(DeliveryId::new(1)),
@@ -1014,13 +1014,13 @@ fn a_triage_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope(
             (NoteScope::Delivery(DeliveryId::new(1)), "DLV-0001"),
         ] {
             for blocking in [false, true] {
-                let error = written_by(Role::Triage, place, scope, blocking).unwrap_err();
+                let error = written_by(Role::Steward, place, scope, blocking).unwrap_err();
                 assert!(
-                    matches!(error, QuestionError::TriageScope { .. }),
+                    matches!(error, QuestionError::StewardScope { .. }),
                     "{error:?}"
                 );
                 let message = error.to_string();
-                assert!(message.contains("triage"), "{message}");
+                assert!(message.contains("steward"), "{message}");
                 assert!(message.contains("project scope"), "{message}");
                 assert!(message.contains(text), "{message}");
             }
@@ -1214,7 +1214,7 @@ fn the_destination_names_where_an_answer_goes() {
 fn the_author_alone_answers_from_the_record_or_declines_and_nobody_assumes_by_hand() {
     use crate::stored::Stored;
     let record = |event| Record::Event(event);
-    for role in [Role::Coder, Role::Reviewer, Role::Fixer, Role::Triage] {
+    for role in [Role::Coder, Role::Reviewer, Role::Fixer, Role::Steward] {
         assert!(Question::refused_for(&record(from_record(1)), role).is_some());
         assert!(Question::refused_for(&record(declined(1)), role).is_some());
     }

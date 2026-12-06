@@ -26,7 +26,7 @@ pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
-pub const TRIAGE: &str = include_str!("../instructions/triage.md");
+pub const STEWARD: &str = include_str!("../instructions/steward.md");
 
 /// One role's method as a skill (DEC-0116): the folder `start` writes into the skills
 /// folder of the agent tool.
@@ -60,7 +60,7 @@ pub fn skill_of(role: Role) -> Option<Skill> {
             "Use when launched as the `fixer` of a Minifactory mission: works the open round's fix items one by one, tests first, and reports.",
             FIXER,
         ),
-        Role::Triage | Role::Human(_) | Role::Policy => return None,
+        Role::Steward | Role::Human(_) | Role::Policy => return None,
     };
     Some(Skill {
         name,
@@ -79,10 +79,10 @@ impl Skill {
     }
 }
 
-/// The method of a role as text: the skill's body, or the triage agent's, which has no skill.
+/// The method of a role as text: the skill's body, or the steward's, which has no skill.
 pub fn text_of(role: Role) -> Option<&'static str> {
     match role {
-        Role::Triage => Some(TRIAGE),
+        Role::Steward => Some(STEWARD),
         Role::Author | Role::Coder | Role::Reviewer | Role::Fixer => {
             skill_of(role).map(|skill| skill.body)
         }
@@ -105,12 +105,12 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Coder => CODER,
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
-        Role::Triage => TRIAGE,
+        Role::Steward => STEWARD,
         Role::Human(_) | Role::Policy => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),
-                Some("give one of author, coder, reviewer, fixer, triage".to_owned()),
+                Some("give one of author, coder, reviewer, fixer, steward".to_owned()),
             )
             .into());
         }
@@ -222,7 +222,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("triage", TRIAGE),
+            ("steward", STEWARD),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
         }
@@ -243,7 +243,7 @@ mod tests {
                 Some("minifactory-apply-fixes"),
             ]
         );
-        assert!(skill_of(Role::Triage).is_none());
+        assert!(skill_of(Role::Steward).is_none());
         assert!(skill_of(Role::Policy).is_none());
     }
 
@@ -360,18 +360,25 @@ mod tests {
         "Notebook",
     ];
 
-    /// What the triage agent's text names: the commands it reads with, and its one write.
-    const TRIAGE_REQUIRED: [&str; 4] = [
+    /// What the steward's text names: the commands it reads with, and its two writes.
+    const STEWARD_REQUIRED: [&str; 11] = [
         "minifactory ticket list",
-        "minifactory show <ID>",
+        "minifactory list deliveries",
+        "minifactory show <DLV-ID>",
+        "minifactory delivery new",
+        "minifactory list decisions",
+        "minifactory show <DEC-ID>",
+        "AGENTS.md",
         "minifactory question ask",
         "--scope project --blocking false",
+        "minifactory mission ready",
+        "minifactory run",
     ];
 
     fn required(role: &str) -> Vec<&'static str> {
-        // The triage agent is no mission's role: it has no options, answers or notes to write.
-        if role == "triage" {
-            return TRIAGE_REQUIRED.to_vec();
+        // The steward is no mission's role: it has no options, answers or notes to write.
+        if role == "steward" {
+            return STEWARD_REQUIRED.to_vec();
         }
         let own: &[&str] = match role {
             "coder" => &[
@@ -439,7 +446,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("triage", TRIAGE),
+            ("steward", STEWARD),
         ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
@@ -454,7 +461,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("triage", TRIAGE),
+            ("steward", STEWARD),
         ] {
             // The workspace of `start` holds `mission.md` itself.
             let text = text.replace(".minifactory/mission.md", "");
@@ -644,13 +651,13 @@ mod tests {
         assert!(AUTHOR.contains("minifactory ticket list"));
     }
 
-    /// The triage agent's two writes, and no other command of the writing kind in its
+    /// The steward's two writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
-    fn the_triage_asks_a_non_blocking_project_question_only() {
-        let question = line_with(TRIAGE, "--scope project --blocking false");
+    fn the_steward_asks_a_non_blocking_project_question_only() {
+        let question = line_with(STEWARD, "--scope project --blocking false");
         assert!(question.contains("minifactory question ask"), "{question}");
-        let procedure = TRIAGE
+        let procedure = STEWARD
             .split_once("## Procedure")
             .map(|(_, procedure)| procedure)
             .expect("a procedure");
@@ -661,14 +668,14 @@ mod tests {
             "minifactory note obsolete",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");
-            assert!(TRIAGE.contains(never), "the rules lack {never:?}");
+            assert!(STEWARD.contains(never), "the rules lack {never:?}");
         }
         for word in [
             "never move a status of any entity",
             "Every other command is refused to you",
             "End the session",
         ] {
-            assert!(TRIAGE.contains(word), "the triage agent lacks {word:?}");
+            assert!(STEWARD.contains(word), "the steward lacks {word:?}");
         }
     }
 }

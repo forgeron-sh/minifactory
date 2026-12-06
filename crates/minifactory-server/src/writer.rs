@@ -874,7 +874,7 @@ impl State<'_> {
         judge::fold_settings(&rows)
     }
 
-    /// The triage agent and the policy pass the triage gate only where its policy lets them
+    /// The steward and the policy pass the triage gate only where its policy lets them
     /// (DEC-0074): `auto` at once, `veto` once its delay went by since the ticket was
     /// written, `human` never. The event names the one who passes it.
     fn check_triage_gate(&self, ticket: &Entity, append: &Append) -> Result<(), Refusal> {
@@ -1166,7 +1166,7 @@ impl State<'_> {
             (minifactory_model::Scope::Session, _, Some(session)) => {
                 match self.load(EntityId::Session(session))? {
                     Some((_, Entity::Session(entry))) => {
-                        // The triage agent's session names no mission: its drive reads as bound to nothing.
+                        // The steward's session names no mission: its drive reads as bound to nothing.
                         match entry.mission.and_then(|mission| {
                             missions.iter().find(|found| found.mission.id == mission)
                         }) {

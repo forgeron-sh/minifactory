@@ -368,10 +368,10 @@ fn a_mission_counts_once_under_needs_you_however_many_questions_or_reasons_it_ha
 }
 
 #[test]
-fn a_running_triage_shows_one_running_on_the_sidebar_and_on_home_and_one_row_of_running_now() {
+fn a_running_steward_shows_one_running_on_the_sidebar_and_on_home_and_one_row_of_running_now() {
     let f = Fixture::empty();
     let now = f.now.as_unix_seconds();
-    f.triage_session(
+    f.steward_session(
         now - 60,
         &[SessionEvent::Heartbeat {
             at: Timestamp::from_unix_seconds(now - 5),
@@ -388,10 +388,10 @@ fn a_running_triage_shows_one_running_on_the_sidebar_and_on_home_and_one_row_of_
         "the sidebar:\n{screen}"
     );
     assert!(!screen.contains("◍ 0 running"), "{screen}");
-    // "Running now" holds the one row, which is the triage agent's, bound to the project.
+    // "Running now" holds the one row, which is the steward's, bound to the project.
     let rows = screen
         .lines()
-        .filter(|line| line.contains("triage") && line.contains("SES-0001"))
+        .filter(|line| line.contains("steward") && line.contains("SES-0001"))
         .count();
     assert_eq!(rows, 1, "{screen}");
     assert!(!screen.contains("Nothing runs."), "{screen}");

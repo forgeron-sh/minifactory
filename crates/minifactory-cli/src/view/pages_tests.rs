@@ -367,10 +367,10 @@ fn running_counts(f: &Fixture) -> (usize, usize, usize, usize, String) {
 }
 
 #[test]
-fn a_running_triage_with_no_running_mission_counts_one_and_status_still_counts_none() {
+fn a_running_steward_with_no_running_mission_counts_one_and_status_still_counts_none() {
     let f = Fixture::empty();
     let now = f.now.as_unix_seconds();
-    f.triage_session(now - 60, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
+    f.steward_session(now - 60, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
     let (side, home, rows, missions, status) = running_counts(&f);
     assert_eq!((side, home, rows), (1, 1, 1));
     // The mission-placed count keeps its meaning for `status` and `view --all`.

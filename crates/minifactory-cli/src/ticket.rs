@@ -1,6 +1,6 @@
 //! `minifactory ticket`: the moves out of triage (DEC-0065). `accept` and `wontdo` are the
-//! human's gate, which the triage agent passes where the policy of `gate.triage-ticket` says so
-//! (DEC-0074): the server reads the policy and refuses the triage agent when it is `human`. A
+//! human's gate, which the steward passes where the policy of `gate.triage-ticket` says so
+//! (DEC-0074): the server reads the policy and refuses the steward when it is `human`. A
 //! ticket's other moves are the missions', never a command's: `planned`, `in progress` and
 //! `done` follow the missions that close it. Listing, showing and writing are the commands
 //! of `notes`, `show` and `note write`, which this command forwards to.
@@ -31,10 +31,10 @@ fn ticket_of(what: &str, input: &str) -> Result<TicketId, Failure> {
     }
 }
 
-/// Who may ask for the move: the human, or the triage agent, whose pass the server judges.
+/// Who may ask for the move: the human, or the steward, whose pass the server judges.
 fn passer(actor: Actor, command: &str) -> Result<Role, Failure> {
     match actor {
-        Actor::Agent(Role::Triage) => Ok(Role::Triage),
+        Actor::Agent(Role::Steward) => Ok(Role::Steward),
         Actor::Human | Actor::Agent(_) => {
             require_human(actor, command)?;
             Ok(role_of(actor))

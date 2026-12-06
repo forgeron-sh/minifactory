@@ -23,6 +23,7 @@ fn show_prints_every_key_with_its_default_value() {
         "gating-workflow none",
         "pull-request-label minifactory",
         "sessions-at-once 1",
+        "steward-every 10",
         "inspection-every 50",
         "monthly-budget none",
         "budget-warning 80",
@@ -173,7 +174,7 @@ fn a_fixed_gate_set_to_anything_but_human_is_refused_naming_the_gate() {
 #[test]
 fn an_agent_role_is_refused_and_nothing_is_written() {
     let repo = repo();
-    for role in ["author", "coder", "reviewer", "fixer", "triage"] {
+    for role in ["author", "coder", "reviewer", "fixer", "steward"] {
         let run = run_as(&repo.path, role, &["settings", "set", "fix-rounds", "1"]);
         let line = run.assert_one_line_refusal();
         assert!(line.contains("minifactory settings set"), "{role}: {line}");

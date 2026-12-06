@@ -84,7 +84,7 @@ const fn agent_role(role: Role) -> Option<AgentRole> {
         Role::Coder => Some(AgentRole::Coder),
         Role::Reviewer => Some(AgentRole::Reviewer),
         Role::Fixer => Some(AgentRole::Fixer),
-        Role::Triage => Some(AgentRole::Triage),
+        Role::Steward => Some(AgentRole::Steward),
         Role::Human(_) | Role::Policy => None,
     }
 }
@@ -96,7 +96,7 @@ const fn priority(role: Role) -> u8 {
         Role::Fixer => 4,
         Role::Reviewer => 3,
         Role::Coder => 2,
-        Role::Author | Role::Triage => 1,
+        Role::Author | Role::Steward => 1,
         Role::Human(_) | Role::Policy => 0,
     }
 }

@@ -9,7 +9,7 @@ use minifactory_store::Record;
 
 use crate::common::*;
 
-const AGENTS: [&str; 5] = ["author", "coder", "reviewer", "fixer", "triage"];
+const AGENTS: [&str; 5] = ["author", "coder", "reviewer", "fixer", "steward"];
 
 /// A strategic initiative written through the store and moved to `status` by the events
 /// its life cycle allows, the plan decision included.
@@ -274,7 +274,7 @@ fn an_agent_measures_an_active_initiative_and_cannot_change_its_target() {
     let repo = Repo::new();
     let store = repo.store();
     let id = initiative_at(&store, "active").to_string();
-    for (role, value) in [("coder", "40"), ("triage", "55")] {
+    for (role, value) in [("coder", "40"), ("steward", "55")] {
         step_as(&repo.path, role, &["initiative", "measure", &id, value]);
     }
     let held = initiative(&repo, 1);
@@ -303,14 +303,14 @@ fn a_reading_of_an_initiative_that_is_not_active_is_refused() {
     assert!(initiative(&repo, 1).history.is_empty());
 }
 
-// MIS-0238 milestone 2: the triage agent proposes draft deliveries and never an initiative.
+// MIS-0238 milestone 2: the steward proposes draft deliveries and never an initiative.
 
 #[test]
-fn a_triage_writes_a_draft_delivery_marked_as_its_own() {
+fn a_steward_writes_a_draft_delivery_marked_as_its_own() {
     let repo = Repo::new();
     let run = step_as(
         &repo.path,
-        "triage",
+        "steward",
         &[
             "delivery",
             "new",
@@ -330,16 +330,16 @@ fn a_triage_writes_a_draft_delivery_marked_as_its_own() {
         .unwrap()
         .unwrap()
         .snapshot;
-    assert_eq!(held.origin, Origin::Triage);
+    assert_eq!(held.origin, Origin::Steward);
     assert_eq!(held.status, DeliveryStatus::Draft);
 }
 
 #[test]
-fn a_triage_writes_no_initiative_and_proposes_no_plan() {
+fn a_steward_writes_no_initiative_and_proposes_no_plan() {
     let repo = Repo::new();
     let run = run_as(
         &repo.path,
-        "triage",
+        "steward",
         &[
             "initiative",
             "new",
@@ -360,5 +360,10 @@ fn a_triage_writes_no_initiative_and_proposes_no_plan() {
     assert!(repo.store().list::<InitiativeId>().unwrap().ids.is_empty());
     let store = repo.store();
     let id = delivery_at(&store, "draft");
-    run_as(&repo.path, "triage", &["delivery", "plan", &id.to_string()]).assert_one_line_refusal();
+    run_as(
+        &repo.path,
+        "steward",
+        &["delivery", "plan", &id.to_string()],
+    )
+    .assert_one_line_refusal();
 }

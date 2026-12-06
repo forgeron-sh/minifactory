@@ -798,7 +798,7 @@ pub struct CannotLaunch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReadiness {
     pub file: Result<PathBuf, String>,
-    /// Author, coder, reviewer, fixer and triage, in that order.
+    /// Author, coder, reviewer, fixer and steward, in that order.
     pub roles: Vec<(Role, Result<(), CannotLaunch>)>,
 }
 
@@ -809,7 +809,7 @@ const LAUNCHED: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Triage,
+    Role::Steward,
 ];
 
 impl CannotLaunch {
@@ -863,7 +863,7 @@ pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadine
 /// Whether a runner can launch `role`.
 fn launchable(role: Role) -> Result<(), CannotLaunch> {
     match role {
-        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Triage => Ok(()),
+        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Steward => Ok(()),
         Role::Policy | Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
             why: format!("the {role} is not an agent role"),
             fix: None,

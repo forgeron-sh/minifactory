@@ -196,7 +196,7 @@ fn feedback_with_no_change_leaves_the_bench_in_the_workshop_for_the_recommendati
 fn an_agent_role_cannot_answer_the_workshop_or_choose() {
     let repo = Repo::new();
     let agent = in_workshop(&repo);
-    for role in ["triage", "coder"] {
+    for role in ["steward", "coder"] {
         for args in [
             &["bench", "feedback", "BEN-0001", "Go on."][..],
             &["bench", "workshop", "BEN-0001"][..],

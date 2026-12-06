@@ -65,7 +65,7 @@ impl Fixture {
             id,
             "Pick a queue",
             BenchKind::Tech,
-            Role::Triage,
+            Role::Steward,
             None,
             "Which queue carries the jobs?",
             now(),
@@ -110,7 +110,7 @@ impl Fixture {
 
     fn run(&self, id: BenchId, agent: &dyn StageAgent) -> Result<Ran, Failure> {
         let writer = writer(&self.store).expect("lock");
-        run_stage(&writer, id, agent, Role::Triage)
+        run_stage(&writer, id, agent, Role::Steward)
     }
 
     fn worktrees(&self) -> usize {
