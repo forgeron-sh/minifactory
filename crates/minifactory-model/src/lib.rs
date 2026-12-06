@@ -48,7 +48,10 @@ pub use catalog::{
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
-    failure_findings, mission_branch, round_causes,
+    failure_findings,
+    logs::{LogWindow, WINDOW_MAX, first_failing_line, is_failing, strip_escapes},
+    mission_branch, round_causes,
+    runs::{Led, RunRecord, runs_of},
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{

@@ -1033,6 +1033,70 @@ fn blocking_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> 
     lines
 }
 
+fn pr_lines(mission: &MissionSnapshot, body: &MissionBody) -> Vec<Line> {
+    let facts = super::ticket::pr_facts(mission, body);
+    let row = |name: &str, value: String, tone: Tone| {
+        vec![
+            (format!("{name:<8}"), Tone::Dim, false),
+            (value, tone, false),
+        ]
+    };
+    let mut lines = vec![
+        heading(&facts.title),
+        Vec::new(),
+        row(
+            "Pull",
+            facts
+                .number
+                .map_or_else(|| "none yet".to_owned(), |n| format!("#{n}")),
+            Tone::Fg,
+        ),
+        row("State", facts.state.to_owned(), Tone::Fg),
+        row("Review", facts.review, Tone::Fg),
+        row("Labels", facts.labels.join(", "), Tone::Violet),
+    ];
+    for round in &body.rounds {
+        lines.push(Vec::new());
+        lines.push(heading(&round.name));
+        lines.extend(
+            round
+                .items
+                .iter()
+                .map(|item| text_line(item.title.clone(), Tone::Dim)),
+        );
+    }
+    lines
+}
+
+/// The runs of the mission's change, the selected one marked: Enter opens it.
+fn check_lines(snapshot: &Snapshot, ticket: &Ticket, pal: Pal) -> Vec<Line> {
+    let runs = super::ticket::mission_runs(snapshot, &ticket.id);
+    if runs.is_empty() {
+        return vec![text_line("No run of the checks recorded yet.", Tone::Dim)];
+    }
+    runs.iter()
+        .enumerate()
+        .map(|(at, run)| {
+            let tone = match run.state() {
+                minifactory_model::RunState::Pending => Tone::Yellow,
+                minifactory_model::RunState::Passed => Tone::Green,
+                minifactory_model::RunState::Failed => Tone::Red,
+            };
+            let mark = if at == ticket.sel {
+                pal.icon(Icon::Chevron)
+            } else {
+                " "
+            };
+            vec![
+                (format!("{mark} "), Tone::Accent, false),
+                (format!("#{:<8}", run.run.run), Tone::Fg, true),
+                (format!("{:<8}", run.state()), tone, false),
+                (super::checks::led_text(run), Tone::Dim, false),
+            ]
+        })
+        .collect()
+}
+
 fn overview_lines(
     mission: &MissionSnapshot,
     body: &MissionBody,
@@ -1951,6 +2015,14 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                         pal,
                     );
                 }
+                "PR" => draw_lines(frame, main, &pr_lines(mission, body), ticket, pal),
+                "Checks" => draw_lines(
+                    frame,
+                    main,
+                    &check_lines(&app.snapshot, ticket, pal),
+                    ticket,
+                    pal,
+                ),
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
                 "Phases" => draw_phases(frame, main, app, ticket, body, pal),
