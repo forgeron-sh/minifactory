@@ -239,6 +239,37 @@ pub fn cases() -> Vec<Case> {
             ],
         },
         Case {
+            name: "pitch",
+            definition: Definition::Pitch(
+                minifactory_model::Pitch::new(
+                    minifactory_model::PitchId::new(1),
+                    "Offline notes",
+                    "Notes are lost offline.",
+                    Vec::new(),
+                    Vec::new(),
+                    None,
+                )
+                .unwrap(),
+            ),
+            events: vec![
+                (
+                    Event::Pitch(minifactory_model::PitchEvent::Explored {
+                        pitch: minifactory_model::PitchId::new(1),
+                    }),
+                    human,
+                ),
+                // A bet follows the acceptance of its decision, never a command.
+                (
+                    Event::Pitch(minifactory_model::PitchEvent::Bet {
+                        pitch: minifactory_model::PitchId::new(1),
+                        decision: DecisionId::new(1),
+                        delivery: minifactory_model::DeliveryId::new(1),
+                    }),
+                    human,
+                ),
+            ],
+        },
+        Case {
             name: "question",
             definition: Definition::Question(question(1)),
             events: vec![
