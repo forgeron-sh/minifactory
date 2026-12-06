@@ -4,7 +4,7 @@ The guide is section 6 of `docs/self-hosting.md`, with a pointer from `docs/gett
 
 ## What was run, and what it showed
 
-From an empty data directory: `minifactory-server init`, `project create demo`, `token mint` (human and runner), `login` by `MINIFACTORY_TOKEN`, `project add`, `init`, `machine setup` (answers piped in), `machine show`, `doctor`, `mission new`, `mission ready`, `run`, `runner start`, `list sessions` and `logs`. The outputs quoted in the guide are the ones printed. Every command the guide names answers `--help` (loop over 18 CLI commands and 3 server commands: none missing).
+From an empty data directory: `minifactory-server init`, `project create demo`, `token mint` (human and runner), `login` by `MINIFACTORY_TOKEN`, `project add`, `init`, `machine setup` (answers piped in), `machine show`, `doctor`, `mission new`, `mission ready`, `run`, `runner start`, `list sessions` and `logs`. The outputs quoted in the guide are the ones printed. Every command the guide names answers `--help` (`for c in "login" "project add" ... ; do minifactory \$c --help; done` over 18 CLI commands and 3 server commands printed 21 `ok` and no `MISSING`; the reviewer re-checked the flags).
 
 ## Where it stopped
 

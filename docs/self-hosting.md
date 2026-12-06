@@ -116,7 +116,7 @@ Everything is under the data directory: `server.toml`, `server.sqlite` (tokens, 
 
 ## 6. Your first mission, step by step
 
-This section takes one person from the server of the previous sections to a mission run by a runner on their own machine. Every command was run once against a real server, built from the commit named in the report of MIS-0283, and the output quoted is what it printed. Two steps were not run to the end, and the gaps at the end of this section say which.
+This section takes one person from the server of the previous sections to a mission run by a runner on their own machine. The commands of 6.1 to 6.5, `runner start` and the first claim of 6.6 were run once against a real server on loopback, built from the commit named in the report of MIS-0283, and the output quoted is what they printed (paths and tokens shortened). Not run: everything after the first claim, and the commands of 6.7 and 6.8 (`mission hold`, `release`, `resolve`, `abandon`, `settings show`, `git worktree remove`, `git branch -D`, `systemctl stop`); they are written from the help of the binary and the decisions. The gaps at the end say what that leaves out.
 
 The names below are examples: `me` is you, `mybox` is your machine, `demo` is the project.
 
@@ -272,14 +272,14 @@ minifactory                    # the view, on a terminal
 session SES-0001 ended MIS-0001 coder mybox 2026-12-06T11:40:33Z 2026-12-06T11:40:33Z 60 2026-12-06T11:40:35Z exited_1 coder on MIS-0001
 ```
 
-The mission then goes through the coder, the checks, the review (up to three rounds of fixes) and the merge of its pull request. The agent ends its own session with `minifactory finish`, which refuses while a drive file is unsynced or in conflict, a milestone is open, the branch is not pushed or the report is missing, one reason a line.
+(Not run here.) The mission then goes through the coder, the checks, the review (up to three rounds of fixes) and the merge of its pull request. The agent ends its own session with `minifactory finish`, which (not seen here) refuses while a drive file is unsynced or in conflict, a milestone is open, the branch is not pushed or the report is missing, one reason a line.
 
 Stop the runner with Ctrl-C once: it claims nothing more and lets the sessions end. A second Ctrl-C ends them now.
 
 ### 6.7 When a step stops
 
 - **Nothing is claimed and the runner is silent.** The job asks for something no pool of this machine offers: the agent name (`claude`), the `model` of the mission, a `tag`, `builds`. Compare `minifactory show MIS-0001` with `minifactory machine show`, and `minifactory settings show` for `model.*`, `tags.*` and `isolation.*`.
-- **A job comes back every five seconds.** The agent exits at once, so the session ends `exited_1` and the job is queued again, with no pause and no limit. Read the log (`minifactory logs SES-0001`): in the run above it said `Authentication error · Claude Code isn't signed in`. Stop the runner, fix the cause, and start it again. `minifactory mission hold MIS-0001` stops the loop without stopping the runner.
+- **A job comes back every five seconds.** The agent exits at once, so the session ends `exited_1` and the job is queued again, with no pause and no limit. Read the log (`minifactory logs SES-0001`): in the run above it said `Authentication error · Claude Code isn't signed in`. Stop the runner, fix the cause, and start it again. `minifactory mission hold MIS-0001 "<why>" --next "<command>"` stops the loop without stopping the runner.
 - **`drive sync: the server is not reached, changes wait: DRV-0001 is outside the mission and session this job token is scoped to`.** A warning on every round of the runner: the project drive created by `init` is outside the scope of a job token. It does not stop the session.
 - **A held mission** is yours: `minifactory show MIS-0001` says why, and `minifactory mission release MIS-0001` goes on.
 - **A refused `finish`** lists what is left; do what each line says and run it again. A drive file in conflict leaves a conflict copy beside it: keep one, delete the other, and sync.
