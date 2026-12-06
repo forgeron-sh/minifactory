@@ -5,12 +5,12 @@
 use std::collections::BTreeMap;
 
 use minifactory_model::{
-    Base, Drive, DriveEntry, DriveId, EntityId, EntryKind, FileResolution, Held, Incoming,
+    Base, Drive, DriveEntry, DriveId, EntityId, EntryKind, FileResolution, Held, Incoming, Role,
     conflict_path, resolve,
 };
 use minifactory_protocol::{
-    Bundle, Entity, ExportManifest, ExportedFile, FileChange, FileConflict, FileOutcome,
-    FileResult, FileState, FilesAnswer, FilesBatch, FilesDelta, Refusal,
+    Bundle, BundleFile, Entity, ExportManifest, ExportedFile, FileChange, FileConflict,
+    FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch, FilesDelta, FilesRestore, Refusal,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -149,6 +149,122 @@ impl State<'_> {
             answer,
             written: sync_id.is_some(),
         }))
+    }
+
+    /// A save of the files the drive holds now: the live files are read into a bundle and
+    /// saved as any bundle is, so the snapshot keeps its content after the versions it came
+    /// from are pruned.
+    pub(super) fn save_files(
+        &self,
+        drive: DriveId,
+        actor: Role,
+        message: &str,
+    ) -> Result<(Done, Option<(DriveId, u64)>), Refusal> {
+        let mut files = Vec::new();
+        for (path, _) in self.live(drive)? {
+            let version = self
+                .latest(drive, &path)?
+                .ok_or_else(|| Refusal::internal(format!("{drive}: {path} has no version")))?
+                .version;
+            files.push(BundleFile {
+                bytes: self.content(drive, &path, version)?,
+                path,
+            });
+        }
+        self.save(drive, actor, &Bundle { files }, message, None)
+    }
+
+    /// Brings a drive back to one of its saves as the changes of a batch, so each file is
+    /// judged like any other change. A change starts from the version the restoring session
+    /// had at `since`; a file changed by someone else after that is merged or kept as a
+    /// copy. A file the save lacks is deleted only if the session had it; one that is new
+    /// to the session since is someone else's, and stays.
+    pub(super) fn restore_files(&self, restore: &FilesRestore) -> Result<Done, Refusal> {
+        let id = EntityId::Drive(restore.drive);
+        let saved: Option<u64> = self
+            .tx
+            .query_row(
+                "SELECT save FROM saves WHERE drive = ?1 AND save = ?2",
+                params![restore.drive.to_string(), restore.save],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql)?;
+        if saved.is_none() {
+            return Err(Refusal::not_found(format!(
+                "{id} has no save {}",
+                restore.save
+            )));
+        }
+        let bundle = self
+            .blobs
+            .read_save(restore.drive, restore.save)
+            .map_err(|err| Refusal::internal(err.to_string()))?
+            .ok_or_else(|| {
+                Refusal::internal(format!("{id}: save {} has no content", restore.save))
+            })?;
+        let wanted: BTreeMap<&str, &[u8]> = bundle
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.bytes.as_slice()))
+            .collect();
+        let mut paths: Vec<String> = self.live(restore.drive)?.into_keys().collect();
+        paths.extend(wanted.keys().map(|path| (*path).to_owned()));
+        paths.sort();
+        paths.dedup();
+        let mut changes = Vec::new();
+        for path in paths {
+            let current = match self.latest(restore.drive, &path)? {
+                Some(row) if !row.deleted => {
+                    Some(self.content(restore.drive, &path, row.version)?)
+                }
+                Some(_) | None => None,
+            };
+            let target = wanted.get(path.as_str()).copied();
+            if current.as_deref() == target {
+                continue;
+            }
+            let seen = self.seen(restore.drive, &path, restore.since)?;
+            // A file the save lacks that the session never saw is someone else's.
+            if target.is_none() && seen.as_ref().is_none_or(|row| row.deleted) {
+                continue;
+            }
+            changes.push(FileChange {
+                path,
+                base: seen.map(|row| row.version),
+                content: target.map(<[u8]>::to_vec),
+            });
+        }
+        self.files(&FilesBatch {
+            batch: restore.batch.clone(),
+            drive: restore.drive,
+            session: restore.session,
+            actor: restore.actor,
+            since: Some(restore.since),
+            changes,
+        })
+    }
+
+    /// The newest version of a file not past `since`: what a session that last applied
+    /// `since` has of it.
+    fn seen(&self, drive: DriveId, path: &str, since: u64) -> Result<Option<Row>, Refusal> {
+        self.tx
+            .prepare_cached(
+                "SELECT version, deleted FROM drive_file_versions
+                 WHERE drive = ?1 AND path = ?2 AND version <= ?3
+                 ORDER BY version DESC LIMIT 1",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_row(params![drive.to_string(), path, since], |row| {
+                        Ok(Row {
+                            version: row.get(0)?,
+                            deleted: row.get::<_, i64>(1)? != 0,
+                        })
+                    })
+                    .optional()
+            })
+            .map_err(sql)
     }
 
     /// The files of one drive from an export, at the versions they had. A version is a

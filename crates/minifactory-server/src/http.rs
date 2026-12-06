@@ -115,6 +115,14 @@ pub fn router(server: Arc<Server>) -> Router {
         )
         .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
         .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
+        .route(
+            "/p/{slug}/drives/{drive}/files/save",
+            post(save_drive_files),
+        )
+        .route(
+            "/p/{slug}/drives/{drive}/files/restore",
+            post(restore_drive_files),
+        )
         .route("/p/{slug}/logs/{session}", post(append_log).get(log))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(server)
@@ -1039,6 +1047,52 @@ async fn save(
         },
     };
     Ok(done(project.write(caller, work).await?))
+}
+
+/// A save of the files the drive holds now (DEC-0117).
+async fn save_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::SaveFiles {
+        drive,
+        actor,
+        message: query.get("message").cloned().unwrap_or_default(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// A drive brought back to a save as ordinary changes (DEC-0117).
+async fn restore_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let named = |name: &str| {
+        query
+            .get(name)
+            .ok_or_else(|| Refusal::bad_request(format!("name {name}")))
+    };
+    let restore = minifactory_protocol::FilesRestore {
+        batch: named("batch")?.clone(),
+        drive,
+        session: parsed("session", named("session")?)?,
+        actor,
+        save: parsed("save number", named("save")?)?,
+        since: parsed("number", named("since")?)?,
+    };
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(done(
+        project.write(caller, Work::RestoreFiles(restore)).await?,
+    ))
 }
 
 async fn saves(

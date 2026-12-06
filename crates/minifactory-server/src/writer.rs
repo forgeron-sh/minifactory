@@ -18,9 +18,9 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
     Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
-    ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish,
-    GroupWrite, Job, JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released,
-    SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
+    ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesBatch, FilesDelta,
+    FilesRestore, Finish, GroupWrite, Job, JobScope, Kind, Lease, Numbering, Recorded, Refusal,
+    Release, Released, SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -93,6 +93,14 @@ pub enum Work {
     },
     /// File-level changes to a drive, each judged and merged on its own (DEC-0117).
     Files(FilesBatch),
+    /// A save of the files the drive holds now, as a named snapshot (DEC-0117).
+    SaveFiles {
+        drive: DriveId,
+        actor: Role,
+        message: String,
+    },
+    /// A drive brought back to one of its saves, as ordinary file changes.
+    RestoreFiles(FilesRestore),
     /// The end of a session and its log, kept together (DEC-0044). An empty log is none.
     EndSession {
         command: EndSession,
@@ -340,7 +348,9 @@ impl WriterHandle {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
                         Work::Files(batch) => Some(batch.batch.clone()),
+                        Work::RestoreFiles(restore) => Some(restore.batch.clone()),
                         Work::Command(_)
+                        | Work::SaveFiles { .. }
                         | Work::Save { .. }
                         | Work::Log { .. }
                         | Work::EndSession { .. }
@@ -543,6 +553,12 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
             Work::Files(batch) => (written.files(&batch)?, None),
+            Work::SaveFiles {
+                drive,
+                actor,
+                message,
+            } => written.save_files(drive, actor, &message)?,
+            Work::RestoreFiles(restore) => (written.restore_files(&restore)?, None),
         };
         // An import writes the records it was given, and the follows are among them.
         let done = if imports {
