@@ -102,6 +102,8 @@ pub fn rereview_outcome(
         Outcome::Block if !diff.touches(&finding.path, finding.lines) => {
             Outcome::Ticket(draft(mission, finding, check))
         }
-        other => other,
+        outcome @ (Outcome::Block | Outcome::Chore | Outcome::Ticket(_) | Outcome::Logged) => {
+            outcome
+        }
     }
 }
