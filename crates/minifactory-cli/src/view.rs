@@ -88,6 +88,8 @@ mod ticket_facts_tests;
 #[cfg(test)]
 mod ticket_tests;
 #[cfg(test)]
+mod recommend_tests;
+#[cfg(test)]
 mod tickets_tests;
 #[cfg(test)]
 mod views_tests;
