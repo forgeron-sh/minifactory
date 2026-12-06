@@ -13,7 +13,12 @@ Touches: Ely authorised widening touches (message of 2026-12-05 21:43 UTC). The 
 ## Checklist
 
 - 110 claims, priorities 10 and 1: `runner::order::tests::two_projects_of_priority_10_and_1_are_asked_100_and_10_times_over_110_claims`, 100 and 10 exactly.
-- Gates: `cargo fmt` and `cargo test -p minifactory-cli runner::` (9 passed) run locally. Clippy and the workspace suite are left to CI, per the project method.
+- `cargo fmt` and `cargo test -p minifactory-cli runner::`: 9 passed locally.
+- `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`: not run locally, by the project method; the CI run of this PR is their proof.
+
+## Left to MIS-0170
+
+The ceiling on leases per pool is the existing `Slots`, which `runner start` must acquire before each claim. The heartbeat that re-registers the machine is sent by that same process. The milestone's wording covers both, but neither has a caller until MIS-0170, so the owner is asked to accept the split.
 
 ## Tests removed
 

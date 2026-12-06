@@ -39,17 +39,23 @@ impl Rotation {
 
     /// The next project to ask among those `has_work` accepts, or none.
     pub fn next(&mut self, has_work: impl Fn(usize) -> bool) -> Option<usize> {
-        let total: i64 = (0..self.weights.len())
-            .filter(|&index| has_work(index))
-            .map(|index| i64::from(self.weights[index]))
+        // The predicate is read once per project, so a closure that changes between reads
+        // cannot make the credit drift.
+        let ready: Vec<bool> = (0..self.weights.len()).map(&has_work).collect();
+        let total: i64 = self
+            .weights
+            .iter()
+            .zip(&ready)
+            .filter(|(_, ready)| **ready)
+            .map(|(weight, _)| i64::from(*weight))
             .sum();
         // Smooth weighted round robin: credit grows by weight, the richest is asked and
         // pays the total. It is exact over a full cycle and never lets one project wait
         // behind a long run of another. A tie goes to the earlier index, so the caller
         // lists the highest priority first.
         let mut best: Option<usize> = None;
-        for index in 0..self.weights.len() {
-            if !has_work(index) {
+        for (index, ready) in ready.iter().enumerate() {
+            if !ready {
                 continue;
             }
             self.credit[index] += i64::from(self.weights[index]);
