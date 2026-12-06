@@ -503,6 +503,19 @@ impl CodeBackend for Issues {
     ) -> Result<minifactory_model::ChangeRuns, CodeError> {
         unreachable!("the issues flow reads no runs")
     }
+    fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
+        unreachable!("the issues flow reads no job log")
+    }
+    fn workflow(
+        &self,
+        _: &str,
+        _: u64,
+    ) -> Result<minifactory_server::code::WorkflowText, CodeError> {
+        unreachable!("the issues flow reads no workflow")
+    }
+    fn rerun_failed(&self, _: &str, _: u64) -> Result<(), CodeError> {
+        unreachable!("the issues flow reruns nothing")
+    }
     fn merge(
         &self,
         _: &str,

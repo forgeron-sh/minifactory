@@ -22,7 +22,7 @@ A job now states what it needs beyond the tool, the model and the build, a runne
 
 Under Ely's authorization of 2026-12-05 (message cmsg_01AQRAMNgk9Rom14CVokWNoANdfQr4mJZSt6VnnuDPtsL1): `crates/minifactory-model/src/settings.rs`, `crates/minifactory-cli/src/settings.rs` and `crates/minifactory-cli/src/view/factory.rs` (new Setting variants, keys and the exhaustive match), `crates/minifactory-server/migrations/project/0009-pools.sql`, `crates/minifactory-server/tests/server/import.rs` (schema constant 8 to 9), and `crates/minifactory-model/src/schedule.rs` (re-exports).
 
-`crates/minifactory-model/src/change/runs.rs` gained `route: None` in one test literal: main did not compile its tests after MIS-0187 and the review route met, and CI of this PR failed on it.
+Main did not compile its tests (checked on a clean `origin/main`), the merge of MIS-0187 and the review route having met, and CI of this PR failed on it. Three test-only fixes: `route: None` in `crates/minifactory-model/src/change/runs.rs`, and in `crates/minifactory-server/tests/server` the three new `CodeBackend` methods in `ticket_follow.rs` and the dropped argument of `checks_flow::refresh` in `checks.rs`.
 
 ## Tests removed
 
