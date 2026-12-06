@@ -483,7 +483,7 @@ fn duplicate_is_the_humans_gate_and_links_the_other_ticket() {
     .assert_one_line_refusal();
     let run = repo.run(&["ticket", "duplicate", &second, &first]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(status_of(&repo, &second), "won't do");
+    assert_eq!(status_of(&repo, &second), "wont_do");
     assert_eq!(
         snapshot_of(&repo, &second)
             .duplicate_of

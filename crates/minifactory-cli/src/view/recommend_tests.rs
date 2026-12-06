@@ -16,7 +16,7 @@ use super::tests::Fixture;
 use super::tickets_tests::ticket;
 use crate::actor::Actor;
 
-fn recommend(f: &Fixture, id: TicketId, advice: Advice) {
+pub(super) fn recommend(f: &Fixture, id: TicketId, advice: Advice) {
     let head = f
         .store
         .read::<Ticket>(id)
