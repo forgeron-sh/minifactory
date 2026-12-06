@@ -1,6 +1,6 @@
 # MIS-0264 report
 
-Two milestone commits on `claude/mis-0264-remove-steward`. Nothing in `crates`, `instructions`, `.claude` or `.minifactory` names the steward any more, except the changelog's history and one new changelog entry that says it was retired.
+Two milestone commits on `claude/mis-0264-retire-the-steward`. Nothing in `crates`, `instructions`, `.claude` or `.minifactory` names the steward any more, except the changelog's history and one new changelog entry that says it was retired.
 
 ## What changed
 
@@ -28,7 +28,7 @@ These fail on `origin/main` too, so I left them:
 
 Each is about behaviour that goes with the steward, none is about anything else.
 
-- `rule::tests`: `a_steward_table_is_read_beside_the_rules_in_any_position`, `a_file_with_only_a_steward_table_has_no_rules_and_a_steward`, `a_file_without_a_steward_table_has_no_steward`, `a_steward_that_is_not_a_table_is_refused`, `a_steward_table_without_every_is_refused`, `an_every_that_is_not_an_integer_from_one_is_refused`, `another_key_of_the_steward_table_is_an_unknown_key`: the `[steward]` table no longer exists. Replaced by `a_table_other_than_the_rules_is_refused_naming_the_file_and_the_key` in the CLI tests.
+- `rule::tests`: `a_steward_table_is_read_beside_the_rules_in_any_position`, `a_file_with_only_a_steward_table_has_no_rules_and_a_steward`, `a_file_without_a_steward_table_has_no_steward`, `a_steward_that_is_not_a_table_is_refused`, `a_steward_table_without_every_is_refused`, `an_every_that_is_not_an_integer_from_one_is_refused`, `another_key_of_the_steward_table_is_an_unknown_key`: the `[steward]` table no longer exists. Replaced in the CLI tests by `a_table_other_than_the_rules_is_refused_naming_the_file_and_the_key` (new test, same file as the removed rules check tests).
 - `rule::tests`: `without_a_steward_session_every_done_mission_counts`, `a_mission_done_in_the_second_of_the_end_is_not_counted_and_the_next_second_is`, `a_lost_session_is_a_base_at_its_lost_time`, `the_base_is_the_latest_end_among_steward_sessions`, `a_coder_session_that_ends_later_does_not_move_the_base`, `a_running_steward_blocks_the_launch_whatever_the_count`, `a_stale_steward_neither_blocks_nor_is_a_base`, `the_launch_is_false_one_below_every_and_true_at_every`: they tested `steward_due`, the every-N-missions rule, which DEC-0114 removes.
 - CLI `rules`: `rules_check_says_how_many_missions_are_done_and_whether_a_steward_is_due`, `the_steward_line_follows_the_rule_lines`, `a_refused_steward_table_exits_1_naming_the_file_and_the_key_and_writes_nothing`, `without_a_steward_table_the_text_and_the_json_have_no_steward`: the line and the table are gone (the last asserted an absence that is now the only case).
 - CLI `init`: `the_written_file_shows_the_steward_table_commented_out_after_the_header`: the example no longer holds the table.
