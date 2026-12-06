@@ -39,6 +39,8 @@ mod deliveries;
 #[cfg(test)]
 mod diff;
 #[cfg(test)]
+mod doctor;
+#[cfg(test)]
 mod drive;
 #[cfg(test)]
 mod errors;

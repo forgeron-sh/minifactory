@@ -44,6 +44,9 @@ pub enum Command {
         #[command(subcommand)]
         command: MachineCommand,
     },
+    /// Check that this machine can run the factory and say what is missing, with the fix.
+    /// Changes nothing; exits 1 when a check fails.
+    Doctor,
     /// The runner of this machine: it claims the jobs of its projects and runs them.
     Runner {
         #[command(subcommand)]
@@ -541,6 +544,7 @@ impl Command {
             Command::Agents { check, words } => writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
             Command::List { .. }
+            | Command::Doctor
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
@@ -672,6 +676,7 @@ impl Command {
             Command::Agents { check, words } => !writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Show),
             Command::List { .. }
+            | Command::Doctor
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }

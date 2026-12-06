@@ -31,6 +31,10 @@ const WORK: Circle = Circle {
             "Set up or show this machine's projects and pools of runners",
         ),
         (
+            "doctor",
+            "Check that this machine can run the factory, and what is missing",
+        ),
+        (
             "runner",
             "Claim the jobs of this machine's projects and run them",
         ),

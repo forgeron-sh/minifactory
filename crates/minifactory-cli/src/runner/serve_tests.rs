@@ -44,6 +44,7 @@ fn git(dir: &Path, args: &[&str]) {
 struct World {
     fixture: Fixture,
     records: tempfile::TempDir,
+    spool: tempfile::TempDir,
     runner: minifactory_cli::client::Client,
     runner_token: String,
     human: minifactory_cli::client::Client,
@@ -64,10 +65,15 @@ impl World {
         Self {
             fixture,
             records: tempfile::tempdir().expect("tempdir"),
+            spool: tempfile::tempdir().expect("tempdir"),
             runner,
             runner_token: token,
             human,
         }
+    }
+
+    fn spool(&self) -> PathBuf {
+        self.spool.path().to_path_buf()
     }
 
     fn records(&self) -> PathBuf {
@@ -228,6 +234,7 @@ fn the_agent_gets_the_model_and_effort_of_its_job_and_the_job_token_not_the_huma
         agents: &agents,
         targets: vec![world.target()],
         tuning: tuning(),
+        spool: world.spool(),
     };
     serving(serve, &stop, || {
         let done = world.job_states().iter().any(|(_, state)| state == "done");
@@ -279,6 +286,7 @@ fn a_pool_of_two_slots_never_runs_more_than_two_sessions_at_once() {
         agents: &agents,
         targets: vec![world.target()],
         tuning: tuning(),
+        spool: world.spool(),
     };
     // Ten sessions started and ended: the runner took them two at a time.
     serving(serve, &stop, || {
@@ -311,6 +319,7 @@ fn drives_are_saved_when_writing_stops_and_the_job_ends_with_its_session_and_log
         agents: &agents,
         targets: vec![world.target()],
         tuning: tuning(),
+        spool: world.spool(),
     };
     let mut saved_while_running = false;
     let mut busy = 0;
@@ -411,6 +420,7 @@ fn stopped_with(times: u32) -> (World, PathBuf, Vec<(u64, String)>) {
         agents: &agents,
         targets: vec![world.target()],
         tuning: tuning(),
+        spool: world.spool(),
     };
     std::thread::scope(|scope| {
         let runner = scope.spawn(|| serve.run(&stop));
@@ -476,5 +486,120 @@ fn the_heartbeat_of_the_job_is_a_minute() {
     assert_eq!(
         Tuning::default().heartbeat,
         Duration::from_secs(HEARTBEAT_SECONDS)
+    );
+}
+
+/// An agent named `claude`, the program a receiver is started for, whose body is `script`.
+#[cfg(unix)]
+fn claude(dir: &Path, script: &str) -> AgentFile {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("claude");
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("a script");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    AgentFile::parse(&format!(
+        "[agents.claude]\ncommand = [\"{}\"]\nprompt = \"{{role}} of {{mission}}\"\n",
+        path.display()
+    ))
+    .expect("agents")
+}
+
+fn run_one(world: &World, agents: &AgentFile) {
+    let machine = machine(&world.target().url, 1, "\"sonnet\"");
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+        spool: world.spool(),
+    };
+    serving(serve, &stop, || {
+        let done = world.job_states().iter().any(|(_, state)| state == "done");
+        done.then_some(())
+    });
+}
+
+fn spooled(world: &World) -> Vec<minifactory_events::Event> {
+    let dir = world.spool().join("demo");
+    minifactory_events::spool::closed(&dir)
+        .expect("a spool")
+        .iter()
+        .flat_map(|file| minifactory_events::spool::read(file).expect("a file"))
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_session_spools_its_events_and_records_the_sums_as_its_cost() {
+    let world = World::new();
+    world.ready();
+    let records = world.records();
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../minifactory-events/tests/fixtures");
+    let script = format!(
+        "echo \"$OTEL_EXPORTER_OTLP_ENDPOINT\" > {r}/endpoint; echo \"$MINIFACTORY_SESSION\" > {r}/session; for f in otlp-logs-1.json otlp-logs-2.json; do curl -sSi --noproxy '*' -X POST -H 'Content-Type: application/json' --data-binary @{f}/$f \"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs\" >> {r}/curl 2>&1; done",
+        r = records.display(),
+        f = fixtures.display()
+    );
+    let bin = tempfile::tempdir().expect("tempdir");
+    run_one(&world, &claude(bin.path(), &script));
+
+    let session = waited(&records.join("session")).expect("a session");
+    let events = spooled(&world);
+    assert!(
+        !events.is_empty(),
+        "nothing was spooled: {:?}",
+        waited(&records.join("curl"))
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event.session.as_deref() == Some(session.trim()))
+    );
+    let sums = minifactory_events::session_cost::cost_of(&events).expect("a cost");
+    assert!(sums.input_tokens + sums.output_tokens > 0, "{sums:?}");
+    let id: minifactory_model::SessionId = session.trim().parse().expect("a session id");
+    let recorded = world
+        .human
+        .read::<Session>(id)
+        .expect("read")
+        .expect("a session")
+        .snapshot
+        .cost;
+    assert_eq!(recorded, Some(sums));
+}
+
+#[cfg(unix)]
+#[test]
+fn another_agent_gets_no_receiver_and_its_session_ends_normally() {
+    let world = World::new();
+    world.ready();
+    let records = world.records();
+    let script = format!(
+        "echo \"[$OTEL_EXPORTER_OTLP_ENDPOINT$CLAUDE_CODE_ENABLE_TELEMETRY]\" > {r}/env",
+        r = records.display()
+    );
+    run_one(&world, &agents(&script));
+    assert_eq!(waited(&records.join("env")).as_deref(), Some("[]\n"));
+    assert!(spooled(&world).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_port_of_a_receiver_refuses_connections_once_its_session_ended() {
+    let world = World::new();
+    world.ready();
+    let records = world.records();
+    let script = format!(
+        "echo \"$OTEL_EXPORTER_OTLP_ENDPOINT\" > {r}/endpoint",
+        r = records.display()
+    );
+    let bin = tempfile::tempdir().expect("tempdir");
+    run_one(&world, &claude(bin.path(), &script));
+    let endpoint = waited(&records.join("endpoint")).expect("an endpoint");
+    let address = endpoint.trim().trim_start_matches("http://");
+    assert!(
+        std::net::TcpStream::connect(address).is_err(),
+        "{address} still listens"
     );
 }
