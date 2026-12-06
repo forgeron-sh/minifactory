@@ -24,29 +24,18 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
     let store = crate::init::open()?;
     let (mission, role) = target(&store, id, role)?;
     let what = format!("cannot start {id}");
-    let mut pack = store
-        .client()
-        .and_then(|client| Ok(client.workspace(mission, role)?))
-        .map_err(|err| Failure::store(&what, &err))?;
     let root = worktree_root(&what)?;
+    let agent = crate::run::default_agent(&what)?;
+    let prepared = prepare(&store, &root, mission, role, agent.as_ref(), refresh, &what)?;
     let folder = root.join(FOLDER);
-    let method = method_of(role, &what)?;
-    if let Method::File(text) = &method {
-        point_to_file(&mut pack, text);
-    }
-    exclude(&root, &format!("/{FOLDER}/"), &what)?;
-    let skill = load_method(&root, role, &method, &what)?;
-    let changes = write(&folder, &pack, refresh)
-        .map_err(|why| Failure::new(&what, format!("{}: {why}", folder.display()), None))?;
-    let readme = folder.join("README.md");
     let mut output = Output::new(
-        vec![readme.display().to_string()],
+        vec![prepared.readme.display().to_string()],
         json!({
-            "readme": readme.display().to_string(),
-            "sync_id": pack.sync_id,
-            "written": changes.written,
-            "removed": changes.removed,
-            "skill": skill,
+            "readme": prepared.readme.display().to_string(),
+            "sync_id": prepared.sync_id,
+            "written": prepared.written,
+            "removed": prepared.removed,
+            "skill": prepared.skill,
         }),
     );
     // The drives load for a session; a mission started by hand has none to hold them for.
@@ -57,6 +46,49 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
         output.insert("drives", json!(drives));
     }
     Ok(output)
+}
+
+/// What a start wrote.
+pub(crate) struct Prepared {
+    pub readme: PathBuf,
+    pub sync_id: u64,
+    pub written: Vec<String>,
+    pub removed: Vec<String>,
+    pub skill: Option<String>,
+}
+
+/// The workspace of `mission` for `role` in the worktree `root`: the pack from the server,
+/// and the role's method as `agent` loads it. The runner calls it for several sessions in
+/// one process, so nothing here reads the current directory.
+pub(crate) fn prepare(
+    store: &crate::state::Store,
+    root: &Path,
+    mission: MissionId,
+    role: Role,
+    agent: Option<&crate::run::AgentConfig>,
+    refresh: bool,
+    what: &str,
+) -> Result<Prepared, Failure> {
+    let mut pack = store
+        .client()
+        .and_then(|client| Ok(client.workspace(mission, role)?))
+        .map_err(|err| Failure::store(what, &err))?;
+    let folder = root.join(FOLDER);
+    let method = method_of(role, agent, what)?;
+    if let Method::File(text) = &method {
+        point_to_file(&mut pack, text);
+    }
+    exclude(root, &format!("/{FOLDER}/"), what)?;
+    let skill = load_method(root, role, &method, what)?;
+    let changes = write(&folder, &pack, refresh)
+        .map_err(|why| Failure::new(what, format!("{}: {why}", folder.display()), None))?;
+    Ok(Prepared {
+        readme: folder.join("README.md"),
+        sync_id: pack.sync_id,
+        written: changes.written,
+        removed: changes.removed,
+        skill,
+    })
 }
 
 /// What the watcher owns inside the folder: the pack never writes it, and a start never
@@ -106,10 +138,14 @@ const INSTRUCTIONS_FILE: &str = "INSTRUCTIONS.md";
 /// another.
 const CLAUDE_SKILLS: &str = ".claude/skills";
 
-fn method_of(role: Role, what: &str) -> Result<Method, Failure> {
-    let folder = match crate::run::default_agent(what)? {
+fn method_of(
+    role: Role,
+    agent: Option<&crate::run::AgentConfig>,
+    what: &str,
+) -> Result<Method, Failure> {
+    let folder = match agent {
         None => Some(CLAUDE_SKILLS.to_owned()),
-        Some(agent) => agent.skills.or_else(|| {
+        Some(agent) => agent.skills.clone().or_else(|| {
             let program = agent.command.first().map(Path::new)?;
             (program.file_stem()? == "claude").then(|| CLAUDE_SKILLS.to_owned())
         }),
@@ -178,7 +214,8 @@ fn load_method(
 /// starts with only what its own `start` loads. A tool that reads a file is left alone:
 /// the file is part of the workspace the pack owns.
 pub(crate) fn unload_method(root: &Path, role: Role, what: &str) -> Result<(), Failure> {
-    let Method::Skill(folder) = method_of(role, what)? else {
+    let agent = crate::run::default_agent(what)?;
+    let Method::Skill(folder) = method_of(role, agent.as_ref(), what)? else {
         return Ok(());
     };
     let Some(skill) = instructions::skill_of(role) else {
@@ -340,6 +377,11 @@ fn held_files(root: &Path, at: &Path) -> Result<Vec<String>, String> {
 fn replace(target: &Path, content: &str) -> Result<(), String> {
     if target.exists() {
         remove_file(target)?;
+        // Removing the last file of a folder removed the folder.
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("{}: {err}", parent.display()))?;
+        }
     }
     std::fs::write(target, content).map_err(|err| format!("{}: {err}", target.display()))
 }

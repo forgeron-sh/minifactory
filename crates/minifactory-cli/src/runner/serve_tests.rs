@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use minifactory_cli::client::load_drive;
+use minifactory_model::SessionId;
 use minifactory_model::schedule::HEARTBEAT_SECONDS;
 use minifactory_model::settings::{AgentRole, Effort};
 use minifactory_model::stored::Record;
@@ -204,7 +205,10 @@ fn agents(script: &str) -> AgentFile {
 
 /// Like [`agents`], with the script as it is.
 fn agents_raw(script: &str) -> AgentFile {
-    let script = script.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = script
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
     AgentFile::parse(&format!(
         "[agents.claude]\ncommand = [\"sh\", \"-c\", \"{script}\", \"agent\", \"{{model}}\", \"{{effort}}\"]\nprompt = \"{{role}} of {{mission}}\"\n"
     ))
@@ -349,7 +353,7 @@ fn the_watcher_sends_the_drives_while_the_agent_runs_and_the_job_ends_with_its_s
     let (mission, drive, milestone) = world.ready();
     let records = world.records();
     let script = format!(
-        "d=$(ls .minifactory/drives | head -1); mkdir -p .minifactory/drives/$d/milestones/{milestone} && echo hello > .minifactory/drives/$d/milestones/{milestone}/note.txt; echo working; while [ ! -f {r}/go ]; do sleep 0.05; done; echo finished",
+        "d=$(ls -d .minifactory/drives/*/ | head -1); mkdir -p $d/milestones/{milestone} && echo hello > $d/milestones/{milestone}/note.txt; echo working; while [ ! -f {r}/go ]; do sleep 0.05; done; echo finished",
         r = records.display()
     );
     let machine = machine(&world.target().url, 1, "\"sonnet\"");
@@ -470,9 +474,8 @@ fn an_agent_that_ends_with_a_drive_file_unsynced_leaves_the_job_failed_with_the_
  {
     let world = World::new();
     let (mission, _, _) = world.ready();
-    let script =
-        "d=$(ls .minifactory/drives | head -1); echo TOKEN=1 > .minifactory/drives/$d/.env";
-    run_one_ending(&world, &agents(script), "failed");
+    let script = "d=$(ls -d .minifactory/drives/*/ | head -1); echo TOKEN=1 > $d.env";
+    run_one_ending(&world, &agents(&script), "failed");
     assert!(
         world.job_states().iter().all(|(_, state)| state != "done"),
         "{:?}",
@@ -504,6 +507,88 @@ fn an_agent_that_ends_with_a_drive_file_unsynced_leaves_the_job_failed_with_the_
         log.contains("cannot finish") && log.contains(".env"),
         "the log does not give the refusal: {log}"
     );
+}
+
+#[test]
+fn a_session_the_agent_ended_itself_is_not_ended_twice_and_still_gets_the_runners_log() {
+    let world = World::new();
+    let (mission, _, _) = world.ready();
+    let records = world.records();
+    let script = format!(
+        "echo \"$MINIFACTORY_TOKEN\" > {r}/token; echo \"$MINIFACTORY_SESSION\" > {r}/session; echo agentline; while [ ! -f {r}/go ]; do sleep 0.05; done",
+        r = records.display()
+    );
+    let machine = machine(&world.target().url, 1, "\"sonnet\"");
+    let agents = agents(&script);
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents: &agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+        spool: world.spool(),
+    };
+    let mut ended = false;
+    serving(serve, &stop, || {
+        if !ended {
+            // What `minifactory finish` does with the agent's own token, once its checks pass.
+            let (Some(token), Some(session)) = (
+                waited(&records.join("token")).filter(|text| text.ends_with('\n')),
+                waited(&records.join("session")).filter(|text| text.ends_with('\n')),
+            ) else {
+                return None;
+            };
+            let id: SessionId = session.trim().parse().expect("a session id");
+            let agent = world.fixture.served.client("demo", token.trim());
+            let head = agent
+                .read::<Session>(id)
+                .expect("read")
+                .expect("a session")
+                .head;
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            agent
+                .end_session(
+                    id,
+                    head,
+                    minifactory_model::SessionEvent::Ended {
+                        at: minifactory_model::Timestamp::from_unix_seconds(at),
+                        how: Ending::Exited { code: 0 },
+                    },
+                    b"",
+                    Role::Coder,
+                    Role::Coder,
+                )
+                .expect("the agent ends its session");
+            ended = true;
+            std::fs::write(records.join("go"), "").expect("go");
+            return None;
+        }
+        world
+            .job_states()
+            .iter()
+            .any(|(_, state)| state == "done")
+            .then_some(())
+    });
+    let sessions = world.human.read_all::<Session>().expect("sessions");
+    let session = sessions
+        .iter()
+        .find(|entry| entry.snapshot.mission == Some(mission) && entry.snapshot.end.is_some())
+        .expect("the session of the job, ended");
+    assert!(matches!(
+        session.snapshot.end,
+        Some(SessionEnd::Ended {
+            how: Ending::Exited { code: 0 },
+            ..
+        })
+    ));
+    let log = world
+        .human
+        .read_log(session.snapshot.id)
+        .expect("a log")
+        .expect("the runner's log");
+    assert!(String::from_utf8_lossy(&log).contains("agentline"));
 }
 
 #[test]
