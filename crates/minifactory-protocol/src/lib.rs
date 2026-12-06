@@ -6,6 +6,7 @@
 
 mod bundle;
 mod export;
+mod files;
 mod job;
 mod kinds;
 mod message;
@@ -16,6 +17,10 @@ mod tools;
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use export::{
     ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
+};
+pub use files::{
+    FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
+    FilesDelta,
 };
 pub use job::{
     Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Release, Released, Usage,

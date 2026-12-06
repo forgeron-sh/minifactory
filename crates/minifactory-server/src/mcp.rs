@@ -59,6 +59,7 @@ fn done(done: Done) -> Value {
         Done::Written(written) | Done::Replayed(written) => content(&written, false),
         Done::Allocated(allocated) => content(&allocated, false),
         Done::Saved(saved) => content(&saved, false),
+        Done::Files(files) => content(&files.answer, false),
         Done::Logged { bytes } => content(&json!({ "bytes": bytes }), false),
         Done::Imported { accepted } => content(&json!({ "accepted": accepted }), false),
         Done::Leased { lease, .. } => content(&lease, false),
