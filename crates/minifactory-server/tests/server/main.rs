@@ -53,4 +53,6 @@ mod tokens;
 #[cfg(test)]
 mod warehouse;
 #[cfg(test)]
+mod workspace;
+#[cfg(test)]
 mod writer;
