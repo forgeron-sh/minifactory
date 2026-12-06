@@ -40,6 +40,7 @@ mod research;
 mod review;
 mod rules;
 mod run;
+mod runner;
 mod search;
 mod session;
 mod settings;
