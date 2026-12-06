@@ -82,6 +82,8 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/release", post(release))
         .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
         .route("/p/{slug}/jobs/{job}/finish", post(finish))
+        .route("/p/{slug}/jobs/{job}/return", post(give_back))
+        .route("/p/{slug}/machines", get(machines))
         .route("/p/{slug}/inbox", get(inbox))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
@@ -99,10 +101,13 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/export/events", get(export_events))
         .route("/p/{slug}/export/saves", get(export_saves))
         .route("/p/{slug}/export/settings", get(export_settings))
+        .route("/p/{slug}/export/files", get(export_files))
+        .route("/p/{slug}/export/files/{drive}", get(export_file_bundle))
         .route("/p/{slug}/import/begin", post(import_begin))
         .route("/p/{slug}/import/events", post(import_events))
         .route("/p/{slug}/import/settings", post(import_settings))
         .route("/p/{slug}/import/save", post(import_save))
+        .route("/p/{slug}/import/files/{drive}", post(import_files))
         .route("/p/{slug}/import/log/{session}", post(import_log))
         .route("/p/{slug}/import/finish", post(import_finish))
         .route("/p/{slug}/sync", get(sync))
@@ -112,6 +117,14 @@ pub fn router(server: Arc<Server>) -> Router {
         )
         .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
         .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
+        .route(
+            "/p/{slug}/drives/{drive}/files/save",
+            post(save_drive_files),
+        )
+        .route(
+            "/p/{slug}/drives/{drive}/files/restore",
+            post(restore_drive_files),
+        )
         .route("/p/{slug}/logs/{session}", post(append_log).get(log))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(server)
@@ -498,6 +511,31 @@ async fn heartbeat(
     Ok(done(project.write(caller, work).await?))
 }
 
+/// A runner that stops gives the lease of a job back.
+async fn give_back(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::GiveBack {
+        job,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// The pools runners have offered, with the slots busy in each.
+async fn machines(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.machines().await?).into_response())
+}
+
 /// The end of a job: a bundle of `command` (the JSON of [`Finish`]) and `log`.
 async fn finish(
     State(server): State<Arc<Server>>,
@@ -820,6 +858,45 @@ async fn export_saves(
     Ok(Json(project.export_saves(until).await?).into_response())
 }
 
+async fn export_files(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_files(until).await?).into_response())
+}
+
+/// The content of one drive's live files as of `until`, as a bundle under their paths.
+async fn export_file_bundle(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let bytes = project
+        .export_file_bundle(drive, until)
+        .await?
+        .encode()
+        .map_err(|err| Refusal::internal(err.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
 async fn export_settings(
     State(server): State<Arc<Server>>,
     Path(slug): Path<String>,
@@ -912,6 +989,44 @@ async fn import_save(
     .await
 }
 
+/// The live files of one drive: a bundle holding `meta`, the files' rows as JSON, and
+/// `files/<path>` for the content of each.
+async fn import_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    import_step(server, headers, slug, || {
+        let sent = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+        let mut meta = None;
+        let mut content = Vec::new();
+        for file in sent.files {
+            if file.path == "meta" {
+                meta = Some(body(&Bytes::from(file.bytes))?);
+            } else if let Some(path) = file.path.strip_prefix("files/") {
+                content.push(minifactory_protocol::BundleFile {
+                    path: path.to_owned(),
+                    bytes: file.bytes,
+                });
+            } else {
+                return Err(Refusal::bad_request(format!(
+                    "{:?} is no part of a drive's files",
+                    file.path
+                )));
+            }
+        }
+        let files = meta.ok_or_else(|| Refusal::bad_request("the bundle holds no meta"))?;
+        Ok(Import::Files {
+            drive,
+            files,
+            bundle: Bundle { files: content },
+        })
+    })
+    .await
+}
+
 async fn import_log(
     State(server): State<Arc<Server>>,
     Path((slug, session)): Path<(String, String)>,
@@ -959,6 +1074,52 @@ async fn save(
         },
     };
     Ok(done(project.write(caller, work).await?))
+}
+
+/// A save of the files the drive holds now (DEC-0117).
+async fn save_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::SaveFiles {
+        drive,
+        actor,
+        message: query.get("message").cloned().unwrap_or_default(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// A drive brought back to a save as ordinary changes (DEC-0117).
+async fn restore_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let named = |name: &str| {
+        query
+            .get(name)
+            .ok_or_else(|| Refusal::bad_request(format!("name {name}")))
+    };
+    let restore = minifactory_protocol::FilesRestore {
+        batch: named("batch")?.clone(),
+        drive,
+        session: parsed("session", named("session")?)?,
+        actor,
+        save: parsed("save number", named("save")?)?,
+        since: parsed("number", named("since")?)?,
+    };
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(done(
+        project.write(caller, Work::RestoreFiles(restore)).await?,
+    ))
 }
 
 async fn saves(

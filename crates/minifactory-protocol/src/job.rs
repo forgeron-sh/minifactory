@@ -72,6 +72,15 @@ impl Outcome {
     }
 }
 
+/// One pool a runner offered, and the sessions leased on it now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolBusy {
+    pub pool: minifactory_model::schedule::Pool,
+    pub busy: u32,
+    /// Unix seconds of the claim that last offered it.
+    pub seen: u64,
+}
+
 /// The end of a job: how it went, and the end of its session, written together with its
 /// log (DEC-0044).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

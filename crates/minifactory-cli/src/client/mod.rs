@@ -23,11 +23,12 @@ use minifactory_model::{
     Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
-    EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
-    ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
-    SyncId, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, Claim, Claimed, CleanDrive,
+    CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest,
+    ExportPage, ExportState, ExportedEvent, ExportedFile, ExportedSave, ExportedSetting,
+    FilesAnswer, FilesRestore, Finish, GroupWrite, Kind, Lease, Logged as WireLogged, Numbering,
+    PoolBusy, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead, SyncId, Usage,
+    Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -576,6 +577,61 @@ impl Client {
         self.post("release", release)
     }
 
+    /// A runner asks for a job it can run: the job and the token that writes for it, or
+    /// nothing when none fits its offer. Only a runner's token claims.
+    pub fn claim(&self, claim: &Claim) -> Result<Option<Claimed>, ClientError> {
+        self.post("claim", claim)
+    }
+
+    /// Renews the lease of `job` and reports what its session used so far. Only the job's
+    /// own token does.
+    pub fn heartbeat(&self, job: u64, usage: &Usage) -> Result<Lease, ClientError> {
+        self.post(&format!("jobs/{job}/heartbeat"), usage)
+    }
+
+    /// Ends `job` with its session and log, in one write. Only the job's own token does.
+    pub fn finish(&self, job: u64, finish: &Finish, log: &[u8]) -> Result<(), ClientError> {
+        let command =
+            serde_json::to_vec(finish).map_err(|err| ClientError::bad(err.to_string()))?;
+        let body = Bundle {
+            files: vec![
+                BundleFile {
+                    path: "command".to_owned(),
+                    bytes: command,
+                },
+                BundleFile {
+                    path: "log".to_owned(),
+                    bytes: log.to_vec(),
+                },
+            ],
+        }
+        .encode()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/finish")), Some(body))?;
+        Ok(())
+    }
+
+    /// Gives the lease of `job` back, so another runner can take it. Only the job's own
+    /// token does.
+    pub fn give_back(&self, job: u64) -> Result<(), ClientError> {
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/return")), Some(Vec::new()))?;
+        Ok(())
+    }
+
+    /// Every job of the project, oldest first: the queue and what became of the rest.
+    pub fn jobs(&self) -> Result<Vec<Value>, ClientError> {
+        self.get("jobs")
+    }
+
+    /// The pools runners have offered this project, with the sessions busy in each.
+    pub fn machines(&self) -> Result<Vec<PoolBusy>, ClientError> {
+        self.get("machines")
+    }
+
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.
     pub fn clean_drive(
         &self,
@@ -666,6 +722,44 @@ impl Client {
         Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
     }
 
+    /// Saves the files the drive holds on the server now as its next save (DEC-0117).
+    pub fn save_drive_files(
+        &self,
+        id: DriveId,
+        actor: Role,
+        message: &str,
+    ) -> Result<SaveInfo, ClientError> {
+        let saved: WireSaved = self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/save?actor={actor}&message={}",
+                http::encode(message)
+            )),
+            Some(Vec::new()),
+        )?;
+        Ok(saved.save)
+    }
+
+    /// Brings the drive back to save `save` as ordinary file changes. `since` is the
+    /// `syncId` this session last applied: a file changed by someone else after it is
+    /// merged or kept as a copy, never overwritten. `batch` makes a retry write once.
+    pub fn restore_drive_files(
+        &self,
+        id: DriveId,
+        restore: &FilesRestore,
+    ) -> Result<FilesAnswer, ClientError> {
+        self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/restore?actor={}&batch={}&session={}&save={}&since={}",
+                restore.actor,
+                http::encode(&restore.batch),
+                restore.session,
+                restore.save,
+                restore.since
+            )),
+            Some(Vec::new()),
+        )
+    }
+
     /// Saves `files` as the next save of a drive, written as `actor`. With `expected`, the
     /// save the writer last restored (0: none), a drive that moved since is refused.
     pub fn save_drive(
@@ -707,6 +801,20 @@ impl Client {
         self.get(&format!("export/saves?until={until}"))
     }
 
+    /// The live files of every drive as of `until`, each at its version.
+    pub fn export_files(&self, until: u64) -> Result<Vec<ExportedFile>, ClientError> {
+        self.get(&format!("export/files?until={until}"))
+    }
+
+    /// The content of `drive`'s files that [`Self::export_files`] lists, under their paths.
+    pub fn export_file_bundle(&self, drive: DriveId, until: u64) -> Result<Bundle, ClientError> {
+        let bytes = self.http.bytes(
+            &self.path(&format!("export/files/{drive}?until={until}")),
+            None,
+        )?;
+        Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
+    }
+
     /// Every Settings event written up to `until`.
     pub fn export_settings(&self, until: u64) -> Result<Vec<ExportedSetting>, ClientError> {
         self.get(&format!("export/settings?until={until}"))
@@ -746,6 +854,29 @@ impl Client {
             .map_err(|err| ClientError::bad(err.to_string()))?;
         self.http
             .json::<Value>(&self.path("import/save"), Some(body))
+            .map(drop)
+    }
+
+    /// The live files of a drive, each under the version it had.
+    pub fn import_files(
+        &self,
+        drive: DriveId,
+        files: &[ExportedFile],
+        content: &Bundle,
+    ) -> Result<(), ClientError> {
+        let mut sent = vec![BundleFile {
+            path: "meta".to_owned(),
+            bytes: serde_json::to_vec(files).map_err(|err| ClientError::bad(err.to_string()))?,
+        }];
+        sent.extend(content.files.iter().map(|file| BundleFile {
+            path: format!("files/{}", file.path),
+            bytes: file.bytes.clone(),
+        }));
+        let body = Bundle { files: sent }
+            .encode()
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http
+            .json::<Value>(&self.path(&format!("import/files/{drive}")), Some(body))
             .map(drop)
     }
 

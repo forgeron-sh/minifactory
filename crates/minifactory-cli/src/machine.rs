@@ -550,7 +550,12 @@ impl Machine {
     /// warning for each model the catalog does not know. `used` is the sessions running on
     /// each account, by name: a machine file alone cannot tell, so callers without a runner
     /// pass none.
-    pub fn show_lines(&self, catalog: &Catalog, used: &BTreeMap<String, u32>) -> Vec<String> {
+    pub fn show_lines(
+        &self,
+        catalog: &Catalog,
+        used: &BTreeMap<String, u32>,
+        busy: Option<&BTreeMap<String, u32>>,
+    ) -> Vec<String> {
         let mut lines = vec![format!("machine {}", self.name)];
         for project in &self.projects {
             let pools = project
@@ -593,13 +598,23 @@ impl Machine {
             } else {
                 format!(", tags {}", pool.tags.join(", "))
             };
+            let slots = busy.map_or_else(
+                || format!("{} slots", pool.slots),
+                |busy| {
+                    let held = busy.get(&pool.name).copied().unwrap_or(0);
+                    format!(
+                        "{} slots, {held} busy, {} free",
+                        pool.slots,
+                        pool.slots.saturating_sub(held)
+                    )
+                },
+            );
             lines.push(format!(
-                "pool {} local, agent {}, account {}, models {}, {} slots, isolation {}{builds}{tags}",
+                "pool {} local, agent {}, account {}, models {}, {slots}, isolation {}{builds}{tags}",
                 pool.name,
                 pool.agent,
                 pool.account,
                 pool.models.join(", "),
-                pool.slots,
                 pool.isolation.word()
             ));
         }
@@ -775,25 +790,82 @@ fn write_file(path: &Path, text: &str) -> Result<(), Failure> {
         .map_err(|err| Failure::new(format!("cannot write {}", path.display()), err, None))
 }
 
-/// `minifactory machine show`: the declared machine, read and checked without a server.
-pub fn show() -> Result<Output> {
+/// The machine `machine.toml` declares, read and checked against the agents of
+/// `agent.toml`.
+pub fn load(what: &str) -> Result<Machine, Failure> {
     let path = crate::overview::projects::path_of(FILE)?;
-    let what = format!("cannot use {}", path.display());
     let text = std::fs::read_to_string(&path).map_err(|err| {
         let fix = (err.kind() == std::io::ErrorKind::NotFound)
             .then(|| "write it with minifactory machine setup".to_owned());
-        Failure::new(&what, err, fix)
+        Failure::new(what, format!("cannot read {}: {err}", path.display()), fix)
     })?;
-    let declared = crate::run::declared_agents(&what)?;
+    let declared = crate::run::declared_agents(what)?;
     let agents: Vec<&str> = declared.iter().map(String::as_str).collect();
-    let machine = Machine::parse(&text, &agents).map_err(|issue| {
-        Failure::new(&what, issue, Some(format!("fix it in {}", path.display())))
-    })?;
-    let catalog = Catalog::bundled().map_err(|err| Failure::new(&what, err, None))?;
-    Ok(Output::new(
-        machine.show_lines(&catalog, &BTreeMap::new()),
-        json!({ "machine": machine }),
-    ))
+    Machine::parse(&text, &agents).map_err(|issue| {
+        Failure::new(
+            what,
+            format!("{}: {issue}", path.display()),
+            Some(format!("fix it in {}", path.display())),
+        )
+    })
+}
+
+/// The sessions leased on each pool of `machine` now, summed over the servers it serves.
+/// A server that cannot be reached is a warning: the others still count.
+pub fn busy_pools(machine: &Machine, warnings: &mut Vec<String>) -> BTreeMap<String, u32> {
+    let mut busy: BTreeMap<String, u32> = BTreeMap::new();
+    for project in &machine.projects {
+        let asked = minifactory_cli::connection::ProjectUrl::parse(&project.url)
+            .map_err(|err| err.to_string())
+            .and_then(|url| {
+                let token = minifactory_cli::connection::token_for(&url.server)
+                    .map_err(|e| e.to_string())?;
+                minifactory_cli::client::Client::new(&url.server, &url.project, &token)
+                    .map_err(|err| err.to_string())
+            })
+            .and_then(|client| client.machines().map_err(|err| err.to_string()));
+        match asked {
+            Ok(pools) => {
+                for known in pools {
+                    if machine
+                        .pools
+                        .iter()
+                        .any(|pool| pool.name == known.pool.name)
+                    {
+                        *busy.entry(known.pool.name).or_default() += known.busy;
+                    }
+                }
+            }
+            Err(why) => warnings.push(format!(
+                "cannot read the busy slots from {}: {why}",
+                project.url
+            )),
+        }
+    }
+    busy
+}
+
+/// `minifactory machine show`: the declared machine, read and checked, with the busy and
+/// free slots of each pool as its servers tell them.
+pub fn show() -> Result<Output> {
+    let machine = load("cannot show the machine")?;
+    let catalog =
+        Catalog::bundled().map_err(|err| Failure::new("cannot show the machine", err, None))?;
+    let mut warnings = Vec::new();
+    let busy = busy_pools(&machine, &mut warnings);
+    let mut used: BTreeMap<String, u32> = BTreeMap::new();
+    for pool in &machine.pools {
+        *used.entry(pool.account.clone()).or_default() +=
+            busy.get(&pool.name).copied().unwrap_or(0);
+    }
+    let mut output = Output::new(
+        machine.show_lines(&catalog, &used, Some(&busy)),
+        json!({ "machine": machine, "busy": busy }),
+    );
+    for warning in warnings {
+        output.warn(warning);
+    }
+    Ok(output)
 }
 
 #[cfg(test)]

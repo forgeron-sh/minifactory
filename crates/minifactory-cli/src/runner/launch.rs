@@ -1,0 +1,66 @@
+//! The command a runner launches for one claimed job: the named agent's command and
+//! prompt, filled with what the job carries, and the environment that makes the process
+//! the job's session and nothing more.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use minifactory_model::settings::Effort;
+use minifactory_model::{MissionId, Role, SessionId};
+
+use crate::actor::ROLE_VAR;
+use crate::run::{AgentConfig, SESSION_VAR};
+use minifactory_cli::connection::TOKEN_VARIABLE;
+
+/// What the template of an agent may name.
+pub struct Fill<'a> {
+    pub mission: MissionId,
+    pub role: Role,
+    pub difficulty: &'a str,
+    pub model: &'a str,
+    pub effort: &'a str,
+    pub agent_session: &'a str,
+}
+
+/// How `{effort}` reads in a command, in the words of Settings.
+pub const fn effort_word(effort: Effort) -> &'static str {
+    match effort {
+        Effort::Low => "low",
+        Effort::Medium => "medium",
+        Effort::High => "high",
+        Effort::Max => "max",
+    }
+}
+
+fn expand(template: &str, fill: &Fill<'_>) -> String {
+    template
+        .replace("{mission}", &fill.mission.to_string())
+        .replace("{role}", &fill.role.to_string())
+        .replace("{difficulty}", fill.difficulty)
+        .replace("{model}", fill.model)
+        .replace("{effort}", fill.effort)
+        .replace("{agent_session}", fill.agent_session)
+}
+
+/// The command of `agent` for a job, the prompt as its last argument. The environment of
+/// the runner is passed on, except that the token is the job's: the human's stored token
+/// is never in a session's reach, and the role marker is the job's role.
+pub fn command(
+    agent: &AgentConfig,
+    fill: &Fill<'_>,
+    token: &str,
+    session: SessionId,
+    workdir: &Path,
+) -> Option<Command> {
+    let (program, arguments) = agent.command.split_first()?;
+    let mut command = Command::new(expand(program, fill));
+    command
+        .args(arguments.iter().map(|argument| expand(argument, fill)))
+        .arg(expand(&agent.prompt, fill))
+        .current_dir(workdir)
+        .env(TOKEN_VARIABLE, token)
+        .env(ROLE_VAR, fill.role.to_string())
+        .env(SESSION_VAR, session.to_string())
+        .stdin(Stdio::null());
+    Some(command)
+}

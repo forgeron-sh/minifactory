@@ -729,7 +729,7 @@ impl App {
         self.snapshot
             .settings
             .as_ref()
-            .map(super::factory::rows)
+            .map(|settings| super::factory::rows(settings, &self.snapshot.pools))
             .unwrap_or_default()
     }
 

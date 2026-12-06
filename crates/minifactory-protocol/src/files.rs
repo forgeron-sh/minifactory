@@ -59,6 +59,23 @@ pub struct FilesBatch {
     pub changes: Vec<FileChange>,
 }
 
+/// A drive restored to one of its saves, as ordinary changes (DEC-0117). The server works
+/// out the changes: for each file the save and the drive differ on, one that starts from the
+/// version `session` had at `since`, so a file changed by someone else after that is
+/// merged or kept as a copy, never overwritten. Sent again with the same `batch`, it is
+/// answered with the first answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesRestore {
+    pub batch: String,
+    pub drive: DriveId,
+    pub session: SessionId,
+    pub actor: Role,
+    /// The save to bring back.
+    pub save: u64,
+    /// The `syncId` the session last applied for this drive: what it has seen of each file.
+    pub since: u64,
+}
+
 /// What the server did with one file of a batch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]

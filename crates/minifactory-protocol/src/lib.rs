@@ -17,15 +17,16 @@ mod tools;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use export::{
-    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
+    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedFile, ExportedSave,
+    ExportedSetting,
 };
 pub use files::{
     FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
-    FilesDelta,
+    FilesDelta, FilesRestore,
 };
 pub use job::{
-    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Release, Released, Usage,
-    Waiting,
+    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, PoolBusy, Release, Released,
+    Usage, Waiting,
 };
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{

@@ -64,10 +64,6 @@ impl AgentFile {
     }
 
     /// The agent called `name`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`runner start` looks up the agent of each pool")
-    )]
     pub fn get(&self, name: &str) -> Option<&AgentConfig> {
         self.agents.get(name)
     }
