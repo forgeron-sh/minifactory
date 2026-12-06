@@ -204,6 +204,18 @@ impl Serve<'_> {
                         ));
                         continue;
                     };
+                    let Some(account) = self
+                        .machine
+                        .accounts
+                        .iter()
+                        .find(|account| account.name == pool.account)
+                    else {
+                        warn_now(&format!(
+                            "pool {} names the account {}, which machine.toml does not declare",
+                            pool.name, pool.account
+                        ));
+                        continue;
+                    };
                     let Some(claimed) = self.claim(pool, served, rotation) else {
                         continue;
                     };
@@ -213,6 +225,7 @@ impl Serve<'_> {
                         let _permit = permit;
                         let ctx = Context {
                             pool,
+                            account,
                             agent,
                             target,
                             tuning: &self.tuning,
