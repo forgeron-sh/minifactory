@@ -174,6 +174,24 @@ fn load_method(
     Ok(Some(file.display().to_string()))
 }
 
+/// Removes the skill `load_method` wrote for `role`, so the next session in this worktree
+/// starts with only what its own `start` loads. A tool that reads a file is left alone:
+/// the file is part of the workspace the pack owns.
+pub(crate) fn unload_method(root: &Path, role: Role, what: &str) -> Result<(), Failure> {
+    let Method::Skill(folder) = method_of(role, what)? else {
+        return Ok(());
+    };
+    let Some(skill) = instructions::skill_of(role) else {
+        return Ok(());
+    };
+    let own = root.join(folder).join(skill.name);
+    if own.exists() {
+        std::fs::remove_dir_all(&own)
+            .map_err(|err| Failure::new(what, format!("{}: {err}", own.display()), None))?;
+    }
+    Ok(())
+}
+
 fn git(dir: &Path, args: &[&str], what: &str) -> Result<String, Failure> {
     let output = Command::new("git")
         .arg("-C")
