@@ -15,7 +15,7 @@ minifactory --version        # minifactory 0.1.0
 
 Minifactory keeps its state on a server (DEC-0109): a Minifactory server holds every project's records, drives and logs, and the CLI reads and writes them with the token of the person or session that runs it. Git keeps only the code.
 
-This is the setup for one person on one machine. For a server your team shares, with TLS, backups and a release binary or image, follow [self-hosting.md](self-hosting.md).
+This is the setup for one person on one machine. For a server your team shares, with TLS, backups and a release binary or image, follow [self-hosting.md](self-hosting.md). For the first mission run step by step with a runner, see section 6 of that guide.
 
 Start a server on loopback, create a project and a human token, then connect the repository:
 
