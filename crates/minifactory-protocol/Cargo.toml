@@ -23,3 +23,6 @@ serde_json.workspace = true
 base64 = "0.22"
 # Typed errors for the refusal and the bundle decoder, as the code rules ask of libraries.
 thiserror.workspace = true
+# The hash that checks a file reassembled from chunks. MIT or Apache-2.0, already used by
+# the server.
+sha2 = "0.11"
