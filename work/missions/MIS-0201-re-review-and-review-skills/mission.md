@@ -37,6 +37,9 @@ touches = [
   ".claude/skills/verify-finding/**",
   ".claude/skills/write-fix-brief/**",
   ".claude/skills/apply-fixes/**",
+  "instructions/VERSION",
+  "instructions/CHANGELOG.md",
+  "crates/minifactory-model/src/change/runs.rs",
 ]
 drives = []
 +++

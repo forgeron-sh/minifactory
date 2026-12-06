@@ -29,4 +29,6 @@ One fix round after the one-pass review: the `_`-like catch-all arm in `rereview
 
 - No session runs a finder or verifier: there is no runner yet (MIS-0167, MIS-0169), so the functions above are what the runner will call. Reading the proof test results from the checks, and the fix diff from git, is the runner's side.
 - No steward changes (DEC-0114).
-- Tests removed: none.
+## Tests removed
+
+- `the_version_is_4_1_0_and_its_changelog_entry_stands_above_4_0_0` in `crates/minifactory-cli/tests/instructions_version.rs`: renamed to `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` because the instructions version moved to 4.2.0; the assertions are the same ones on the new version.
