@@ -12,7 +12,7 @@
 
 ## Decisions I took
 
-- Widened touches (Ely's authorisation): `crates/minifactory-cli/src/run.rs` and `run/tests.rs` for the `skills` key and `default_agent`.
+- Widened touches (Ely's authorisation, written into the mission's `touches`): `crates/minifactory-cli/src/run.rs` and `run/**` for the `skills` key and `default_agent`.
 - The skills have no `references/` folder: the texts already hold what the repository skills keep in references.
 - A broken `agent.toml` fails `start` with the file and key, as `run` does. An `agent.toml` with only named agents and no `default` falls back on the Claude folder.
 - The skill is not made read-only, unlike the pack, because agent tools may rewrite skill folders; it is rewritten at each `start`.
@@ -37,4 +37,4 @@ One pass found: a trailing slash in `skills` could break the exclusion line (fix
 
 ## Tests removed
 
-None.
+- `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` in `crates/minifactory-cli/tests/instructions_version.rs`: renamed to `the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0` because the instructions version moved to 4.3.0, as the mission asks. The assertion is the same one on the new version.
