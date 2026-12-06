@@ -569,7 +569,7 @@ mod readiness {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ];
 
     /// A repository, and a folder outside it for the configuration.
@@ -708,10 +708,10 @@ mod readiness {
                 (Role::Coder, true),
                 (Role::Reviewer, false),
                 (Role::Fixer, false),
-                (Role::Steward, false),
+                (Role::Triage, false),
             ]
         );
-        for role in [Role::Author, Role::Reviewer, Role::Fixer, Role::Steward] {
+        for role in [Role::Author, Role::Reviewer, Role::Fixer, Role::Triage] {
             assert_eq!(
                 cannot(&readiness, role).fix,
                 Some(format!(
@@ -726,7 +726,7 @@ mod readiness {
     fn every_entry_makes_its_role_launchable() {
         let place = Place::new();
         let path = place.write(&with_models(
-            "author = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"",
+            "author = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\ntriage = \"sonnet\"",
         ));
         let readiness = place.judged(&path);
         assert_eq!(
@@ -741,7 +741,7 @@ mod readiness {
             ("author", Role::Author),
             ("reviewer", Role::Reviewer),
             ("fixer", Role::Fixer),
-            ("steward", Role::Steward),
+            ("triage", Role::Triage),
         ];
         for (missing, role) in all {
             let place = Place::new();
@@ -778,15 +778,15 @@ mod readiness {
     }
 
     #[test]
-    fn a_steward_entry_that_is_a_table_refuses_every_role_as_run_does() {
+    fn a_triage_entry_that_is_a_table_refuses_every_role_as_run_does() {
         let place = Place::new();
         let path = place.write(&with_models(
-            "steward = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
+            "triage = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
         ));
         let readiness = place.judged(&path);
         for role in ROLES {
             assert!(
-                cannot(&readiness, role).why.contains("models.steward"),
+                cannot(&readiness, role).why.contains("models.triage"),
                 "{role}"
             );
         }

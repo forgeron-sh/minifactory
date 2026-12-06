@@ -14,7 +14,7 @@ const AGENTS: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 const WRITTEN: u64 = 1_000;
 

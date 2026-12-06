@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::state::Store;
-use minifactory_model::{Drive, DriveId, Layout, Role, Scope, SessionEvent};
+use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
 use minifactory_store::Record;
 
 use super::ledger_tests::graded;
@@ -42,7 +42,7 @@ model = "sonnet"
 "#;
 
 pub(crate) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
-pub(crate) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
+pub(crate) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\ntriage = \"sonnet\"\n";
 
 /// A repository that is a project of a server, and a folder for `agent.toml` outside it.
 pub(crate) struct Repo {
@@ -288,7 +288,7 @@ fn without_agent_toml_every_role_cannot_run_and_the_page_says_where_the_file_goe
     let project = repo.read();
     let path = repo.agent(None).display().to_string();
     assert_eq!(value(&project, "Agent", "agent.toml"), path);
-    for label in ["author", "coder", "reviewer", "fixer", "steward"] {
+    for label in ["author", "coder", "reviewer", "fixer", "triage"] {
         assert!(
             value(&project, "Agent", label).starts_with("cannot run: "),
             "{label}"
@@ -303,7 +303,7 @@ fn with_models_each_role_can_run_and_a_missing_entry_names_what_to_add() {
     let repo = Repo::initialised("");
     repo.agent(Some(AGENT_WITH_MODELS));
     let project = repo.read();
-    for label in ["author", "coder", "reviewer", "fixer", "steward"] {
+    for label in ["author", "coder", "reviewer", "fixer", "triage"] {
         assert_eq!(value(&project, "Agent", label), "can run", "{label}");
         assert_eq!(next(&project, "Agent", label), None);
     }
@@ -313,9 +313,9 @@ fn with_models_each_role_can_run_and_a_missing_entry_names_what_to_add() {
     let project = repo.read();
     assert_eq!(value(&project, "Agent", "coder"), "can run");
     assert_eq!(project.cannot_run.len(), 4);
-    let fix = next(&project, "Agent", "steward").expect("a fix");
+    let fix = next(&project, "Agent", "triage").expect("a fix");
     assert!(
-        fix.starts_with("add steward = \"<model>\" under [models] in "),
+        fix.starts_with("add triage = \"<model>\" under [models] in "),
         "{fix}"
     );
 }
@@ -377,46 +377,6 @@ title = "A risk is open"
     assert_eq!(
         value(&project, "Rules", "old-risks"),
         format!("would ask a question from {risk}")
-    );
-}
-
-#[test]
-fn the_steward_schedule_says_how_many_missions_are_still_due() {
-    let repo = Repo::initialised("[steward]\nevery = 3\n");
-    repo.f.done_mission("done once");
-    let project = repo.read();
-    let line = value(&project, "Rules", "Steward");
-    assert!(line.contains("every 3 missions done"), "{line}");
-    assert!(line.contains("due after 2 more done"), "{line}");
-}
-
-#[test]
-fn a_steward_that_is_due_says_due_now() {
-    let repo = Repo::initialised("[steward]\nevery = 1\n");
-    repo.f.done_mission("done once");
-    let line = value(&repo.read(), "Rules", "Steward").to_owned();
-    assert!(line.contains("every 1 missions done"), "{line}");
-    assert!(line.contains("due now"), "{line}");
-}
-
-#[test]
-fn a_running_steward_session_is_named() {
-    let repo = Repo::initialised("[steward]\nevery = 3\n");
-    let now = repo.f.now.as_unix_seconds();
-    let heartbeat = SessionEvent::Heartbeat {
-        at: minifactory_model::Timestamp::from_unix_seconds(now - 5),
-    };
-    let id = repo.f.steward_session(now - 60, &[heartbeat]);
-    let line = value(&repo.read(), "Rules", "Steward").to_owned();
-    assert!(line.contains(&format!("running {id}")), "{line}");
-}
-
-#[test]
-fn rules_without_a_steward_table_say_no_schedule() {
-    let repo = Repo::initialised(TWO_SMALL_DEBTS);
-    assert_eq!(
-        value(&repo.read(), "Rules", "Steward"),
-        "no [steward] schedule"
     );
 }
 

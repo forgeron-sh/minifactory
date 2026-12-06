@@ -19,7 +19,7 @@ const AGENTS: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 

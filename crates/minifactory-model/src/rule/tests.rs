@@ -3,15 +3,12 @@
 
 use super::*;
 use crate::flow::{MissionSnapshot, MissionState};
-use crate::id::{
-    EntityId, MilestoneId, MissionId, NoteId, QuestionId, SessionId, TicketId, TrapId,
-};
+use crate::id::{EntityId, MilestoneId, MissionId, NoteId, QuestionId, TicketId, TrapId};
 use crate::note::{NoteAuthor, NoteLink};
 use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::Question;
 use crate::role::{HumanForm, Role};
-use crate::session::{Ending, Session, SessionEnd};
 use crate::ticket::{Properties, Source, Ticket, TicketStatus, TicketType};
 use crate::trap::Trap;
 
@@ -239,7 +236,6 @@ fn refusal(input: &str) -> (Option<String>, String) {
         RuleError::NotToml { .. } => panic!("not TOML: {input}"),
         RuleError::NotAList { .. } => panic!("not a list: {input}"),
         RuleError::UnknownKey { rule, key } => (rule.map(|r| r.to_string()), key),
-        RuleError::Steward { key, .. } => (None, key),
         RuleError::Refused { rule, key, .. } => (Some(rule.to_string()), key),
     }
 }
@@ -1118,13 +1114,7 @@ fn facts(notes: Vec<NoteFacts>) -> Facts {
 }
 
 fn run(rule: Rule, facts: &Facts) -> Vec<Proposal> {
-    evaluate(
-        &RuleSet {
-            rules: vec![rule],
-            steward: None,
-        },
-        facts,
-    )
+    evaluate(&RuleSet { rules: vec![rule] }, facts)
 }
 
 /// The notes counted by one proposal, or none.
@@ -1655,7 +1645,6 @@ fn rules_are_evaluated_in_file_order() {
     let proposals = evaluate(
         &RuleSet {
             rules: vec![first, second],
-            steward: None,
         },
         &facts(vec![note(1)]),
     );
@@ -1816,235 +1805,6 @@ fn a_proposal_of_another_action_builds_no_mission_nor_milestone() {
             })
         ));
     }
-}
-
-// ---------------------------------------------------------------------------------
-// MIS-0092: the `[steward]` table and when a steward is due.
-
-fn every(text: &str) -> u32 {
-    parse(text)
-        .expect(text)
-        .steward()
-        .expect("a steward table")
-        .every
-        .get()
-}
-
-#[test]
-fn a_steward_table_is_read_beside_the_rules_in_any_position() {
-    let rule = "[[rule]]\nname = \"r\"\ntypes = [\"debt\"]\nstatus = [\"open\"]\nat_least = 1\n[rule.inbox]\ntitle = \"T\"\n";
-    let table = "[steward]\nevery = 3\n";
-    for text in [
-        format!("{table}\n{rule}"),
-        format!("{rule}\n{table}"),
-        format!(
-            "{rule}\n[steward]\nevery = 3\n\n{rule_two}",
-            rule_two = rule.replace("\"r\"", "\"s\"")
-        ),
-    ] {
-        let set = parse(&text).expect(&text);
-        assert_eq!(every(&text), 3, "{text}");
-        assert!(!set.rules().is_empty(), "{text}");
-    }
-}
-
-#[test]
-fn a_file_with_only_a_steward_table_has_no_rules_and_a_steward() {
-    let set = parse("[steward]\nevery = 1\n").unwrap();
-    assert!(set.rules().is_empty());
-    assert_eq!(every("[steward]\nevery = 1\n"), 1);
-    assert_eq!(every("[steward]\nevery = 4294967295\n"), u32::MAX);
-}
-
-#[test]
-fn a_file_without_a_steward_table_has_no_steward() {
-    assert_eq!(parse("").unwrap().steward(), None);
-    assert_eq!(parse(EXAMPLE).unwrap().steward(), None);
-    assert_eq!(parse(EXAMPLE).unwrap().rules().len(), 3);
-}
-
-fn steward_refusal(input: &str) -> (String, String) {
-    match parse(input).expect_err(input) {
-        RuleError::Steward { key, cause } => (key, cause),
-        other => panic!("{input}: {other:?}"),
-    }
-}
-
-#[test]
-fn a_steward_that_is_not_a_table_is_refused() {
-    for input in ["steward = 3\n", "[[steward]]\nevery = 2\n"] {
-        let (key, cause) = steward_refusal(input);
-        assert_eq!(
-            (key.as_str(), cause.as_str()),
-            ("steward", "is not a table")
-        );
-    }
-    assert_eq!(
-        parse("steward = 3\n").unwrap_err().to_string(),
-        "steward is not a table"
-    );
-}
-
-#[test]
-fn a_steward_table_without_every_is_refused() {
-    let (key, cause) = steward_refusal("[steward]\n");
-    assert_eq!(
-        (key.as_str(), cause.as_str()),
-        ("steward.every", "is missing")
-    );
-}
-
-#[test]
-fn an_every_that_is_not_an_integer_from_one_is_refused() {
-    for value in ["0", "-1", "1.5", "\"3\"", "4294967296"] {
-        let input = format!("[steward]\nevery = {value}\n");
-        let (key, cause) = steward_refusal(&input);
-        assert_eq!(key, "steward.every", "{input}");
-        assert!(
-            cause == "is not an integer" || cause.ends_with("not an integer from 1"),
-            "{input}: {cause}"
-        );
-        assert!(!parse(&input).unwrap_err().to_string().contains('\n'));
-    }
-    assert_eq!(
-        steward_refusal("[steward]\nevery = 0\n").1,
-        "is 0, not an integer from 1"
-    );
-}
-
-#[test]
-fn another_key_of_the_steward_table_is_an_unknown_key() {
-    let error = parse("[steward]\nevery = 2\ncolour = 1\n").unwrap_err();
-    assert_eq!(
-        error,
-        RuleError::UnknownKey {
-            rule: None,
-            key: "steward.colour".to_owned()
-        }
-    );
-}
-
-fn steward_session(number: u32, started: u64, end: Option<SessionEnd>) -> Session {
-    let mut session =
-        Session::for_steward(SessionId::new(number), "host", at(started), 60).unwrap();
-    session.end = end;
-    session
-}
-
-fn ended(seconds: u64) -> Option<SessionEnd> {
-    Some(SessionEnd::Ended {
-        at: at(seconds),
-        how: Ending::Exited { code: 0 },
-    })
-}
-
-fn due(every: u32, missions: &[MissionFacts], sessions: &[Session], now: u64) -> StewardDue {
-    let steward = Steward {
-        every: NonZeroU32::new(every).unwrap(),
-    };
-    steward_due(&steward, missions, sessions, at(now))
-}
-
-#[test]
-fn without_a_steward_session_every_done_mission_counts() {
-    let missions = [
-        done_at(1, 10),
-        done_at(2, 20),
-        mission_in(3, MissionState::Running),
-    ];
-    let result = due(2, &missions, &[], 100);
-    assert_eq!(
-        result,
-        StewardDue {
-            done: 2,
-            running: None,
-            launch: true
-        }
-    );
-}
-
-#[test]
-fn a_mission_done_in_the_second_of_the_end_is_not_counted_and_the_next_second_is() {
-    let sessions = [steward_session(1, 50, ended(100))];
-    let missions = [done_at(1, 99), done_at(2, 100), done_at(3, 101)];
-    assert_eq!(due(1, &missions, &sessions, 200).done, 1);
-}
-
-#[test]
-fn a_lost_session_is_a_base_at_its_lost_time() {
-    let sessions = [steward_session(
-        1,
-        50,
-        Some(SessionEnd::Lost { at: at(100) }),
-    )];
-    let missions = [done_at(1, 90), done_at(2, 110)];
-    assert_eq!(due(1, &missions, &sessions, 200).done, 1);
-}
-
-#[test]
-fn the_base_is_the_latest_end_among_steward_sessions() {
-    let sessions = [
-        steward_session(2, 150, ended(200)),
-        steward_session(1, 50, ended(100)),
-    ];
-    let missions = [done_at(1, 150), done_at(2, 250)];
-    assert_eq!(due(1, &missions, &sessions, 300).done, 1);
-}
-
-#[test]
-fn a_coder_session_that_ends_later_does_not_move_the_base() {
-    let mut coder = Session::start(
-        SessionId::new(2),
-        MissionId::new(1),
-        Role::Coder,
-        "host",
-        at(100),
-        60,
-    )
-    .unwrap();
-    coder.end = ended(500);
-    let sessions = [steward_session(1, 50, ended(100)), coder];
-    let missions = [done_at(1, 200), done_at(2, 300)];
-    assert_eq!(due(2, &missions, &sessions, 600).done, 2);
-}
-
-#[test]
-fn a_running_steward_blocks_the_launch_whatever_the_count() {
-    let sessions = [
-        steward_session(3, 190, None),
-        steward_session(2, 190, None),
-        steward_session(1, 50, ended(100)),
-    ];
-    let missions = [done_at(1, 150), done_at(2, 160), done_at(3, 170)];
-    let result = due(2, &missions, &sessions, 200);
-    assert_eq!(result.done, 3);
-    assert_eq!(result.running, Some(SessionId::new(2)));
-    assert!(!result.launch);
-}
-
-#[test]
-fn a_stale_steward_neither_blocks_nor_is_a_base() {
-    // Started at 10, interval 60: silent for more than three intervals at 300.
-    let sessions = [steward_session(1, 10, None)];
-    let missions = [done_at(1, 20), done_at(2, 30)];
-    let result = due(2, &missions, &sessions, 300);
-    assert_eq!(
-        result,
-        StewardDue {
-            done: 2,
-            running: None,
-            launch: true
-        }
-    );
-}
-
-#[test]
-fn the_launch_is_false_one_below_every_and_true_at_every() {
-    let missions = [done_at(1, 10), done_at(2, 20), done_at(3, 30)];
-    assert!(!due(4, &missions, &[], 100).launch);
-    assert!(due(3, &missions, &[], 100).launch);
-    assert!(due(2, &missions, &[], 100).launch);
-    assert_eq!(due(4, &missions, &[], 100).done, 3);
 }
 
 #[test]
