@@ -43,6 +43,7 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
   "docs/getting-started.md",
+  "crates/minifactory-cli/src/ui.rs",
   "crates/minifactory-cli/src/client/cache.rs",
   "crates/minifactory-cli/src/help.rs",
   "crates/minifactory-cli/src/instructions.rs",
