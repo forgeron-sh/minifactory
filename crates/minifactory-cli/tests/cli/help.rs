@@ -33,6 +33,7 @@ fn the_help_lists_work_then_read_in_their_order() {
             "project",
             "login",
             "machine",
+            "runner",
             "decision",
             "research",
             "mission",

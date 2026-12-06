@@ -2,7 +2,7 @@
 //! server holds the factory's Settings.
 
 use crossterm::event::KeyCode;
-use minifactory_model::{AgentRole, Gate, Policy, Setting, Settings};
+use minifactory_model::{AgentRole, Gate, ModelName, Policy, Setting, Settings};
 
 use super::act::Act;
 use super::act_tests::{Seen, k, typed};
@@ -24,10 +24,11 @@ fn row_of(rows: &[super::factory::Row], label: &str) -> usize {
 
 #[test]
 fn the_page_has_the_three_blocks_in_order() {
-    let all = rows(&Settings::default());
+    let all = rows(&Settings::default(), &[]);
     let mut blocks: Vec<Block> = all.iter().map(|row| row.block).collect();
     blocks.dedup();
     assert_eq!(blocks, [Block::Agents, Block::Flow, Block::Gates]);
+    // Without a runner there is no Machines block.
     assert_eq!(
         all.iter().filter(|row| row.block == Block::Agents).count(),
         AgentRole::ALL.len()
@@ -40,7 +41,7 @@ fn the_page_has_the_three_blocks_in_order() {
 
 #[test]
 fn a_gate_row_gives_the_next_policy_and_a_fixed_one_is_marked() {
-    let all = rows(&Settings::default());
+    let all = rows(&Settings::default(), &[]);
     let triage = &all[row_of(&all, "triage-ticket")];
     assert_eq!(triage.value, "human");
     assert_eq!(
@@ -90,7 +91,7 @@ fn stored(f: &Fixture) -> Settings {
 }
 
 fn select(app: &mut App, label: &str, settings: &Settings) {
-    let at = row_of(&rows(settings), label);
+    let at = row_of(&rows(settings, &[]), label);
     for _ in 0..at {
         app.press(k('j'));
     }
@@ -144,4 +145,50 @@ fn the_act_names_what_it_did() {
         setting: Setting::Gate(Gate::TriageTicket, Policy::Auto),
     };
     assert!(act.command().contains("triage-ticket"));
+}
+
+// MIS-0170 milestone 1: the machines a runner offered are listed with their busy slots.
+
+#[test]
+fn the_settings_page_lists_the_pools_runners_offered_with_their_busy_slots() {
+    use minifactory_model::schedule::{Account, Billing, Isolation, Offer, Pool};
+    use minifactory_protocol::{Claim, TokenKind};
+
+    let f = Fixture::empty();
+    let token = f.served.token(TokenKind::Runner, "demo");
+    let runner = f.served.client("demo", &token);
+    let offer = Offer {
+        agent_tools: vec!["claude".to_owned()],
+        models: Vec::new(),
+        builds: true,
+        pools: vec![Pool {
+            name: "main".to_owned(),
+            agent: "claude".to_owned(),
+            account: Account {
+                name: "max".to_owned(),
+                billing: Billing::Subscription,
+                slots: Some(2),
+            },
+            models: vec![ModelName::try_from("opus".to_owned()).expect("a model")],
+            isolation: Isolation::Worktree,
+            tags: Vec::new(),
+            builds: true,
+        }],
+    };
+    let claimed = runner
+        .claim(&Claim {
+            offer,
+            host: "laptop".to_owned(),
+        })
+        .expect("a claim");
+    assert!(claimed.is_none(), "no job waits");
+    let app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
+    let rows = app.factory_rows();
+    let machines: Vec<&super::factory::Row> = rows
+        .iter()
+        .filter(|row| row.block == Block::Machines)
+        .collect();
+    assert_eq!(machines.len(), 1, "{rows:?}");
+    assert_eq!(machines[0].label, "main");
+    assert_eq!(machines[0].value, "claude max, 0 busy, opus");
 }

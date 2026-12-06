@@ -340,6 +340,117 @@ async fn a_job_token_writes_its_own_mission_and_session_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn a_job_token_gives_its_lease_back_and_the_job_waits_again_with_its_session_interrupted() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    let job = claim(project, &runner(1), anything(), T)
+        .await
+        .unwrap()
+        .unwrap();
+    // Not the job's own token: a runner's token cannot give a job back.
+    let refused = project
+        .write(
+            runner(1),
+            Work::GiveBack {
+                job: job.id,
+                at: T + 5,
+            },
+        )
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+    project
+        .write(
+            scoped(&job),
+            Work::GiveBack {
+                job: job.id,
+                at: T + 5,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(state_of(&jobs(project).await, job.id), "queued");
+    let Entity::Session(session) = project
+        .entity(EntityId::Session(job.session))
+        .await
+        .unwrap()
+        .unwrap()
+        .entity
+    else {
+        panic!("a session")
+    };
+    assert!(
+        matches!(
+            session.end,
+            Some(SessionEnd::Ended {
+                how: Ending::Interrupted,
+                ..
+            })
+        ),
+        "{session:?}"
+    );
+    // The job is handed out again, and the old token no longer writes for it.
+    let again = claim(project, &runner(2), anything(), T + 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.id, job.id);
+    assert_ne!(again.session, job.session);
+    let stale = project
+        .write(
+            scoped(&job),
+            Work::GiveBack {
+                job: job.id,
+                at: T + 11,
+            },
+        )
+        .await;
+    assert!(stale.is_err(), "{stale:?}");
+}
+
+#[tokio::test]
+async fn the_pools_a_runner_offered_are_listed_with_the_sessions_busy_in_each() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    ready(project, 2, |_| {}).await;
+    let offer = with_pools(vec![
+        pool("one", "max", Some(4), Billing::Subscription, &[]),
+        pool("two", "api", None, Billing::Metered, &["fast"]),
+    ]);
+    let first = claim(project, &runner(1), offer.clone(), T)
+        .await
+        .unwrap()
+        .unwrap();
+    let listed = project.machines().await.unwrap();
+    let busy: Vec<(String, u32)> = listed
+        .iter()
+        .map(|known| (known.pool.name.clone(), known.busy))
+        .collect();
+    // The pool with no account limit is the one a claim takes first.
+    assert_eq!(busy, [("one".to_owned(), 0), ("two".to_owned(), 1)]);
+    // A job ended, or put back, leaves no busy slot.
+    project
+        .write(
+            scoped(&first),
+            Work::GiveBack {
+                job: first.id,
+                at: T + 1,
+            },
+        )
+        .await
+        .unwrap();
+    let busy: u32 = project
+        .machines()
+        .await
+        .unwrap()
+        .iter()
+        .map(|known| known.busy)
+        .sum();
+    assert_eq!(busy, 0);
+}
+
+#[tokio::test]
 async fn a_lease_not_renewed_for_five_minutes_requeues_its_job_and_loses_its_session() {
     let opened = opened();
     let project = &opened.project;

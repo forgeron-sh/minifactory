@@ -92,7 +92,7 @@ A file left at `.minifactory/agent.toml` in the tree is never read; `run` warns 
 - `resume`: optional, in the same form as `command`: how to resume an agent session. See "Resuming the coder" below.
 - `prompt`: the text of the prompt.
 - `heartbeat_seconds`: how often a running session records that it is alive; 300 by default.
-- `[models]`: optional, see below.
+- `[models]`: no longer read. A file that holds one is refused: the model and the effort of a session come from its job, which `minifactory settings` sets.
 
 Placeholders, filled in `prompt` and in every argument of `command` after the program (never in the program itself, so a mission never chooses what runs):
 
@@ -102,14 +102,13 @@ Placeholders, filled in `prompt` and in every argument of `command` after the pr
 | `{role}` | `author`, `coder`, `reviewer` or `fixer` |
 | `{lane}` | the mission's lane, `light` or `full` |
 | `{difficulty}` | the mission's difficulty, `low`, `medium` or `high` |
-| `{model}` | the model of this role on this mission |
+| `{model}` | the model of the job: the one Settings gives the role, else the mission's, else the first model of the pool |
+| `{effort}` | the effort of the job, `low`, `medium`, `high` or `max`; empty when Settings names none |
 | `{agent_session}` | the agent session id: a random UUID `run` makes for each session, and in `resume` the id of the session to resume |
 
 Any other `{word}` is refused as a likely typo; other braces stay as they are.
 
-`{model}` is the mission's own model for the `coder` and for the `fixer` of rounds 1 and 2 (DEC-0029). For the `reviewer`, the `author` and the `fixer` of round 3, it comes from `[models]`, either one name for every difficulty or a table of `low`, `medium` and `high`. A `coder` entry is refused.
-
-The steward (`minifactory run --steward`) works on the project, not on a mission: its `{mission}` is `project`, its `{role}` is `steward`, and `{lane}` and `{difficulty}` are refused in its prompt. Its `{model}` comes from `[models] steward`, which takes one model name and no table, since the steward has no difficulty.
+`minifactory runner start` fills these placeholders from the job it claimed, and launches the agent of the pool that claimed it with `MINIFACTORY_TOKEN` set to the job's own token, never the one you logged in with, and `MINIFACTORY_ROLE` and `MINIFACTORY_SESSION` set to the job's role and session. The first interrupt stops claiming and lets the sessions end; the second ends them now and gives their jobs back.
 
 ### Example for the Claude Code CLI
 
@@ -133,11 +132,6 @@ resume = [
   "-p",
 ]
 prompt = "Run \"minifactory instructions {role}\" and follow it for {mission}."
-
-[models]
-author = "opus"
-reviewer = { low = "sonnet", medium = "sonnet", high = "opus" }
-fixer = "opus"
 ```
 
 a dry run of the former local `run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332; `--session-id` and `--resume` were read in that of 2.1.333, and a real resume was not run while writing this guide. Check them on your machine:

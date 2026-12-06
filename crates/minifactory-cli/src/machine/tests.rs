@@ -173,7 +173,7 @@ fn a_machine_file_with_no_account_gives_each_pool_a_metered_account_of_its_own()
     assert_eq!(machine.accounts[0].billing, Billing::Metered);
     assert_eq!(machine.accounts[0].slots, None);
     assert_eq!(machine.pools[0].account, machine.accounts[0].name);
-    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default());
+    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default(), None);
     assert!(
         lines
             .iter()
@@ -192,7 +192,7 @@ fn show_prints_each_account_with_its_slots_used_and_free_and_warns_on_unknown_mo
     )
     .unwrap();
     let used = [("claude-max".to_owned(), 1_u32)].into_iter().collect();
-    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &used);
+    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &used, None);
     assert!(
         lines.iter().any(|l| l.starts_with("account claude-max")
             && l.contains("subscription")
@@ -410,7 +410,7 @@ fn setup_stops_on_an_input_that_ends_early() {
 #[test]
 fn show_prints_each_project_and_pool_on_one_line() {
     let machine = Machine::parse(GOOD, &AGENTS).unwrap();
-    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default());
+    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default(), None);
     assert_eq!(lines[0], "machine laptop");
     assert!(
         lines
@@ -423,4 +423,37 @@ fn show_prints_each_project_and_pool_on_one_line() {
             .any(|l| l.contains("claude-local") && l.contains("3 slots") && l.contains("builds"))
     );
     assert!(lines.iter().any(|l| l.contains("pools codex-local")));
+}
+
+// MIS-0170 milestone 1: `machine show` prints the busy and free slots a server reports.
+
+#[test]
+fn show_prints_each_pool_with_its_busy_and_free_slots_when_the_servers_were_asked() {
+    let machine = Machine::parse(GOOD, &AGENTS).unwrap();
+    let pool = machine.pools[0].clone();
+    let busy = [(pool.name.clone(), 1_u32)].into_iter().collect();
+    let lines = machine.show_lines(
+        &Catalog::bundled().unwrap(),
+        &Default::default(),
+        Some(&busy),
+    );
+    let line = lines
+        .iter()
+        .find(|line| line.starts_with(&format!("pool {} ", pool.name)))
+        .expect("a pool line");
+    assert!(
+        line.contains(&format!(
+            "{} slots, 1 busy, {} free",
+            pool.slots,
+            pool.slots - 1
+        )),
+        "{line}"
+    );
+    // Without a server's answer the pool says its slots only.
+    let lines = machine.show_lines(&Catalog::bundled().unwrap(), &Default::default(), None);
+    let line = lines
+        .iter()
+        .find(|line| line.starts_with(&format!("pool {} ", pool.name)))
+        .expect("a pool line");
+    assert!(!line.contains("busy"), "{line}");
 }
