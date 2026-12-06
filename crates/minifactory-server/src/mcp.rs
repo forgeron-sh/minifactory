@@ -64,6 +64,7 @@ fn done(done: Done) -> Value {
         Done::Leased { lease, .. } => content(&lease, false),
         Done::Claimed { taken, .. } => content(&taken.map(|taken| taken.job), false),
         Done::Expired(_) => content(&json!({}), false),
+        Done::Released(released) => content(&released, false),
     }
 }
 

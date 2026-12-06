@@ -93,7 +93,8 @@ async fn write_flow(
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => Ok(()),
+        | Done::Expired(_)
+        | Done::Released(_) => Ok(()),
     }
 }
 

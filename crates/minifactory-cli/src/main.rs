@@ -178,7 +178,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
-        Command::Run { ids, steward } => run::request(&ids, steward),
+        Command::Run { ids, triage } => run::request(&ids, triage),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Decision(command) => match command {
             DecisionCommand::Propose {

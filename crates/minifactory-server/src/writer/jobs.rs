@@ -7,11 +7,12 @@ use minifactory_model::schedule::{
     HEARTBEAT_SECONDS, LEASE_SECONDS, Needs, budget_micros, job_for, month_start,
 };
 use minifactory_model::{
-    Change, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings, Timestamp,
+    Change, Dispatch, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings,
+    Timestamp,
 };
 use minifactory_protocol::{
     Claim, Command, Definition, Entity, Event, Finish, Job, JobScope, Lease, Numbering, Recorded,
-    Refusal, TokenKind, Usage, Versioned, Written,
+    Refusal, Release, Released, TokenKind, Usage, Versioned, Waiting, Written,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -47,6 +48,9 @@ fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, Re
 fn timestamp(at: u64) -> Timestamp {
     Timestamp::from_unix_seconds(at)
 }
+
+/// The role of the project-bound session that treats the tickets in triage (DEC-0114).
+const TRIAGE_ROLE: &str = "triage";
 
 /// A job as the table holds it, as far as a check reads it.
 struct Row {
@@ -131,14 +135,15 @@ impl State<'_> {
         if let Some(needs) = wanted {
             self.tx
                 .execute(
-                    "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created)
-                     VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
+                    "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created, held)
+                     VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?6)",
                     params![
                         mission,
                         needs.role.to_string(),
                         json(&needs)?,
                         needs.priority,
-                        super::now()
+                        super::now(),
+                        settings.flow.dispatch == Dispatch::Manual
                     ],
                 )
                 .map_err(sql)?;
@@ -218,6 +223,107 @@ impl State<'_> {
         Ok(Done::Expired(batch.written()))
     }
 
+    /// `minifactory run`: the open jobs of the named missions, and the project-bound
+    /// triage job when asked, are released from `held`, and the answer says where each
+    /// waits. The request starts nothing: a runner takes a queued job when it is free.
+    pub(super) fn release(&self, release: &Release) -> Result<Done, Refusal> {
+        if self.caller.kind != TokenKind::Human {
+            return Err(Refusal::forbidden(format!(
+                "a {} token cannot release a job: running is the human's",
+                self.caller.kind.as_str()
+            )));
+        }
+        let auto = self.settings_now()?.flow.dispatch == Dispatch::Auto;
+        let mut released = Released::default();
+        // Every release comes first, so that the places answered are the places after it.
+        for mission in &release.missions {
+            self.tx
+                .execute(
+                    "UPDATE jobs SET held = 0 WHERE mission = ?1 AND state = 'queued'",
+                    [mission.to_string()],
+                )
+                .map_err(sql)?;
+        }
+        if release.triage {
+            self.tx
+                .execute(
+                    "UPDATE jobs SET held = 0 WHERE role = ?1 AND state = 'queued'",
+                    [TRIAGE_ROLE],
+                )
+                .map_err(sql)?;
+        }
+        for mission in &release.missions {
+            let before = released.waiting.len();
+            self.waiting("mission = ?1", &mission.to_string(), auto, &mut released)?;
+            if released.waiting.len() == before {
+                released.none.push(*mission);
+            }
+        }
+        if release.triage {
+            self.waiting("role = ?1", TRIAGE_ROLE, auto, &mut released)?;
+        }
+        Ok(Done::Released(released))
+    }
+
+    /// The open jobs matching `filter`, with how many queued jobs a runner takes first.
+    fn waiting(
+        &self,
+        filter: &str,
+        value: &str,
+        auto: bool,
+        released: &mut Released,
+    ) -> Result<(), Refusal> {
+        let rows: Vec<(u64, String, String, String, i64, bool)> = self
+            .tx
+            .prepare_cached(&format!(
+                "SELECT id, mission, role, state, priority, held FROM jobs
+                 WHERE {filter} AND state IN ('queued', 'leased') ORDER BY id"
+            ))
+            .and_then(|mut statement| {
+                statement
+                    .query_map([value], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    })?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        for (job, mission, role, state, priority, held) in rows {
+            let queued = state == "queued";
+            let ahead: u64 = if queued {
+                self.tx
+                    .query_row(
+                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (held = 0 OR ?3)
+                         AND (priority > ?1 OR (priority = ?1 AND id < ?2))",
+                        params![priority, job, auto],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql)?
+            } else {
+                0
+            };
+            let state = if queued && held && !auto {
+                "held".to_owned()
+            } else {
+                state
+            };
+            released.waiting.push(Waiting {
+                job,
+                mission: mission.parse().ok(),
+                role,
+                state,
+                ahead,
+            });
+        }
+        Ok(())
+    }
+
     /// Whether the period's spending has reached the budget; it then says so in the
     /// inbox, once per period.
     fn budget_spent(&self, at: u64, settings: &Settings) -> Result<bool, Refusal> {
@@ -269,15 +375,18 @@ impl State<'_> {
                 written: batch.written(),
             });
         }
+        // A job made under `manual` is taken once released, or once the setting is `auto`.
+        let auto = settings.flow.dispatch == Dispatch::Auto;
         let queued: Vec<(u64, String, String)> = self
             .tx
             .prepare_cached(
                 "SELECT id, mission, needs FROM jobs WHERE state = 'queued'
+                   AND (held = 0 OR ?1)
                  ORDER BY priority DESC, id ASC",
             )
             .and_then(|mut statement| {
                 statement
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .query_map([auto], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
@@ -482,7 +591,7 @@ impl State<'_> {
                 self.entity_in_scope(EntityId::Session(command.id), scope)
             }
             Work::Heartbeat { .. } | Work::Finish { .. } => Ok(()),
-            Work::Claim { .. } | Work::Expire { .. } | Work::Import(_) => {
+            Work::Claim { .. } | Work::Expire { .. } | Work::Release(_) | Work::Import(_) => {
                 Err(Refusal::forbidden("a job token cannot do that"))
             }
         }

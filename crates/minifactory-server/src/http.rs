@@ -79,6 +79,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/end_session", post(end_session))
         .route("/p/{slug}/claim", post(claim))
         .route("/p/{slug}/jobs", get(jobs))
+        .route("/p/{slug}/release", post(release))
         .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
         .route("/p/{slug}/jobs/{job}/finish", post(finish))
         .route("/p/{slug}/inbox", get(inbox))
@@ -240,6 +241,7 @@ fn done(done: Done) -> Response {
         // A claim is answered by its own route, which adds the job's token.
         Done::Claimed { taken, .. } => Json(taken.map(|taken| taken.job)).into_response(),
         Done::Expired(_) => Json(serde_json::json!({})).into_response(),
+        Done::Released(released) => Json(released).into_response(),
     }
 }
 
@@ -522,6 +524,19 @@ async fn finish(
         at: now_seconds(),
     };
     Ok(done(project.write(caller, work).await?))
+}
+
+/// The human asks for a run: the held jobs of the named missions are released and the
+/// answer says where each waits. Nothing is started here.
+async fn release(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let release: minifactory_protocol::Release = body(&bytes)?;
+    Ok(done(project.write(caller, Work::Release(release)).await?))
 }
 
 async fn jobs(
