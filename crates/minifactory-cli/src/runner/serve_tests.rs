@@ -548,19 +548,21 @@ fn a_session_the_agent_ended_itself_is_not_ended_twice_and_still_gets_the_runner
             let at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs());
-            agent
-                .end_session(
-                    id,
-                    head,
-                    minifactory_model::SessionEvent::Ended {
-                        at: minifactory_model::Timestamp::from_unix_seconds(at),
-                        how: Ending::Exited { code: 0 },
-                    },
-                    b"",
-                    Role::Coder,
-                    Role::Coder,
-                )
-                .expect("the agent ends its session");
+            // A heartbeat may move the session between the read and the end: try again.
+            let result = agent.end_session(
+                id,
+                head,
+                minifactory_model::SessionEvent::Ended {
+                    at: minifactory_model::Timestamp::from_unix_seconds(at),
+                    how: Ending::Exited { code: 0 },
+                },
+                b"",
+                Role::Coder,
+                Role::Coder,
+            );
+            if result.is_err() {
+                return None;
+            }
             ended = true;
             std::fs::write(records.join("go"), "").expect("go");
             return None;
