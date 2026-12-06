@@ -284,6 +284,20 @@ async fn handle(
                 }
             }
         }
+        ClientMessage::FilesPage(request) => {
+            let answer = match project.files_page(caller, request).await {
+                Ok(page) => ServerMessage::FilesPage(page),
+                Err(refusal) => refused(None, refusal),
+            };
+            send(socket, limits, &answer).await
+        }
+        ClientMessage::FileChunk(request) => {
+            let answer = match project.file_chunk(caller, request).await {
+                Ok(chunk) => ServerMessage::FileChunk(chunk),
+                Err(refusal) => refused(None, refusal),
+            };
+            send(socket, limits, &answer).await
+        }
         ClientMessage::Mutate { mutation, command } => {
             if client.floor.is_none() {
                 let refusal = Refusal::bad_request("bootstrap before mutating");

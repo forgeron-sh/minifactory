@@ -10,6 +10,7 @@ mod files;
 mod job;
 mod kinds;
 mod message;
+mod pages;
 mod refusal;
 mod sync;
 mod tools;
@@ -34,6 +35,10 @@ pub use message::{
     GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query, Rerun, RevokeToken,
     Revoked, RunWorkflow, SaveInfo, Saved, ServerCommand, SettingsRead, SyncId, TokenKind, Version,
     Versioned, Workspace, WorkspaceFile, Written,
+};
+pub use pages::{
+    ChunkRequest, ENTRY_COST, FileChunk, FilesPage, FilesRequest, LargeFile, PAGE_BYTES, Transfer,
+    TransferError, chunk_of, chunks_of, hash_of,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};
