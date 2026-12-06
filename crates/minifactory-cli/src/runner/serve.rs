@@ -99,6 +99,8 @@ pub struct Serve<'a> {
     /// In the order of `machine.projects`.
     pub targets: Vec<Target>,
     pub tuning: Tuning,
+    /// The machine's spool directory: each project spools under its own slug.
+    pub spool: PathBuf,
 }
 
 /// What a pool offers a claim.
@@ -215,6 +217,7 @@ impl Serve<'_> {
                             target,
                             tuning: &self.tuning,
                             stop,
+                            spool: &self.spool.join(&target.slug),
                         };
                         if let Err(failure) = session::run(&ctx, claimed) {
                             warn_now(&failure.to_string());

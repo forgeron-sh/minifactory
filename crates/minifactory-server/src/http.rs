@@ -791,15 +791,7 @@ async fn workspace(
     let mission: MissionId = parsed("mission", &mission)?;
     let role: Role = parsed("role", &role)?;
     let (project, caller) = reach(&server, &headers, slug).await?;
-    // A job's token reads the pack of its own mission only, and no token but a human's
-    // reads as the human.
-    if caller.scope.is_some_and(|scope| scope.mission != mission) {
-        return Err(Refusal::forbidden("a job reads the workspace of its own mission only").into());
-    }
-    if role.is_human() && !caller.kind.may_act_as_human() {
-        return Err(Refusal::forbidden("only the human reads the workspace as the human").into());
-    }
-    Ok(Json(project.workspace(mission, role).await?).into_response())
+    Ok(Json(project.workspace_for(&caller, mission, role).await?).into_response())
 }
 
 async fn sync_id(

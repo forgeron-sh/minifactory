@@ -266,6 +266,20 @@ async fn a_mission_runs_from_ready_to_merged_on_two_fake_runners() {
         .unwrap()
         .expect("a reviewer job waits");
     assert_eq!(reviewer.needs.role, Role::Reviewer);
+    // MIS-0277: the reviewer's token reads the pack of its own role, and not the coder's.
+    project
+        .workspace_for(&scoped(&reviewer), mis(1), Role::Reviewer)
+        .await
+        .unwrap();
+    let refusal = project
+        .workspace_for(&scoped(&reviewer), mis(1), Role::Coder)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refusal.contains("reviewer") && refusal.contains("coder"),
+        "{refusal}"
+    );
     declare(
         project,
         scoped(&reviewer),
