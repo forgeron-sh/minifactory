@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::flow::{MissionSnapshot, MissionState};
-use crate::id::{EntityId, MilestoneId, MissionId, QuestionId, SessionId, TicketId, TrapId};
+use crate::id::{EntityId, MilestoneId, MissionId, QuestionId, TicketId, TrapId};
 use crate::note::{NoteAuthor, NoteLink};
 use crate::progress::Timestamp;
 use crate::question::Question;
