@@ -163,6 +163,33 @@ async fn setting_dispatch_back_to_auto_lets_held_jobs_go() {
 }
 
 #[tokio::test]
+async fn a_job_queued_under_auto_is_held_when_the_setting_flips_to_manual() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    setting(project, Setting::Dispatch(Dispatch::Manual)).await;
+    assert_eq!(state_of(&jobs(project).await, 1), "held");
+    assert!(
+        claim(project, &runner(1), anything(), T)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_release_naming_a_mission_with_no_job_releases_nothing() {
+    let opened = opened();
+    let project = &opened.project;
+    setting(project, Setting::Dispatch(Dispatch::Manual)).await;
+    ready(project, 1, |_| {}).await;
+    let released = release(project, &[1, 7], false).await;
+    assert_eq!(released.none, [mis(7)]);
+    assert!(released.waiting.is_empty());
+    assert_eq!(state_of(&jobs(project).await, 1), "held");
+}
+
+#[tokio::test]
 async fn only_the_human_releases_a_job() {
     let opened = opened();
     let project = &opened.project;
