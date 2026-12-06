@@ -102,13 +102,14 @@ fn template(args: &TemplateArgs) -> Result<Option<Template>, Failure> {
 
 /// The drafts the options give, on the Product and on the Architecture: adds, then changes,
 /// then ends. The `entry` tag of the JSON, or the prefix of the entry, says which.
-struct Deltas {
-    product: Vec<ProductDraft>,
-    architecture: Vec<ArchitectureDraft>,
+#[derive(Clone)]
+pub(crate) struct Deltas {
+    pub(crate) product: Vec<ProductDraft>,
+    pub(crate) architecture: Vec<ArchitectureDraft>,
 }
 
 impl Deltas {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.product.is_empty() && self.architecture.is_empty()
     }
 }
@@ -119,7 +120,7 @@ enum Target {
     Architecture,
 }
 
-fn delta(args: &DeltaArgs) -> Result<Deltas, Failure> {
+pub(crate) fn delta(args: &DeltaArgs) -> Result<Deltas, Failure> {
     let what = "cannot read the delta";
     let hint = "the content is JSON such as {\"entry\":\"term\",\"id\":\"TRM-0001\",\"name\":\"Word\",\"meaning\":\"...\"} or {\"entry\":\"library\",\"id\":\"LIB-0001\",\"name\":\"serde\",\"ring\":\"adopt\",\"reason\":\"...\"}";
     let target_of_json = |json: &str| -> Result<Target, Failure> {

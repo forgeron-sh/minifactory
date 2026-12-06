@@ -137,3 +137,148 @@ fn the_agent_without_a_program_or_a_bench_says_what_to_give() {
     assert_ne!(bare.code, 0);
     assert!(bare.stderr.contains("<BEN-ID>"), "{}", bare.stderr);
 }
+
+// MIS-0220 milestone 1: the workshop and the decision.
+
+/// A bench walked to the workshop by the agent program: framed, researched, tried.
+fn in_workshop(repo: &Repo) -> String {
+    commit(&repo.path);
+    let agent = agent_file(&repo.outside());
+    assert_eq!(new_bench(repo).code, 0);
+    for _ in 0..3 {
+        let run = run_stage(repo, &agent);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+    agent
+}
+
+#[test]
+fn feedback_records_a_round_and_sends_the_bench_back_to_trying() {
+    let repo = Repo::new();
+    in_workshop(&repo);
+    let fed = repo.run(&[
+        "bench",
+        "feedback",
+        "BEN-0001",
+        "Cost matters more.",
+        "--changed",
+        "cost is now high",
+    ]);
+    assert_eq!(fed.code, 0, "{}", fed.stderr);
+    let shown = repo.run(&["show", "BEN-0001", "--json"]).json();
+    assert_eq!(shown["state"], "trying", "{shown}");
+    let round = &shown["snapshot"]["rounds"][0];
+    assert_eq!(round["by"], "human", "{shown}");
+    assert_eq!(round["place"], "feedback", "{shown}");
+    assert_eq!(round["said"], "Cost matters more.", "{shown}");
+    assert_eq!(round["changed"], "cost is now high", "{shown}");
+}
+
+#[test]
+fn feedback_with_no_change_leaves_the_bench_in_the_workshop_for_the_recommendation() {
+    let repo = Repo::new();
+    let agent = in_workshop(&repo);
+    let fed = repo.run(&["bench", "feedback", "BEN-0001", "Fine, go on."]);
+    assert_eq!(fed.code, 0, "{}", fed.stderr);
+    assert_eq!(
+        repo.run(&["show", "BEN-0001", "--json"]).json()["state"],
+        "workshop"
+    );
+    let recommended = run_stage(&repo, &agent);
+    assert_eq!(recommended.code, 0, "{}", recommended.stderr);
+    assert_eq!(
+        repo.run(&["show", "BEN-0001", "--json"]).json()["state"],
+        "recommended"
+    );
+}
+
+#[test]
+fn an_agent_role_cannot_answer_the_workshop_or_choose() {
+    let repo = Repo::new();
+    let agent = in_workshop(&repo);
+    for role in ["steward", "coder"] {
+        for args in [
+            &["bench", "feedback", "BEN-0001", "Go on."][..],
+            &["bench", "workshop", "BEN-0001"][..],
+            &["bench", "workshop", "BEN-0001", "--said", "Go on."][..],
+            &["bench", "choose", "BEN-0001"][..],
+        ] {
+            let refused = run_as(&repo.path, role, args);
+            assert_ne!(refused.code, 0, "{role} {args:?}");
+        }
+    }
+    let shown = repo.run(&["show", "BEN-0001", "--json"]).json();
+    assert_eq!(shown["state"], "workshop", "{shown}");
+    assert!(
+        shown["snapshot"]["rounds"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{shown}"
+    );
+    drop(agent);
+}
+
+#[test]
+fn workshop_prints_the_state_and_takes_the_humans_answer() {
+    let repo = Repo::new();
+    in_workshop(&repo);
+    let pulled = repo.run(&["bench", "workshop", "BEN-0001"]);
+    assert_eq!(pulled.code, 0, "{}", pulled.stderr);
+    assert!(
+        pulled.stdout.contains("bench BEN-0001 workshop"),
+        "{}",
+        pulled.stdout
+    );
+    assert!(
+        pulled.stdout.contains("jobs per second 2000"),
+        "{}",
+        pulled.stdout
+    );
+    let pushed = repo.run(&["bench", "workshop", "BEN-0001", "--said", "Looks right."]);
+    assert_eq!(pushed.code, 0, "{}", pushed.stderr);
+    let shown = repo.run(&["show", "BEN-0001", "--json"]).json();
+    assert_eq!(
+        shown["snapshot"]["rounds"][0]["place"], "workshop",
+        "{shown}"
+    );
+}
+
+#[test]
+fn choosing_a_recommended_bench_proposes_a_decision_that_adds_the_library() {
+    let repo = Repo::new();
+    let agent = in_workshop(&repo);
+    assert_eq!(
+        repo.run(&["bench", "feedback", "BEN-0001", "Go on."]).code,
+        0
+    );
+    assert_eq!(run_stage(&repo, &agent).code, 0);
+    let early = repo.run(&["bench", "choose", "BEN-0001", "--option", "missing"]);
+    assert_ne!(early.code, 0);
+    let chose = repo.run(&["bench", "choose", "BEN-0001"]);
+    assert_eq!(chose.code, 0, "{}", chose.stderr);
+    let bench = repo.run(&["show", "BEN-0001", "--json"]).json();
+    assert_eq!(bench["state"], "decided", "{bench}");
+    let decision = repo.run(&["show", "DEC-0001", "--json"]).json();
+    assert_eq!(decision["state"], "proposed", "{decision}");
+    assert!(
+        decision["snapshot"]["template"]["gain"]
+            .as_str()
+            .unwrap()
+            .contains("jobs per second 2000"),
+        "{decision}"
+    );
+    assert_eq!(
+        decision["snapshot"]["template"]["from"], "bench BEN-0001",
+        "{decision}"
+    );
+    let library = &decision["snapshot"]["architecture_delta"][0]["content"];
+    assert_eq!(library["entry"], "library", "{decision}");
+    assert_eq!(library["name"], "alpha", "{decision}");
+    assert_eq!(library["ring"], "adopt", "{decision}");
+    let again = repo.run(&["bench", "choose", "BEN-0001"]);
+    assert_ne!(again.code, 0);
+    assert!(
+        repo.run(&["show", "DEC-0002"]).code != 0,
+        "a refused choice burns no decision number"
+    );
+}
