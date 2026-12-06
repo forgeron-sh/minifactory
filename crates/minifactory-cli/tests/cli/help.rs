@@ -51,7 +51,7 @@ fn the_help_lists_work_then_read_in_their_order() {
     assert_eq!(
         under(&run.stdout, "Read"),
         [
-            "show", "logs", "log", "list", "search", "notes", "diff", "rules", "events"
+            "show", "logs", "log", "list", "search", "diff", "rules", "events"
         ]
     );
     let all = headings(&run.stdout);
@@ -101,6 +101,7 @@ fn with_an_agent_role_the_agents_circle_comes_first() {
         assert_eq!(
             under(&run.stdout, "Agent"),
             [
+                "start",
                 "instructions",
                 "milestone",
                 "review",

@@ -18,6 +18,7 @@ use crate::role::Role;
 
 pub mod caps;
 pub mod content;
+pub mod merge;
 
 pub use caps::DriveCaps;
 

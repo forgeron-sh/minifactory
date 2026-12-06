@@ -4,7 +4,6 @@ use std::borrow::Cow;
 
 use crate::state::Store;
 use minifactory_model::note::{NoteLink, NoteScope};
-use minifactory_model::plain_note::Note;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot,
@@ -199,18 +198,6 @@ impl Shown for Question {
     }
 }
 
-impl Shown for Note {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
 impl Shown for Trap {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.base.title)
@@ -233,7 +220,6 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Drive => "drives",
         EntityKind::Session => "sessions",
         EntityKind::Question => "questions",
-        EntityKind::Note => "notes",
         EntityKind::Trap => "traps",
         EntityKind::Delivery => "deliveries",
         EntityKind::Initiative => "initiatives",
@@ -641,11 +627,11 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
     })
 }
 
-/// The command that lists the entities of `kind`: `list` for the eight kinds it takes, and
-/// `notes` by type for the six note types, which `list` does not read (DEC-0053).
+/// The command that lists the entities of `kind`: `list` for the kinds it takes, and the
+/// pitfalls' own command for the trap (DEC-0067).
 pub(crate) fn list_command(kind: EntityKind) -> String {
     match kind {
-        EntityKind::Note | EntityKind::Trap => format!("minifactory notes --type {kind}"),
+        EntityKind::Trap => "minifactory architecture pitfalls".to_owned(),
         EntityKind::Mission
         | EntityKind::Milestone
         | EntityKind::Fix

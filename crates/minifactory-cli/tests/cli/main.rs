@@ -63,8 +63,6 @@ mod logs;
 #[cfg(test)]
 mod marker;
 #[cfg(test)]
-mod notes;
-#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod pipe;
@@ -94,6 +92,8 @@ mod search;
 mod sessions;
 #[cfg(test)]
 mod settings;
+#[cfg(test)]
+mod start;
 #[cfg(test)]
 mod status;
 #[cfg(test)]

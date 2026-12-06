@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.3.0 (2026-12-06)
+
+The note family is removed (DEC-0067), so the roles read tickets with `minifactory ticket list` and write no plain note.
+
+Changed:
+- `minifactory notes --for` and `--scope` become `minifactory ticket list --for` and `--scope` in the coder, fixer, reviewer, author and steward texts.
+- The "Writing a note" sections lose the plain note, and the reviewer no longer archives one: only a trap is set obsolete or moved to the project.
+
+Expected effect: no agent runs the retired `notes` command.
+
+Measure: sessions whose log holds a refused `minifactory notes`.
+
 ## 4.2.0 (2026-12-06)
 
 The review gains its finder and verifier skills and the rules of a re-review (DEC-0086).

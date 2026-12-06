@@ -3,13 +3,11 @@
 use crate::state::{Logged, Store};
 use anyhow::Result;
 use minifactory_model::note::{NoteBase, NoteLink};
-use minifactory_model::plain_note::Note;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, DecisionId, DeliveryId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot,
-    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NoteId,
-    NumberedId, Question, QuestionId, Role, Scope, Session, SessionId, Timestamp, TrapId,
-    parse_state,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
+    Question, QuestionId, Role, Scope, Session, SessionId, Timestamp, TrapId, parse_state,
 };
 use minifactory_model::{Delivery, Initiative};
 use minifactory_store::{Record, RecordOf, StoreError};
@@ -39,7 +37,6 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         EntityKind::Mission
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Delivery
         | EntityKind::Initiative
@@ -210,12 +207,11 @@ pub fn list(
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
         }
-        EntityKind::Note => {
-            return Err(listed_by_notes(EntityKind::Note, "cannot list notes".to_owned()).into());
-        }
-        EntityKind::Trap => {
-            return Err(listed_by_notes(EntityKind::Trap, "cannot list traps".to_owned()).into());
-        }
+        EntityKind::Trap => listed_rows::<Trap>(&store, filters, |trap| match trap.base.scope {
+            minifactory_model::note::NoteScope::Mission(mission) => Some(mission),
+            minifactory_model::note::NoteScope::Project
+            | minifactory_model::note::NoteScope::Delivery(_) => None,
+        })?,
     };
     let mut rows: Vec<Row> = rows;
     match kind {
@@ -256,7 +252,6 @@ pub fn list(
         | EntityKind::Milestone
         | EntityKind::Fix
         | EntityKind::Decision
-        | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Delivery
         | EntityKind::Initiative
@@ -291,7 +286,6 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Delivery
         | EntityKind::Initiative
@@ -313,7 +307,6 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Delivery
         | EntityKind::Initiative
@@ -754,16 +747,6 @@ fn mission_row_lines(snapshot: &MissionSnapshot) -> Vec<String> {
         .collect()
 }
 
-/// The failure for a note type given to `list` or `search --type`, which the parser does
-/// not take: notes are read by `notes`.
-pub(crate) fn listed_by_notes(kind: EntityKind, what: String) -> Failure {
-    Failure::new(
-        what,
-        format!("{kind}s are read by minifactory notes"),
-        Some(format!("minifactory notes --type {kind}")),
-    )
-}
-
 /// An entity a note links to, as a row of its `show`.
 fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
     match id {
@@ -774,7 +757,6 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Drive(id) => link::<Drive>(store, relation, id),
         EntityId::Session(id) => link::<Session>(store, relation, id),
         EntityId::Question(id) => link::<Question>(store, relation, id),
-        EntityId::Note(id) => link::<Note>(store, relation, id),
         EntityId::Trap(id) => link::<Trap>(store, relation, id),
         EntityId::Delivery(id) => link::<Delivery>(store, relation, id),
         EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
@@ -854,10 +836,6 @@ pub(crate) fn link_views(store: &Store, links: &[NoteLink]) -> Vec<NoteLinkView>
 /// types. The properties are those `notes` lists for each type (DEC-0046).
 pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteView>, Failure> {
     Ok(match id {
-        EntityId::Note(id) => {
-            let note = shown::read::<Note>(store, id)?;
-            Some(note_view(store, &note.base, Vec::new()))
-        }
         EntityId::Trap(id) => {
             let note = shown::read::<Trap>(store, id)?;
             Some(note_view(store, &note.base, Vec::new()))
@@ -1028,7 +1006,6 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Note(id) => note_shown::<Note>(store, id),
         EntityId::Trap(id) => note_shown::<Trap>(store, id),
     }
 }
@@ -1157,7 +1134,6 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
         EntityId::Question(id) => events_of::<Question>(store, id),
-        EntityId::Note(id) => events_of::<Note>(store, id),
         EntityId::Trap(id) => events_of::<Trap>(store, id),
         EntityId::Delivery(id) => events_of::<Delivery>(store, id),
         EntityId::Initiative(id) => events_of::<Initiative>(store, id),
@@ -1215,7 +1191,6 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<DriveId>(store, EntityId::Drive)?);
     all.extend(ids::<SessionId>(store, EntityId::Session)?);
     all.extend(ids::<QuestionId>(store, EntityId::Question)?);
-    all.extend(ids::<NoteId>(store, EntityId::Note)?);
     all.extend(ids::<TrapId>(store, EntityId::Trap)?);
     all.extend(ids::<DeliveryId>(store, EntityId::Delivery)?);
     all.extend(ids::<minifactory_model::InitiativeId>(

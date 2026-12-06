@@ -1,7 +1,7 @@
 +++
 id = "MIS-0207"
 title = "Notes: the note family and `minifactory notes` removed, rules counting pitfalls"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0067", "DEC-0089", "DEC-0076", "DEC-0082", "DEC-0084"]
@@ -43,6 +43,21 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
   "docs/getting-started.md",
+  "crates/minifactory-cli/src/ui.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/instructions.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-model/src/event/registry.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/flow/tests.rs",
+  "crates/minifactory-model/src/id/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "instructions/CHANGELOG.md",
+  "instructions/VERSION",
 ]
 drives = []
 +++

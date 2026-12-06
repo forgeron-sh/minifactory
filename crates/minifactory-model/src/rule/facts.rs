@@ -5,7 +5,6 @@ use crate::id::{EntityId, MissionId};
 use crate::note::{
     Actor, Effort, Evidence, Level, NoteBase, NoteLink, NoteScope, Priority, Severity,
 };
-use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::{Question, QuestionState};
 use crate::ticket::{Properties, Ticket, TicketStatus};
@@ -132,15 +131,6 @@ impl NoteFacts {
             },
             Properties::Request => base,
         }
-    }
-
-    pub fn of_note(note: &Note) -> Self {
-        Self::of_base(
-            note.entity(),
-            NoteType::Note,
-            note.status.as_str(),
-            &note.base,
-        )
     }
 
     pub fn of_trap(trap: &Trap) -> Self {

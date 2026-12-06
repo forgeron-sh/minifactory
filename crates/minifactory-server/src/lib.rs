@@ -32,4 +32,4 @@ pub use error::ServerError;
 pub use project::{JobInfo, Project};
 pub use server::{Server, Token};
 pub use sync::SyncLimits;
-pub use writer::{Caller, Done, Import, Work};
+pub use writer::{Caller, Done, FilesDone, Import, Work};

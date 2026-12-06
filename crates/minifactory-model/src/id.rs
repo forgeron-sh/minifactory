@@ -63,7 +63,6 @@ pub enum EntityKind {
     Drive,
     Session,
     Question,
-    Note,
     Trap,
     Delivery,
     Initiative,
@@ -75,7 +74,7 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 16] = [
+    pub const ALL: [EntityKind; 15] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -83,7 +82,6 @@ impl EntityKind {
         EntityKind::Drive,
         EntityKind::Session,
         EntityKind::Question,
-        EntityKind::Note,
         EntityKind::Trap,
         EntityKind::Delivery,
         EntityKind::Initiative,
@@ -103,7 +101,6 @@ impl EntityKind {
             EntityKind::Drive => "DRV",
             EntityKind::Session => "SES",
             EntityKind::Question => "QST",
-            EntityKind::Note => "NTE",
             EntityKind::Trap => "TRP",
             EntityKind::Delivery => "DLV",
             EntityKind::Initiative => "INI",
@@ -126,7 +123,6 @@ impl EntityKind {
             EntityKind::Drive => "drive",
             EntityKind::Session => "session",
             EntityKind::Question => "question",
-            EntityKind::Note => "note",
             EntityKind::Trap => "trap",
             EntityKind::Delivery => "delivery",
             EntityKind::Initiative => "initiative",
@@ -287,12 +283,6 @@ numbered_id!(
     EntityKind::Question
 );
 numbered_id!(
-    /// `NTE-0001`. A note is the plain note type (DEC-0046): anything that fits no other
-    /// type.
-    NoteId,
-    EntityKind::Note
-);
-numbered_id!(
     /// `TRP-0001`. A trap is a note (DEC-0046): a lesson the next agent must know.
     TrapId,
     EntityKind::Trap
@@ -428,7 +418,6 @@ pub enum EntityId {
     Drive(DriveId),
     Session(SessionId),
     Question(QuestionId),
-    Note(NoteId),
     Trap(TrapId),
     Delivery(DeliveryId),
     Initiative(InitiativeId),
@@ -463,7 +452,6 @@ impl EntityId {
             EntityId::Drive(_) => EntityKind::Drive,
             EntityId::Session(_) => EntityKind::Session,
             EntityId::Question(_) => EntityKind::Question,
-            EntityId::Note(_) => EntityKind::Note,
             EntityId::Trap(_) => EntityKind::Trap,
             EntityId::Delivery(_) => EntityKind::Delivery,
             EntityId::Initiative(_) => EntityKind::Initiative,
@@ -486,7 +474,6 @@ impl fmt::Display for EntityId {
             EntityId::Drive(id) => id.fmt(f),
             EntityId::Session(id) => id.fmt(f),
             EntityId::Question(id) => id.fmt(f),
-            EntityId::Note(id) => id.fmt(f),
             EntityId::Trap(id) => id.fmt(f),
             EntityId::Delivery(id) => id.fmt(f),
             EntityId::Initiative(id) => id.fmt(f),
@@ -520,7 +507,6 @@ impl FromStr for EntityId {
             EntityKind::Drive => EntityId::Drive(DriveId(number)),
             EntityKind::Session => EntityId::Session(SessionId(number)),
             EntityKind::Question => EntityId::Question(QuestionId(number)),
-            EntityKind::Note => EntityId::Note(NoteId(number)),
             EntityKind::Trap => EntityId::Trap(TrapId(number)),
             EntityKind::Delivery => EntityId::Delivery(DeliveryId(number)),
             EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
@@ -576,7 +562,6 @@ impl FromStr for WorkItemId {
                 | EntityId::Drive(_)
                 | EntityId::Session(_)
                 | EntityId::Question(_)
-                | EntityId::Note(_)
                 | EntityId::Trap(_)
                 | EntityId::Delivery(_)
                 | EntityId::Initiative(_)

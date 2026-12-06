@@ -9,7 +9,7 @@
 //!
 //! The texts and the skills are two sets kept in line by hand: a change of method touches
 //! both. They differ in one place only, where a note goes: the texts write typed notes
-//! with `minifactory note` and read them with `minifactory notes`, while the skills keep
+//! with `minifactory note` and read them with `minifactory ticket list`, while the skills keep
 //! writing `work/notebook/` files, because this repository does not run on Minifactory
 //! (DEC-0001) and has no store to write notes in.
 
@@ -204,7 +204,7 @@ mod tests {
     /// commands it never runs.
     const COMMON: [&str; 6] = [
         "minifactory show",
-        "minifactory notes",
+        "minifactory ticket list",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
@@ -224,7 +224,7 @@ mod tests {
 
     /// What the steward's text names: the commands it reads with, and its two writes.
     const STEWARD_REQUIRED: [&str; 11] = [
-        "minifactory notes",
+        "minifactory ticket list",
         "minifactory list deliveries",
         "minifactory show <DLV-ID>",
         "minifactory delivery new",
@@ -255,8 +255,8 @@ mod tests {
                 "milestones/",
                 "minifactory show <MIL-ID>",
                 "git worktree list",
-                "minifactory notes --for",
-                "minifactory notes --scope",
+                "minifactory ticket list --for",
+                "minifactory ticket list --scope",
                 "--blocking false",
                 "Notes written",
             ],
@@ -268,8 +268,8 @@ mod tests {
                 "minifactory checks",
                 "fixes/",
                 "minifactory show <FIX-ID>",
-                "minifactory notes --for",
-                "minifactory notes --scope",
+                "minifactory ticket list --for",
+                "minifactory ticket list --scope",
                 "--blocking false",
                 "Notes written",
             ],
@@ -284,11 +284,10 @@ mod tests {
                 "minifactory drive save",
                 "minifactory show <FIX-ID>",
                 "git worktree list",
-                "minifactory notes --scope <MIS-ID>",
-                "minifactory notes --for <MIS-ID>",
+                "minifactory ticket list --scope <MIS-ID>",
+                "minifactory ticket list --for <MIS-ID>",
                 "minifactory note move-to-project",
                 "minifactory note obsolete",
-                "minifactory note archive",
                 "minifactory note write",
                 "--scope project",
             ],
@@ -361,7 +360,7 @@ mod tests {
     }
 
     /// Each type with the options and the values DEC-0046 gives it.
-    const TYPE_OPTIONS: [(&str, &[&str]); 5] = [
+    const TYPE_OPTIONS: [(&str, &[&str]); 4] = [
         (
             "debt",
             &[
@@ -389,7 +388,6 @@ mod tests {
             ],
         ),
         ("trap", &[]),
-        ("note", &[]),
     ];
 
     /// One template per type, with exactly the property options `note write` requires.
@@ -445,7 +443,7 @@ mod tests {
             let section = note_section(text);
             assert!(section.contains("2048 bytes"), "{role}");
             assert!(section.contains("--link <DRV-ID>:<path>"), "{role}");
-            assert!(section.contains("notes --for"), "{role}");
+            assert!(section.contains("ticket list --for"), "{role}");
             assert_eq!(
                 section.contains("findings/<name>.md"),
                 role != "reviewer",
@@ -511,7 +509,7 @@ mod tests {
 
     #[test]
     fn the_author_reads_notes() {
-        assert!(AUTHOR.contains("minifactory notes"));
+        assert!(AUTHOR.contains("minifactory ticket list"));
     }
 
     /// The steward's two writes, and no other command of the writing kind in its

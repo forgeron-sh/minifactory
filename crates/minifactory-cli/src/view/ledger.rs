@@ -36,7 +36,7 @@ pub struct DriveInfo {
     pub last_save: Option<Timestamp>,
 }
 
-/// A note of one of the six types of DEC-0046, as `minifactory notes` reads it.
+/// A ticket or a pitfall, as the listing behind `ticket list` reads it.
 #[derive(Debug, Clone)]
 pub struct NoteInfo {
     pub id: String,

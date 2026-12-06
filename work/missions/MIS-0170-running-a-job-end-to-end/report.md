@@ -8,7 +8,7 @@ The first SIGINT or SIGTERM stops claiming and lets the sessions end on their ow
 
 `[models]` is gone from `agent.toml`: a file that holds one is refused naming `minifactory settings`, and every role is judged launchable by the view's Project page when the file reads. `{effort}` is a new placeholder of the command and the prompt.
 
-Server side: a job token can give its lease back (`POST /jobs/{n}/return`, `Work::GiveBack`), a leased job remembers its pool (migration 0011), and `GET /machines` lists the pools runners offered with the sessions leased on each. `machine show` reads that from each project server and prints each pool's slots, busy and free, with a warning for a server it cannot reach. The Settings page of the view has a Machines block with the same pools and their busy slots.
+Server side: a job token can give its lease back (`POST /jobs/{n}/return`, `Work::GiveBack`), a leased job remembers its pool (migration 0012), and `GET /machines` lists the pools runners offered with the sessions leased on each. `machine show` reads that from each project server and prints each pool's slots, busy and free, with a warning for a server it cannot reach. The Settings page of the view has a Machines block with the same pools and their busy slots.
 
 ## Decisions taken
 
@@ -34,7 +34,7 @@ The one-pass review asked for two fixes, made in the fix round: the agent of a p
 
 ## Changed tests
 
-- `crates/minifactory-server/tests/server/import.rs` and `crates/minifactory-cli/tests/cli/help.rs` follow the new schema version (11) and the new `runner` command.
+- `crates/minifactory-server/tests/server/import.rs` and `crates/minifactory-cli/tests/cli/help.rs` follow the new schema version (12) and the new `runner` command.
 
 ## Tests removed
 

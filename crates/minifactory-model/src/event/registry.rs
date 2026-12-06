@@ -191,7 +191,6 @@ pub const fn recorded_type(kind: EntityKind) -> &'static str {
         EntityKind::Drive => "dev.minifactory.drive.recorded.v1",
         EntityKind::Session => "dev.minifactory.session.recorded.v1",
         EntityKind::Question => "dev.minifactory.question.recorded.v1",
-        EntityKind::Note => "dev.minifactory.note.recorded.v1",
         EntityKind::Trap => "dev.minifactory.trap.recorded.v1",
         EntityKind::Delivery => "dev.minifactory.delivery.recorded.v1",
         EntityKind::Initiative => "dev.minifactory.initiative.recorded.v1",

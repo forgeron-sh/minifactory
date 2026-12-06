@@ -7,7 +7,6 @@ use std::path::Path;
 use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::note::NoteAuthor;
-use minifactory_model::plain_note::Note;
 use minifactory_model::rule::{
     self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
 };
@@ -59,7 +58,7 @@ pub(crate) fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
     })
 }
 
-/// The tickets, the notes, the questions and the missions, as the rules count them.
+/// The tickets, the pitfalls, the questions and the missions, as the rules count them.
 fn facts(store: &Store) -> Result<Facts, Failure> {
     let mut notes = Vec::new();
     notes.extend(
@@ -67,12 +66,6 @@ fn facts(store: &Store) -> Result<Facts, Failure> {
             .snapshots
             .iter()
             .map(NoteFacts::of_ticket),
-    );
-    notes.extend(
-        read::listed::<Note>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_note),
     );
     notes.extend(
         read::listed::<Trap>(store)?

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0267"
 title = "Workspace: `minifactory start` writes `.minifactory/` read-only in the worktree, excluded from commits, and refreshes it"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = [
@@ -21,6 +21,7 @@ touches = [
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/src/check.rs",
+  "crates/minifactory-cli/src/help.rs",
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
