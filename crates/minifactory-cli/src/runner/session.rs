@@ -9,6 +9,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use minifactory_events::otlp::{Receiver, wants_receiver};
 use minifactory_events::session_cost::cost_of;
+use minifactory_events::usage::{Span, usage_events};
 use minifactory_model::stored::Record;
 use minifactory_model::{
     Ending, MissionSnapshot, Role, Session, SessionEvent, SessionId, Timestamp,
@@ -18,8 +19,9 @@ use minifactory_protocol::{Claimed, EndSession, Finish, Job, Outcome, Usage};
 use super::drives::Drives;
 use super::launch::{self, Fill};
 use super::serve::{Stop, Target, Tuning};
+use crate::events::host;
 use crate::failure::Failure;
-use crate::machine::Pool;
+use crate::machine::{Account, Pool};
 use crate::output::warn_now;
 use crate::run::AgentConfig;
 use crate::state::Store;
@@ -28,6 +30,8 @@ use minifactory_cli::client::Client;
 /// What a session needs besides its job.
 pub struct Context<'a> {
     pub pool: &'a Pool,
+    /// The account of the pool: its provider and default billing stamp the usage records.
+    pub account: &'a Account,
     pub agent: &'a AgentConfig,
     pub target: &'a Target,
     pub tuning: &'a Tuning,
@@ -173,9 +177,8 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
             None,
         ));
     };
-    if let Some(heard) = heard {
-        settle(ctx, job, own, role, heard, &mut bytes);
-    }
+    // An agent with no receiver exported nothing as far as the runner can tell.
+    settle(ctx, job, own, role, heard, &mut bytes);
     end(own, job, role, ending, outcome, &bytes)
 }
 
@@ -206,13 +209,14 @@ fn settle(
     job: &Job,
     own: &Client,
     role: Role,
-    heard: minifactory_events::otlp::Received,
+    heard: Option<minifactory_events::otlp::Received>,
     log: &mut Vec<u8>,
 ) {
     let mut say = |line: String| {
         warn_now(&line);
         log.extend_from_slice(format!("minifactory: {line}\n").as_bytes());
     };
+    let heard = heard.unwrap_or_default();
     for line in &heard.refused {
         say(format!("telemetry of job {} not read: {line}", job.id));
     }
@@ -221,9 +225,27 @@ fn settle(
             "the agent of job {} exported no telemetry: no tokens recorded",
             job.id
         ));
-        return;
     }
-    match super::telemetry::spool(ctx.spool, heard.events.clone()) {
+    let span = Span {
+        session: job.session.to_string(),
+        job: Some(job.id.to_string()),
+        mission: Some(job.mission.to_string()),
+        account: Some(ctx.account.name.clone()),
+        provider: ctx.account.provider.clone(),
+        billing: ctx.account.billing,
+    };
+    let mut spooled = heard.events.clone();
+    let at_ms = i64::try_from(now().saturating_mul(1000)).unwrap_or(i64::MAX);
+    match usage_events(
+        &heard.events,
+        &span,
+        &format!("minifactory://runner/{}", host()),
+        at_ms,
+    ) {
+        Ok(usage) => spooled.extend(usage),
+        Err(err) => say(format!("cannot make the usage of job {}: {err}", job.id)),
+    }
+    match super::telemetry::spool(ctx.spool, spooled) {
         Ok(refused) => {
             for line in refused {
                 say(format!("an event of job {} was refused: {line}", job.id));

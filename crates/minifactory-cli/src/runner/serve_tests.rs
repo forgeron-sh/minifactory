@@ -155,10 +155,16 @@ name = "laptop"
 url = "{url}"
 priority = 5
 
+[[account]]
+name = "max"
+provider = "anthropic"
+billing = "subscription"
+
 [[pool]]
 name = "main"
 kind = "local"
 agent = "claude"
+account = "max"
 models = [{models}]
 slots = {slots}
 builds = true
@@ -537,28 +543,31 @@ fn a_claude_session_spools_its_events_and_records_the_sums_as_its_cost() {
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../minifactory-events/tests/fixtures");
     let script = format!(
-        "echo \"$OTEL_EXPORTER_OTLP_ENDPOINT\" > {r}/endpoint; echo \"$MINIFACTORY_SESSION\" > {r}/session; for f in otlp-logs-1.json otlp-logs-2.json; do curl -sSi --noproxy '*' -X POST -H 'Content-Type: application/json' --data-binary @{f}/$f \"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs\" >> {r}/curl 2>&1; done",
+        "echo \"$OTEL_EXPORTER_OTLP_ENDPOINT\" > {r}/endpoint; echo \"$MINIFACTORY_SESSION\" >> {r}/session; for f in otlp-logs-1.json otlp-logs-2.json; do curl -sSi --noproxy '*' -X POST -H 'Content-Type: application/json' --data-binary @{f}/$f \"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs\" >> {r}/curl 2>&1; done",
         r = records.display(),
         f = fixtures.display()
     );
     let bin = tempfile::tempdir().expect("tempdir");
     run_one(&world, &claude(bin.path(), &script));
 
+    // The runner may start a second job of the mission before the test stops it: the first
+    // session is the one whose end the test saw.
     let session = waited(&records.join("session")).expect("a session");
-    let events = spooled(&world);
+    let session = session.lines().next().expect("a first session").to_owned();
+    let all = spooled(&world);
     assert!(
-        !events.is_empty(),
+        !all.is_empty(),
         "nothing was spooled: {:?}",
         waited(&records.join("curl"))
     );
-    assert!(
-        events
-            .iter()
-            .all(|event| event.session.as_deref() == Some(session.trim()))
-    );
+    let events: Vec<_> = all
+        .into_iter()
+        .filter(|event| event.session.as_deref() == Some(session.as_str()))
+        .collect();
+    assert!(!events.is_empty(), "no event of {session}");
     let sums = minifactory_events::session_cost::cost_of(&events).expect("a cost");
     assert!(sums.input_tokens + sums.output_tokens > 0, "{sums:?}");
-    let id: minifactory_model::SessionId = session.trim().parse().expect("a session id");
+    let id: minifactory_model::SessionId = session.parse().expect("a session id");
     let recorded = world
         .human
         .read::<Session>(id)
@@ -567,6 +576,104 @@ fn a_claude_session_spools_its_events_and_records_the_sums_as_its_cost() {
         .snapshot
         .cost;
     assert_eq!(recorded, Some(sums));
+}
+
+/// The usage records of the spooled events, with the raw data of each.
+fn usage_spooled(world: &World) -> Vec<(minifactory_model::usage::UsageRecord, serde_json::Value)> {
+    spooled(world)
+        .iter()
+        .filter(|event| event.kind == minifactory_model::usage::USAGE_RECORDED)
+        .map(|event| {
+            let data = event.data.clone().expect("data");
+            (
+                serde_json::from_value(data.clone()).expect("a record"),
+                data,
+            )
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_on_a_subscription_account_writes_records_stamped_with_it() {
+    let world = World::new();
+    world.ready();
+    let records = world.records();
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../minifactory-events/tests/fixtures");
+    let script = format!(
+        "echo \"$MINIFACTORY_SESSION\" >> {r}/session; for f in otlp-logs-1.json otlp-logs-2.json; do curl -sSi --noproxy '*' -X POST -H 'Content-Type: application/json' --data-binary @{f}/$f \"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs\" >> {r}/curl 2>&1; done",
+        r = records.display(),
+        f = fixtures.display()
+    );
+    let bin = tempfile::tempdir().expect("tempdir");
+    run_one(&world, &claude(bin.path(), &script));
+
+    // A second job may start before the test stops the runner: only the first session counts.
+    let session = waited(&records.join("session")).expect("a session");
+    let session = session.lines().next().expect("a first session").to_owned();
+    let usage: Vec<_> = usage_spooled(&world)
+        .into_iter()
+        .filter(|(record, _)| record.session == session)
+        .collect();
+    assert!(!usage.is_empty(), "no usage record was spooled");
+    for (record, data) in &usage {
+        assert_eq!(record.account.as_deref(), Some("max"));
+        assert_eq!(record.provider, "anthropic");
+        assert!(
+            record.job.is_some() && record.mission.is_some(),
+            "{record:?}"
+        );
+        assert!(data.get("reported_nothing").is_none());
+        // A fast request is reported metered; every other takes the account's billing.
+        if record.billing_source == minifactory_model::usage::BillingSource::Account {
+            assert_eq!(
+                record.billing,
+                minifactory_model::usage::Billing::Subscription
+            );
+        }
+    }
+    assert!(usage.iter().any(
+        |(record, _)| record.billing_source == minifactory_model::usage::BillingSource::Account
+    ));
+    // The session's cost is the sum of its records.
+    let id: minifactory_model::SessionId = session.parse().expect("a session id");
+    let recorded = world
+        .human
+        .read::<Session>(id)
+        .expect("read")
+        .expect("a session")
+        .snapshot
+        .cost
+        .expect("a cost");
+    let summed = minifactory_model::usage::session_cost(usage.iter().map(|(record, _)| record))
+        .expect("records");
+    assert_eq!(recorded.input_tokens, summed.input_tokens);
+    assert_eq!(recorded.output_tokens, summed.output_tokens);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_that_exports_nothing_leaves_one_zero_record_flagged_reported_nothing() {
+    let world = World::new();
+    world.ready();
+    let bin = tempfile::tempdir().expect("tempdir");
+    run_one(&world, &claude(bin.path(), "true"));
+    // Each session that ended leaves exactly one record: a second job may have started.
+    let usage = usage_spooled(&world);
+    assert!(!usage.is_empty());
+    for (record, _) in &usage {
+        let of_session = usage.iter().filter(|(r, _)| r.session == record.session);
+        assert_eq!(of_session.count(), 1, "{usage:?}");
+    }
+    let (record, data) = &usage[0];
+    assert_eq!(record.tokens.total(), 0);
+    assert_eq!(record.account.as_deref(), Some("max"));
+    assert_eq!(
+        record.billing,
+        minifactory_model::usage::Billing::Subscription
+    );
+    assert_eq!(data["reported_nothing"], serde_json::json!(true));
 }
 
 #[cfg(unix)]
@@ -581,7 +688,12 @@ fn another_agent_gets_no_receiver_and_its_session_ends_normally() {
     );
     run_one(&world, &agents(&script));
     assert_eq!(waited(&records.join("env")).as_deref(), Some("[]\n"));
-    assert!(spooled(&world).is_empty());
+    // It exported nothing, so its only record is the zero one.
+    assert!(
+        spooled(&world)
+            .iter()
+            .all(|event| event.kind == minifactory_model::usage::USAGE_RECORDED)
+    );
 }
 
 #[cfg(unix)]
