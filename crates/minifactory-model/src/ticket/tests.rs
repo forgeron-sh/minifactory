@@ -665,7 +665,7 @@ fn the_human_refuses_a_recommendation_and_it_is_not_made_again() {
         })
         .unwrap();
     assert_eq!(refused.recommendation, None);
-    assert_eq!(refused.refused, [advice.clone()]);
+    assert_eq!(refused.refused, std::slice::from_ref(&advice));
     assert_eq!(refused.status, TicketStatus::Triage);
     let again = refused.apply(&recommend(Role::Triage, advice));
     assert!(matches!(again, Err(Refusal::TicketAdvice { .. })));

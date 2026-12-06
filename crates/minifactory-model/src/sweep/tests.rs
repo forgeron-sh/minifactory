@@ -249,7 +249,7 @@ fn accepted(due: &[Due]) -> Vec<(TicketId, Timestamp)> {
 fn under_auto_a_recommended_ticket_is_due_at_once() {
     let ticket = recommended(TicketType::Task, 1, accept_low());
     let due = tickets_due(
-        &[ticket.clone()],
+        std::slice::from_ref(&ticket),
         &triage_policy(Policy::Auto),
         at(RECOMMENDED + 1),
     );
@@ -261,8 +261,19 @@ fn under_auto_a_recommended_ticket_is_due_at_once() {
 fn under_veto_a_recommended_ticket_is_due_at_its_deadline_and_not_before() {
     let ticket = recommended(TicketType::Task, 1, accept_low());
     let settings = triage_policy(Policy::Veto { delay: 3_600 });
-    assert!(tickets_due(&[ticket.clone()], &settings, at(RECOMMENDED + 3_599)).is_empty());
-    let due = tickets_due(&[ticket.clone()], &settings, at(RECOMMENDED + 9_000));
+    assert!(
+        tickets_due(
+            std::slice::from_ref(&ticket),
+            &settings,
+            at(RECOMMENDED + 3_599)
+        )
+        .is_empty()
+    );
+    let due = tickets_due(
+        std::slice::from_ref(&ticket),
+        &settings,
+        at(RECOMMENDED + 9_000),
+    );
     assert_eq!(accepted(&due), [(ticket.id, at(RECOMMENDED + 3_600))]);
 }
 
@@ -271,7 +282,7 @@ fn under_human_the_sweep_never_accepts() {
     let ticket = recommended(TicketType::Task, 1, accept_low());
     assert!(
         tickets_due(
-            &[ticket.clone()],
+            std::slice::from_ref(&ticket),
             &Settings::default(),
             at(RECOMMENDED + 90 * DAY)
         )
@@ -292,7 +303,7 @@ fn a_risk_is_never_due_whatever_the_policy() {
     let risk = recommended(TicketType::Risk, 1, accept_low());
     for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 1 }] {
         let due = tickets_due(
-            &[risk.clone()],
+            std::slice::from_ref(&risk),
             &triage_policy(policy),
             at(RECOMMENDED + 90 * DAY),
         );
@@ -349,7 +360,7 @@ fn each_advice_becomes_the_event_that_passes_it_as_the_policy() {
     ] {
         let ticket = recommended(TicketType::Request, 1, advice);
         let due = tickets_due(
-            &[ticket.clone()],
+            std::slice::from_ref(&ticket),
             &triage_policy(Policy::Auto),
             at(RECOMMENDED + 1),
         );
