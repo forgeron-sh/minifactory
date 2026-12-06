@@ -70,3 +70,44 @@ fn run_triage_with_no_triage_job_waiting_says_so() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout.trim_end(), "no job waits for a runner");
 }
+
+#[test]
+fn the_triage_settings_are_the_humans_and_run_triage_makes_and_releases_the_project_job() {
+    let repo = repo_with_a_ready_mission();
+    step(&repo.path, &["settings", "set", "triage", "manual"]);
+    step(&repo.path, &["settings", "set", "triage-settle", "30"]);
+    step(&repo.path, &["settings", "set", "triage-batch", "3"]);
+    let shown = repo.run(&["settings", "show"]).stdout;
+    for row in ["triage manual", "triage-settle 30", "triage-batch 3"] {
+        assert!(shown.contains(row), "{row} in {shown}");
+    }
+    let refused = repo.run(&["settings", "set", "triage-batch", "0"]);
+    assert_ne!(refused.code, 0);
+    let refused = repo.run(&["settings", "set", "triage", "sometimes"]);
+    assert_ne!(refused.code, 0);
+    // A bug the reviewer's session wrote waits in triage.
+    let store = repo.store();
+    let reviewer = crate::questions::session(
+        &store,
+        minifactory_model::MissionId::new(1),
+        minifactory_model::Role::Reviewer,
+        &[],
+    );
+    let written = crate::questions::with(
+        &repo.path,
+        Some("reviewer"),
+        Some(&reviewer.to_string()),
+        &[
+            "ticket", "new", "bug", "--title", "A defect", "--scope", "project", "--severity",
+            "high", "--effort", "S", "--evidence", "reproduced", "--actor", "crafted",
+        ],
+    );
+    assert_eq!(written.code, 0, "{}{}", written.stdout, written.stderr);
+    // The job belongs to the project: it is made when the human asks, whatever the wait.
+    let run = repo.run(&["run", "--triage", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["jobs"][0]["role"], "triage");
+    assert!(json["jobs"][0]["mission"].is_null(), "{json}");
+    assert_eq!(json["jobs"][0]["state"], "queued");
+}

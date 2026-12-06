@@ -5,6 +5,8 @@ use crate::{
     Timestamp,
 };
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
@@ -384,4 +386,84 @@ fn a_triage_job_asks_for_the_triage_role_without_a_build_and_takes_the_models_of
     assert_eq!(needs.model, Some(model("haiku")));
     assert_eq!(needs.effort, Some(Effort::Low));
     assert!(!needs.builds);
+}
+
+fn ticket_at(number: u32, written_at: u64) -> Ticket {
+    use crate::note::{Actor, Effort as TicketEffort, Evidence, NoteAuthor, NoteScope, Priority};
+    use crate::{Properties, SessionId, Source, TicketType};
+    Ticket::write(
+        TicketId::new(TicketType::Bug, number),
+        "A ticket",
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: Role::Reviewer,
+            session: Some(SessionId::new(3)),
+        },
+        None,
+        vec![],
+        Priority::High,
+        Source::Agent {
+            role: Role::Reviewer,
+            session: SessionId::new(3),
+        },
+        Properties::Bug {
+            severity: crate::note::Severity::High,
+            effort: TicketEffort::S,
+            evidence: Evidence::Reproduced,
+            actor: Actor::NormalUse,
+        },
+        Timestamp::from_unix_seconds(written_at),
+    )
+    .unwrap()
+}
+
+fn ids(numbers: &[u32]) -> Vec<TicketId> {
+    numbers
+        .iter()
+        .map(|number| TicketId::new(crate::TicketType::Bug, *number))
+        .collect()
+}
+
+#[test]
+fn a_batch_holds_the_oldest_tickets_in_triage_up_to_its_size() {
+    let tickets = vec![
+        ticket_at(3, 30),
+        ticket_at(1, 10),
+        ticket_at(2, 20),
+        ticket_at(4, 40),
+    ];
+    assert_eq!(triage_batch(&tickets, &BTreeSet::new(), 3), ids(&[1, 2, 3]));
+    assert_eq!(triage_batch(&tickets, &BTreeSet::new(), 9), ids(&[1, 2, 3, 4]));
+}
+
+#[test]
+fn a_batch_leaves_out_tickets_already_offered_recommended_or_out_of_triage() {
+    let mut recommended = ticket_at(2, 20);
+    recommended.recommendation = Some(crate::Recommendation {
+        advice: crate::Advice::WontDo {
+            reason: "old".to_owned(),
+        },
+        by: Role::Triage,
+        at: Timestamp::from_unix_seconds(25),
+    });
+    let mut accepted = ticket_at(3, 30);
+    accepted.status = TicketStatus::Backlog;
+    let tickets = vec![ticket_at(1, 10), recommended, accepted, ticket_at(4, 40)];
+    let offered: BTreeSet<TicketId> = ids(&[1]).into_iter().collect();
+    assert_eq!(triage_batch(&tickets, &offered, 5), ids(&[4]));
+}
+
+#[test]
+fn triage_is_due_once_the_oldest_waiting_ticket_has_waited_the_settle_time() {
+    let tickets = vec![ticket_at(2, 25), ticket_at(1, 10)];
+    let none = BTreeSet::new();
+    assert!(!triage_due(&tickets, &none, 60, 69));
+    assert!(triage_due(&tickets, &none, 60, 70));
+    assert!(triage_due(&tickets, &none, 0, 10));
+    // Tickets already offered do not hold the clock: the next oldest does.
+    let offered: BTreeSet<TicketId> = ids(&[1]).into_iter().collect();
+    assert!(!triage_due(&tickets, &offered, 60, 70));
+    assert!(triage_due(&tickets, &offered, 60, 85));
+    assert!(!triage_due(&[], &none, 0, 1_000));
 }

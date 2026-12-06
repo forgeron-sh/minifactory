@@ -19,16 +19,16 @@ use crate::writer::{create, human, opened};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
-fn at(seconds: u64) -> Timestamp {
+pub(crate) fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
-fn bug(number: u32) -> TicketId {
+pub(crate) fn bug(number: u32) -> TicketId {
     TicketId::new(TicketType::Bug, number)
 }
 
 /// A ticket an agent wrote, so it waits in triage.
-fn written(number: u32) -> Definition {
+pub(crate) fn written(number: u32) -> Definition {
     Definition::Ticket(
         Ticket::write(
             bug(number),
@@ -89,7 +89,7 @@ async fn claimed(project: &Project, tickets: u32) -> Job {
     panic!("the triage job was not claimed")
 }
 
-fn scoped(job: &Job) -> Caller {
+pub(crate) fn scoped(job: &Job) -> Caller {
     Caller::job(
         format!("tok-job-{}", job.id),
         JobScope {

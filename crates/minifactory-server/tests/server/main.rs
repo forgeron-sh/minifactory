@@ -65,6 +65,8 @@ mod tokens;
 #[cfg(test)]
 mod triage_job;
 #[cfg(test)]
+mod triage_queue;
+#[cfg(test)]
 mod warehouse;
 #[cfg(test)]
 mod workspace;
