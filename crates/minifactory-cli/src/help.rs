@@ -106,6 +106,10 @@ const AGENT: Circle = Circle {
             "start",
             "Write the workspace of a mission under .minifactory/",
         ),
+        (
+            "finish",
+            "End the session, refusing while something is left undone",
+        ),
         ("instructions", "Print the method of an agent role"),
         ("milestone", "The coder's steps on a milestone"),
         ("review", "The reviewer's verdict on a mission"),
