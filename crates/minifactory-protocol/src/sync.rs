@@ -1,11 +1,14 @@
-//! The three messages of the sync WebSocket (DEC-0105): `bootstrap` and `mutate` from the
-//! client, `delta` from the server, with the refusal of a mutation. JSON text frames.
+//! The messages of the sync WebSocket (DEC-0105): `bootstrap`, `mutate` and `files` from the
+//! client, `delta`, `files` and `files_delta` from the server, with the refusal of a
+//! mutation. JSON text frames.
 
 use minifactory_model::MissionId;
 use serde::{Deserialize, Serialize};
 
+use crate::files::{FilesAnswer, FilesBatch, FilesDelta};
 use crate::kinds::Entity;
 use crate::message::{Command, Versioned};
+use crate::pages::{ChunkRequest, FileChunk, FilesPage, FilesRequest, UploadChunk};
 use crate::refusal::Refusal;
 
 /// A set of entities a client keeps in step with the server: the project's own, and the
@@ -31,7 +34,6 @@ impl SyncGroup {
             | Entity::Drive(_)
             | Entity::Session(_)
             | Entity::Question(_)
-            | Entity::Note(_)
             | Entity::Trap(_)
             | Entity::Delivery(_)
             | Entity::Initiative(_)
@@ -66,6 +68,21 @@ pub enum ClientMessage {
     /// A write. `mutation` is the client's own id for it: sent again, the write is not
     /// repeated and the original `delta` answers. Allocations go over HTTP.
     Mutate { mutation: String, command: Command },
+    /// File-level changes to a drive (DEC-0117), beside the entity writes. The sender holds
+    /// the drive from then on and hears the changes of the others as `files_delta`. A batch
+    /// with no change only makes it a holder. Sent again with the same `batch`, it is
+    /// answered with the first answer and written once.
+    Files(FilesBatch),
+    /// The next page of a drive's files (DEC-0117): a first load, or what changed since a
+    /// `syncId`, in pages under the protocol's size. Reads only; it does not make the sender
+    /// a holder, a batch with no change does.
+    FilesPage(FilesRequest),
+    /// One chunk of a file a page named as too large for it.
+    FileChunk(ChunkRequest),
+    /// One chunk of a file too large for a batch's message. Not answered: the batch that
+    /// names it carries the answer, and a chunk the server cannot take is refused under
+    /// the batch's name.
+    FileUpload(UploadChunk),
 }
 
 /// What one accepted write changed, under its `syncId`. `entities` holds the ones in the
@@ -99,6 +116,17 @@ pub enum ServerMessage {
         entities: Vec<Versioned>,
     },
     Delta(Delta),
+    /// The answer to a batch of file changes: what became of each file, and what changed in
+    /// the drive since the batch's `since`.
+    Files(FilesAnswer),
+    /// What a batch from another connection changed in a drive this one holds: the files with
+    /// their content and the conflicts. Sent for every `syncId` a batch takes, beside its
+    /// (empty) `delta`.
+    FilesDelta(FilesDelta),
+    /// The answer to a files request.
+    FilesPage(FilesPage),
+    /// The answer to a chunk request.
+    FileChunk(FileChunk),
     /// A mutation the server refused, or a message it could not use. Nothing was written.
     Refused {
         #[serde(default)]

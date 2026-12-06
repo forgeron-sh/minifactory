@@ -5,7 +5,7 @@
 use anyhow::Result;
 use minifactory_model::schedule::{Billing, Isolation};
 use minifactory_model::{
-    AgentRole, Effort, Gate, MergeMethod, ModelName, Policy, Setting, Settings,
+    AgentRole, Dispatch, Effort, Gate, MergeMethod, ModelName, Policy, Setting, Settings,
 };
 use serde_json::{Map, Value, json};
 
@@ -15,7 +15,7 @@ use crate::failure::Failure;
 use crate::output::Output;
 
 const KEYS: &str = "model.<role>, effort.<role>, billing.<role>, isolation.<role>, fallback.<role>, tags.<role>, fix-rounds, merge-method, gating-workflow, \
-                    pull-request-label, sessions-at-once, inspection-every, \
+                    pull-request-label, sessions-at-once, dispatch, inspection-every, \
                     monthly-budget, budget-warning, transcript-days or gate.<gate>";
 
 const EFFORTS: [(&str, Effort); 4] = [
@@ -42,6 +42,8 @@ const METHODS: [(&str, MergeMethod); 3] = [
     ("squash", MergeMethod::Squash),
     ("rebase", MergeMethod::Rebase),
 ];
+
+const DISPATCHES: [(&str, Dispatch); 2] = [("auto", Dispatch::Auto), ("manual", Dispatch::Manual)];
 
 /// Every key with its value as `show` prints it, in the order of the Settings page.
 fn rows(settings: &Settings) -> Vec<(String, String)> {
@@ -91,6 +93,10 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
         (
             "sessions-at-once".to_owned(),
             flow.sessions_at_once.to_string(),
+        ),
+        (
+            "dispatch".to_owned(),
+            name_of(&DISPATCHES, flow.dispatch).to_owned(),
         ),
         (
             "inspection-every".to_owned(),
@@ -267,6 +273,7 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
         "gating-workflow" => Ok(Setting::GatingWorkflow(optional(value))),
         "pull-request-label" => Ok(Setting::PullRequestLabel(value.to_owned())),
         "sessions-at-once" => Ok(Setting::SessionsAtOnce(number(key, value)?)),
+        "dispatch" => Ok(Setting::Dispatch(choice(key, value, &DISPATCHES)?)),
         "inspection-every" => Ok(Setting::InspectionEvery(number(key, value)?)),
         "monthly-budget" => Ok(Setting::MonthlyBudget(
             optional(value).map(|_| number(key, value)).transpose()?,

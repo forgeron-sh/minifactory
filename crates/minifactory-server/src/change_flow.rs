@@ -107,11 +107,13 @@ pub async fn open_change_for(
         Done::Written(_) | Done::Replayed(_) => Ok(true),
         Done::Allocated(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => Ok(false),
+        | Done::Expired(_)
+        | Done::Released(_) => Ok(false),
     }
 }
 

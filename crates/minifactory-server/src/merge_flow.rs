@@ -89,11 +89,13 @@ async fn write_flow(
         | Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => Ok(()),
+        | Done::Expired(_)
+        | Done::Released(_) => Ok(()),
     }
 }
 

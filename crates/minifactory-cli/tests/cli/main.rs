@@ -63,8 +63,6 @@ mod logs;
 #[cfg(test)]
 mod marker;
 #[cfg(test)]
-mod notes;
-#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod pipe;
@@ -87,16 +85,22 @@ mod roles;
 #[cfg(test)]
 mod rules;
 #[cfg(test)]
+mod run_request;
+#[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]
+mod start;
+#[cfg(test)]
 mod status;
 #[cfg(test)]
 mod tickets;
 #[cfg(test)]
 mod view;
+#[cfg(test)]
+mod watch;
 #[cfg(test)]
 mod worktree;

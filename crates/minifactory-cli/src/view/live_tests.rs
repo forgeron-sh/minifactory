@@ -1,6 +1,6 @@
 //! MIS-0150: the view on a server project, redrawn on each delta.
 
-use minifactory_model::{DecisionId, EntityId, MilestoneId, MissionId, NoteId};
+use minifactory_model::{DecisionId, EntityId, MilestoneId, MissionId, TrapId};
 
 use crate::view::live::shows;
 use minifactory_cli::client::Changes;
@@ -14,7 +14,7 @@ fn a_delta_that_changes_one_entity_a_page_shows_redraws() {
     assert!(shows(&of(&[EntityId::Mission(MissionId::new(3))])));
     assert!(shows(&of(&[EntityId::Milestone(MilestoneId::new(3))])));
     assert!(shows(&of(&[
-        EntityId::Note(NoteId::new(1)),
+        EntityId::Trap(TrapId::new(1)),
         EntityId::Decision(DecisionId::new(4)),
     ])));
 }
@@ -540,7 +540,7 @@ fn the_loop_of_a_live_world_does_not_poll_and_reads_only_for_a_change_it_shows()
                 .changes
                 .borrow_mut()
                 .merge(minifactory_cli::client::Changes::of([
-                    minifactory_model::EntityId::Note(minifactory_model::NoteId::new(1)),
+                    minifactory_model::EntityId::Trap(minifactory_model::TrapId::new(1)),
                 ]));
         }
     });

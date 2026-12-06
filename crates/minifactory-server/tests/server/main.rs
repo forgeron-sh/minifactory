@@ -15,6 +15,14 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
+mod drive_export;
+#[cfg(test)]
+mod drive_restore;
+#[cfg(test)]
+mod files;
+#[cfg(test)]
 mod github;
 #[cfg(test)]
 mod http;
@@ -28,6 +36,8 @@ mod judge;
 mod mcp;
 #[cfg(test)]
 mod merge;
+#[cfg(test)]
+mod pages;
 #[cfg(test)]
 mod plans;
 #[cfg(test)]
@@ -52,5 +62,7 @@ mod tickets;
 mod tokens;
 #[cfg(test)]
 mod warehouse;
+#[cfg(test)]
+mod workspace;
 #[cfg(test)]
 mod writer;

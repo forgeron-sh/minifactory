@@ -205,14 +205,14 @@ fn list_shows_tickets_only_and_filters_by_status_and_type() {
     step(
         &repo.path,
         &[
-            "note", "write", "note", "--title", "A note", "--scope", "project",
+            "note", "write", "trap", "--title", "A trap", "--scope", "project",
         ],
     );
     let all = repo.run(&["ticket", "list"]);
     assert_eq!(all.code, 0, "{}", all.stderr);
     assert!(all.stdout.contains("DEF-0001") && all.stdout.contains("DBT-0001"));
     assert!(all.stdout.contains(&waiting));
-    assert!(!all.stdout.contains("NTE-"), "{}", all.stdout);
+    assert!(!all.stdout.contains("TRP-"), "{}", all.stdout);
     let triage = repo.run(&["ticket", "list", "--status", "triage"]);
     let lines: Vec<&str> = triage.stdout.lines().collect();
     assert_eq!(lines.len(), 1, "{}", triage.stdout);
@@ -221,7 +221,7 @@ fn list_shows_tickets_only_and_filters_by_status_and_type() {
     assert_eq!(debts.stdout.lines().count(), 1, "{}", debts.stdout);
     let shown = repo.run(&["ticket", "show", "DBT-0001"]);
     assert_eq!(shown.stdout, repo.run(&["show", "DBT-0001"]).stdout);
-    let note = repo.run(&["ticket", "show", "NTE-0001"]);
+    let note = repo.run(&["ticket", "show", "TRP-0001"]);
     note.assert_one_line_error();
 }
 

@@ -1,0 +1,480 @@
+//! MIS-0170 milestone 1: a claimed job runs as a session, against a server started in the
+//! test process and a fake agent written as a shell script.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use minifactory_model::schedule::HEARTBEAT_SECONDS;
+use minifactory_model::settings::{AgentRole, Effort};
+use minifactory_model::stored::Record;
+use minifactory_model::{
+    Change, Drive, DriveId, Ending, Group, Milestone, MilestoneId, MilestoneSnapshot, Mission,
+    MissionEvent, MissionId, ModelName, Role, Session, SessionEnd, Setting,
+};
+use minifactory_protocol::Definition;
+
+use super::{Serve, Stop, Target, Tuning};
+use crate::machine::Machine;
+use crate::run::AgentFile;
+use crate::view::tests::Fixture;
+
+const HUMAN: Role = Role::Human(minifactory_model::HumanForm::Terminal);
+
+fn tuning() -> Tuning {
+    Tuning {
+        poll: Duration::from_millis(50),
+        heartbeat: Duration::from_millis(200),
+        tick: Duration::from_millis(30),
+        quiet: Duration::from_millis(300),
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+/// A project on a server with a clone that has a commit, and a runner token.
+struct World {
+    fixture: Fixture,
+    records: tempfile::TempDir,
+    runner: minifactory_cli::client::Client,
+    runner_token: String,
+    human: minifactory_cli::client::Client,
+}
+
+impl World {
+    fn new() -> Self {
+        let fixture = Fixture::empty();
+        git(
+            fixture.path(),
+            &["commit", "--allow-empty", "-q", "-m", "init"],
+        );
+        let token = fixture
+            .served
+            .token(minifactory_protocol::TokenKind::Runner, "demo");
+        let runner = fixture.served.client("demo", &token);
+        let human = fixture.store.client().expect("a client").clone();
+        Self {
+            fixture,
+            records: tempfile::tempdir().expect("tempdir"),
+            runner,
+            runner_token: token,
+            human,
+        }
+    }
+
+    fn records(&self) -> PathBuf {
+        self.records.path().to_path_buf()
+    }
+
+    fn target(&self) -> Target {
+        let served = &self.fixture.served;
+        Target {
+            url: format!("{}/p/demo", served.url),
+            server: served.url.clone(),
+            slug: "demo".to_owned(),
+            root: self.fixture.path().to_path_buf(),
+            client: self.runner.clone(),
+        }
+    }
+
+    /// A mission made ready, so that the flow calls for a coder: its id, its drive and its
+    /// milestone.
+    fn ready(&self) -> (MissionId, DriveId, MilestoneId) {
+        let id = self.human.allocate::<MissionId>().expect("id");
+        let drive_id = self.human.allocate::<DriveId>().expect("id");
+        let milestone = self.human.allocate::<MilestoneId>().expect("id");
+        let mut definition = Mission::new(id, "Serve").with_body("## Objective\n\nRun.\n");
+        definition.milestones = vec![milestone];
+        definition.drive = Some(drive_id);
+        self.human
+            .create_with_drive(
+                Definition::Mission(definition),
+                &Drive::for_mission(drive_id, id),
+                HUMAN,
+            )
+            .expect("mission");
+        self.human
+            .append::<MilestoneSnapshot>(
+                milestone,
+                None,
+                &Record::Created(
+                    Milestone::new(milestone, id, std::num::NonZeroU32::MIN, "first")
+                        .with_body("## Objective\n\nDo it.\n"),
+                ),
+                HUMAN,
+            )
+            .expect("milestone");
+        let read = self.human.read_board(id).expect("board");
+        self.human
+            .write_group(
+                &read,
+                &Group::new(vec![Change::Mission(MissionEvent::Validated {
+                    mission: id,
+                })]),
+                HUMAN,
+            )
+            .expect("validated");
+        (id, drive_id, milestone)
+    }
+
+    fn job_states(&self) -> Vec<(u64, String)> {
+        self.human
+            .jobs()
+            .expect("jobs")
+            .iter()
+            .map(|job| {
+                (
+                    job["id"].as_u64().expect("an id"),
+                    job["state"].as_str().expect("a state").to_owned(),
+                )
+            })
+            .collect()
+    }
+}
+
+fn machine(url: &str, slots: u32, models: &str) -> Machine {
+    let text = format!(
+        r#"
+name = "laptop"
+
+[[project]]
+url = "{url}"
+priority = 5
+
+[[pool]]
+name = "main"
+kind = "local"
+agent = "claude"
+models = [{models}]
+slots = {slots}
+builds = true
+"#
+    );
+    Machine::parse(&text, &["claude"]).expect("a machine")
+}
+
+/// An agent whose command is the shell script `script`, with the job's model and effort as
+/// its first two arguments and the prompt as its third.
+fn agents(script: &str) -> AgentFile {
+    let script = script.replace('\\', "\\\\").replace('"', "\\\"");
+    AgentFile::parse(&format!(
+        "[agents.claude]\ncommand = [\"sh\", \"-c\", \"{script}\", \"agent\", \"{{model}}\", \"{{effort}}\"]\nprompt = \"{{role}} of {{mission}}\"\n"
+    ))
+    .expect("agents")
+}
+
+/// Runs `serve` on a thread until `done` says so, then stops it, and returns what `done`
+/// saw last. Stops the runner whatever happens.
+fn serving<T>(serve: Serve<'_>, stop: &Arc<Stop>, mut done: impl FnMut() -> Option<T>) -> T {
+    let limit = Instant::now() + Duration::from_secs(60);
+    std::thread::scope(|scope| {
+        let runner = scope.spawn(|| serve.run(stop));
+        let found = loop {
+            if let Some(found) = done() {
+                break Some(found);
+            }
+            if Instant::now() > limit {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        stop.request();
+        stop.request();
+        runner.join().expect("the runner ends");
+        found.expect("what the test waits for happens within a minute")
+    })
+}
+
+fn waited(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+#[test]
+fn the_agent_gets_the_model_and_effort_of_its_job_and_the_job_token_not_the_human_one() {
+    let world = World::new();
+    world
+        .human
+        .change_settings(
+            Setting::Model(
+                AgentRole::Coder,
+                ModelName::try_from("opus".to_owned()).expect("a model"),
+            ),
+            HUMAN,
+        )
+        .expect("model");
+    world
+        .human
+        .change_settings(Setting::Effort(AgentRole::Coder, Effort::High), HUMAN)
+        .expect("effort");
+    world.ready();
+    let records = world.records();
+    let script = format!(
+        "echo \"$1 $2 $3\" > {r}/args; echo \"$MINIFACTORY_TOKEN\" > {r}/token; echo \"$MINIFACTORY_ROLE\" > {r}/role; echo \"$MINIFACTORY_SESSION\" > {r}/session; pwd > {r}/cwd",
+        r = records.display()
+    );
+    let machine = machine(&world.target().url, 2, "\"opus\", \"sonnet\"");
+    let agents = agents(&script);
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents: &agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+    };
+    serving(serve, &stop, || {
+        let done = world.job_states().iter().any(|(_, state)| state == "done");
+        done.then_some(())
+    });
+    assert_eq!(
+        waited(&records.join("args")).as_deref(),
+        Some("opus high coder of MIS-0001\n")
+    );
+    let token = waited(&records.join("token")).expect("a token");
+    let token = token.trim();
+    assert!(!token.is_empty());
+    let human_token =
+        minifactory_cli::connection::token_for(&world.fixture.served.url).expect("a human token");
+    assert_ne!(token, human_token, "the agent got the human's token");
+    assert_ne!(
+        token, world.runner_token,
+        "the agent got the runner's token"
+    );
+    assert_eq!(waited(&records.join("role")).as_deref(), Some("coder\n"));
+    assert!(
+        waited(&records.join("session"))
+            .expect("a session")
+            .starts_with("SES-"),
+    );
+    assert!(
+        waited(&records.join("cwd"))
+            .expect("a directory")
+            .contains("MIS-0001")
+    );
+}
+
+#[test]
+fn a_pool_of_two_slots_never_runs_more_than_two_sessions_at_once() {
+    let world = World::new();
+    for _ in 0..10 {
+        world.ready();
+    }
+    let records = world.records();
+    let script = format!(
+        "echo + >> {r}/log; sleep 0.4; echo - >> {r}/log",
+        r = records.display()
+    );
+    let machine = machine(&world.target().url, 2, "\"sonnet\"");
+    let agents = agents(&script);
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents: &agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+    };
+    // Ten sessions started and ended: the runner took them two at a time.
+    serving(serve, &stop, || {
+        let log = waited(&records.join("log")).unwrap_or_default();
+        (log.matches('-').count() >= 10).then_some(())
+    });
+    let log = waited(&records.join("log")).expect("a log");
+    let (mut running, mut most) = (0_i32, 0_i32);
+    for mark in log.lines() {
+        running += if mark == "+" { 1 } else { -1 };
+        most = most.max(running);
+    }
+    assert_eq!(most, 2, "{log}");
+}
+
+#[test]
+fn drives_are_saved_when_writing_stops_and_the_job_ends_with_its_session_and_log() {
+    let world = World::new();
+    let (mission, drive, milestone) = world.ready();
+    let records = world.records();
+    let script = format!(
+        "mkdir -p .minifactory/drives/{drive}/milestones/{milestone} && echo hello > .minifactory/drives/{drive}/milestones/{milestone}/note.txt; echo working; while [ ! -f {r}/go ]; do sleep 0.05; done; echo finished",
+        r = records.display()
+    );
+    let machine = machine(&world.target().url, 1, "\"sonnet\"");
+    let agents = agents(&script);
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents: &agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+    };
+    let mut saved_while_running = false;
+    let mut busy = 0;
+    serving(serve, &stop, || {
+        if !saved_while_running {
+            // The agent is still waiting for `go`: only the quiet drive can have saved.
+            if !world.human.drive_saves(drive).expect("saves").is_empty() {
+                saved_while_running = true;
+                busy = world
+                    .human
+                    .machines()
+                    .expect("machines")
+                    .iter()
+                    .map(|pool| pool.busy)
+                    .sum();
+                std::fs::write(records.join("go"), "").expect("go");
+            }
+            return None;
+        }
+        world
+            .job_states()
+            .iter()
+            .any(|(_, state)| state == "done")
+            .then_some(())
+    });
+    assert!(saved_while_running);
+    assert_eq!(
+        busy, 1,
+        "the pool shows its busy slot while the session runs"
+    );
+    let saves = world.human.drive_saves(drive).expect("saves");
+    let files = world
+        .human
+        .drive_files(drive, saves.first().expect("a save").save)
+        .expect("files");
+    assert!(
+        files.files.iter().any(
+            |file| file.path == format!("milestones/{milestone}/note.txt")
+                && file.bytes == b"hello\n"
+        ),
+        "{files:?}"
+    );
+    let sessions = world.human.read_all::<Session>().expect("sessions");
+    let session = sessions
+        .iter()
+        .filter(|entry| entry.snapshot.mission == Some(mission))
+        .find(|entry| {
+            matches!(
+                entry.snapshot.end,
+                Some(SessionEnd::Ended {
+                    how: Ending::Exited { code: 0 },
+                    ..
+                })
+            )
+        })
+        .expect("the session of the job, ended");
+    assert!(
+        matches!(
+            session.snapshot.end,
+            Some(SessionEnd::Ended {
+                how: Ending::Exited { code: 0 },
+                ..
+            })
+        ),
+        "{:?}",
+        session.snapshot.end
+    );
+    let log = world
+        .human
+        .read_log(session.snapshot.id)
+        .expect("a log")
+        .unwrap_or_else(|| panic!("the session's log: {sessions:?}"));
+    let log = String::from_utf8(log).expect("text");
+    assert!(log.contains("working") && log.contains("finished"), "{log}");
+}
+
+#[cfg(target_os = "linux")]
+fn alive(pid: &str) -> bool {
+    Path::new(&format!("/proc/{}", pid.trim())).exists()
+}
+
+/// Runs a session that waits for `go` and holds a child of its own, asks the runner to stop
+/// `times` and returns the records, the world, the job states and the runner's end.
+#[cfg(target_os = "linux")]
+fn stopped_with(times: u32) -> (World, PathBuf, Vec<(u64, String)>) {
+    let world = World::new();
+    world.ready();
+    let records = world.records();
+    let script = format!(
+        "echo $$ > {r}/pid; sleep 30 & echo $! > {r}/child; while [ ! -f {r}/go ]; do sleep 0.05; done",
+        r = records.display()
+    );
+    let machine = machine(&world.target().url, 1, "\"sonnet\"");
+    let agents = agents(&script);
+    let stop = Arc::new(Stop::default());
+    let serve = Serve {
+        machine: &machine,
+        agents: &agents,
+        targets: vec![world.target()],
+        tuning: tuning(),
+    };
+    std::thread::scope(|scope| {
+        let runner = scope.spawn(|| serve.run(&stop));
+        let limit = Instant::now() + Duration::from_secs(60);
+        while waited(&records.join("child")).is_none() {
+            assert!(Instant::now() < limit, "the agent never started");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        for _ in 0..times {
+            stop.request();
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        if times == 1 {
+            // The first request lets the session end: it does when it is told to.
+            assert!(!runner.is_finished(), "the runner left a running session");
+            std::fs::write(records.join("go"), "").expect("go");
+        }
+        runner.join().expect("the runner ends");
+    });
+    let states = world.job_states();
+    (world, records, states)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_first_request_to_stop_lets_the_session_end_and_leaves_nothing_running() {
+    let (_world, records, states) = stopped_with(1);
+    assert_eq!(
+        states.first().map(|(_, state)| state.as_str()),
+        Some("done")
+    );
+    for name in ["pid", "child"] {
+        let pid = waited(&records.join(name)).expect("a pid");
+        let limit = Instant::now() + Duration::from_secs(5);
+        while alive(&pid) && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(!alive(&pid), "{name} {pid} is still running");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_second_request_ends_the_session_now_and_gives_the_lease_back() {
+    let (_world, records, states) = stopped_with(2);
+    assert_eq!(
+        states.first().map(|(_, state)| state.as_str()),
+        Some("queued"),
+        "{states:?}"
+    );
+    for name in ["pid", "child"] {
+        let pid = waited(&records.join(name)).expect("a pid");
+        let limit = Instant::now() + Duration::from_secs(5);
+        while alive(&pid) && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(!alive(&pid), "{name} {pid} is still running");
+    }
+}
+
+#[test]
+fn the_heartbeat_of_the_job_is_a_minute() {
+    assert_eq!(
+        Tuning::default().heartbeat,
+        Duration::from_secs(HEARTBEAT_SECONDS)
+    );
+}

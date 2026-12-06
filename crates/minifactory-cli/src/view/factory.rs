@@ -1,8 +1,9 @@
-//! The Settings page under Factory as data (DEC-0074, DEC-0081): the rows of its three
-//! blocks, Agents, Flow and Gates, and what Enter does on each. Pure functions of the
+//! The Settings page under Factory as data (DEC-0074, DEC-0081): the rows of its four
+//! blocks, Agents, Flow, Gates and Machines, and what Enter does on each. Pure functions of the
 //! factory's [`Settings`], so they are tested without a terminal.
 
 use minifactory_model::{AgentRole, Gate, ModelName, Policy, Setting, Settings};
+use minifactory_protocol::PoolBusy;
 
 /// The models Enter on a role goes through, in order. A role that runs the machine's own
 /// choice, or a model outside the list, starts at the first.
@@ -14,6 +15,7 @@ pub enum Block {
     Agents,
     Flow,
     Gates,
+    Machines,
 }
 
 impl Block {
@@ -22,6 +24,7 @@ impl Block {
             Self::Agents => "Agents",
             Self::Flow => "Flow",
             Self::Gates => "Gates",
+            Self::Machines => "Machines",
         }
     }
 
@@ -30,6 +33,7 @@ impl Block {
             Self::Agents => "the model and effort of each role",
             Self::Flow => "the numbers of the flow",
             Self::Gates => "who acts at each gate",
+            Self::Machines => "the pools runners offered, with their busy slots",
         }
     }
 }
@@ -64,7 +68,7 @@ fn next_model(current: Option<&ModelName>) -> Option<ModelName> {
 }
 
 /// Every row of the page, block after block.
-pub fn rows(settings: &Settings) -> Vec<Row> {
+pub fn rows(settings: &Settings, pools: &[PoolBusy]) -> Vec<Row> {
     let mut rows = Vec::new();
     for role in AgentRole::ALL {
         let agent = settings.agent(role);
@@ -101,6 +105,7 @@ pub fn rows(settings: &Settings) -> Vec<Row> {
         shown("gating workflow", or_none(flow.gating_workflow.clone())),
         shown("pull request label", flow.pull_request_label.clone()),
         shown("sessions at once", flow.sessions_at_once.to_string()),
+        shown("dispatch", flow.dispatch.as_str().to_owned()),
         shown(
             "inspection every",
             format!("{} missions", flow.inspection_every),
@@ -132,6 +137,22 @@ pub fn rows(settings: &Settings) -> Vec<Row> {
             enter,
         });
     }
+    for known in pools {
+        let pool = &known.pool;
+        let models: Vec<&str> = pool.models.iter().map(ModelName::as_str).collect();
+        rows.push(Row {
+            block: Block::Machines,
+            label: pool.name.clone(),
+            value: format!(
+                "{} {}, {} busy, {}",
+                pool.agent,
+                pool.account.name,
+                known.busy,
+                models.join(", ")
+            ),
+            enter: Enter::Shown,
+        });
+    }
     rows
 }
 
@@ -152,6 +173,7 @@ pub fn said(setting: &Setting) -> String {
         | Setting::GatingWorkflow(_)
         | Setting::PullRequestLabel(_)
         | Setting::SessionsAtOnce(_)
+        | Setting::Dispatch(_)
         | Setting::InspectionEvery(_)
         | Setting::MonthlyBudget(_)
         | Setting::BudgetWarning(_)

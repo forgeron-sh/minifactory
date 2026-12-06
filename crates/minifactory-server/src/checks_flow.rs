@@ -335,11 +335,13 @@ pub async fn refresh(
         Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => {}
+        | Done::Expired(_)
+        | Done::Released(_) => {}
     }
     if seen_state == Seen::Failed {
         // The round is written; a host that refuses the new text leaves the old one up
@@ -437,11 +439,13 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
         Done::Written(_)
         | Done::Replayed(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => Err(FlowError::Refused(Refusal::internal(
+        | Done::Expired(_)
+        | Done::Released(_) => Err(FlowError::Refused(Refusal::internal(
             "a fix number was asked for and none came back",
         ))),
     }

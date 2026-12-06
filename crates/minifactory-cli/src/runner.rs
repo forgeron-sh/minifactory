@@ -10,6 +10,17 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::machine::Machine;
 
+mod drives;
+mod launch;
+pub mod order;
+mod serve;
+mod session;
+pub mod start;
+
+pub use serve::{Serve, Stop, Target, Tuning};
+
+#[cfg(test)]
+mod serve_tests;
 #[cfg(test)]
 mod tests;
 
@@ -116,6 +127,10 @@ impl Slots {
     }
 
     /// Sessions running on `account`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the tests read the sessions an account holds")
+    )]
     pub fn used(&self, account: &str) -> u32 {
         self.lock().accounts.get(account).copied().unwrap_or(0)
     }

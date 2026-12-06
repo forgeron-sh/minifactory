@@ -11,11 +11,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_model::workspace::{self, Facts};
+use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead,
-    Versioned,
+    Bundle, BundleFile, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent,
+    ExportedFile, ExportedSave, ExportedSetting, InboxEntry, Kind, Logged, PoolBusy, Recorded,
+    Refusal, SaveInfo, SettingsRead, Versioned, Workspace, WorkspaceFile,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -25,6 +26,8 @@ use crate::error::ServerError;
 use crate::warehouse::Warehouse;
 use crate::writer::{Announced, Announcer, Caller, Done, Work, WriterHandle};
 use tokio::sync::broadcast;
+
+mod pages;
 
 const STATE: &str = "state.sqlite";
 const BLOBS: &str = "blobs";
@@ -91,7 +94,7 @@ pub struct JobInfo {
     pub id: u64,
     pub mission: minifactory_model::MissionId,
     pub role: String,
-    /// `queued`, `leased`, `done`, `failed` or `cancelled`.
+    /// `queued`, `held`, `leased`, `done`, `failed` or `cancelled`.
     pub state: String,
     pub needs: minifactory_model::schedule::Needs,
     pub session: Option<SessionId>,
@@ -327,6 +330,98 @@ impl Project {
         .await
     }
 
+    /// The pack of files a session of `role` reads for `mission` (DEC-0115), composed in one
+    /// transaction so every file comes from the `syncId` it names.
+    pub async fn workspace(&self, mission: MissionId, role: Role) -> Result<Workspace, Refusal> {
+        self.workspace_pausing(mission, role, || {}).await
+    }
+
+    /// `workspace`, running `between` after the `syncId` is read and before the entities
+    /// are: a test writes there to show the read does not see it.
+    pub async fn workspace_pausing(
+        &self,
+        mission: MissionId,
+        role: Role,
+        between: impl FnOnce() + Send + 'static,
+    ) -> Result<Workspace, Refusal> {
+        self.read(move |connection| {
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let sync_id: u64 = tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            between();
+            let rows: Vec<String> = tx
+                .prepare_cached("SELECT snapshot FROM entities ORDER BY kind, number")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let mut snapshot = None;
+            let mut milestones = Vec::new();
+            let mut decisions = Vec::new();
+            let mut tickets = Vec::new();
+            let mut questions = Vec::new();
+            let mut fixes = Vec::new();
+            let mut drives = Vec::new();
+            for row in rows {
+                match parse::<Entity>("an entity", &row)? {
+                    Entity::Mission(found) if found.mission.id == mission => snapshot = Some(found),
+                    Entity::Milestone(found) if found.milestone.mission == mission => {
+                        milestones.push(found);
+                    }
+                    Entity::Fix(found) if found.item.mission == mission => fixes.push(found),
+                    Entity::Decision(found) => decisions.push(found),
+                    Entity::Ticket(found) => tickets.push(found),
+                    Entity::Question(found) => questions.push(found),
+                    Entity::Drive(found) => drives.push(found),
+                    Entity::Mission(_)
+                    | Entity::Milestone(_)
+                    | Entity::Fix(_)
+                    | Entity::Session(_)
+                    | Entity::Trap(_)
+                    | Entity::Delivery(_)
+                    | Entity::Initiative(_)
+                    | Entity::Product(_)
+                    | Entity::Research(_)
+                    | Entity::Bench(_)
+                    | Entity::Architecture(_) => {}
+                }
+            }
+            let snapshot =
+                snapshot.ok_or_else(|| Refusal::not_found(format!("{mission} does not exist")))?;
+            milestones.sort_by_key(|found| found.milestone.position);
+            // The brief of a round is the findings that opened it, and the merge item.
+            fixes.retain(|found| {
+                snapshot.round_fixes.contains(&found.item.id)
+                    || snapshot.merge_fix == Some(found.item.id)
+            });
+            // Context entries are files of the mission's base, which the server does not
+            // hold: the client that writes the pack adds them.
+            let facts = Facts {
+                mission: &snapshot,
+                milestones: &milestones,
+                decisions: &decisions,
+                tickets: &tickets,
+                questions: &questions,
+                fixes: &fixes,
+                drives: &drives,
+                context: &[],
+            };
+            let files = workspace::pack(&facts, role)
+                .into_iter()
+                .map(|file| WorkspaceFile {
+                    path: file.path,
+                    content: file.content,
+                    read_only: file.read_only,
+                })
+                .collect();
+            Ok(Workspace { sync_id, files })
+        })
+        .await
+    }
+
     pub async fn sync_id(&self) -> Result<u64, Refusal> {
         self.read(|connection| {
             connection
@@ -367,6 +462,7 @@ impl Project {
             let saves: u64 = tx
                 .query_row("SELECT COUNT(*) FROM saves", [], |row| row.get(0))
                 .map_err(sql)?;
+            let drive_files = live_files(&tx, last_sync_id)?.len();
             let settings_rows: Vec<String> = tx
                 .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
                 .and_then(|mut statement| {
@@ -398,6 +494,7 @@ impl Project {
                     events,
                     entities: u64::try_from(entities.len()).unwrap_or(u64::MAX),
                     saves,
+                    drive_files: u64::try_from(drive_files).unwrap_or(u64::MAX),
                     settings: u64::try_from(settings_rows.len()).unwrap_or(u64::MAX),
                     settings_record: crate::judge::fold_settings(&settings_rows)?,
                 },
@@ -413,7 +510,9 @@ impl Project {
         self.read(|connection| {
             let rows: Vec<JobRow> = connection
                 .prepare_cached(
-                    "SELECT id, mission, role, state, needs, session, cost_before + cost_micros
+                    "SELECT id, mission, role,
+                            CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
+                            needs, session, cost_before + cost_micros
                      FROM jobs ORDER BY id",
                 )
                 .and_then(|mut statement| {
@@ -432,9 +531,25 @@ impl Project {
                         .collect::<Result<_, _>>()
                 })
                 .map_err(sql)?;
+            // A job made under `manual` is held only while the setting is still `manual`.
+            let settings_rows: Vec<String> = connection
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let auto = crate::judge::fold_settings(&settings_rows)?.flow.dispatch
+                == minifactory_model::Dispatch::Auto;
             rows.into_iter()
                 .map(
                     |(id, mission, role, state, needs, session, cost_micros_usd)| {
+                        let state = if auto && state == "held" {
+                            "queued".to_owned()
+                        } else {
+                            state
+                        };
                         Ok(JobInfo {
                             id,
                             mission: parse("a job's mission", &format!("{mission:?}"))?,
@@ -448,6 +563,37 @@ impl Project {
                         })
                     },
                 )
+                .collect()
+        })
+        .await
+    }
+
+    /// The pools runners have offered, with the sessions leased on each now.
+    pub async fn machines(&self) -> Result<Vec<PoolBusy>, Refusal> {
+        self.read(|connection| {
+            let rows: Vec<(String, u64, u32)> = connection
+                .prepare_cached(
+                    "SELECT p.pool, p.seen,
+                            (SELECT COUNT(*) FROM jobs j
+                             WHERE j.state = 'leased' AND j.runner || ':' || j.pool = p.key)
+                     FROM pools p ORDER BY p.key",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(pool, seen, busy)| {
+                    Ok(PoolBusy {
+                        pool: serde_json::from_str(&pool).map_err(|err| {
+                            Refusal::internal(format!("a registered pool cannot be read: {err}"))
+                        })?,
+                        busy,
+                        seen,
+                    })
+                })
                 .collect()
         })
         .await
@@ -604,6 +750,45 @@ impl Project {
         .await
     }
 
+    /// The live files of every drive as they were at `until`, each at its newest version
+    /// not past it, drive by drive.
+    pub async fn export_files(&self, until: u64) -> Result<Vec<ExportedFile>, Refusal> {
+        self.read(move |connection| live_files(connection, until))
+            .await
+    }
+
+    /// The content of the files [`Self::export_files`] lists for `drive`, under their paths.
+    pub async fn export_file_bundle(&self, drive: DriveId, until: u64) -> Result<Bundle, Refusal> {
+        let listed: Vec<ExportedFile> = self
+            .export_files(until)
+            .await?
+            .into_iter()
+            .filter(|file| file.drive == drive)
+            .collect();
+        let blobs = Arc::clone(&self.blobs);
+        tokio::task::spawn_blocking(move || {
+            let mut files = Vec::with_capacity(listed.len());
+            for file in listed {
+                let bytes = blobs
+                    .read_file(drive, file.version, &file.path)
+                    .map_err(|err| Refusal::internal(err.to_string()))?
+                    .ok_or_else(|| {
+                        Refusal::internal(format!(
+                            "{drive}: {} has no content at version {}",
+                            file.path, file.version
+                        ))
+                    })?;
+                files.push(BundleFile {
+                    path: file.path,
+                    bytes,
+                });
+            }
+            Ok(Bundle { files })
+        })
+        .await
+        .map_err(|err| Refusal::internal(err.to_string()))?
+    }
+
     /// Every save of every drive written up to `until`, drive by drive.
     pub async fn export_saves(&self, until: u64) -> Result<Vec<ExportedSave>, Refusal> {
         self.read(move |connection| {
@@ -715,4 +900,37 @@ impl Project {
             .map_err(|err| Refusal::internal(err.to_string()))?
             .map_err(|err| Refusal::internal(err.to_string()))
     }
+}
+
+/// The files of every drive that are not deleted at `until`, at the newest version not
+/// past it.
+fn live_files(connection: &Connection, until: u64) -> Result<Vec<ExportedFile>, Refusal> {
+    let rows: Vec<(String, String, u64, u64)> = connection
+        .prepare_cached(
+            "SELECT drive, path, version, size FROM drive_file_versions v
+             WHERE version <= ?1 AND deleted = 0
+               AND version = (SELECT MAX(version) FROM drive_file_versions
+                              WHERE drive = v.drive AND path = v.path AND version <= ?1)
+             ORDER BY drive, path",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([until], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect()
+        })
+        .map_err(sql)?;
+    rows.into_iter()
+        .map(|(drive, path, version, size)| {
+            Ok(ExportedFile {
+                drive: drive.parse().map_err(|err: minifactory_model::IdError| {
+                    Refusal::internal(err.to_string())
+                })?,
+                path,
+                version,
+                size,
+            })
+        })
+        .collect()
 }

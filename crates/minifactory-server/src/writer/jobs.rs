@@ -9,11 +9,12 @@ use minifactory_model::schedule::{
     month_start,
 };
 use minifactory_model::{
-    Change, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings, Timestamp,
+    Change, Dispatch, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings,
+    Timestamp,
 };
 use minifactory_protocol::{
     Claim, Command, Definition, Entity, Event, Finish, Job, JobScope, Lease, Numbering, Recorded,
-    Refusal, TokenKind, Usage, Versioned, Written,
+    Refusal, Release, Released, TokenKind, Usage, Versioned, Waiting, Written,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -49,6 +50,9 @@ fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, Re
 fn timestamp(at: u64) -> Timestamp {
     Timestamp::from_unix_seconds(at)
 }
+
+/// The role of the project-bound session that treats the tickets in triage (DEC-0114).
+const TRIAGE_ROLE: &str = "triage";
 
 /// A job as the table holds it, as far as a check reads it.
 struct Row {
@@ -181,7 +185,7 @@ impl State<'_> {
         for (job, session) in &due {
             self.tx
                 .execute(
-                    "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL,
+                    "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL, pool = NULL,
                          lease_expires = NULL, cost_before = cost_before + cost_micros,
                          cost_micros = 0
                      WHERE id = ?1",
@@ -218,6 +222,121 @@ impl State<'_> {
         let mut batch = Batch::new();
         self.expire(at, &mut batch)?;
         Ok(Done::Expired(batch.written()))
+    }
+
+    /// `minifactory run`: the open jobs of the named missions, and the project-bound
+    /// triage job when asked, are released from `held`, and the answer says where each
+    /// waits. The request starts nothing: a runner takes a queued job when it is free.
+    pub(super) fn release(&self, release: &Release) -> Result<Done, Refusal> {
+        if self.caller.kind != TokenKind::Human {
+            return Err(Refusal::forbidden(format!(
+                "a {} token cannot release a job: running is the human's",
+                self.caller.kind.as_str()
+            )));
+        }
+        let auto = self.settings_now()?.flow.dispatch == Dispatch::Auto;
+        let mut released = Released::default();
+        // A mission with nothing to run refuses the whole request, so that an error never
+        // follows a release that was already made.
+        for mission in &release.missions {
+            let open: u64 = self
+                .tx
+                .query_row(
+                    "SELECT COUNT(*) FROM jobs WHERE mission = ?1 AND state IN ('queued', 'leased')",
+                    [mission.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            if open == 0 {
+                released.none.push(*mission);
+            }
+        }
+        if !released.none.is_empty() {
+            return Ok(Done::Released(released));
+        }
+        // Every release comes first, so that the places answered are the places after it.
+        for mission in &release.missions {
+            self.tx
+                .execute(
+                    "UPDATE jobs SET released = 1 WHERE mission = ?1 AND state = 'queued'",
+                    [mission.to_string()],
+                )
+                .map_err(sql)?;
+        }
+        if release.triage {
+            self.tx
+                .execute(
+                    "UPDATE jobs SET released = 1 WHERE role = ?1 AND state = 'queued'",
+                    [TRIAGE_ROLE],
+                )
+                .map_err(sql)?;
+        }
+        for mission in &release.missions {
+            self.waiting("mission = ?1", &mission.to_string(), auto, &mut released)?;
+        }
+        if release.triage {
+            self.waiting("role = ?1", TRIAGE_ROLE, auto, &mut released)?;
+        }
+        Ok(Done::Released(released))
+    }
+
+    /// The open jobs matching `filter`, with how many queued jobs a runner takes first.
+    fn waiting(
+        &self,
+        filter: &str,
+        value: &str,
+        auto: bool,
+        released: &mut Released,
+    ) -> Result<(), Refusal> {
+        let rows: Vec<(u64, String, String, String, i64, bool)> = self
+            .tx
+            .prepare_cached(&format!(
+                "SELECT id, mission, role, state, priority, released FROM jobs
+                 WHERE {filter} AND state IN ('queued', 'leased') ORDER BY id"
+            ))
+            .and_then(|mut statement| {
+                statement
+                    .query_map([value], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    })?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        for (job, mission, role, state, priority, was_released) in rows {
+            let queued = state == "queued";
+            let ahead: u64 = if queued {
+                self.tx
+                    .query_row(
+                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (released = 1 OR ?3)
+                         AND (priority > ?1 OR (priority = ?1 AND id < ?2))",
+                        params![priority, job, auto],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql)?
+            } else {
+                0
+            };
+            let state = if queued && !was_released && !auto {
+                "held".to_owned()
+            } else {
+                state
+            };
+            released.waiting.push(Waiting {
+                job,
+                mission: mission.parse().ok(),
+                role,
+                state,
+                ahead,
+            });
+        }
+        Ok(())
     }
 
     /// Whether the period's spending has reached the budget; it then says so in the
@@ -345,6 +464,8 @@ impl State<'_> {
                 written: batch.written(),
             });
         }
+        // Under `manual` a runner takes only the jobs released by `run`.
+        let auto = settings.flow.dispatch == Dispatch::Auto;
         let catalog = Catalog::bundled().map_err(|err| Refusal::internal(err.to_string()))?;
         self.register_pools(&claim, &catalog, at)?;
         let mut used = std::collections::BTreeMap::new();
@@ -356,11 +477,12 @@ impl State<'_> {
             .tx
             .prepare_cached(
                 "SELECT id, mission, needs FROM jobs WHERE state = 'queued'
+                   AND (released = 1 OR ?1)
                  ORDER BY priority DESC, id ASC",
             )
             .and_then(|mut statement| {
                 statement
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .query_map([auto], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
@@ -370,9 +492,9 @@ impl State<'_> {
             let Some(pick) = claim.offer.pick(&needs, &catalog, used_by) else {
                 continue;
             };
-            let account = match pick {
-                Pick::Legacy => None,
-                Pick::Pool(pool) => Some(pool.account.name.clone()),
+            let (account, pool) = match pick {
+                Pick::Legacy => (None, None),
+                Pick::Pool(pool) => (Some(pool.account.name.clone()), Some(pool.name.clone())),
             };
             let mission: MissionId = mission
                 .parse()
@@ -409,7 +531,7 @@ impl State<'_> {
             self.tx
                 .execute(
                     "UPDATE jobs SET state = 'leased', runner = ?2, session = ?3, claimed = ?4,
-                         lease_expires = ?5, account = ?6
+                         lease_expires = ?5, account = ?6, pool = ?7
                      WHERE id = ?1",
                     params![
                         id,
@@ -417,7 +539,8 @@ impl State<'_> {
                         session_id.to_string(),
                         at,
                         lease_expires,
-                        account
+                        account,
+                        pool
                     ],
                 )
                 .map_err(sql)?;
@@ -535,6 +658,43 @@ impl State<'_> {
         Ok(done)
     }
 
+    /// A runner that stops gives its job back: the job is queued again at once, and its
+    /// session ends as interrupted, since it was stopped and did not get lost.
+    pub(super) fn give_back(&self, job: u64, at: u64) -> Result<Done, Refusal> {
+        let scope = self.scope_of(job)?;
+        self.leased(scope, None)?;
+        self.tx
+            .execute(
+                "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL, pool = NULL,
+                     lease_expires = NULL, cost_before = cost_before + cost_micros,
+                     cost_micros = 0
+                 WHERE id = ?1",
+                [job],
+            )
+            .map_err(sql)?;
+        let mut batch = Batch::new();
+        let id = EntityId::Session(scope.session);
+        if let Some((sequence, current)) = self.load(id)?
+            && let Entity::Session(session) = &current
+            && session.end.is_none()
+        {
+            let role = session.role;
+            let event = Event::Session(SessionEvent::Ended {
+                at: timestamp(at.max(session.last_heartbeat.as_unix_seconds())),
+                how: minifactory_model::Ending::Interrupted,
+            });
+            let ended = judge::append(&current, &event, role).map_err(super::refused)?;
+            let sync_id = self.batch_sync(&mut batch)?;
+            let sequence = sequence.saturating_add(1);
+            self.put(sync_id, sequence, &ended, &Recorded::Event(event), role, at)?;
+            batch.entities.push(Versioned {
+                sequence,
+                entity: ended,
+            });
+        }
+        Ok(Done::Expired(batch.written()))
+    }
+
     /// The scope of the job token, for a call that names `job`: only that token's own job.
     fn scope_of(&self, job: u64) -> Result<JobScope, Refusal> {
         match self.caller.scope {
@@ -565,13 +725,19 @@ impl State<'_> {
             Work::Command(command) | Work::Mutate { command, .. } => {
                 self.command_in_scope(command, scope)
             }
-            Work::Save { drive, .. } => self.entity_in_scope(EntityId::Drive(*drive), scope),
+            Work::Save { drive, .. } | Work::SaveFiles { drive, .. } => {
+                self.entity_in_scope(EntityId::Drive(*drive), scope)
+            }
+            Work::Files(batch) => self.entity_in_scope(EntityId::Drive(batch.drive), scope),
+            Work::RestoreFiles(restore) => {
+                self.entity_in_scope(EntityId::Drive(restore.drive), scope)
+            }
             Work::Log { session, .. } => self.entity_in_scope(EntityId::Session(*session), scope),
             Work::EndSession { command, .. } => {
                 self.entity_in_scope(EntityId::Session(command.id), scope)
             }
-            Work::Heartbeat { .. } | Work::Finish { .. } => Ok(()),
-            Work::Claim { .. } | Work::Expire { .. } | Work::Import(_) => {
+            Work::Heartbeat { .. } | Work::Finish { .. } | Work::GiveBack { .. } => Ok(()),
+            Work::Claim { .. } | Work::Expire { .. } | Work::Release(_) | Work::Import(_) => {
                 Err(Refusal::forbidden("a job token cannot do that"))
             }
         }
@@ -626,7 +792,6 @@ impl State<'_> {
             Definition::Mission(_)
             | Definition::Decision(_)
             | Definition::Drive(_)
-            | Definition::Note(_)
             | Definition::Trap(_)
             | Definition::Delivery(_)
             | Definition::Initiative(_)
@@ -664,7 +829,6 @@ impl State<'_> {
                 Some((_, Entity::Question(question))) if question.session == Some(scope.session)
             ),
             EntityId::Decision(_)
-            | EntityId::Note(_)
             | EntityId::Trap(_)
             | EntityId::Delivery(_)
             | EntityId::Initiative(_)

@@ -127,7 +127,6 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
         | EntityId::Decision(_)
         | EntityId::Drive(_)
         | EntityId::Question(_)
-        | EntityId::Note(_)
         | EntityId::Trap(_)
         | EntityId::Delivery(_)
         | EntityId::Initiative(_)

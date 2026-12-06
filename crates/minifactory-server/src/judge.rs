@@ -6,7 +6,6 @@
 
 use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
-use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
 use minifactory_model::research::Research;
 use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
@@ -92,7 +91,6 @@ macro_rules! by_kind {
             Drive: Drive,
             Session: Session,
             Question: Question,
-            Note: Note,
             Trap: Trap,
             Delivery: Delivery,
             Initiative: Initiative,
@@ -397,7 +395,6 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Decision(_)
         | Definition::Drive(_)
         | Definition::Question(_)
-        | Definition::Note(_)
         | Definition::Trap(_)
         | Definition::Delivery(_)
         | Definition::Initiative(_)

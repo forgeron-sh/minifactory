@@ -274,7 +274,13 @@ fn the_graph_shows_stages_a_matrix_per_value_a_skipped_job_with_its_if_and_the_f
     }
     assert!(shown.contains("if false"), "{shown}");
     assert!(shown.contains("error: boom"), "{shown}");
-    let column = |label: &str| shown.lines().find_map(|line| line.find(label)).unwrap();
+    // In characters: the sidebar's glyphs on a row are wider than a byte.
+    let column = |label: &str| {
+        shown
+            .lines()
+            .find_map(|line| line.find(label).map(|at| line[..at].chars().count()))
+            .unwrap()
+    };
     assert!(column("build") < column("test (linux)"));
     assert_eq!(column("test (linux)"), column("test (mac)"));
     assert!(column("test (mac)") < column("deploy"));

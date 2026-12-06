@@ -3,15 +3,14 @@
 //! the server call the same ones (DEC-0104).
 
 use crate::architecture::Architecture;
-use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
 use crate::research::Research;
 use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
-    InitiativeEvent, InitiativeId, InitiativeStatus, NoteId, ProductId, ResearchId, Ticket,
-    TicketEvent, TicketId, TrapId,
+    InitiativeEvent, InitiativeId, InitiativeStatus, ProductId, ResearchId, Ticket, TicketEvent,
+    TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -132,7 +131,6 @@ mod sealed {
     impl Sealed for crate::Drive {}
     impl Sealed for crate::Session {}
     impl Sealed for crate::Question {}
-    impl Sealed for crate::plain_note::Note {}
     impl Sealed for crate::trap::Trap {}
     impl Sealed for crate::Delivery {}
     impl Sealed for crate::Initiative {}
@@ -856,10 +854,6 @@ macro_rules! stored_note {
     };
 }
 
-stored_note!(Note, NoteId, {
-    status: NoteStatus::Open,
-    record: None,
-});
 stored_note!(Trap, TrapId, {
     status: TrapStatus::Active,
     record: None,
@@ -872,14 +866,6 @@ trait NamedBy {
 
 fn event_by(event: &impl NamedBy) -> Role {
     event.by()
-}
-
-impl NamedBy for NoteEvent {
-    fn by(&self) -> Role {
-        match self {
-            NoteEvent::Archived { by, .. } | NoteEvent::MovedToProject { by, .. } => *by,
-        }
-    }
 }
 
 impl NamedBy for TrapEvent {

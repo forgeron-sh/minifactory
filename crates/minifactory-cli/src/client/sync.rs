@@ -579,6 +579,10 @@ fn handle(
             }
         }
         ServerMessage::Refused { mutation: None, .. } => Changes::default(),
+        ServerMessage::Files(_)
+        | ServerMessage::FilesDelta(_)
+        | ServerMessage::FilesPage(_)
+        | ServerMessage::FileChunk(_) => Changes::default(),
     };
     let applied = lock(&shared.cache).apply(message)?;
     match applied {

@@ -81,15 +81,14 @@ impl From<RuleName> for String {
     }
 }
 
-/// What a rule selects: notes, questions, and the tickets that replaced four of the note
-/// types (DEC-0065). The words of a rule file did not change, so `debt`, `defect`, `risk`
+/// What a rule selects: pitfalls, questions, and the tickets that replaced four of the note
+/// types (DEC-0065, DEC-0067). The words of a rule file did not change, so `debt`, `defect`, `risk`
 /// and `alert` name the tickets of type debt, bug, risk and incident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NoteType {
     Debt,
     Defect,
     Risk,
-    Note,
     Trap,
     Alert,
     Question,
@@ -98,11 +97,10 @@ pub enum NoteType {
 }
 
 impl NoteType {
-    pub const ALL: [NoteType; 9] = [
+    pub const ALL: [NoteType; 8] = [
         NoteType::Debt,
         NoteType::Defect,
         NoteType::Risk,
-        NoteType::Note,
         NoteType::Trap,
         NoteType::Alert,
         NoteType::Question,
@@ -115,7 +113,6 @@ impl NoteType {
             NoteType::Debt => "debt",
             NoteType::Defect => "defect",
             NoteType::Risk => "risk",
-            NoteType::Note => "note",
             NoteType::Trap => "trap",
             NoteType::Alert => "alert",
             NoteType::Question => "question",
@@ -124,7 +121,7 @@ impl NoteType {
         }
     }
 
-    /// The ticket type a rule type selects, or none for the notes and the question.
+    /// The ticket type a rule type selects, or none for the pitfall and the question.
     pub const fn ticket_type(self) -> Option<TicketType> {
         match self {
             NoteType::Debt => Some(TicketType::Debt),
@@ -133,7 +130,7 @@ impl NoteType {
             NoteType::Alert => Some(TicketType::Incident),
             NoteType::Task => Some(TicketType::Task),
             NoteType::Request => Some(TicketType::Request),
-            NoteType::Note | NoteType::Trap | NoteType::Question => None,
+            NoteType::Trap | NoteType::Question => None,
         }
     }
 
@@ -144,7 +141,7 @@ impl NoteType {
             NoteType::Debt => &["priority", "effort"],
             NoteType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
             NoteType::Risk => &["priority", "severity", "actor"],
-            NoteType::Note | NoteType::Trap => &[],
+            NoteType::Trap => &[],
             NoteType::Alert => &["priority", "level"],
             NoteType::Question => &["blocking"],
             NoteType::Task => &["priority", "effort"],
@@ -156,7 +153,6 @@ impl NoteType {
     /// `open`, the word its notes had: any status but `done` and `won't do`, so a rule file
     /// written for the notes keeps its selection.
     pub fn statuses(self) -> Vec<&'static str> {
-        use crate::plain_note::NoteStatus;
         use crate::question::QuestionState;
         use crate::ticket::TicketStatus;
         use crate::trap::TrapStatus;
@@ -170,7 +166,6 @@ impl NoteType {
                 .into_iter()
                 .chain(TicketStatus::ALL.map(TicketStatus::as_str))
                 .collect(),
-            NoteType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
             NoteType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
             NoteType::Question => QuestionState::ALL.map(QuestionState::as_str).to_vec(),
         }
@@ -191,7 +186,7 @@ impl FromStr for NoteType {
             .into_iter()
             .find(|kind| kind.as_str() == input)
             .ok_or_else(|| {
-                format!("{input:?} is not a note type: expected debt, defect, risk, note, trap, alert, question, task or request")
+                format!("{input:?} is not a note type: expected debt, defect, risk, trap, alert, question, task or request")
             })
     }
 }

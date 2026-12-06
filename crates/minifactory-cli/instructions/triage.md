@@ -6,13 +6,13 @@ This text is a placeholder: MIS-0265 writes the full procedure. Until then you c
 
 ## Rules that hold all along
 
-- Every step that reads or changes the work goes through `minifactory`. You read with `minifactory notes`, `minifactory list`, `minifactory show`, `minifactory search` and `minifactory log`. Git is for reading the code only.
+- Every step that reads or changes the work goes through `minifactory`. You read with `minifactory ticket list`, `minifactory list`, `minifactory show`, `minifactory search` and `minifactory log`. Git is for reading the code only.
 - You write in one way only: `minifactory question ask`. Every other command is refused to you, and is the human's or another role's to run: among them `minifactory note write`, `minifactory note obsolete`, `minifactory decision propose`, `minifactory decision accept`, `minifactory mission new`, `minifactory mission ready`, `minifactory drive save`, `minifactory answer`, `minifactory run`, `minifactory worktree` and `minifactory project add`.
 - You never move a status of any entity: not a ticket, a mission, a decision or a delivery. You never edit code, a mission or a decision.
 
 ## Procedure
 
-1. **Read.** `minifactory notes` lists the tickets and open questions of the project. `minifactory show <ID>` reads one in full.
+1. **Read.** `minifactory ticket list` lists the tickets and open questions of the project. `minifactory show <ID>` reads one in full.
 2. **Ask when a ticket cannot be judged.** Write one question for it:
    `minifactory question ask "<what is unclear, naming the ticket>" --scope project --blocking false`
    A question at the project is the only one you may ask, and it never stops anything.

@@ -23,9 +23,10 @@ use super::selector::{Choice, ProjectList};
 use super::settings::{Refusal, Settings, Values};
 use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
+use super::tickets::{TicketColumn, TicketRow, tickets};
 use super::views::{
     View, ViewPage, defaults, filter_decisions, filter_deliveries, filter_drives, filter_missions,
-    filter_sessions,
+    filter_sessions, filter_tickets,
 };
 
 /// What a key asks for while browsing (DEC-0082).
@@ -111,6 +112,7 @@ pub struct Panel {
 pub enum Ask {
     Answer,
     Hold,
+    WontDo,
 }
 
 /// The input line: the text typed so far, for the act it will make.
@@ -131,6 +133,10 @@ impl Typing {
                 text: self.text.clone(),
             },
             Ask::Hold => Act::Hold {
+                id: self.id.clone(),
+                reason: self.text.clone(),
+            },
+            Ask::WontDo => Act::WontDoTicket {
                 id: self.id.clone(),
                 reason: self.text.clone(),
             },
@@ -182,12 +188,24 @@ pub enum Origin {
     Record,
 }
 
+/// The selections of the seven Tickets pages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TicketPages {
+    pub all: Cursor,
+    pub bugs: Cursor,
+    pub incidents: Cursor,
+    pub risks: Cursor,
+    pub debt: Cursor,
+    pub tasks: Cursor,
+    pub requests: Cursor,
+}
+
 /// The selection of a page: the column and a row in each column of a board, and the row of
 /// a list.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cursor {
     pub col: usize,
-    pub rows: [usize; 5],
+    pub rows: [usize; 7],
     pub list: usize,
 }
 
@@ -213,6 +231,8 @@ pub struct App {
     pub missions: Cursor,
     pub checks: Cursor,
     pub sessions: Cursor,
+    /// One selection for each of the seven Tickets pages.
+    pub ticket_pages: TicketPages,
     pub drives: Cursor,
     pub decisions: Cursor,
     pub product: Cursor,
@@ -222,6 +242,7 @@ pub struct App {
     pub preferences: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
+    pub tickets_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
     pub tickets: Vec<Ticket>,
     /// The run opened over the Checks page, or over a mission's Checks tab.
@@ -305,6 +326,7 @@ impl App {
             missions: Cursor::default(),
             checks: Cursor::default(),
             sessions: Cursor::default(),
+            ticket_pages: TicketPages::default(),
             drives: Cursor::default(),
             decisions: Cursor::default(),
             product: Cursor::default(),
@@ -313,6 +335,7 @@ impl App {
             preferences: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
+            tickets_layout: Layout::Board,
             tickets: Vec::new(),
             run: None,
             mode: Mode::Browse,
@@ -370,6 +393,7 @@ impl App {
             look: values.look,
             missions_layout: values.missions,
             sessions_layout: values.sessions,
+            tickets_layout: values.tickets,
             settings,
             ..self
         }
@@ -433,6 +457,18 @@ impl App {
                 .sum(),
             ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
             ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
+            ViewPage::Tickets
+            | ViewPage::Bugs
+            | ViewPage::Incidents
+            | ViewPage::Risks
+            | ViewPage::Debt
+            | ViewPage::Tasks
+            | ViewPage::Requests => page.ticket_scope().map_or(0, |scope| {
+                filter_tickets(tickets(&self.snapshot, scope), view)
+                    .iter()
+                    .map(Vec::len)
+                    .sum()
+            }),
         }
     }
 
@@ -465,6 +501,29 @@ impl App {
             sessions(&self.snapshot, self.now()),
             &self.current_view(ViewPage::Sessions),
         )
+    }
+
+    /// The tickets of each column of `page` that its current view keeps, and last what is
+    /// off the board.
+    pub fn tickets_shown(&self, page: Page) -> Vec<Vec<TicketRow>> {
+        let (Some(scope), Some(view)) = (page.ticket_scope(), ViewPage::of(page)) else {
+            return Vec::new();
+        };
+        filter_tickets(tickets(&self.snapshot, scope), &self.current_view(view))
+    }
+
+    /// How a Tickets page shows its current view: as the human chose, but as a list when a
+    /// ticket it keeps is off the board (DEC-0081).
+    pub fn tickets_layout_shown(&self, page: Page) -> Layout {
+        let off_board = self
+            .tickets_shown(page)
+            .get(TicketColumn::ALL.len())
+            .is_some_and(|rows| !rows.is_empty());
+        if off_board {
+            Layout::List
+        } else {
+            self.tickets_layout
+        }
     }
 
     pub fn deliveries_shown(&self) -> Vec<DeliveryRow> {
@@ -570,6 +629,13 @@ impl App {
             Page::Missions => &self.missions,
             Page::Checks => &self.checks,
             Page::Sessions => &self.sessions,
+            Page::Tickets => &self.ticket_pages.all,
+            Page::Bugs => &self.ticket_pages.bugs,
+            Page::Incidents => &self.ticket_pages.incidents,
+            Page::Risks => &self.ticket_pages.risks,
+            Page::Debt => &self.ticket_pages.debt,
+            Page::Tasks => &self.ticket_pages.tasks,
+            Page::Requests => &self.ticket_pages.requests,
             Page::Drives => &self.drives,
             Page::Decisions => &self.decisions,
             Page::Product => &self.product,
@@ -586,6 +652,13 @@ impl App {
             Page::Missions => &mut self.missions,
             Page::Checks => &mut self.checks,
             Page::Sessions => &mut self.sessions,
+            Page::Tickets => &mut self.ticket_pages.all,
+            Page::Bugs => &mut self.ticket_pages.bugs,
+            Page::Incidents => &mut self.ticket_pages.incidents,
+            Page::Risks => &mut self.ticket_pages.risks,
+            Page::Debt => &mut self.ticket_pages.debt,
+            Page::Tasks => &mut self.ticket_pages.tasks,
+            Page::Requests => &mut self.ticket_pages.requests,
             Page::Drives => &mut self.drives,
             Page::Decisions => &mut self.decisions,
             Page::Product => &mut self.product,
@@ -625,6 +698,22 @@ impl App {
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => {
+                let layout = self.tickets_layout_shown(page);
+                let shown = self.tickets_shown(page);
+                let lens = shown.iter().map(Vec::len);
+                let lens = match layout {
+                    Layout::Board => lens.take(TicketColumn::ALL.len()).collect(),
+                    Layout::List => lens.collect(),
+                };
+                columns(lens, layout)
+            }
             Page::Checks => Shape::List(self.snapshot.runs.len()),
             Page::Deliveries => Shape::List(self.deliveries_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
@@ -640,7 +729,7 @@ impl App {
         self.snapshot
             .settings
             .as_ref()
-            .map(super::factory::rows)
+            .map(|settings| super::factory::rows(settings, &self.snapshot.pools))
             .unwrap_or_default()
     }
 
@@ -732,6 +821,28 @@ impl App {
                 flat.get(index).map(|card| Picked {
                     id: card.id.clone(),
                     origin: Origin::Session,
+                })
+            }
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => {
+                let columns = self.tickets_shown(self.page);
+                let flat: Vec<_> = columns.iter().flatten().collect();
+                let index = match self.tickets_layout_shown(self.page) {
+                    Layout::Board => at(&columns
+                        .iter()
+                        .take(TicketColumn::ALL.len())
+                        .map(Vec::len)
+                        .collect::<Vec<_>>())?,
+                    Layout::List => cursor.list,
+                };
+                flat.get(index).map(|row| Picked {
+                    id: row.id.clone(),
+                    origin: Origin::Record,
                 })
             }
             Page::Deliveries => self
@@ -922,7 +1033,7 @@ impl App {
         }
         let cursor = self.cursor_mut(self.page);
         cursor.list = 0;
-        cursor.rows = [0; 5];
+        cursor.rows = [0; 7];
         self.clamp();
     }
 
@@ -1078,7 +1189,7 @@ impl App {
                     (Ask::Answer, Some(n @ 1..=9)) if typing.text.is_empty() => usize::try_from(n)
                         .ok()
                         .and_then(|n| typing.proposed.get(n - 1)),
-                    (Ask::Answer | Ask::Hold, _) => None,
+                    (Ask::Answer | Ask::Hold | Ask::WontDo, _) => None,
                 };
                 match proposed {
                     Some(answer) => typing.text.clone_from(answer),
@@ -1144,6 +1255,9 @@ impl App {
             (Record::Mission, 'x') => confirm(Act::AbandonMission { id }),
             (Record::Decision, 'v') => confirm(Act::Accept { id }),
             (Record::Decision, 'x') => confirm(Act::Reject { id }),
+            (Record::Ticket, 'v') => confirm(Act::AcceptTicket { id }),
+            (Record::Ticket, 'l') => confirm(Act::WriteMission { ticket: id }),
+            (Record::Ticket, 'x') => ask(Ask::WontDo),
             // A row of the table with no act here would be a fault of the table: nothing.
             _ => None,
         }
@@ -1259,6 +1373,11 @@ impl App {
                     };
                     (Record::Question, state)
                 }),
+            "defect" | "alert" | "risk" | "debt" | "task" | "request" => ledger
+                .tickets
+                .iter()
+                .find(|ticket| ticket.id.to_string() == id)
+                .map(|ticket| (Record::Ticket, ticket.status.as_str())),
             // Any other record has no act.
             _ => None,
         }
@@ -1457,7 +1576,15 @@ impl App {
             Action::Enter if self.page == Page::Preferences => self.apply_row(),
             Action::Enter => self.open(),
             Action::Layout => match self.page {
-                Page::Missions | Page::Sessions => self.switch_layout(),
+                Page::Missions
+                | Page::Sessions
+                | Page::Tickets
+                | Page::Bugs
+                | Page::Incidents
+                | Page::Risks
+                | Page::Debt
+                | Page::Tasks
+                | Page::Requests => self.switch_layout(),
                 Page::Home
                 | Page::Inbox
                 | Page::Deliveries
@@ -1479,6 +1606,7 @@ impl App {
             look: self.look,
             missions: self.missions_layout,
             sessions: self.sessions_layout,
+            tickets: self.tickets_layout,
         }
     }
 
@@ -1512,6 +1640,13 @@ impl App {
         match self.page {
             Page::Missions => self.missions_layout = self.missions_layout.other(),
             Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => self.tickets_layout = self.tickets_layout.other(),
             Page::Home
             | Page::Inbox
             | Page::Deliveries
@@ -1528,6 +1663,7 @@ impl App {
         if let Err(why) = self.settings.save(self.values()) {
             self.missions_layout = before.missions;
             self.sessions_layout = before.sessions;
+            self.tickets_layout = before.tickets;
             self.result = Some(why);
         }
     }

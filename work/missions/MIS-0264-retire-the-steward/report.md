@@ -6,13 +6,13 @@ Two milestone commits on `claude/mis-0264-retire-the-steward`. Nothing in `crate
 
 Milestone 1. `Role::Steward` is `Role::Triage` with the same project-bound handling (no mission, a drive bound to the project, non-blocking questions at the project scope only). `Origin::Steward` is `Origin::Triage`, and the server still refuses an initiative written by it. `AgentRole::Steward` is `AgentRole::Triage`. `run --steward` is `run --triage`, `delivery new` marks a triage proposal `origin = triage`. The `[steward]` table, `rule/steward.rs` (`steward_due`, `StewardDue`), `RuleError::Steward`, the `steward_due_now` and `steward_line` of the CLI, the `rules check` line, the Project page line, the init text and the Settings key `steward-every` (`Setting::StewardEvery`, `Flow::steward_every`) are removed. A `[triage]` or any table other than `[[rule]]` in `rules.toml` is now an unknown key. `agents <name> status` gives the trigger for every agent, with no mission counter. `steward.md` is deleted.
 
-Milestone 2. `triage.md` is a placeholder with the rules and one write (`question ask`), and keeps the debrief. The instructions version is 4.3.0 with its changelog entry. The factory agent of `minifactory agents` is `triage`, with the trigger "a ticket in triage, or the human" and the description "treats the tickets that wait in triage".
+Milestone 2. `triage.md` is a placeholder with the rules and one write (`question ask`), and keeps the debrief. The instructions version is 4.5.0 with its changelog entry. The factory agent of `minifactory agents` is `triage`, with the trigger "a ticket in triage, or the human" and the description "treats the tickets that wait in triage".
 
 No stored row is migrated (DEC-0109): the serialized names `steward` of a role, an origin and an agent role are now `triage`.
 
 ## Checklist
 
-- `git grep -i steward -- crates instructions .claude .minifactory` prints only `instructions/CHANGELOG.md` lines (the new 4.3.0 entry and the history of 3.1.1 and the entry that added the role), and one line of a test comment is reworded to avoid it.
+- `git grep -i steward -- crates instructions .claude .minifactory` prints only `instructions/CHANGELOG.md` lines (the new 4.5.0 entry and the history of 3.1.1 and the entry that added the role), and one line of a test comment is reworded to avoid it.
 - Triage session rules: the tests that guarded the steward moved with the rename and pass: `session::tests::a_triage_session_has_no_mission_and_is_valid`, `question::tests::a_triage_asks_at_the_project_scope_not_blocking`, `a_triage_cannot_block_at_the_project_scope`, `a_triage_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope`, `progress` snapshot tests, and the refusal of a role with no mission. `cargo test -p minifactory-model`: 872 passed.
 - Server refuses an initiative by `triage`, `delivery new` takes `origin = triage`: `stored` tests `a_triage_writes_no_initiative_and_proposes_no_plan` and `an_agent_writes_a_draft_delivery_and_the_triage_no_initiative`, CLI test `a_triage_writes_a_draft_delivery_marked_as_its_own`, server `deliveries` tests.
 - `minifactory agents` lists `triage` and no `steward`: `tests/cli/agents.rs`, `an_agent_with_no_run_says_what_starts_it_in_its_status` now covers `triage` too.
@@ -63,14 +63,14 @@ Renamed, same assertions, because the role is `triage` (listed because `check mi
 - `the_steward_parses_prints_follows_the_fixer_and_is_no_human` is `the_triage_parses_prints_follows_the_fixer_and_is_no_human`.
 - `the_steward_run_waits_for_the_queue` is `the_triage_run_waits_for_the_queue`.
 - `the_steward_session_is_bound_to_the_project` is `the_triage_session_is_bound_to_the_project`.
-- `the_version_is_4_1_0_and_its_changelog_entry_stands_above_4_0_0` is `the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0`.
+- `the_version_is_4_1_0_and_its_changelog_entry_stands_above_4_0_0` is `the_version_is_4_5_0_and_its_changelog_entry_stands_above_4_4_0`.
 - `the_steward_accepts_only_under_a_policy_that_lets_it` is `the_triage_accepts_only_under_a_policy_that_lets_it`.
 - `the_steward_and_the_policy_may_pass_the_gate_the_human_passes` is `the_triage_and_the_policy_may_pass_the_gate_the_human_passes`.
 - `the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto` is `the_triage_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto`.
 - `a_stored_ticket_dismissed_by_the_steward_or_the_policy_reads_back` is `a_stored_ticket_dismissed_by_the_triage_or_the_policy_reads_back`.
 - `only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate` is `only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate`.
 - `the_steward_accepts_a_ticket_under_auto_and_is_refused_under_human` is `the_triage_accepts_a_ticket_under_auto_and_is_refused_under_human`.
-- `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` is `the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0`, since main took 4.2.0 meanwhile.
+- `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` is `the_version_is_4_5_0_and_its_changelog_entry_stands_above_4_4_0`, since main took 4.2.0 meanwhile.
 
 Changed, not removed: `instructions::tests::the_triage_asks_a_non_blocking_project_question_only` and the required-commands list of the triage text now fit the placeholder (the delivery and decision commands left the list, since MIS-0265 writes the procedure); the Settings `show` test no longer expects `steward-every`.
 

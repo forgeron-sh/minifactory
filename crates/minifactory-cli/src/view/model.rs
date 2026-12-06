@@ -91,6 +91,9 @@ pub struct Snapshot {
     pub project: Option<super::project::Project>,
     /// The factory's Settings, none when the server could not be asked.
     pub settings: Option<minifactory_model::Settings>,
+    /// The pools runners have offered the project, with their busy slots; none when the
+    /// server could not be asked.
+    pub pools: Vec<minifactory_protocol::PoolBusy>,
 }
 
 /// What decides the section of a mission.
@@ -250,6 +253,10 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             .and_then(|client| client.settings().map_err(Into::into))
             .ok()
             .map(|read| read.settings),
+        pools: store
+            .client()
+            .and_then(|client| client.machines().map_err(Into::into))
+            .unwrap_or_default(),
     })
 }
 

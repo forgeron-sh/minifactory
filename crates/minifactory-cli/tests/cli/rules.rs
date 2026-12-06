@@ -476,18 +476,18 @@ fn a_second_note_after_the_alert_proposes_nothing_more() {
         &[
             "note",
             "write",
-            "note",
+            "trap",
             "--title",
             "Unrelated",
             "--scope",
             "project",
         ],
     );
-    assert_eq!(lines(&run), ["note NTE-0001 open project Unrelated"]);
+    assert_eq!(lines(&run), ["trap TRP-0001 active project Unrelated"]);
     // A defect that is not critical, and the critical one again, change nothing either.
     let low = go(&repo.path, &defect_args("low", "project"));
     assert_eq!(lines(&low).len(), 1, "{}", low.stdout);
-    assert_only(&repo, &before, &[], &["DEF-0002", "NTE-0001"]);
+    assert_only(&repo, &before, &[], &["DEF-0002", "TRP-0001"]);
     assert_eq!(
         repo.run(&["rules", "check"]).stdout,
         "rule critical-defect none\n"
@@ -776,23 +776,23 @@ fn a_refused_file_after_note_write_leaves_the_note_and_says_the_rules_did_not_ru
     let run = run(
         &repo.path,
         &[
-            "note", "write", "note", "--title", "Kept", "--scope", "project",
+            "note", "write", "trap", "--title", "Kept", "--scope", "project",
         ],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     let out = lines(&run);
-    assert_eq!(out[0], "note NTE-0001 open project Kept");
+    assert_eq!(out[0], "trap TRP-0001 active project Kept");
     assert_eq!(out.len(), 2, "{}", run.stdout);
     assert!(out[1].starts_with("note rules not run: "), "{}", run.stdout);
     assert!(out[1].contains("bogus"), "{}", run.stdout);
-    assert_only(&repo, &before, &[], &["NTE-0001"]);
+    assert_only(&repo, &before, &[], &["TRP-0001"]);
     let json = run_json(
         &repo,
         &[
-            "note", "write", "note", "--title", "Again", "--scope", "project", "--json",
+            "note", "write", "trap", "--title", "Again", "--scope", "project", "--json",
         ],
     );
-    assert_eq!(json["id"], "NTE-0002");
+    assert_eq!(json["id"], "TRP-0002");
     assert!(json["rules_error"].to_string().contains("bogus"), "{json}");
 }
 
@@ -807,16 +807,16 @@ fn without_the_file_the_four_commands_print_what_they_always_printed() {
     let repo = Repo::new();
     code_commit(&repo);
     let write = repo.run(&[
-        "note", "write", "note", "--title", "T", "--scope", "project",
+        "note", "write", "trap", "--title", "T", "--scope", "project",
     ]);
-    assert_eq!(write.stdout, "note NTE-0001 open project T\n");
+    assert_eq!(write.stdout, "trap TRP-0001 active project T\n");
     let write = repo.run(&[
-        "note", "write", "note", "--title", "U", "--scope", "project", "--json",
+        "note", "write", "trap", "--title", "U", "--scope", "project", "--json",
     ]);
     assert_eq!(
         write.json(),
         json!({
-            "id": "NTE-0002", "type": "note", "status": "open", "scope": "project",
+            "id": "TRP-0002", "type": "trap", "status": "active", "scope": "project",
             "author": "human", "session": null,
         })
     );
@@ -848,7 +848,7 @@ fn without_the_file_the_four_commands_print_what_they_always_printed() {
 fn a_file_with_no_rule_leaves_the_output_unchanged_too() {
     let repo = repo();
     let write = repo.run(&[
-        "note", "write", "note", "--title", "T", "--scope", "project", "--json",
+        "note", "write", "trap", "--title", "T", "--scope", "project", "--json",
     ]);
     let json = write.json();
     assert!(

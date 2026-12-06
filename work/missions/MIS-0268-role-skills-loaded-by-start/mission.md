@@ -1,7 +1,7 @@
 +++
 id = "MIS-0268"
 title = "Workspace: the role instructions become skills that `start` loads into the worktree and `finish` removes"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = [
@@ -23,6 +23,8 @@ touches = [
   "crates/minifactory-cli/src/start.rs",
   "crates/minifactory-cli/src/start/**",
   "crates/minifactory-cli/src/machine/**",
+  "crates/minifactory-cli/src/run.rs",
+  "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/tests/**",
   "instructions/**",
 ]

@@ -40,15 +40,18 @@ mod research;
 mod review;
 mod rules;
 mod run;
+mod runner;
 mod search;
 mod session;
 mod settings;
 mod shown;
+mod start;
 mod status;
 mod ticket;
 mod time;
 mod ui;
 mod view;
+mod watch;
 mod worktree;
 mod write;
 
@@ -149,6 +152,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::MachineCommand::Setup { force } => machine::setup(force),
             cli::MachineCommand::Show => machine::show(),
         },
+        Command::Runner { command } => match command {
+            cli::RunnerCommand::Start => runner::start::start(),
+        },
         Command::List {
             kind,
             state,
@@ -157,7 +163,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
-        Command::Notes(args) => notes::run(&args, json),
+        Command::Notes { .. } => notes::retired(),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         // The words swallow every flag after the first, so the ones this command knows are
@@ -176,6 +182,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             model,
         } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
+        Command::Start { id, refresh, role } => start::run(&id, refresh, role),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
@@ -254,6 +261,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
+            DriveCommand::Watch { session, quiet_ms } => watch::run(session.as_deref(), quiet_ms),
         },
         Command::Bench(command) => match command {
             BenchCommand::New {
@@ -353,7 +361,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
-            NoteCommand::Archive { id } => note::archive(&id),
             NoteCommand::MoveToProject { id } => note::move_to_project(&id),
         },
     }
@@ -392,7 +399,7 @@ fn triage_refusal(command: &str) -> Failure {
 }
 
 /// The refusal of a note type given to `list` or `search --type`, which read the other
-/// types: it names `notes --type` (DEC-0053). Read from the parser's own context, not from
+/// types: it names the command that does (DEC-0053, DEC-0067). Read from the parser's own context, not from
 /// its text; none for any other refusal.
 fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
     use clap::error::{ContextKind, ContextValue};
@@ -414,7 +421,6 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         "debt" | "debts" => "debt",
         "defect" | "defects" => "defect",
         "risk" | "risks" => "risk",
-        "note" | "notes" => "note",
         "trap" | "traps" => "trap",
         "alert" | "alerts" => "alert",
         _ => return None,
@@ -423,7 +429,10 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         Failure::new(
             format!("cannot {command} {word}"),
             format!("{word} is a note type, which {command} does not read"),
-            Some(format!("minifactory notes --type {singular}")),
+            Some(match singular {
+                "trap" => "minifactory architecture pitfalls".to_owned(),
+                other => format!("minifactory ticket list --type {other}"),
+            }),
         )
         .usage_error(),
     )

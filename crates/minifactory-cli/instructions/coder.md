@@ -6,7 +6,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 
 ## Rules that hold all along
 
-- Every step that reads or changes the work goes through `minifactory`. You never edit the mission, its milestones or its state by hand, and you read them only with `minifactory show` and `minifactory log`. Git stays your tool for the code: `git add`, `git commit`, `git diff`, `git log`.
+- Every step that reads or changes the work goes through `minifactory`. You never edit the mission, its milestones or its state by hand, and you read them in `.minifactory/`, written by `minifactory start` for your mission, and go further with `minifactory show` and `minifactory log` only for what that folder does not hold. Git stays your tool for the code: `git add`, `git commit`, `git diff`, `git log`.
 - You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run` and `minifactory worktree`. You never merge and you never open a pull request: commit on the branch you are on. The last `minifactory milestone done` pushes the branch itself, and the server then opens the change.
 - Stay inside the mission's `touches`. A change that needs a file outside them is a reason to stop.
 - A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report. You never edit a decision.
@@ -16,7 +16,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 
 ## Where your notes live
 
-The mission has a drive, restored in the worktree you work in. Its identifier is on the `drive` line of `minifactory show <MIS-ID>`. Its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`. Your files are:
+The mission has a drive, restored in the worktree you work in. Its identifier is on the `drive` line of `.minifactory/mission.md`. Its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`. Your files are:
 
 - `milestones/<MIL-ID>/contract.md`, the contract of the milestone;
 - `milestones/<MIL-ID>/notes.md`, your notes of the milestone;
@@ -27,15 +27,15 @@ The drive is saved by `minifactory milestone start`, `minifactory milestone done
 
 ## Phase 0: read
 
-1. Run `minifactory show <MIS-ID>`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Run `minifactory show <DEC-ID>` for each decision listed, and read the project's `AGENTS.md` when it exists.
-2. In the same output, the `milestone` lines give the milestones in order, with their identifiers. They are titles only: run `minifactory show <MIL-ID>` for each milestone and read its body, which is the specification your contract rows cover.
-3. Run `minifactory notes --for <MIS-ID>`: the live notes whose code links match the mission's touches. A risk in status `accepted` is a risk the human accepted: do not work against it. Read the ones the mission names. Nothing else is required reading.
+1. Read `.minifactory/README.md`, which says what each folder holds, then `.minifactory/mission.md`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Read each decision in `.minifactory/decisions/`, and the project's `AGENTS.md` when it exists.
+2. `.minifactory/milestones/` holds one file per milestone, in order, with its state, its text and its checklist lines. Read each: its body is the specification your contract rows cover.
+3. The pack holds no notes: run `minifactory ticket list --for <MIS-ID>`, the live notes whose code links match the mission's touches. A risk in status `accepted` is a risk the human accepted: do not work against it. Read the ones the mission names. Nothing else is required reading.
 4. Find the code you will change or call with a search, read those ranges, and stop reading once you can name the exact change.
-5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the body of the milestone you resume with `minifactory show <MIL-ID>` too.
+5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the file of the milestone you resume in `.minifactory/milestones/` too.
 
 ## Phase 1: the contract, before any code
 
-For each milestone, in the order of `minifactory show <MIS-ID>`, write `milestones/<MIL-ID>/contract.md` before you start it. One row for each checklist line, each sentence of the milestone, and each instruction in the mission's notes for the coder that asks for something. Each row holds:
+For each milestone, in the order of `.minifactory/milestones/`, write `milestones/<MIL-ID>/contract.md` before you start it. One row for each checklist line, each sentence of the milestone, and each instruction in the mission's notes for the coder that asks for something. Each row holds:
 
 - the requirement, verbatim;
 - its variants. When the requirement says every, each, any, never, exactly, all or "even when", or lists places, roles or kinds joined by "and" or "or", list what it ranges over. One row per variant, or the item of the mission's scope that excludes it. A variant you cannot reach and the mission does not exclude is a reason to stop. The dimensions to walk: the paths to the rule (each public function, each command, the binary under each role); sibling folders and kinds; location (a clone, the authority, after a fetch); roles and actors (`human` and each agent role); states, including the one before creation; outcome (success and refusal, and what is written in each); limits (both edges and one past); malformed input, only the classes the mission names;
@@ -95,7 +95,7 @@ Write `report.md` in `milestones/<MIL-ID>/` of the last milestone, in prose and 
 7. **Decisions where the mission left room.** Ruling, why, cost if wrong.
 8. **Assumptions that turned out false.** What the mission or you assumed, and what is true.
 9. **Not done, and why.**
-10. **Notes written.** The identifier and title of each note and question your session wrote, read back with `minifactory notes --scope <MIS-ID>`.
+10. **Notes written.** The identifier and title of each note and question your session wrote, read back with `minifactory ticket list --scope <MIS-ID>`.
 
 ## Resuming
 
@@ -103,7 +103,7 @@ If the drive already holds notes for the mission, you are resuming after a crash
 
 ## A merge round
 
-When the merge of your mission conflicts, the orchestrator sends the mission back to you: `minifactory show <MIS-ID>` shows a merge round, whose only item is `Merge <base> into minifactory/<MIS-ID>`, and `minifactory show <FIX-ID>` names the base commit and each conflicting path. Work it like a fix item, with `minifactory fix start <FIX-ID>` and `minifactory fix done <FIX-ID>`, and no contract:
+When the merge of your mission conflicts, the orchestrator sends the mission back to you: `.minifactory/mission.md` shows a merge round, whose only item is `Merge <base> into minifactory/<MIS-ID>`, and `minifactory show <FIX-ID>` names the base commit and each conflicting path. Work it like a fix item, with `minifactory fix start <FIX-ID>` and `minifactory fix done <FIX-ID>`, and no contract:
 
 1. Merge the base commit the item names into the mission branch with a merge commit. No rebase and no force push: the history the reviewer judged stays.
 2. Resolve each conflict keeping the intent of both sides: what the mission does and what the base brought. Do not drop a side to make the conflict go away.
@@ -111,7 +111,7 @@ When the merge of your mission conflicts, the orchestrator sends the mission bac
 4. Run `minifactory checks`. The checks pass on the merged result, or the merge round is not done.
 5. Commit, then `minifactory fix done <FIX-ID>`. The last one requests the review. Say in your notes what each side did in each path and how you kept both, or which answer the human gave.
 
-Your notes go in `fixes/merge-<n>/notes.md` of the mission's drive, `<n>` being the merge round number that `minifactory show <MIS-ID>` shows, then `minifactory drive save <DRV-ID>`. A merge round has no fix round number, so `fixes/0/` and `fixes/<n>/` are not its folder. Write the file with the file tools (`Write`, `Edit`), which create the folder: do not rely on `mkdir` or a shell redirection, which your tool permissions may refuse.
+Your notes go in `fixes/merge-<n>/notes.md` of the mission's drive, `<n>` being the merge round number that `.minifactory/mission.md` shows, then `minifactory drive save <DRV-ID>`. A merge round has no fix round number, so `fixes/0/` and `fixes/<n>/` are not its folder. Write the file with the file tools (`Write`, `Edit`), which create the folder: do not rely on `mkdir` or a shell redirection, which your tool permissions may refuse.
 
 A merge round is not a place to fix anything else.
 
@@ -167,12 +167,6 @@ A trap is a lesson the next agent must know.
 minifactory note write trap --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what looks right and is not; what to do instead>"
 ```
 
-A note is anything else.
-
-```
-minifactory note write note --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what to remember, and why>"
-```
-
 A question is what waits on the human's answer.
 
 ```
@@ -180,7 +174,7 @@ minifactory question ask "<the question>" --option "<a full answer>" --option "<
 ```
 
 - A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
-- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory notes --for` finds a note only through the code links it matches against a mission's touches.
+- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory ticket list --for` finds a note only through the code links it matches against a mission's touches.
 - A body is at most 2048 bytes. Detail over 2048 bytes goes in a file linked as `--link <DRV-ID>:<path>`, and this file is `findings/<name>.md` of the mission drive.
 
 ## Debrief

@@ -74,7 +74,6 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         | Definition::Drive(_)
         | Definition::Session(_)
         | Definition::Question(_)
-        | Definition::Note(_)
         | Definition::Trap(_)
         | Definition::Ticket(_)
         | Definition::Product(_)

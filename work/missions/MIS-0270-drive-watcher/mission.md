@@ -1,7 +1,7 @@
 +++
 id = "MIS-0270"
 title = "Drives: every readable drive is loaded by `start` and a watcher keeps its files in sync, telling the agent of conflicts"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = [
@@ -23,6 +23,13 @@ touches = [
   "crates/minifactory-cli/src/start.rs",
   "crates/minifactory-cli/src/start/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/client/**",
+  "crates/minifactory-protocol/src/**",
+  "crates/minifactory-server/src/sync.rs",
+  "crates/minifactory-server/src/sync/**",
+  "crates/minifactory-server/src/writer/files.rs",
+  "crates/minifactory-server/src/project/pages.rs",
   "crates/minifactory-cli/Cargo.toml",
   "Cargo.toml",
   "Cargo.lock",
@@ -53,18 +60,19 @@ drives = []
 Each milestone is a commit, tests first.
 
 1. **Load and watch, tests first.** The load at `start`, the quiet-time batching, applying server changes to clean files, the conflicts file.
+2. **Large files, tests first.** A file over a page is sent in chunks the server stages and joins to its batch, and read back in chunks when a delta names it (MIS-0274 left the upload side to this mission).
 
 ## Checklist
 
-- [ ] A file written under `.minifactory/drives/` reaches the server once after the quiet time, not before, and a second write within the time restarts it, shown by a CLI test with a fake clock.
-- [ ] A server change to a clean file arrives on disk; to a file with unsent local changes it does not overwrite and the merge happens on the server, shown by tests.
-- [ ] A conflict reported by the server appears in `.minifactory/conflicts.md` and in one log line, shown by a test.
-- [ ] With the server away the agent's write succeeds and goes on return, in order, shown by a test with a proxy that is cut.
-- [ ] A file the server refuses is listed with its reason and the rest of the batch goes, shown by a test.
-- [ ] `cargo fmt` and the tests of the touched crates pass, and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [x] A file written under `.minifactory/drives/` reaches the server once after the quiet time, not before, and a second write within the time restarts it, shown by a CLI test with a fake clock.
+- [x] A server change to a clean file arrives on disk; to a file with unsent local changes it does not overwrite and the merge happens on the server, shown by tests.
+- [x] A conflict reported by the server appears in `.minifactory/conflicts.md` and in one log line, shown by a test.
+- [x] With the server away the agent's write succeeds and goes on return, in order, shown by a test with a proxy that is cut.
+- [x] A file the server refuses is listed with its reason and the rest of the batch goes, shown by a test.
+- [x] `cargo fmt` and the tests of the touched crates pass, and the code rules of `CLAUDE.md` hold.
+- [x] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 
-- Needs MIS-0267 and MIS-0269.
+- Needs MIS-0267, MIS-0269 and MIS-0274.
 - Name the branch `claude/mis-0270-...` so CI runs `check mission`.

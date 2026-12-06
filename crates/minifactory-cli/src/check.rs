@@ -75,16 +75,35 @@ pub fn mission(id: &str, base: Option<&str>) -> anyhow::Result<Output> {
         lock_after: lock_after.as_deref(),
         report: report.as_deref(),
     });
-    let lines: Vec<String> = breaches.iter().map(ToString::to_string).collect();
+    let mut lines: Vec<String> = breaches.iter().map(ToString::to_string).collect();
+    lines.extend(workspace_paths(&commits));
     let output = Output::new(
         lines.clone(),
         json!({ "mission": id.to_string(), "passed": lines.is_empty(), "breaches": lines }),
     );
-    Ok(if breaches.is_empty() {
+    Ok(if lines.is_empty() {
         output
     } else {
         output.with_code(crate::failure::FAILED)
     })
+}
+
+/// The paths of `.minifactory/` that a commit holds, each said once (DEC-0115): the
+/// workspace is generated and its exclusion does not stop `git add -f`.
+fn workspace_paths(commits: &[LoggedCommit]) -> Vec<String> {
+    let prefix = format!("{}/", crate::start::FOLDER);
+    let mut paths: Vec<&str> = commits
+        .iter()
+        .flat_map(|commit| commit.paths.iter())
+        .map(String::as_str)
+        .filter(|path| path.starts_with(&prefix))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|path| format!("{path}: the workspace is generated and never committed"))
+        .collect()
 }
 
 /// Git, run in the current directory, its failure told as `what`.

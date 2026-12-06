@@ -42,7 +42,6 @@ model = "sonnet"
 "#;
 
 pub(crate) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
-pub(crate) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\ntriage = \"sonnet\"\n";
 
 /// A repository that is a project of a server, and a folder for `agent.toml` outside it.
 pub(crate) struct Repo {
@@ -299,9 +298,9 @@ fn without_agent_toml_every_role_cannot_run_and_the_page_says_where_the_file_goe
 }
 
 #[test]
-fn with_models_each_role_can_run_and_a_missing_entry_names_what_to_add() {
+fn each_role_can_run_with_a_readable_agent_file_and_a_models_table_refuses_them_all() {
     let repo = Repo::initialised("");
-    repo.agent(Some(AGENT_WITH_MODELS));
+    repo.agent(Some(AGENT));
     let project = repo.read();
     for label in ["author", "coder", "reviewer", "fixer", "triage"] {
         assert_eq!(value(&project, "Agent", label), "can run", "{label}");
@@ -309,14 +308,13 @@ fn with_models_each_role_can_run_and_a_missing_entry_names_what_to_add() {
     }
     assert!(project.cannot_run.is_empty());
 
-    repo.agent(Some(AGENT));
+    repo.agent(Some(&format!("{AGENT}[models]\nauthor = \"opus\"\n")));
     let project = repo.read();
-    assert_eq!(value(&project, "Agent", "coder"), "can run");
-    assert_eq!(project.cannot_run.len(), 4);
-    let fix = next(&project, "Agent", "triage").expect("a fix");
+    assert_eq!(project.cannot_run.len(), 5);
     assert!(
-        fix.starts_with("add triage = \"<model>\" under [models] in "),
-        "{fix}"
+        value(&project, "Agent", "coder").contains("minifactory settings"),
+        "{}",
+        value(&project, "Agent", "coder")
     );
 }
 
