@@ -12,6 +12,10 @@ use crate::actor::ROLE_VAR;
 use crate::run::{AgentConfig, SESSION_VAR};
 use minifactory_cli::connection::TOKEN_VARIABLE;
 
+/// What every session is told: where its work is. The mission, the milestones and the
+/// method are files of the workspace, so nothing else needs to be said (DEC-0115).
+pub const PROMPT: &str = "Read .minifactory/README.md and follow it.";
+
 /// What the template of an agent may name.
 pub struct Fill<'a> {
     pub mission: MissionId,
@@ -42,7 +46,8 @@ fn expand(template: &str, fill: &Fill<'_>) -> String {
         .replace("{agent_session}", fill.agent_session)
 }
 
-/// The command of `agent` for a job, the prompt as its last argument. The environment of
+/// The command of `agent` for a job, the prompt as its last argument. The prompt is the
+/// same for every agent: `agent.toml`'s own template is no longer read here. The environment of
 /// the runner is passed on, except that the token is the job's: the human's stored token
 /// is never in a session's reach, and the role marker is the job's role.
 pub fn command(
@@ -56,7 +61,7 @@ pub fn command(
     let mut command = Command::new(expand(program, fill));
     command
         .args(arguments.iter().map(|argument| expand(argument, fill)))
-        .arg(expand(&agent.prompt, fill))
+        .arg(PROMPT)
         .current_dir(workdir)
         .env(TOKEN_VARIABLE, token)
         .env(ROLE_VAR, fill.role.to_string())
