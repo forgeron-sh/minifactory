@@ -53,18 +53,25 @@ impl Rotation {
         // pays the total. It is exact over a full cycle and never lets one project wait
         // behind a long run of another. A tie goes to the earlier index, so the caller
         // lists the highest priority first.
-        let mut best: Option<usize> = None;
-        for (index, ready) in ready.iter().enumerate() {
-            if !ready {
+        let mut best: Option<(usize, i64)> = None;
+        for (index, (credit, (weight, ready))) in self
+            .credit
+            .iter_mut()
+            .zip(self.weights.iter().zip(&ready))
+            .enumerate()
+        {
+            if !*ready {
                 continue;
             }
-            self.credit[index] += i64::from(self.weights[index]);
-            if best.is_none_or(|b| self.credit[index] > self.credit[b]) {
-                best = Some(index);
+            *credit += i64::from(*weight);
+            if best.is_none_or(|(_, richest)| *credit > richest) {
+                best = Some((index, *credit));
             }
         }
-        let best = best?;
-        self.credit[best] -= total;
+        let (best, _) = best?;
+        if let Some(credit) = self.credit.get_mut(best) {
+            *credit -= total;
+        }
         Some(best)
     }
 }
