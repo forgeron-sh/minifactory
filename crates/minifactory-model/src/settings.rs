@@ -14,6 +14,7 @@ use crate::gate::{Gate, Policy};
 use crate::progress::{MAX_FIX_ROUNDS, Timestamp};
 use crate::research::{Periods, ResearchKind};
 use crate::role::Role;
+use crate::schedule::{Billing, Isolation};
 
 /// The roles whose model and effort Settings holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -109,6 +110,28 @@ pub enum MergeMethod {
     Rebase,
 }
 
+/// Whether the server hands jobs to runners as they are made (DEC-0110).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dispatch {
+    /// A runner that is free takes the next job it can run, with no command.
+    #[default]
+    Auto,
+    /// Jobs wait `held` until `minifactory run` releases them.
+    Manual,
+}
+
+impl Dispatch {
+    pub const ALL: [Dispatch; 2] = [Dispatch::Auto, Dispatch::Manual];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Dispatch::Auto => "auto",
+            Dispatch::Manual => "manual",
+        }
+    }
+}
+
 /// What one role runs with. Absent means the machine's own choice (`agent.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AgentSetting {
@@ -116,6 +139,17 @@ pub struct AgentSetting {
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// Pins the role to subscription or metered accounts; absent means either (DEC-0111).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<Billing>,
+    /// Models tried in order when no pool offers the role's model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback: Vec<ModelName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<Isolation>,
+    /// Words every pool running the role must offer; the factory does not read them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// The flow's numbers.
@@ -128,6 +162,8 @@ pub struct Flow {
     pub gating_workflow: Option<String>,
     pub pull_request_label: String,
     pub sessions_at_once: u16,
+    #[serde(default)]
+    pub dispatch: Dispatch,
     /// The steward runs every this many missions.
     pub steward_every: u32,
     /// The inspection runs every this many missions (DEC-0091).
@@ -150,6 +186,7 @@ impl Default for Flow {
             gating_workflow: None,
             pull_request_label: "minifactory".to_owned(),
             sessions_at_once: 1,
+            dispatch: Dispatch::default(),
             steward_every: 10,
             inspection_every: 50,
             monthly_budget: None,
@@ -180,11 +217,18 @@ pub struct Settings {
 pub enum Setting {
     Model(AgentRole, ModelName),
     Effort(AgentRole, Effort),
+    /// None lifts the pin.
+    Billing(AgentRole, Option<Billing>),
+    Fallback(AgentRole, Vec<ModelName>),
+    /// None lifts the need.
+    Isolation(AgentRole, Option<Isolation>),
+    Tags(AgentRole, Vec<String>),
     FixRounds(u8),
     MergeMethod(MergeMethod),
     GatingWorkflow(Option<String>),
     PullRequestLabel(String),
     SessionsAtOnce(u16),
+    Dispatch(Dispatch),
     StewardEvery(u32),
     InspectionEvery(u32),
     MonthlyBudget(Option<u64>),
@@ -251,7 +295,10 @@ impl Settings {
         if gate.is_fixed() {
             return Policy::Human;
         }
-        self.gates.get(&gate).copied().unwrap_or(Policy::Human)
+        self.gates
+            .get(&gate)
+            .copied()
+            .unwrap_or_else(|| gate.default_policy())
     }
 
     pub fn agent(&self, role: AgentRole) -> AgentSetting {
@@ -271,6 +318,25 @@ impl Settings {
             }
             Setting::Effort(role, effort) => {
                 next.agents.entry(*role).or_default().effort = Some(*effort);
+            }
+            Setting::Billing(role, billing) => {
+                next.agents.entry(*role).or_default().billing = *billing;
+            }
+            Setting::Fallback(role, models) => {
+                next.agents
+                    .entry(*role)
+                    .or_default()
+                    .fallback
+                    .clone_from(models);
+            }
+            Setting::Isolation(role, isolation) => {
+                next.agents.entry(*role).or_default().isolation = *isolation;
+            }
+            Setting::Tags(role, tags) => {
+                for tag in tags {
+                    nonblank("tag", tag)?;
+                }
+                next.agents.entry(*role).or_default().tags.clone_from(tags);
             }
             Setting::FixRounds(rounds) => {
                 if *rounds > MAX_FIX_ROUNDS {
@@ -296,6 +362,7 @@ impl Settings {
                 positive("sessions at once", u64::from(*count))?;
                 next.flow.sessions_at_once = *count;
             }
+            Setting::Dispatch(dispatch) => next.flow.dispatch = *dispatch,
             Setting::StewardEvery(missions) => {
                 positive("steward interval", u64::from(*missions))?;
                 next.flow.steward_every = *missions;

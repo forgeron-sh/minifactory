@@ -46,19 +46,21 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let order = [
         "Home",
         "Inbox",
-        "Initiatives",
+        "Deliveries",
         "Decisions",
+        "Tickets",
         "Knowledge",
         "Product",
         "Build",
         "Missions",
+        "Checks",
         "Factory",
         "Sessions",
         "Drives",
         "Settings",
         "Preferences",
     ];
-    let screen = screen_of(&render(&app, 120, 40, false));
+    let screen = screen_of(&render(&app, 120, 44, false));
     let rows = side_rows(&screen, 22);
     let at: Vec<usize> = order.iter().map(|name| row_of(&rows, name)).collect();
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{screen}");
@@ -66,14 +68,14 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let blank = |row: usize| rows[row].trim().is_empty();
     assert_eq!(at[2], at[1] + 2, "{screen}");
     assert!(blank(at[1] + 1), "{screen}");
-    for title in [4, 6, 8, 12] {
+    for title in [5, 7, 10, 14] {
         assert!(blank(at[title] - 1), "{}:\n{screen}", order[title]);
     }
     // Preferences is the last page, above the counts.
-    assert!(at[12] < row_of(&rows, "running"), "{screen}");
+    assert!(at[13] < row_of(&rows, "running"), "{screen}");
 
-    // At the smallest height the blank rows go first, and every page stays.
-    let short = screen_of(&render(&app, 120, 20, false));
+    // Short of room the blank rows go first, and every page stays.
+    let short = screen_of(&render(&app, 120, 22, false));
     let rows = side_rows(&short, 22);
     let at: Vec<usize> = order.iter().map(|name| row_of(&rows, name)).collect();
     assert!(at.windows(2).all(|pair| pair[1] == pair[0] + 1), "{short}");
@@ -85,8 +87,8 @@ fn keys_1_to_0_open_the_built_pages_and_say_when_a_page_is_not_built_yet() {
     for (c, opens) in [
         ('1', Some(Page::Home)),
         ('2', Some(Page::Inbox)),
-        ('3', Some(Page::Initiatives)),
-        ('4', None),
+        ('3', Some(Page::Deliveries)),
+        ('4', Some(Page::Tickets)),
         ('5', Some(Page::Product)),
         ('6', None),
         ('7', Some(Page::Missions)),
@@ -249,6 +251,13 @@ fn an_act_key_in_a_state_the_table_does_not_list_writes_nothing_and_the_key_line
 fn read_only_binds_no_act_of_the_table_on_any_record() {
     let running = acting();
     super::act_tests::add_running(&running);
+    // The ledger fixture's tickets are the human's, so in the backlog: one waits in triage.
+    super::tickets_tests::ticket(
+        &running,
+        minifactory_model::TicketType::Request,
+        "Waits in triage",
+        true,
+    );
     let mut walked = Vec::new();
     for f in [running, super::ledger_tests::ledger()] {
         walk_read_only(&f, &mut walked);
@@ -281,7 +290,7 @@ fn walk_read_only(f: &Fixture, walked: &mut Vec<(Record, &'static str, char)>) {
     let mut ids: Vec<String> = snapshot.missions.keys().cloned().collect();
     ids.extend(ledger.decisions.iter().map(|d| d.id.to_string()));
     ids.extend(ledger.questions.iter().map(|q| q.id.to_string()));
-    ids.extend(ledger.initiatives.iter().map(|i| i.id.to_string()));
+    ids.extend(ledger.deliveries.iter().map(|i| i.id.to_string()));
     ids.extend(ledger.notes.iter().map(|n| n.id.clone()));
     for id in &ids {
         let mut app = App::new(read(&f.store, f.now).expect("reads"))

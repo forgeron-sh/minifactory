@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    ExportedSetting, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead, Versioned,
+    ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead,
+    Versioned,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -78,6 +79,23 @@ pub struct Bootstrapped {
     /// Whether `entities` is every entity, or only those changed since the client's.
     pub full: bool,
     pub entities: Vec<Versioned>,
+}
+
+/// The columns of a job read for `jobs`: `id`, `mission`, `role`, `state`, `needs`,
+/// `session`, spent.
+type JobRow = (u64, String, String, String, String, Option<String>, u64);
+
+/// One job of the queue, as a reader sees it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct JobInfo {
+    pub id: u64,
+    pub mission: minifactory_model::MissionId,
+    pub role: String,
+    /// `queued`, `held`, `leased`, `done`, `failed` or `cancelled`.
+    pub state: String,
+    pub needs: minifactory_model::schedule::Needs,
+    pub session: Option<SessionId>,
+    pub cost_micros_usd: u64,
 }
 
 pub struct Project {
@@ -390,6 +408,90 @@ impl Project {
     }
 
     /// The factory's Settings: the fold of every change, and how many there are.
+    /// Every job, oldest first: what the queue holds and what became of the rest.
+    pub async fn jobs(&self) -> Result<Vec<JobInfo>, Refusal> {
+        self.read(|connection| {
+            let rows: Vec<JobRow> = connection
+                .prepare_cached(
+                    "SELECT id, mission, role,
+                            CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
+                            needs, session, cost_before + cost_micros
+                     FROM jobs ORDER BY id",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                                row.get(5)?,
+                                row.get(6)?,
+                            ))
+                        })?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            // A job made under `manual` is held only while the setting is still `manual`.
+            let settings_rows: Vec<String> = connection
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let auto = crate::judge::fold_settings(&settings_rows)?.flow.dispatch
+                == minifactory_model::Dispatch::Auto;
+            rows.into_iter()
+                .map(
+                    |(id, mission, role, state, needs, session, cost_micros_usd)| {
+                        let state = if auto && state == "held" {
+                            "queued".to_owned()
+                        } else {
+                            state
+                        };
+                        Ok(JobInfo {
+                            id,
+                            mission: parse("a job's mission", &format!("{mission:?}"))?,
+                            role,
+                            state,
+                            needs: parse("a job's needs", &needs)?,
+                            session: session
+                                .map(|session| parse("a job's session", &format!("{session:?}")))
+                                .transpose()?,
+                            cost_micros_usd,
+                        })
+                    },
+                )
+                .collect()
+        })
+        .await
+    }
+
+    /// What the server itself tells the human, oldest first.
+    pub async fn inbox(&self) -> Result<Vec<InboxEntry>, Refusal> {
+        self.read(|connection| {
+            connection
+                .prepare_cached("SELECT key, text, created FROM inbox ORDER BY created, key")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| {
+                            Ok(InboxEntry {
+                                key: row.get(0)?,
+                                text: row.get(1)?,
+                                created: row.get(2)?,
+                            })
+                        })?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)
+        })
+        .await
+    }
+
     pub async fn settings(&self) -> Result<SettingsRead, Refusal> {
         self.read(|connection| {
             let rows: Vec<String> = connection

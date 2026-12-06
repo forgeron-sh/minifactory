@@ -55,6 +55,10 @@ pub const CLAUDE_CODE_COMPACTION: &str = "dev.minifactory.claude_code.compaction
 pub const CLAUDE_CODE_PERMISSION_MODE_CHANGED: &str =
     "dev.minifactory.claude_code.permission_mode_changed.v1";
 
+/// The types of the `checks` source: a run of the host's checks and each of its jobs.
+pub const CHECKS_RUN: &str = "dev.minifactory.checks.run.v1";
+pub const CHECKS_JOB: &str = "dev.minifactory.checks.job.v1";
+
 pub const REGISTRY: &[RegisteredType] = &[
     recorded!("mission"),
     recorded!("milestone"),
@@ -69,9 +73,8 @@ pub const REGISTRY: &[RegisteredType] = &[
     recorded!("note"),
     recorded!("trap"),
     recorded!("alert"),
-    recorded!("initiative"),
     recorded!("delivery"),
-    recorded!("strategic_initiative"),
+    recorded!("initiative"),
     recorded!("ticket"),
     recorded!("product"),
     recorded!("research"),
@@ -152,6 +155,16 @@ pub const REGISTRY: &[RegisteredType] = &[
         content: &[],
     },
     RegisteredType {
+        name: CHECKS_RUN,
+        schema: include_str!("../../schemas/dev.minifactory.checks.run.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: CHECKS_JOB,
+        schema: include_str!("../../schemas/dev.minifactory.checks.job.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
         name: ALERT_FIRED,
         schema: include_str!("../../schemas/dev.minifactory.events.alert.fired.v1.json"),
         content: &[],
@@ -178,15 +191,10 @@ pub const fn recorded_type(kind: EntityKind) -> &'static str {
         EntityKind::Drive => "dev.minifactory.drive.recorded.v1",
         EntityKind::Session => "dev.minifactory.session.recorded.v1",
         EntityKind::Question => "dev.minifactory.question.recorded.v1",
-        EntityKind::Debt => "dev.minifactory.debt.recorded.v1",
-        EntityKind::Defect => "dev.minifactory.defect.recorded.v1",
-        EntityKind::Risk => "dev.minifactory.risk.recorded.v1",
         EntityKind::Note => "dev.minifactory.note.recorded.v1",
         EntityKind::Trap => "dev.minifactory.trap.recorded.v1",
-        EntityKind::Alert => "dev.minifactory.alert.recorded.v1",
-        EntityKind::Initiative => "dev.minifactory.initiative.recorded.v1",
         EntityKind::Delivery => "dev.minifactory.delivery.recorded.v1",
-        EntityKind::StrategicInitiative => "dev.minifactory.strategic_initiative.recorded.v1",
+        EntityKind::Initiative => "dev.minifactory.initiative.recorded.v1",
         EntityKind::Ticket => "dev.minifactory.ticket.recorded.v1",
         EntityKind::Product => "dev.minifactory.product.recorded.v1",
         EntityKind::Research => "dev.minifactory.research.recorded.v1",

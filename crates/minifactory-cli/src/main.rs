@@ -9,6 +9,7 @@ mod checkpoints;
 mod checks;
 mod cli;
 mod decision;
+mod delivery;
 mod diff;
 mod drive;
 mod events;
@@ -21,6 +22,7 @@ mod initiative;
 mod instructions;
 mod live;
 mod logs;
+mod machine;
 mod milestone;
 mod mission;
 mod note;
@@ -43,6 +45,7 @@ mod session;
 mod settings;
 mod shown;
 mod status;
+mod ticket;
 mod time;
 mod ui;
 mod view;
@@ -66,8 +69,8 @@ use minifactory_cli::state;
 use crate::actor::Actor;
 use crate::cli::{
     BenchCommand, CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand,
-    FixCommand, InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
-    ResearchCommand, ReviewCommand, RulesCommand,
+    FixCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ResearchCommand,
+    ReviewCommand, RulesCommand, TicketCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -142,6 +145,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::ProjectCommand::Import { dir } => project::import(&dir),
         },
         Command::Login { url } => project::login(&url),
+        Command::Machine { command } => match command {
+            cli::MachineCommand::Setup { force } => machine::setup(force),
+            cli::MachineCommand::Show => machine::show(),
+        },
         Command::List {
             kind,
             state,
@@ -172,7 +179,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
-        Command::Run { ids, steward } => run::request(&ids, steward),
+        Command::Run { ids, triage } => run::request(&ids, triage),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Decision(command) => match command {
             DecisionCommand::Propose {
@@ -186,16 +193,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DecisionCommand::Reject { id } => decision::reject(&id),
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
         },
-        Command::Initiative(command) => match command {
-            InitiativeCommand::New { title, goal, links } => initiative::new(&title, &goal, &links),
-            InitiativeCommand::Activate { id } => initiative::activate(&id),
-            InitiativeCommand::Done { id } => initiative::done(&id),
-            InitiativeCommand::Abandon { id } => initiative::abandon(&id),
-            InitiativeCommand::Show { id } => read::show(&id),
-            InitiativeCommand::List => {
-                read::list(minifactory_model::EntityKind::Initiative, None, None, json)
-            }
-        },
         Command::Research(command) => match command {
             ResearchCommand::New {
                 kind,
@@ -205,11 +202,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 paths,
                 entries,
             } => research::new(&kind, &title, &finding, &web, &paths, &entries),
-            ResearchCommand::Show { id } => research::show(&id),
+            ResearchCommand::Show { id } => read::show(&id),
             ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
-            MissionCommand::New { from } => mission::new(&from),
+            MissionCommand::New { from, closes } => mission::new(&from, &closes),
             MissionCommand::Ready { id } => mission::ready(&id),
             MissionCommand::Resolve { id, resolution } => {
                 mission::resolve(&id, resolution.resolution())
@@ -241,7 +238,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative,
+                delivery,
                 session,
             } => drive::create(
                 &name,
@@ -249,7 +246,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative.as_deref(),
+                delivery.as_deref(),
                 session.as_deref(),
             ),
             DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
@@ -268,6 +265,15 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             BenchCommand::List { state } => bench::list(state.as_deref(), json),
             BenchCommand::Show { id } => bench::show(&id),
             BenchCommand::Drop { id, reason } => bench::drop(&id, &reason),
+            BenchCommand::Feedback { id, text, changed } => {
+                bench::feedback(&id, &text, changed.as_deref())
+            }
+            BenchCommand::Workshop { id, said, changed } => {
+                bench::workshop(&id, said.as_deref(), changed.as_deref())
+            }
+            BenchCommand::Choose { id, option, delta } => {
+                bench::choose(&id, option.as_deref(), &delta)
+            }
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask {
@@ -303,18 +309,52 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::SettingsCommand::Show => settings::show(),
             cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
         },
+        Command::Delivery(command) => match command {
+            cli::DeliveryCommand::List { state } => delivery::list(state.as_deref(), json),
+            cli::DeliveryCommand::Show { id } => delivery::show(&id),
+            cli::DeliveryCommand::New {
+                title,
+                goal,
+                initiative,
+            } => delivery::new(&title, &goal, initiative.as_deref()),
+            cli::DeliveryCommand::Plan { id } => delivery::plan(&id),
+            cli::DeliveryCommand::Start { id } => delivery::start(&id),
+            cli::DeliveryCommand::Review { id } => delivery::review(&id),
+            cli::DeliveryCommand::Done { id } => delivery::done(&id),
+            cli::DeliveryCommand::Abandon { id } => delivery::abandon(&id),
+        },
+        Command::Initiative(command) => match command {
+            cli::InitiativeCommand::List { state } => initiative::list(state.as_deref(), json),
+            cli::InitiativeCommand::Show { id } => initiative::show(&id),
+            cli::InitiativeCommand::New {
+                title,
+                why,
+                measure,
+                target,
+                from,
+                to,
+            } => initiative::new(&title, &why, &measure, target, from.as_deref(), &to),
+            cli::InitiativeCommand::Plan { id } => initiative::plan(&id),
+            cli::InitiativeCommand::Start { id } => initiative::start(&id),
+            cli::InitiativeCommand::Review { id } => initiative::review(&id),
+            cli::InitiativeCommand::Achieve { id } => initiative::achieve(&id),
+            cli::InitiativeCommand::Drop { id } => initiative::drop(&id),
+            cli::InitiativeCommand::Measure { id, value } => initiative::measure(&id, value),
+            cli::InitiativeCommand::Retarget { id, target } => initiative::retarget(&id, target),
+        },
         Command::Report(args) => report::run(&args),
+        Command::Ticket(command) => match command {
+            TicketCommand::List(args) => notes::tickets(&args.notes(), json),
+            TicketCommand::Show { id } => ticket::show(&id),
+            TicketCommand::New(args) => note::write(&args.note()),
+            TicketCommand::Accept { id } => ticket::accept(&id),
+            TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+        },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
-            NoteCommand::Claim { id, link } => note::claim(&id, &link),
-            NoteCommand::Fix { id } => note::fix(&id),
-            NoteCommand::Mitigate { id } => note::mitigate(&id),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
             NoteCommand::Archive { id } => note::archive(&id),
             NoteCommand::MoveToProject { id } => note::move_to_project(&id),
-            NoteCommand::Accept { id } => note::accept(&id),
-            NoteCommand::Acknowledge { id } => note::acknowledge(&id),
-            NoteCommand::Close { id } => note::close(&id),
         },
     }
 }
@@ -343,7 +383,7 @@ fn command_words() -> String {
 fn steward_refusal(command: &str) -> Failure {
     Failure::new(
         format!("cannot run minifactory {command} as agent:steward"),
-        "the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)",
+        "the steward writes only draft deliveries and non-blocking questions at the project (DEC-0051)",
         Some(format!(
             "the human runs minifactory {command}, or the role that owns it does"
         )),

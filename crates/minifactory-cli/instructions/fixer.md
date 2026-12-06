@@ -31,7 +31,7 @@ An item titled `Merge <base> into minifactory/<MIS-ID>` belongs to a merge round
 1. `minifactory fix start <FIX-ID>`.
 2. **Siblings.** List the other inputs that reach the same code path, along the dimensions the item names. Add a test for each one the item puts in scope.
 3. **Tests first.** Write the proof-of-done tests and `git commit` them. Check that they fail at the reviewed commit and say which.
-4. **Fix the cause**, inside the item's scope. `git commit`. Never weaken an existing assertion. When the fix settles a debt or a defect listed by `minifactory notes --for <MIS-ID>`, claim it: `minifactory note claim <ID> --link <FIX-ID>`, naming the item. A claim is not a fix: the reviewer sets it fixed.
+4. **Fix the cause**, inside the item's scope. `git commit`. Never weaken an existing assertion.
 5. **Side effects.** List what the change could break beside it (listings, error paths, other callers of the function you changed) and run or add a test for each.
 6. Run the item's tests and the tests of the part you changed. Record the command and its result in `fixes/<N>/<FIX-ID>.md`.
 7. `minifactory drive save <DRV-ID>`, then `minifactory fix done <FIX-ID>`. The last `fix done` of the round requests the review and your session has no say after it: write the round's report and finish step "At the end" first.
@@ -50,22 +50,24 @@ A step that needs a file outside an item's scope, a command refused to you, or a
 
 A note is a typed entry of the project's store, written with `minifactory note write`. It always names its scope, and a title is one line of at most 120 characters. Choose the type by what you noticed, then fill the line and replace each `<...>`.
 
+A defect, a debt and a risk are tickets, work to do, written with `minifactory ticket new`. A ticket you write waits in triage until the human accepts it. You never set a ticket's status: the mission that closes it moves it.
+
 A defect is a latent bug.
 
 ```
-minifactory note write defect --scope <MIS-ID> --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
+minifactory ticket new bug --scope <MIS-ID> --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
 ```
 
 A debt is design, refactoring, naming or a missing test.
 
 ```
-minifactory note write debt --scope <MIS-ID> --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
+minifactory ticket new debt --scope <MIS-ID> --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
 ```
 
 A risk is what could go wrong, not yet seen.
 
 ```
-minifactory note write risk --scope <MIS-ID> --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
+minifactory ticket new risk --scope <MIS-ID> --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
 ```
 
 A trap is a lesson the next agent must know.

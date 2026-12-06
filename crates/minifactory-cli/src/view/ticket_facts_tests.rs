@@ -730,106 +730,15 @@ fn enter_on_the_log_of_a_session_opens_its_mission_and_esc_goes_back() {
     assert!(!screen.contains("⏎ mission"), "{screen}");
 }
 
-// Milestone 3: the initiative's Gathers tab and the question's links and rule.
-
-fn id_of(f: &Fixture, title: &str) -> String {
-    super::model::read(&f.store, f.now)
-        .expect("reads")
-        .ledger
-        .notes
-        .iter()
-        .find(|note| note.title == title)
-        .map(|note| note.id.clone())
-        .unwrap_or_else(|| panic!("{title}"))
-}
+// Milestone 3: the delivery's tabs and the question's links and rule.
 
 #[test]
-fn an_initiative_has_its_overview_gathers_and_missions_in_that_order() {
+fn a_delivery_has_its_overview_and_missions_in_that_order() {
     let f = ledger();
-    let app = opened(&f, '3', "Active initiative");
+    let app = opened(&f, '3', "Active delivery");
     assert_eq!(
         app.tickets.last().expect("a ticket").tabs(),
-        ["Overview", "Gathers", "Missions"]
-    );
-}
-
-#[test]
-fn gathers_lists_each_linked_record_and_enter_opens_it_but_not_one_the_ledger_lacks() {
-    let f = ledger();
-    let defect = id_of(&f, "a live defect");
-    let question = super::model::read(&f.store, f.now)
-        .expect("reads")
-        .ledger
-        .questions
-        .iter()
-        .find(|question| question.first_line() == "Which grammar?")
-        .map(|question| question.id.to_string())
-        .expect("the open question");
-    f.initiative_gathering("Gathering one", &[&defect, &question, "DEF-0099"]);
-    let mut app = opened(&f, '3', "Gathering one");
-    press_all(&mut app, tabs(1));
-    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Gathers");
-    let screen = shown(&app, 170, 40);
-    let rows: Vec<&str> = screen.lines().collect();
-    let row = |id: &str| {
-        rows.iter()
-            .find(|row| row.contains(id))
-            .copied()
-            .unwrap_or_else(|| panic!("{id}:\n{screen}"))
-    };
-    // The id, the type word, the status and the title, in that order.
-    let defect_row = row(&defect);
-    let at = |word: &str| {
-        defect_row
-            .find(word)
-            .unwrap_or_else(|| panic!("{word}: {defect_row}"))
-    };
-    assert!(
-        at(&defect) < at("defect ")
-            && at("defect ") < at("open")
-            && at("open") < at("a live defect"),
-        "{defect_row}"
-    );
-    let question_row = row(&question);
-    let at = |word: &str| {
-        question_row
-            .find(word)
-            .unwrap_or_else(|| panic!("{word}: {question_row}"))
-    };
-    assert!(
-        at("question") < at("open") && at("open") < at("Which grammar?"),
-        "{question_row}"
-    );
-    assert!(
-        row("DEF-0099").contains("DEF-0099  not in the store"),
-        "{screen}"
-    );
-    // Enter opens the selected record over the initiative, and Esc comes back.
-    press_all(&mut app, vec![key(KeyCode::Enter)]);
-    assert_eq!(app.tickets.last().expect("a ticket").id, defect);
-    press_all(
-        &mut app,
-        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
-    );
-    assert_eq!(app.tickets.last().expect("a ticket").id, question);
-    press_all(
-        &mut app,
-        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
-    );
-    // The id the ledger lacks opens nothing.
-    assert_eq!(app.tickets.len(), 1);
-    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Gathers");
-}
-
-#[test]
-fn an_initiative_that_gathers_nothing_says_so() {
-    let f = ledger();
-    let mut app = opened(&f, '3', "Active initiative");
-    press_all(&mut app, tabs(1));
-    let screen = shown(&app, 170, 40);
-    assert!(
-        screen.contains("This initiative gathers no note."),
-        "{screen}"
+        ["Overview", "Missions"]
     );
 }
 
@@ -954,10 +863,10 @@ fn drive_rows(f: &Fixture, name: &str) -> (Vec<String>, String) {
 #[test]
 fn a_drive_says_what_it_is_bound_to_by_its_scope_and_never_its_lifetime() {
     let f = ledger();
-    // The project drive, the initiative drive of INI-0002 and the session drive of SES-0001.
+    // The project drive, the delivery drive of DLV-0002 and the session drive of SES-0001.
     for (name, bound) in [
         ("project drive", "bound to the project"),
-        ("INI-0002", "bound to INI-0002"),
+        ("DLV-0002", "bound to DLV-0002"),
         ("session drive", "bound to SES-0001"),
     ] {
         let (rows, screen) = drive_rows(&f, name);

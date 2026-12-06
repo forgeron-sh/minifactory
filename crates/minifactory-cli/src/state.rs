@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::stored::{RecordOf, Stored};
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveId, FixSnapshot, Group, Initiative, InitiativeId, Mission,
+    BoundState, Delivery, DeliveryId, Drive, DriveEntry, DriveId, FixSnapshot, Group, Mission,
     MissionId, MissionSnapshot, NumberedId, Role, Scope, Session, SessionEvent, SessionId,
     Timestamp,
 };
@@ -260,6 +260,15 @@ impl Store {
         Ok(self.client()?.allocate::<I>()?)
     }
 
+    /// Hands out the next number of a ticket type.
+    pub fn allocate_ticket(
+        &self,
+        _actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        Ok(self.client()?.allocate_ticket(ticket_type)?)
+    }
+
     /// The sync thread when reads are the cache's.
     fn cache(&self) -> Option<&Sync> {
         self.sync.as_ref().filter(|_| self.live)
@@ -427,15 +436,15 @@ impl Store {
             .create_with_drive(Definition::Session(session.clone()), drive, actor)?)
     }
 
-    /// Activates initiative `id` read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    /// Activates delivery `id` read at `head` and, with `drive`, creates its drive.
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        Ok(self.client()?.activate_initiative(id, head, drive, actor)?)
+        Ok(self.client()?.activate_delivery(id, head, drive, actor)?)
     }
 
     /// Records the end `event` of session `id`, which must follow `head`, and keeps the
@@ -494,13 +503,13 @@ impl Store {
             })
     }
 
-    /// The drive of scope `initiative` that names `id`: the lowest identifier when
+    /// The drive of scope `delivery` that names `id`: the lowest identifier when
     /// several do, a cleaned one included.
-    pub fn initiative_drive(&self, id: InitiativeId) -> Result<Option<DriveId>, StoreError> {
+    pub fn delivery_drive(&self, id: DeliveryId) -> Result<Option<DriveId>, StoreError> {
         Ok(self
             .read_all::<Drive>()?
             .into_iter()
-            .filter(|entry| entry.snapshot.initiative == Some(id))
+            .filter(|entry| entry.snapshot.delivery == Some(id))
             .map(|entry| entry.snapshot.id)
             .min())
     }
@@ -893,13 +902,13 @@ impl Store {
         Ok(saved)
     }
 
-    /// What the initiative or session a drive names is in.
+    /// What the delivery or session a drive names is in.
     fn bound_of(&self, drive: &Drive) -> Result<BoundState, StoreError> {
-        match (drive.scope, drive.initiative, drive.session) {
-            (Scope::Initiative, Some(initiative), _) => Ok(self
-                .read::<Initiative>(initiative)?
+        match (drive.scope, drive.delivery, drive.session) {
+            (Scope::Delivery, Some(delivery), _) => Ok(self
+                .read::<Delivery>(delivery)?
                 .map_or(BoundState::None, |entry| {
-                    BoundState::Initiative(entry.snapshot.status)
+                    BoundState::Delivery(entry.snapshot.status)
                 })),
             (Scope::Session, _, Some(session)) => {
                 let Some(entry) = self.read::<Session>(session)? else {
@@ -917,7 +926,7 @@ impl Store {
                         BoundState::Session(mission, entry.snapshot.state)
                     }))
             }
-            (Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session, _, _) => {
+            (Scope::Project | Scope::Delivery | Scope::Mission | Scope::Session, _, _) => {
                 Ok(BoundState::None)
             }
         }
@@ -982,6 +991,14 @@ impl Writer<'_> {
         self.store.allocate::<I>(actor)
     }
 
+    pub fn allocate_ticket(
+        &self,
+        actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        self.store.allocate_ticket(actor, ticket_type)
+    }
+
     pub fn append<S: Stored>(
         &self,
         id: S::Id,
@@ -1019,14 +1036,14 @@ impl Writer<'_> {
         self.store.create_session_with_drive(session, drive, actor)
     }
 
-    pub fn activate_initiative(
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        self.store.activate_initiative(id, head, drive, actor)
+        self.store.activate_delivery(id, head, drive, actor)
     }
 
     pub fn save_drive(

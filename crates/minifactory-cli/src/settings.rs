@@ -3,8 +3,9 @@
 //! range is refused with the server's own words.
 
 use anyhow::Result;
+use minifactory_model::schedule::{Billing, Isolation};
 use minifactory_model::{
-    AgentRole, Effort, Gate, MergeMethod, ModelName, Policy, Setting, Settings,
+    AgentRole, Dispatch, Effort, Gate, MergeMethod, ModelName, Policy, Setting, Settings,
 };
 use serde_json::{Map, Value, json};
 
@@ -13,8 +14,8 @@ use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 
-const KEYS: &str = "model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow, \
-                    pull-request-label, sessions-at-once, steward-every, inspection-every, \
+const KEYS: &str = "model.<role>, effort.<role>, billing.<role>, isolation.<role>, fallback.<role>, tags.<role>, fix-rounds, merge-method, gating-workflow, \
+                    pull-request-label, sessions-at-once, dispatch, steward-every, inspection-every, \
                     monthly-budget, budget-warning, transcript-days or gate.<gate>";
 
 const EFFORTS: [(&str, Effort); 4] = [
@@ -24,11 +25,25 @@ const EFFORTS: [(&str, Effort); 4] = [
     ("max", Effort::Max),
 ];
 
+const BILLINGS: [(&str, Option<Billing>); 3] = [
+    ("any", None),
+    ("subscription", Some(Billing::Subscription)),
+    ("metered", Some(Billing::Metered)),
+];
+
+const ISOLATIONS: [(&str, Option<Isolation>); 3] = [
+    ("any", None),
+    ("worktree", Some(Isolation::Worktree)),
+    ("container", Some(Isolation::Container)),
+];
+
 const METHODS: [(&str, MergeMethod); 3] = [
     ("merge", MergeMethod::Merge),
     ("squash", MergeMethod::Squash),
     ("rebase", MergeMethod::Rebase),
 ];
+
+const DISPATCHES: [(&str, Dispatch); 2] = [("auto", Dispatch::Auto), ("manual", Dispatch::Manual)];
 
 /// Every key with its value as `show` prints it, in the order of the Settings page.
 fn rows(settings: &Settings) -> Vec<(String, String)> {
@@ -48,6 +63,16 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
                 |effort| name_of(&EFFORTS, effort).to_owned(),
             ),
         ));
+        rows.push((
+            format!("billing.{role}"),
+            name_of(&BILLINGS, agent.billing).to_owned(),
+        ));
+        rows.push((
+            format!("isolation.{role}"),
+            name_of(&ISOLATIONS, agent.isolation).to_owned(),
+        ));
+        rows.push((format!("fallback.{role}"), list_or_none(&agent.fallback)));
+        rows.push((format!("tags.{role}"), list_or_none(&agent.tags)));
     }
     let flow = &settings.flow;
     let or_none = |text: Option<String>| text.unwrap_or_else(|| "none".to_owned());
@@ -68,6 +93,10 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
         (
             "sessions-at-once".to_owned(),
             flow.sessions_at_once.to_string(),
+        ),
+        (
+            "dispatch".to_owned(),
+            name_of(&DISPATCHES, flow.dispatch).to_owned(),
         ),
         ("steward-every".to_owned(), flow.steward_every.to_string()),
         (
@@ -90,6 +119,27 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
         rows.push((format!("gate.{gate}"), format!("{policy}{fixed}")));
     }
     rows
+}
+
+/// A comma separated list as `show` prints it, `none` when empty.
+fn list_or_none<T: std::fmt::Display>(items: &[T]) -> String {
+    if items.is_empty() {
+        "none".to_owned()
+    } else {
+        items
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+/// The items of a comma separated list, none for `none`.
+fn list(text: &str) -> Vec<String> {
+    if text == "none" {
+        return Vec::new();
+    }
+    text.split(',').map(|item| item.trim().to_owned()).collect()
 }
 
 fn name_of<T: PartialEq + Copy>(table: &[(&'static str, T)], value: T) -> &'static str {
@@ -184,6 +234,29 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
             choice(key, value, &EFFORTS)?,
         ));
     }
+    if let Some(name) = key.strip_prefix("billing.") {
+        return Ok(Setting::Billing(
+            role(key, value, name)?,
+            choice(key, value, &BILLINGS)?,
+        ));
+    }
+    if let Some(name) = key.strip_prefix("isolation.") {
+        return Ok(Setting::Isolation(
+            role(key, value, name)?,
+            choice(key, value, &ISOLATIONS)?,
+        ));
+    }
+    if let Some(name) = key.strip_prefix("tags.") {
+        return Ok(Setting::Tags(role(key, value, name)?, list(value)));
+    }
+    if let Some(name) = key.strip_prefix("fallback.") {
+        let models = list(value)
+            .into_iter()
+            .map(ModelName::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| bad(key, value, "model names separated by commas, or none"))?;
+        return Ok(Setting::Fallback(role(key, value, name)?, models));
+    }
     if let Some(name) = key.strip_prefix("gate.") {
         let gate: Gate = name.parse().map_err(|_| {
             let names: Vec<&str> = Gate::ALL.iter().map(|gate| gate.as_str()).collect();
@@ -201,6 +274,7 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
         "gating-workflow" => Ok(Setting::GatingWorkflow(optional(value))),
         "pull-request-label" => Ok(Setting::PullRequestLabel(value.to_owned())),
         "sessions-at-once" => Ok(Setting::SessionsAtOnce(number(key, value)?)),
+        "dispatch" => Ok(Setting::Dispatch(choice(key, value, &DISPATCHES)?)),
         "steward-every" => Ok(Setting::StewardEvery(number(key, value)?)),
         "inspection-every" => Ok(Setting::InspectionEvery(number(key, value)?)),
         "monthly-budget" => Ok(Setting::MonthlyBudget(

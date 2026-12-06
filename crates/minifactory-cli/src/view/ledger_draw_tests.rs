@@ -5,7 +5,7 @@ use minifactory_model::{Decision, DecisionId, DecisionStatus, Question, Question
 
 use super::act_tests::{acting, k, play, play_as, typed, with_y};
 use super::icons::IconSet;
-use super::ledger::{DecisionRow, decisions, drives, initiatives};
+use super::ledger::{DecisionRow, decisions, deliveries, drives};
 use super::ledger_tests::ledger;
 use super::model::read;
 use super::pages::Page;
@@ -54,13 +54,13 @@ fn page(f: &Fixture, digit: &str, width: u16) -> String {
 }
 
 #[test]
-fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
+fn deliveries_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
     let f = ledger();
     for width in [120, 170] {
         let screen = page(&f, "3", width);
-        assert!(lines_of(&screen)[2].contains("Initiatives"), "{screen}");
+        assert!(lines_of(&screen)[2].contains("Deliveries"), "{screen}");
         let snapshot = read(&f.store, f.now).expect("reads");
-        let rows = initiatives(&snapshot);
+        let rows = deliveries(&snapshot);
         let mut previous = 0;
         for row in &rows {
             let count = format!("{}/{}", row.done, row.total);
@@ -80,7 +80,7 @@ fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
             previous = index;
         }
         // Two of four missions done: the bar is half filled, and says 2/4.
-        let (_, line) = row_of(&screen, "INI-0002");
+        let (_, line) = row_of(&screen, "DLV-0002");
         assert_eq!(line.matches('▮').count(), 5, "{line}");
         assert_eq!(line.matches('▯').count(), 5, "{line}");
         assert!(line.contains("2/4"), "{line}");
@@ -148,8 +148,8 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
     let at = snapshot.read_at;
     let ids: Vec<(Page, Vec<String>)> = vec![
         (
-            Page::Initiatives,
-            initiatives(&snapshot).into_iter().map(|r| r.id).collect(),
+            Page::Deliveries,
+            deliveries(&snapshot).into_iter().map(|r| r.id).collect(),
         ),
         (
             Page::Drives,
@@ -195,7 +195,7 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
 fn the_pages_say_so_when_there_is_nothing_to_list() {
     let f = Fixture::empty();
     for (digit, title) in [
-        (Page::Initiatives, "Initiatives"),
+        (Page::Deliveries, "Deliveries"),
         (Page::Drives, "Drives"),
         (Page::Decisions, "Decisions"),
     ] {
@@ -317,7 +317,7 @@ fn a_on_an_open_question_confirms_as_on_inbox_and_writes_the_same_record() {
 }
 
 #[test]
-fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions() {
+fn an_act_key_binds_only_the_record_it_names_on_deliveries_drives_and_decisions() {
     let f = ledger();
     let before = refs(&f);
     // Decisions: the first row is accepted, the last proposed.
@@ -358,8 +358,8 @@ fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions
         );
         assert!(screen.contains("[y] run"), "{act} on DEC-0001:\n{screen}");
     }
-    // The first row of Initiatives (abandoned) and of Drives has no act key at all.
-    for page in [Page::Initiatives, Page::Drives] {
+    // The first row of Deliveries (abandoned) and of Drives has no act key at all.
+    for page in [Page::Deliveries, Page::Drives] {
         for act in "avxudh".chars() {
             let screen = play(&f, keys_of(&[typed(&keys_to(page)), vec![k(act), k('y')]]));
             assert!(
@@ -372,13 +372,7 @@ fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions
 }
 
 /// The glyph of each kind, in Unicode, from the identifier's prefix.
-const KIND_GLYPHS: [(&str, &str); 5] = [
-    ("MIS-", "◆"),
-    ("QST-", "?"),
-    ("ALR-", "!"),
-    ("INI-", "▲"),
-    ("DEC-", "◇"),
-];
+const KIND_GLYPHS: [(&str, &str); 3] = [("MIS-", "◆"), ("QST-", "?"), ("DEC-", "◇")];
 
 #[test]
 fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kind() {
@@ -422,7 +416,7 @@ fn a_kind_outside_the_five_keeps_the_mark_of_waiting() {
         ("MIS-0001", Icon::Mission),
         ("QST-0001", Icon::Question),
         ("ALR-0001", Icon::Alert),
-        ("INI-0001", Icon::Initiative),
+        ("DLV-0001", Icon::Delivery),
         ("DEC-0001", Icon::Decision),
         // A risk waits on the human too, and has no glyph of its own.
         ("RSK-0001", Icon::Needs),

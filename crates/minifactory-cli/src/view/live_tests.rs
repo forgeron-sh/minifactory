@@ -1,21 +1,12 @@
 //! MIS-0150: the view on a server project, redrawn on each delta.
 
-use minifactory_model::{DebtId, DecisionId, EntityId, MilestoneId, MissionId, NoteId};
+use minifactory_model::{DecisionId, EntityId, MilestoneId, MissionId, NoteId};
 
 use crate::view::live::shows;
 use minifactory_cli::client::Changes;
 
 fn of(ids: &[EntityId]) -> Changes {
     Changes::of(ids.iter().copied())
-}
-
-#[test]
-fn a_delta_that_changes_only_entities_no_page_shows_causes_no_redraw() {
-    let hidden = of(&[
-        EntityId::Note(NoteId::new(1)),
-        EntityId::Debt(DebtId::new(2)),
-    ]);
-    assert!(!shows(&hidden));
 }
 
 #[test]

@@ -6,7 +6,7 @@ use minifactory_model::Timestamp;
 
 use super::act_tests::{cat, k, play, typed};
 use super::app::App;
-use super::ledger::{decisions, drives, initiatives};
+use super::ledger::{decisions, deliveries, drives};
 use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
 use super::pages::{Page, inbox, missions, sessions};
@@ -21,7 +21,7 @@ use crossterm::event::KeyCode;
 pub(super) fn page_of(digit: char) -> Page {
     match digit {
         '2' | '9' => Page::Inbox,
-        '3' => Page::Initiatives,
+        '3' => Page::Deliveries,
         '4' => Page::Missions,
         '5' => Page::Sessions,
         '6' => Page::Drives,
@@ -34,7 +34,7 @@ pub(super) fn page_of(digit: char) -> Page {
 pub(super) fn ids_of(snapshot: &Snapshot, now: Timestamp, digit: char) -> Vec<(String, String)> {
     let pair = |id: &str, title: &str| (id.to_owned(), title.to_owned());
     match digit {
-        '3' => initiatives(snapshot)
+        '3' => deliveries(snapshot)
             .iter()
             .map(|row| pair(&row.id, &row.title))
             .collect(),
@@ -146,18 +146,12 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
         ('9', "Which grammar?", Kind::Question, "◆", "Which grammar?"),
         (
             '3',
-            "Active initiative",
-            Kind::Initiative,
+            "Active delivery",
+            Kind::Delivery,
             "◍",
-            "Active initiative",
+            "Active delivery",
         ),
-        (
-            '3',
-            "Draft initiative",
-            Kind::Initiative,
-            "○",
-            "Draft initiative",
-        ),
+        ('3', "Draft delivery", Kind::Delivery, "○", "Draft delivery"),
     ];
     for (digit, needle, kind, glyph, title) in cases {
         let app = opened(&f, digit, needle);
@@ -178,24 +172,6 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
 }
 
 #[test]
-fn an_inbox_row_that_is_no_listed_kind_opens_a_ticket_too() {
-    // A draft initiative waits on the human and has no act, but it has a ticket.
-    let f = ledger();
-    let snapshot = read(&f.store, f.now).expect("reads");
-    let row = super::pages::inbox(&snapshot, f.now)
-        .iter()
-        .position(|row| row.id.starts_with("INI-"))
-        .expect("a draft initiative waits");
-    let mut keys = typed("2");
-    keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
-    keys.push(key(KeyCode::Enter));
-    let mut app = app_of(&f);
-    f.here(|| press_all(&mut app, keys));
-    let top = app.tickets.last().expect("a ticket");
-    assert_eq!(top.kind, Kind::Initiative);
-}
-
-#[test]
 fn esc_closes_the_ticket_and_the_page_behind_it_is_there() {
     let f = ledger();
     let mut app = opened(&f, '8', "Proposed one");
@@ -210,7 +186,7 @@ fn esc_closes_the_ticket_and_the_page_behind_it_is_there() {
     assert!(app.tickets.is_empty());
 }
 
-// Milestone 2: the mission, session and initiative tickets.
+// Milestone 2: the mission, session and delivery tickets.
 
 fn names_after(app: &mut App, event: KeyEvent, times: usize) -> Vec<&'static str> {
     (0..times)
@@ -230,28 +206,28 @@ fn tab_and_shift_tab_wrap_on_a_mission_ticket() {
     assert_eq!(
         top.tabs(),
         [
-            "Phases", "Overview", "Activity", "Sessions", "Live", "Drive"
+            "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks"
         ]
     );
     assert_eq!(top.tab, 0);
     assert_eq!(
-        names_after(&mut app, key(KeyCode::Tab), 6),
+        names_after(&mut app, key(KeyCode::Tab), 8),
         [
-            "Overview", "Activity", "Sessions", "Live", "Drive", "Phases"
+            "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks", "Phases"
         ]
     );
-    // Six Tabs are back on the first; then the other way round, around it.
+    // Eight Tabs are back on the first; then the other way round, around it.
     assert_eq!(app.tickets.last().expect("a ticket").tab, 0);
     assert_eq!(
-        names_after(&mut app, key(KeyCode::BackTab), 6),
+        names_after(&mut app, key(KeyCode::BackTab), 8),
         [
-            "Drive", "Live", "Sessions", "Activity", "Overview", "Phases"
+            "Checks", "PR", "Drive", "Live", "Sessions", "Activity", "Overview", "Phases"
         ]
     );
     // The strip names them all, and the one shown is the current one.
     let screen = screen_of(&render(&app, 170, 40, false));
     for name in [
-        "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+        "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks",
     ] {
         assert!(screen.contains(&format!(" {name} ")), "{name}:\n{screen}");
     }
@@ -544,9 +520,9 @@ fn a_session_ticket_shows_its_log_and_its_facts() {
 }
 
 #[test]
-fn an_initiative_ticket_has_its_overview_and_its_missions() {
+fn an_delivery_ticket_has_its_overview_and_its_missions() {
     let f = ledger();
-    let mut app = opened(&f, '3', "Active initiative");
+    let mut app = opened(&f, '3', "Active delivery");
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("A goal."), "the goal:\n{screen}");
     assert!(screen.contains("▮▮▮▮▮▯▯▯▯▯"), "the bar:\n{screen}");
@@ -554,11 +530,11 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
         screen.contains("2/4 merged"),
         "progress in the properties:\n{screen}"
     );
-    // Gathers is the second tab (MIS-0121): the missions are the third.
-    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
-    assert_eq!(app.tickets.last().expect("a ticket").tab, 2);
+    // The missions are the second tab (DEC-0063: a delivery gathers no note).
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    assert_eq!(app.tickets.last().expect("a ticket").tab, 1);
     let screen = screen_of(&render(&app, 170, 40, false));
-    // Four missions of the initiative, as rows with their glyph, id and title.
+    // Four missions of the delivery, as rows with their glyph, id and title.
     let rows = screen
         .lines()
         .filter(|line| line.contains("A mission"))
@@ -568,10 +544,10 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
     assert_eq!(app.tickets.len(), 2);
     let top = app.tickets.last().expect("a ticket");
     assert_eq!(top.kind, Kind::Mission);
-    // The second mission of the initiative, by identifier.
+    // The second mission of the delivery, by identifier.
     assert_eq!(top.id, "MIS-0008");
     press_all(&mut app, vec![key(KeyCode::Esc)]);
-    assert_eq!(app.tickets.last().expect("a ticket").id, "INI-0002");
+    assert_eq!(app.tickets.last().expect("a ticket").id, "DLV-0002");
 }
 
 /// A question asked on `mission` by `session` at `asked`, with the text `text`.
@@ -804,12 +780,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
     );
     let ledger = (
         ledger(),
-        vec![
-            ('6', "project drive", ""),
-            ('3', "Active initiative", "vx"),
-            ('7', "a live debt", ""),
-            ('7', "a live alert", "v"),
-        ],
+        vec![('6', "project drive", ""), ('3', "Active delivery", "")],
     );
     for (f, cases) in [acting, ledger] {
         let before = super::screen_tests::refs(&f);
@@ -1081,12 +1052,12 @@ fn an_empty_drive_and_a_drive_never_saved_say_so() {
 }
 #[test]
 fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
-    use minifactory_model::{Drive, DriveId, InitiativeId, Role};
+    use minifactory_model::{DeliveryId, Drive, DriveId, Role};
     let f = ledger();
-    // The drive of the finished INI-0003, saved and then cleaned as `drive clean` does it:
+    // The drive of the finished DLV-0003, saved and then cleaned as `drive clean` does it:
     // the content ref is deleted with its saves (DEC-0014).
     let id = f.store.allocate::<DriveId>(human()).expect("id");
-    let mut drive = Drive::for_initiative(id, InitiativeId::new(3));
+    let mut drive = Drive::for_delivery(id, DeliveryId::new(3));
     drive.writers.push(Role::Coder);
     f.store
         .append::<Drive>(
@@ -1289,124 +1260,6 @@ fn an_answered_question_ticket_shows_the_answer_and_no_answer_line() {
     assert!(app.keys().is_empty() || !app.keys().iter().any(|(key, _)| *key == 'a'));
 }
 
-fn note_with(
-    f: &Fixture,
-    kind: crate::cli::NoteType,
-    title: &str,
-    body: &str,
-    links: &[&str],
-) -> String {
-    use crate::cli::{NoteType, NoteWrite};
-    let args = NoteWrite {
-        kind,
-        title: title.to_owned(),
-        body: Some(body.to_owned()),
-        scope: "project".to_owned(),
-        links: links.iter().map(|link| (*link).to_owned()).collect(),
-        priority: (kind == NoteType::Debt).then(|| "high".to_owned()),
-        effort: matches!(kind, NoteType::Debt | NoteType::Defect).then(|| "M".to_owned()),
-        severity: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "critical".to_owned()),
-        evidence: (kind == NoteType::Defect).then(|| "reproduced".to_owned()),
-        actor: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "normal use".to_owned()),
-        level: (kind == NoteType::Alert).then(|| "critical".to_owned()),
-    };
-    f.here(|| crate::note::write(&args))
-        .unwrap_or_else(|err| panic!("{title}: {err:#}"))
-        .text()
-        .split_whitespace()
-        .nth(1)
-        .expect("an identifier")
-        .to_owned()
-}
-
-#[test]
-fn a_note_ticket_shows_its_title_body_and_type_properties_for_each_of_the_six_types() {
-    use crate::cli::NoteType;
-    let f = ledger();
-    // (type, the properties its card shows)
-    let cases = [
-        (NoteType::Debt, vec!["priority high", "effort M"]),
-        (
-            NoteType::Defect,
-            vec![
-                "severity critical",
-                "effort M",
-                "evidence reproduced",
-                "actor normal use",
-            ],
-        ),
-        (
-            NoteType::Risk,
-            vec!["severity critical", "actor normal use"],
-        ),
-        (NoteType::Note, vec![]),
-        (NoteType::Trap, vec![]),
-        (NoteType::Alert, vec!["level critical"]),
-    ];
-    for (kind, properties) in cases {
-        let title = format!("ticket of a {kind:?}");
-        let links: &[&str] = if kind == NoteType::Alert {
-            &["MIS-0001"]
-        } else {
-            &[]
-        };
-        let id = note_with(
-            &f,
-            kind,
-            &title,
-            "The body of the note.\nSecond line.",
-            links,
-        );
-        let app = opened(&f, '7', &id);
-        let top = app.tickets.last().expect("a ticket");
-        assert_eq!((top.kind, top.id.as_str()), (Kind::Note, id.as_str()));
-        let screen = screen_of(&render(&app, 170, 40, false));
-        assert!(screen.contains(&title), "{kind:?}:\n{screen}");
-        assert!(
-            screen.contains("The body of the note.") && screen.contains("Second line."),
-            "{kind:?}:\n{screen}"
-        );
-        for property in properties {
-            assert!(screen.contains(property), "{kind:?}: {property}\n{screen}");
-        }
-        // The type and the status are in the properties card, in words.
-        assert!(
-            screen.contains(&format!("{kind:?}").to_lowercase()),
-            "{kind:?}:\n{screen}"
-        );
-    }
-}
-
-#[test]
-fn a_link_of_a_note_opens_the_ticket_of_the_record_it_names() {
-    use crate::cli::NoteType;
-    let f = ledger();
-    let id = note_with(
-        &f,
-        NoteType::Alert,
-        "an alert with links",
-        "Look.",
-        &["MIS-0001", "DEC-0001"],
-    );
-    let mut app = opened(&f, '7', &id);
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(
-        screen.contains("MIS-0001  Running one") && screen.contains("DEC-0001  Proposed one"),
-        "{screen}"
-    );
-    press_all(&mut app, vec![key(KeyCode::Enter)]);
-    assert_eq!(app.tickets.len(), 2);
-    assert_eq!(app.tickets.last().expect("a ticket").id, "MIS-0001");
-    press_all(
-        &mut app,
-        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
-    );
-    let top = app.tickets.last().expect("a ticket");
-    assert_eq!((top.kind, top.id.as_str()), (Kind::Decision, "DEC-0001"));
-    press_all(&mut app, vec![key(KeyCode::Esc), key(KeyCode::Esc)]);
-    assert!(app.tickets.is_empty());
-}
-
 #[test]
 fn the_checklists_drive_with_a_b_c_and_d_shows_a_closed_first_then_b_then_the_text_of_c() {
     let f = ledger();
@@ -1459,8 +1312,7 @@ fn every_kind_of_ticket_draws_its_title_and_its_tabs_at_80_by_24() {
         ('6', "project drive", "▣ project drive"),
         ('8', "Proposed one", "◇ Proposed one"),
         ('9', "Which grammar?", "◆ Which grammar?"),
-        ('3', "Active initiative", "◍ Active initiative"),
-        ('7', "a live debt", "✎ a live debt"),
+        ('3', "Active delivery", "◍ Active delivery"),
     ];
     for (digit, needle, title) in cases {
         let app = opened(&f, digit, needle);
@@ -1569,11 +1421,11 @@ fn a_mission_with_sessions_a_fix_round_and_an_open_question_shows_each_of_its_fi
 
 // MIS-0120 milestone 2: the Phases tab of a mission ticket.
 
-const PHASES_FIRST: [&str; 6] = [
-    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+const PHASES_FIRST: [&str; 8] = [
+    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks",
 ];
-const PHASES_LAST: [&str; 6] = [
-    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
+const PHASES_LAST: [&str; 8] = [
+    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases", "PR", "Checks",
 ];
 
 /// Tab until the ticket on top shows the tab called `name`.

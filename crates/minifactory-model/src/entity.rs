@@ -12,7 +12,7 @@ use crate::architecture::ArchitectureDraft;
 use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
-    StrategicInitiativeId,
+    TicketId,
 };
 use crate::product::ProductDraft;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
@@ -74,14 +74,14 @@ impl FromStr for DecisionStatus {
 #[serde(rename_all = "snake_case")]
 pub enum Authorizes {
     Delivery(DeliveryId),
-    StrategicInitiative(StrategicInitiativeId),
+    Initiative(InitiativeId),
 }
 
 impl Authorizes {
     pub const fn entity(self) -> EntityId {
         match self {
             Authorizes::Delivery(id) => EntityId::Delivery(id),
-            Authorizes::StrategicInitiative(id) => EntityId::StrategicInitiative(id),
+            Authorizes::Initiative(id) => EntityId::Initiative(id),
         }
     }
 }
@@ -505,11 +505,11 @@ pub struct Mission {
     pub difficulty: Option<Difficulty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
-    /// The initiative it belongs to (DEC-0048), written once at creation. A mission
-    /// created before initiatives has none, and its snapshot does not write the field,
+    /// The delivery it belongs to (DEC-0048), written once at creation. A mission
+    /// created before deliveries has none, and its snapshot does not write the field,
     /// so it reads back the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub delivery: Option<DeliveryId>,
     /// The rule of DEC-0050 that proposed it, written once at creation. A mission written
     /// by a person has none, and its snapshot does not write the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -523,6 +523,10 @@ pub struct Mission {
     /// a mission created before it has none, and its snapshot does not write the field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub human_gate: bool,
+    /// The tickets it closes (DEC-0065), written once at creation: each follows the
+    /// mission's state. A mission stored before them has none and does not write the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closes: Vec<TicketId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -540,10 +544,11 @@ impl Mission {
             touches: Vec::new(),
             difficulty: None,
             model: None,
-            initiative: None,
+            delivery: None,
             rule: None,
             links: Vec::new(),
             human_gate: false,
+            closes: Vec::new(),
             milestones: Vec::new(),
             body: String::new(),
         }

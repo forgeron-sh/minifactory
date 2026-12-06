@@ -20,6 +20,7 @@ pub mod source;
 pub mod spool;
 pub mod transcript_source;
 pub mod usage;
+pub mod views;
 pub mod warehouse;
 pub mod write;
 

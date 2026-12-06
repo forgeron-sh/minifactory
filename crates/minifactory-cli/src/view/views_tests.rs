@@ -10,14 +10,14 @@ use super::model::{Snapshot, read};
 use super::pages::{missions, sessions};
 use super::tests::Fixture;
 use super::views::{
-    Field, Filter, View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives,
+    Field, Filter, View, ViewPage, defaults, filter_decisions, filter_deliveries, filter_drives,
     filter_missions, filter_sessions,
 };
-use crate::view::ledger::{decisions, drives, initiatives};
+use crate::view::ledger::{decisions, deliveries, drives};
 
 /// DEC-0061's second table: the default views of each page, in order.
-const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
-    (ViewPage::Initiatives, &["All", "Active", "Planned", "Done"]),
+const DEFAULT_NAMES: [(ViewPage, &[&str]); 12] = [
+    (ViewPage::Deliveries, &["All", "Active", "Planned", "Done"]),
     (
         ViewPage::Missions,
         &["All", "Active", "Backlog", "Needs you", "Done"],
@@ -31,6 +31,19 @@ const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
         ViewPage::Decisions,
         &["All", "Accepted", "Pending", "Expired", "Rejected"],
     ),
+    // DEC-0084: the pages of tickets have no "All", their first view is Open.
+    (
+        ViewPage::Tickets,
+        &[
+            "Open", "Triage", "Backlog", "Active", "Bugs", "Requests", "Closed",
+        ],
+    ),
+    (ViewPage::Bugs, &["Open", "Closed"]),
+    (ViewPage::Incidents, &["Open", "Closed"]),
+    (ViewPage::Risks, &["Open", "Closed"]),
+    (ViewPage::Debt, &["Open", "Closed"]),
+    (ViewPage::Tasks, &["Open", "Closed"]),
+    (ViewPage::Requests, &["Open", "Closed"]),
 ];
 
 fn at(seconds: u64) -> Timestamp {
@@ -86,7 +99,9 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
         assert_eq!(found, names, "{page:?}");
         assert!(views.iter().all(|view| !view.own), "{page:?}");
         // "All" sets nothing, and only Missions has the fixed rule "Needs you".
-        assert_eq!(views[0].filter, Filter::default(), "{page:?}");
+        if page.ticket_scope().is_none() {
+            assert_eq!(views[0].filter, Filter::default(), "{page:?}");
+        }
         for view in &views {
             assert_eq!(
                 view.needs_you,
@@ -102,9 +117,18 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
 #[test]
 fn each_page_has_the_fields_and_values_of_dec_0061() {
     type Fields = &'static [(&'static str, &'static [&'static str])];
-    let table: [(ViewPage, Fields); 5] = [
+    const STATES: &[&str] = &[
+        "triage",
+        "backlog",
+        "shaping",
+        "planned",
+        "in_progress",
+        "done",
+        "wont_do",
+    ];
+    let table: [(ViewPage, Fields); 12] = [
         (
-            ViewPage::Initiatives,
+            ViewPage::Deliveries,
             &[("state", &["draft", "active", "done", "abandoned"])],
         ),
         (
@@ -136,7 +160,7 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
         (
             ViewPage::Drives,
             &[
-                ("scope", &["project", "initiative", "mission", "session"]),
+                ("scope", &["project", "delivery", "mission", "session"]),
                 ("state", &["active", "cleaned"]),
             ],
         ),
@@ -144,6 +168,23 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
             ViewPage::Decisions,
             &[("state", &["proposed", "accepted", "superseded", "rejected"])],
         ),
+        (
+            ViewPage::Tickets,
+            &[
+                (
+                    "type",
+                    &["bug", "incident", "risk", "debt", "task", "request"],
+                ),
+                ("state", STATES),
+                ("priority", &["urgent", "high", "medium", "low"]),
+            ],
+        ),
+        (ViewPage::Bugs, &[("state", STATES)]),
+        (ViewPage::Incidents, &[("state", STATES)]),
+        (ViewPage::Risks, &[("state", STATES)]),
+        (ViewPage::Debt, &[("state", STATES)]),
+        (ViewPage::Tasks, &[("state", STATES)]),
+        (ViewPage::Requests, &[("state", STATES)]),
     ];
     for (page, expected) in table {
         let found: Vec<(&str, &[&str])> = page
@@ -293,7 +334,7 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
     let (f, snapshot) = world();
     let kept = |ids: Vec<String>| -> BTreeSet<String> { ids.into_iter().collect() };
 
-    let rows = || initiatives(&snapshot);
+    let rows = || deliveries(&snapshot);
     let by_status = |status: &str| -> BTreeSet<String> {
         rows()
             .into_iter()
@@ -302,9 +343,9 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
             .collect()
     };
     for (name, status) in [("Active", "active"), ("Planned", "draft"), ("Done", "done")] {
-        let view = view_of(ViewPage::Initiatives, name);
+        let view = view_of(ViewPage::Deliveries, name);
         let found = kept(
-            filter_initiatives(rows(), &view)
+            filter_deliveries(rows(), &view)
                 .into_iter()
                 .map(|r| r.id)
                 .collect(),
@@ -312,8 +353,8 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
         assert_eq!(found, by_status(status), "{name}");
         assert_eq!(found.len(), 1, "{name}");
     }
-    let all = view_of(ViewPage::Initiatives, "All");
-    assert_eq!(filter_initiatives(rows(), &all).len(), rows().len());
+    let all = view_of(ViewPage::Deliveries, "All");
+    assert_eq!(filter_deliveries(rows(), &all).len(), rows().len());
 
     let drive_rows = || drives(&snapshot, f.now);
     let view = |name: &str| view_of(ViewPage::Drives, name);

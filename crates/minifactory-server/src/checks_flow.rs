@@ -38,8 +38,27 @@ pub struct ChecksSettings {
     /// How often to read the checks of every change in `checks`, if the host cannot
     /// reach this server.
     pub poll: Option<Duration>,
-    /// Per project, the names of the jobs that gate it: none means every job does.
-    pub gates: std::collections::HashMap<String, Vec<String>>,
+}
+
+/// The names of the jobs that gate a project's changes, from its Settings (DEC-0074): the
+/// gating workflow is one name or several separated by commas, and none means every job
+/// does. Read at each use, so a change of Settings applies to the next look.
+pub async fn gating_jobs(project: &Project) -> Result<Vec<String>, Refusal> {
+    Ok(project
+        .settings()
+        .await?
+        .settings
+        .flow
+        .gating_workflow
+        .map(|names| {
+            names
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// Whether `header` is the host's signature of `body` under `secret`, in constant time.
@@ -197,10 +216,10 @@ pub async fn refresh(
     project: &Project,
     backend: &Arc<dyn CodeBackend>,
     repository: &str,
-    gate: &[String],
     mission: MissionId,
     seen: Option<&Head>,
 ) -> Result<Seen, FlowError> {
+    let gate = gating_jobs(project).await?;
     let id = EntityId::Mission(mission);
     let Some(Versioned {
         sequence,
@@ -258,7 +277,18 @@ pub async fn refresh(
         Seen::Passed
     };
     if seen_state == Seen::Passed {
-        changes.push(Change::Mission(MissionEvent::ChecksPassed { mission }));
+        // Where a valid review sends the mission is settled now, under the policies of
+        // this moment (DEC-0074).
+        let settings = project.settings().await?.settings;
+        let route = minifactory_model::review_route(
+            snapshot.mission.human_gate,
+            settings.policy(minifactory_model::Gate::HumanBeforeMerge),
+            settings.policy(minifactory_model::Gate::MergeOnValidReview),
+        );
+        changes.push(Change::Mission(MissionEvent::ChecksPassed {
+            mission,
+            route: Some(route),
+        }));
     }
     if seen_state == Seen::Failed {
         let failed = failed_jobs(backend, repository, &change, &head, &runs).await?;
@@ -306,7 +336,11 @@ pub async fn refresh(
         | Done::Allocated(_)
         | Done::Saved(_)
         | Done::Logged { .. }
-        | Done::Imported { .. } => {}
+        | Done::Imported { .. }
+        | Done::Claimed { .. }
+        | Done::Leased { .. }
+        | Done::Expired(_)
+        | Done::Released(_) => {}
     }
     if seen_state == Seen::Failed {
         // The round is written; a host that refuses the new text leaves the old one up
@@ -388,7 +422,10 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
     let done = project
         .write(
             Caller::new(FLOW_TOKEN, TokenKind::Runner),
-            Work::Command(Command::Allocate(Allocate { kind: Kind::Fix })),
+            Work::Command(Command::Allocate(Allocate {
+                kind: Kind::Fix,
+                ticket_type: None,
+            })),
         )
         .await?;
     match done {
@@ -402,7 +439,11 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
         | Done::Replayed(_)
         | Done::Saved(_)
         | Done::Logged { .. }
-        | Done::Imported { .. } => Err(FlowError::Refused(Refusal::internal(
+        | Done::Imported { .. }
+        | Done::Claimed { .. }
+        | Done::Leased { .. }
+        | Done::Expired(_)
+        | Done::Released(_) => Err(FlowError::Refused(Refusal::internal(
             "a fix number was asked for and none came back",
         ))),
     }
@@ -430,11 +471,10 @@ async fn rewrite_text(
     blocking(move || backend.update_change(&repository, &change, &text)).await
 }
 
-/// The source of the events of the host's checks (DEC-0106): not a `minifactory://`
-/// source, so its types need no entry in the registry of the events the CLI writes.
+/// The source of the events of the host's checks (DEC-0106). Their types are registered
+/// with schemas (DEC-0090) even though the source is not a `minifactory://` one.
 const CHECKS_SOURCE: &str = "checks://server";
-const RUN_EVENT: &str = "dev.minifactory.checks.run.v1";
-const JOB_EVENT: &str = "dev.minifactory.checks.job.v1";
+use minifactory_model::event::registry::{CHECKS_JOB as JOB_EVENT, CHECKS_RUN as RUN_EVENT};
 
 /// One event for each run and one for each of its jobs, as the warehouse sees them. A run
 /// is recorded on the mission once per change of its state, and so are these.
@@ -480,7 +520,15 @@ fn events_of(mission: MissionId, runs: Vec<CheckRun>) -> Vec<minifactory_events:
 /// is recorded on the mission already, and telemetry never holds a mission back.
 async fn warehoused(project: &Project, events: Vec<minifactory_events::Event>) {
     let warehouse = project.warehouse().clone();
-    let done = tokio::task::spawn_blocking(move || warehouse.append_batch(&events, now_ms())).await;
+    let done = tokio::task::spawn_blocking(move || {
+        let now = now_ms();
+        let ack = warehouse.append_batch(&events, now)?;
+        if ack.accepted > 0 {
+            warehouse.evaluate_later(now);
+        }
+        Ok::<_, crate::ServerError>(ack)
+    })
+    .await;
     match done {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => eprintln!("checks: cannot warehouse the runs: {err}"),
@@ -526,7 +574,6 @@ pub async fn refresh_waiting(
     project: &Project,
     backend: &Arc<dyn CodeBackend>,
     repository: &str,
-    gate: &[String],
     notice: Option<&Notice>,
 ) -> Result<usize, FlowError> {
     let numbers = notice.map(|notice| notice.changes.as_slice());
@@ -535,7 +582,7 @@ pub async fn refresh_waiting(
     // One mission's failure must not hide the others' checks from this delivery.
     let mut first_failure = None;
     for mission in &missions {
-        if let Err(err) = refresh(project, backend, repository, gate, *mission, head).await {
+        if let Err(err) = refresh(project, backend, repository, *mission, head).await {
             first_failure.get_or_insert(err);
         }
     }
@@ -551,14 +598,13 @@ pub fn poll(
     project: Arc<Project>,
     backend: Arc<dyn CodeBackend>,
     repository: String,
-    gate: Vec<String>,
     every: Duration,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(every);
         loop {
             ticks.tick().await;
-            if let Err(err) = refresh_waiting(&project, &backend, &repository, &gate, None).await {
+            if let Err(err) = refresh_waiting(&project, &backend, &repository, None).await {
                 eprintln!("checks: {err}");
             }
         }

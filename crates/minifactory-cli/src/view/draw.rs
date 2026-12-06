@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, ProductRow};
+use super::ledger::{DecisionRow, DeliveryRow, DriveRow, ProductRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, Line, MissionCard, MissionColumn, Page, SLOTS, SessionCard, SessionColumn,
@@ -20,7 +20,7 @@ use super::pages::{
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
 use super::views_draw::{draw_editor, draw_product_tabs, draw_tabs, has_tabs};
-use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
+use minifactory_model::{DecisionStatus, DeliveryStatus, MissionState};
 
 /// The smallest terminal the shell draws in.
 pub const MIN_WIDTH: u16 = 80;
@@ -414,6 +414,9 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
         draw_warning(frame, area, nw, app, pal);
         draw_status(frame, area, app, pal);
     }
+    if let Some(run) = &app.run {
+        super::checks_draw::draw_run(frame, area, run, pal);
+    }
     if let Some(panel) = &app.panel {
         draw_panel(frame, area, nw, app, panel, pal);
     }
@@ -634,9 +637,9 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                 }
             }
         }
-        Page::Initiatives => {
-            topbar(frame, win, "Initiatives", None, pal);
-            let rows: Vec<ListRow> = app.initiatives_shown().iter().map(initiative_row).collect();
+        Page::Deliveries => {
+            topbar(frame, win, "Deliveries", None, pal);
+            let rows: Vec<ListRow> = app.deliveries_shown().iter().map(delivery_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Drives => {
@@ -655,8 +658,16 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.product_shown().iter().map(product_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
+        Page::Checks => super::checks_draw::draw_checks(frame, win, app, pal),
         Page::Settings => super::factory_draw::draw_settings(frame, win, app, pal),
         Page::Preferences => super::preferences_draw::draw_preferences(frame, win, app, pal),
+        Page::Tickets
+        | Page::Bugs
+        | Page::Incidents
+        | Page::Risks
+        | Page::Debt
+        | Page::Tasks
+        | Page::Requests => super::tickets_draw::draw_tickets(frame, win, app, pal),
         Page::Sessions => {
             let layout = app.sessions_layout;
             topbar(frame, win, "Sessions", Some(layout), pal);
@@ -1135,22 +1146,22 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
 }
 
 /// A card of a board, as text and tones.
-struct CardView {
-    id: String,
-    corner: String,
-    corner_tone: Tone,
-    glyph: Mark,
-    glyph_tone: Tone,
-    title: String,
-    line: String,
-    line_tone: Tone,
-    foot: String,
+pub(super) struct CardView {
+    pub(super) id: String,
+    pub(super) corner: String,
+    pub(super) corner_tone: Tone,
+    pub(super) glyph: Mark,
+    pub(super) glyph_tone: Tone,
+    pub(super) title: String,
+    pub(super) line: String,
+    pub(super) line_tone: Tone,
+    pub(super) foot: String,
 }
 
-struct BoardColumn {
-    glyph: Mark,
-    title: &'static str,
-    cards: Vec<CardView>,
+pub(super) struct BoardColumn {
+    pub(super) glyph: Mark,
+    pub(super) title: &'static str,
+    pub(super) cards: Vec<CardView>,
 }
 
 /// `▮▮▯` for a difficulty.
@@ -1229,7 +1240,13 @@ fn session_view(card: &SessionCard) -> CardView {
 /// The height of a card: its frame and four rows.
 const CARD_H: u16 = 6;
 
-fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColumn], pal: Pal) {
+pub(super) fn draw_board(
+    frame: &mut Frame<'_>,
+    win: Rect,
+    app: &App,
+    columns: &[BoardColumn],
+    pal: Pal,
+) {
     let top = rows_top(app);
     let n = u16::try_from(columns.len()).unwrap_or(1).max(1);
     let cw = win.width.saturating_sub(2) / n;
@@ -1384,13 +1401,13 @@ fn draw_card(
 }
 
 /// A row of a list: its glyph, identifier and title, the pills on the right and the age.
-struct ListRow {
-    glyph: Mark,
-    glyph_tone: Tone,
-    id: String,
-    title: String,
-    pills: Vec<(Mark, Tone, String)>,
-    age: String,
+pub(super) struct ListRow {
+    pub(super) glyph: Mark,
+    pub(super) glyph_tone: Tone,
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) pills: Vec<(Mark, Tone, String)>,
+    pub(super) age: String,
 }
 
 fn mission_row(card: &MissionCard) -> ListRow {
@@ -1455,16 +1472,16 @@ fn session_row(card: &SessionCard) -> ListRow {
     }
 }
 
-pub(super) const fn initiative_tone(status: InitiativeStatus) -> Tone {
+pub(super) const fn delivery_tone(status: DeliveryStatus) -> Tone {
     match status {
-        InitiativeStatus::Draft => Tone::Dim,
-        InitiativeStatus::Active => Tone::Yellow,
-        InitiativeStatus::Done => Tone::Green,
-        InitiativeStatus::Abandoned => Tone::Faint,
+        DeliveryStatus::Draft | DeliveryStatus::Planned => Tone::Dim,
+        DeliveryStatus::Active | DeliveryStatus::Review => Tone::Yellow,
+        DeliveryStatus::Done => Tone::Green,
+        DeliveryStatus::Abandoned => Tone::Faint,
     }
 }
 
-fn initiative_row(row: &InitiativeRow) -> ListRow {
+fn delivery_row(row: &DeliveryRow) -> ListRow {
     // The bar is green once every mission is done, and the accent while some are not.
     let tone = if row.done == row.total {
         Tone::Green
@@ -1473,7 +1490,7 @@ fn initiative_row(row: &InitiativeRow) -> ListRow {
     };
     ListRow {
         glyph: row.glyph.into(),
-        glyph_tone: initiative_tone(row.status),
+        glyph_tone: delivery_tone(row.status),
         id: row.id.clone(),
         title: row.title.clone(),
         pills: vec![(
@@ -1561,7 +1578,7 @@ pub(super) fn capitalised(word: &str) -> String {
     })
 }
 
-fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
+pub(super) fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
     let top = rows_top(app);
     if rows.is_empty() {
         put(frame, win, 2, top, "Nothing here yet.", pal.dim());
@@ -1716,6 +1733,7 @@ fn typing_text(typing: &Typing) -> String {
     let (verb, proposed) = match typing.ask {
         Ask::Answer => ("answer", &typing.proposed[..]),
         Ask::Hold => ("hold, reason", &[][..]),
+        Ask::WontDo => ("won't do, reason", &[][..]),
     };
     let options = if proposed.is_empty() {
         String::new()

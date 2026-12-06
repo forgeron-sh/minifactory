@@ -101,7 +101,7 @@ The mission drive is the coder's and the fixer's: you write nothing in it. Your 
 Notes are the project's typed store, read with `minifactory notes` and written with the `minifactory note write` family of commands. Write the notes before your verdict: the verdict ends your session's work.
 
 - You rule on every live note at the mission's scope that the coder or the fixer wrote, before the verdict: each is either moved to the project with `minifactory note move-to-project <ID>` when it holds, or closed when it does not: `minifactory note obsolete <ID> "<reason>"` for a debt, defect, risk or trap, `minifactory note archive <ID>` for a note. Never leave one open at the mission's scope without a ruling; a question is left for the human, since the model has no move for it.
-- For each note listed by `notes --for` that this mission settled: `minifactory note fix <ID>` for a debt or a defect (a claim names the fix), `minifactory note mitigate <ID>` for a risk, or `obsolete` or `archive` when it no longer applies.
+- For each note listed by `notes --for` that no longer applies: `obsolete` or `archive`. A ticket is settled by the mission that closes it, not by a note command.
 - What you notice yourself is written at `--scope project`, with the commands of "Writing a note". A suspicion from reading alone is a defect with `--evidence "read only"`, or a non-blocking question at `--scope project`. A chore is a debt at the project scope.
 - A note is an observation, not a rule. A remark that must last is proposed as a decision for a human, with `minifactory decision propose`.
 - Nothing is deleted. A wrong note becomes `obsolete` with the reason.
@@ -111,22 +111,24 @@ Notes are the project's typed store, read with `minifactory notes` and written w
 
 A note is a typed entry of the project's store, written with `minifactory note write`. It always names its scope, and a title is one line of at most 120 characters. Choose the type by what you noticed, then fill the line and replace each `<...>`.
 
+A defect, a debt and a risk are tickets, work to do, written with `minifactory ticket new`. A ticket you write waits in triage until the human accepts it. You never set a ticket's status: the mission that closes it moves it.
+
 A defect is a latent bug.
 
 ```
-minifactory note write defect --scope project --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
+minifactory ticket new bug --scope project --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
 ```
 
 A debt is design, refactoring, naming or a missing test.
 
 ```
-minifactory note write debt --scope project --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
+minifactory ticket new debt --scope project --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
 ```
 
 A risk is what could go wrong, not yet seen.
 
 ```
-minifactory note write risk --scope project --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
+minifactory ticket new risk --scope project --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
 ```
 
 A trap is a lesson the next agent must know.

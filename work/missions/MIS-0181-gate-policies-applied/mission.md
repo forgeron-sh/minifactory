@@ -1,7 +1,7 @@
 +++
 id = "MIS-0181"
 title = "Settings: gate policies `human`, `veto <delay>` and `auto` applied to the merge gate"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]
@@ -36,6 +36,16 @@ touches = [
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/tests/**",
   "docs/getting-started.md",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/flow/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/sweep.rs",
+  "crates/minifactory-model/src/sweep/tests.rs",
+  "crates/minifactory-model/src/schedule/tests.rs",
+  "crates/minifactory-model/src/schedule/job/tests.rs",
+  "crates/minifactory-cli/src/run/tests.rs",
+  "crates/minifactory-cli/src/orchestrate/queue/tests.rs",
+  "work/missions/MIS-0181-gate-policies-applied/report.md",
 ]
 drives = []
 +++
@@ -46,7 +56,7 @@ This mission delivers the gate policies on the merge. It is one slice of the fea
 
 The feature as a whole, of which this slice does only its own milestones:
 
-> The factory's settings are spread over `agent.toml`, constants in code and decisions, and every gate needs the human every time. After this mission the factory's Settings are one record in the store, changed by the human only, whose changes are events: the model and effort of each role (author, coder, reviewer, fixer, product, bench, steward, inspection), the flow's numbers (fix rounds before the human, merge method, gating workflow, pull request label, sessions at once, steward and inspection intervals, monthly budget and its warning, transcript retention), and a policy per gate. One function decides, for a gate, its actor and a time, whether it passes now, waits, or passes at a deadline unless refused; every existing gate calls it. Accepting a decision, cutting a release and accepting a risk stay `human` whatever is written. `agent.toml` keeps only how to launch an agent on this machine. The Settings page under Factory shows the three blocks, Enter on a gate gives it the next policy, Enter on a role the next model, and Enter on a fixed gate says it is fixed.
+> The factory's settings are spread over `agent.toml`, constants in code and decisions, and every gate needs the human every time. After this mission the factory's Settings are one record in the store, changed by the human only, whose changes are events: the model and effort of each role (author, coder, reviewer, fixer, product, bench, triage, inspection), the flow's numbers (fix rounds before the human, merge method, gating workflow, pull request label, sessions at once, the inspection interval, the `triage` switch and `triage_batch`, monthly budget and its warning, transcript retention), and a policy per gate. One function decides, for a gate, its actor and a time, whether it passes now, waits, or passes at a deadline unless refused; every existing gate calls it. Accepting a decision, cutting a release and accepting a risk stay `human` whatever is written. `agent.toml` keeps only how to launch an agent on this machine. The Settings page under Factory shows the three blocks, Enter on a gate gives it the next policy, Enter on a role the next model, and Enter on a fixed gate says it is fixed.
 
 ## Scope
 

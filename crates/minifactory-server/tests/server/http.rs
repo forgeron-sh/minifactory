@@ -215,7 +215,14 @@ fn every_command_and_query_route_answers_over_http() {
     // allocate and a group
     for kind in [Kind::Mission, Kind::Milestone] {
         let allocated: Allocated = running
-            .post("/p/demo/allocate", &token, &Allocate { kind })
+            .post(
+                "/p/demo/allocate",
+                &token,
+                &Allocate {
+                    kind,
+                    ticket_type: None,
+                },
+            )
             .ok();
         assert!(allocated.sync_id > 2);
     }

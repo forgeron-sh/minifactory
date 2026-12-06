@@ -35,6 +35,8 @@ mod create;
 #[cfg(test)]
 mod decision_template;
 #[cfg(test)]
+mod deliveries;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod drive;
@@ -54,8 +56,6 @@ mod forms_commands;
 mod help;
 #[cfg(test)]
 mod init;
-#[cfg(test)]
-mod initiatives;
 #[cfg(test)]
 mod instructions;
 #[cfg(test)]
@@ -87,6 +87,8 @@ mod roles;
 #[cfg(test)]
 mod rules;
 #[cfg(test)]
+mod run_request;
+#[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;
@@ -94,6 +96,8 @@ mod sessions;
 mod settings;
 #[cfg(test)]
 mod status;
+#[cfg(test)]
+mod tickets;
 #[cfg(test)]
 mod view;
 #[cfg(test)]

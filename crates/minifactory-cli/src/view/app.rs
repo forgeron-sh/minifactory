@@ -7,9 +7,10 @@ use minifactory_model::{MissionState, NumberedId, Resolution, SessionState, Time
 
 use super::Context;
 use super::act::{Act, Record, acts_on, is_act_key};
+use super::checks::{Fetched, RunView, Wanted};
 use super::editor::{Done, Editor};
 use super::ledger::{
-    DecisionRow, DriveRow, InitiativeRow, PRODUCT_TABS, ProductRow, decisions, drives, initiatives,
+    DecisionRow, DeliveryRow, DriveRow, PRODUCT_TABS, ProductRow, decisions, deliveries, drives,
     product_rows,
 };
 use super::look::Look;
@@ -22,9 +23,10 @@ use super::selector::{Choice, ProjectList};
 use super::settings::{Refusal, Settings, Values};
 use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
+use super::tickets::{TicketColumn, TicketRow, tickets};
 use super::views::{
-    View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives, filter_missions,
-    filter_sessions,
+    View, ViewPage, defaults, filter_decisions, filter_deliveries, filter_drives, filter_missions,
+    filter_sessions, filter_tickets,
 };
 
 /// What a key asks for while browsing (DEC-0082).
@@ -110,6 +112,7 @@ pub struct Panel {
 pub enum Ask {
     Answer,
     Hold,
+    WontDo,
 }
 
 /// The input line: the text typed so far, for the act it will make.
@@ -130,6 +133,10 @@ impl Typing {
                 text: self.text.clone(),
             },
             Ask::Hold => Act::Hold {
+                id: self.id.clone(),
+                reason: self.text.clone(),
+            },
+            Ask::WontDo => Act::WontDoTicket {
                 id: self.id.clone(),
                 reason: self.text.clone(),
             },
@@ -176,9 +183,21 @@ pub enum Origin {
     Decision,
     /// An open question, opened over the page: it is answered.
     Question,
-    /// A row of Initiatives or Drives, or a note opened over the page: an initiative, an
+    /// A row of Deliveries or Drives, or a note opened over the page: an delivery, an
     /// alert and a risk have acts (DEC-0098), a drive and the other notes none.
     Record,
+}
+
+/// The selections of the seven Tickets pages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TicketPages {
+    pub all: Cursor,
+    pub bugs: Cursor,
+    pub incidents: Cursor,
+    pub risks: Cursor,
+    pub debt: Cursor,
+    pub tasks: Cursor,
+    pub requests: Cursor,
 }
 
 /// The selection of a page: the column and a row in each column of a board, and the row of
@@ -186,7 +205,7 @@ pub enum Origin {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cursor {
     pub col: usize,
-    pub rows: [usize; 5],
+    pub rows: [usize; 7],
     pub list: usize,
 }
 
@@ -208,9 +227,12 @@ pub struct App {
     pub focus: Focus,
     pub home: Cursor,
     pub inbox: Cursor,
-    pub initiatives: Cursor,
+    pub deliveries: Cursor,
     pub missions: Cursor,
+    pub checks: Cursor,
     pub sessions: Cursor,
+    /// One selection for each of the seven Tickets pages.
+    pub ticket_pages: TicketPages,
     pub drives: Cursor,
     pub decisions: Cursor,
     pub product: Cursor,
@@ -220,8 +242,11 @@ pub struct App {
     pub preferences: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
+    pub tickets_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
     pub tickets: Vec<Ticket>,
+    /// The run opened over the Checks page, or over a mission's Checks tab.
+    pub run: Option<RunView>,
     pub mode: Mode,
     /// The help is shown until the next key.
     pub help: bool,
@@ -266,7 +291,7 @@ const fn origin_of(kind: TicketKind) -> Origin {
         TicketKind::Session => Origin::Session,
         TicketKind::Decision => Origin::Decision,
         TicketKind::Question => Origin::Question,
-        TicketKind::Drive | TicketKind::Initiative | TicketKind::Note | TicketKind::Other => {
+        TicketKind::Drive | TicketKind::Delivery | TicketKind::Note | TicketKind::Other => {
             Origin::Record
         }
     }
@@ -297,9 +322,11 @@ impl App {
             focus: Focus::Content,
             home: Cursor::default(),
             inbox: Cursor::default(),
-            initiatives: Cursor::default(),
+            deliveries: Cursor::default(),
             missions: Cursor::default(),
+            checks: Cursor::default(),
             sessions: Cursor::default(),
+            ticket_pages: TicketPages::default(),
             drives: Cursor::default(),
             decisions: Cursor::default(),
             product: Cursor::default(),
@@ -308,7 +335,9 @@ impl App {
             preferences: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
+            tickets_layout: Layout::Board,
             tickets: Vec::new(),
+            run: None,
             mode: Mode::Browse,
             help: false,
             read_only: false,
@@ -364,6 +393,7 @@ impl App {
             look: values.look,
             missions_layout: values.missions,
             sessions_layout: values.sessions,
+            tickets_layout: values.tickets,
             settings,
             ..self
         }
@@ -414,7 +444,7 @@ impl App {
     pub fn view_count(&self, page: ViewPage, view: &View) -> usize {
         let now = self.now();
         match page {
-            ViewPage::Initiatives => filter_initiatives(initiatives(&self.snapshot), view).len(),
+            ViewPage::Deliveries => filter_deliveries(deliveries(&self.snapshot), view).len(),
             ViewPage::Missions => {
                 filter_missions(missions(&self.snapshot, now), view, &self.snapshot)
                     .iter()
@@ -427,6 +457,18 @@ impl App {
                 .sum(),
             ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
             ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
+            ViewPage::Tickets
+            | ViewPage::Bugs
+            | ViewPage::Incidents
+            | ViewPage::Risks
+            | ViewPage::Debt
+            | ViewPage::Tasks
+            | ViewPage::Requests => page.ticket_scope().map_or(0, |scope| {
+                filter_tickets(tickets(&self.snapshot, scope), view)
+                    .iter()
+                    .map(Vec::len)
+                    .sum()
+            }),
         }
     }
 
@@ -461,10 +503,33 @@ impl App {
         )
     }
 
-    pub fn initiatives_shown(&self) -> Vec<InitiativeRow> {
-        filter_initiatives(
-            initiatives(&self.snapshot),
-            &self.current_view(ViewPage::Initiatives),
+    /// The tickets of each column of `page` that its current view keeps, and last what is
+    /// off the board.
+    pub fn tickets_shown(&self, page: Page) -> Vec<Vec<TicketRow>> {
+        let (Some(scope), Some(view)) = (page.ticket_scope(), ViewPage::of(page)) else {
+            return Vec::new();
+        };
+        filter_tickets(tickets(&self.snapshot, scope), &self.current_view(view))
+    }
+
+    /// How a Tickets page shows its current view: as the human chose, but as a list when a
+    /// ticket it keeps is off the board (DEC-0081).
+    pub fn tickets_layout_shown(&self, page: Page) -> Layout {
+        let off_board = self
+            .tickets_shown(page)
+            .get(TicketColumn::ALL.len())
+            .is_some_and(|rows| !rows.is_empty());
+        if off_board {
+            Layout::List
+        } else {
+            self.tickets_layout
+        }
+    }
+
+    pub fn deliveries_shown(&self) -> Vec<DeliveryRow> {
+        filter_deliveries(
+            deliveries(&self.snapshot),
+            &self.current_view(ViewPage::Deliveries),
         )
     }
 
@@ -560,9 +625,17 @@ impl App {
         match page {
             Page::Home => &self.home,
             Page::Inbox => &self.inbox,
-            Page::Initiatives => &self.initiatives,
+            Page::Deliveries => &self.deliveries,
             Page::Missions => &self.missions,
+            Page::Checks => &self.checks,
             Page::Sessions => &self.sessions,
+            Page::Tickets => &self.ticket_pages.all,
+            Page::Bugs => &self.ticket_pages.bugs,
+            Page::Incidents => &self.ticket_pages.incidents,
+            Page::Risks => &self.ticket_pages.risks,
+            Page::Debt => &self.ticket_pages.debt,
+            Page::Tasks => &self.ticket_pages.tasks,
+            Page::Requests => &self.ticket_pages.requests,
             Page::Drives => &self.drives,
             Page::Decisions => &self.decisions,
             Page::Product => &self.product,
@@ -575,9 +648,17 @@ impl App {
         match page {
             Page::Home => &mut self.home,
             Page::Inbox => &mut self.inbox,
-            Page::Initiatives => &mut self.initiatives,
+            Page::Deliveries => &mut self.deliveries,
             Page::Missions => &mut self.missions,
+            Page::Checks => &mut self.checks,
             Page::Sessions => &mut self.sessions,
+            Page::Tickets => &mut self.ticket_pages.all,
+            Page::Bugs => &mut self.ticket_pages.bugs,
+            Page::Incidents => &mut self.ticket_pages.incidents,
+            Page::Risks => &mut self.ticket_pages.risks,
+            Page::Debt => &mut self.ticket_pages.debt,
+            Page::Tasks => &mut self.ticket_pages.tasks,
+            Page::Requests => &mut self.ticket_pages.requests,
             Page::Drives => &mut self.drives,
             Page::Decisions => &mut self.decisions,
             Page::Product => &mut self.product,
@@ -617,7 +698,24 @@ impl App {
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
-            Page::Initiatives => Shape::List(self.initiatives_shown().len()),
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => {
+                let layout = self.tickets_layout_shown(page);
+                let shown = self.tickets_shown(page);
+                let lens = shown.iter().map(Vec::len);
+                let lens = match layout {
+                    Layout::Board => lens.take(TicketColumn::ALL.len()).collect(),
+                    Layout::List => lens.collect(),
+                };
+                columns(lens, layout)
+            }
+            Page::Checks => Shape::List(self.snapshot.runs.len()),
+            Page::Deliveries => Shape::List(self.deliveries_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Product => Shape::List(self.product_shown().len()),
@@ -725,8 +823,30 @@ impl App {
                     origin: Origin::Session,
                 })
             }
-            Page::Initiatives => self
-                .initiatives_shown()
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => {
+                let columns = self.tickets_shown(self.page);
+                let flat: Vec<_> = columns.iter().flatten().collect();
+                let index = match self.tickets_layout_shown(self.page) {
+                    Layout::Board => at(&columns
+                        .iter()
+                        .take(TicketColumn::ALL.len())
+                        .map(Vec::len)
+                        .collect::<Vec<_>>())?,
+                    Layout::List => cursor.list,
+                };
+                flat.get(index).map(|row| Picked {
+                    id: row.id.clone(),
+                    origin: Origin::Record,
+                })
+            }
+            Page::Deliveries => self
+                .deliveries_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
             Page::Drives => self
@@ -737,7 +857,7 @@ impl App {
                 .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Product | Page::Settings | Page::Preferences => None,
+            Page::Checks | Page::Product | Page::Settings | Page::Preferences => None,
         }
     }
 
@@ -783,6 +903,18 @@ impl App {
                 }
                 if self.chooser.is_some() {
                     return self.chooser_key(key);
+                }
+                if self.run.is_some() {
+                    return self.run_key(key);
+                }
+                if self.page == Page::Checks
+                    && self.tickets.is_empty()
+                    && self.focus == Focus::Content
+                    && key.code == KeyCode::Char('r')
+                    && key.modifiers.is_empty()
+                    && let Some(flow) = self.rerun_selected()
+                {
+                    return flow;
                 }
                 if let Some(mode) = self.begin(key) {
                     self.mode = mode;
@@ -901,7 +1033,7 @@ impl App {
         }
         let cursor = self.cursor_mut(self.page);
         cursor.list = 0;
-        cursor.rows = [0; 5];
+        cursor.rows = [0; 7];
         self.clamp();
     }
 
@@ -1057,7 +1189,7 @@ impl App {
                     (Ask::Answer, Some(n @ 1..=9)) if typing.text.is_empty() => usize::try_from(n)
                         .ok()
                         .and_then(|n| typing.proposed.get(n - 1)),
-                    (Ask::Answer | Ask::Hold, _) => None,
+                    (Ask::Answer | Ask::Hold | Ask::WontDo, _) => None,
                 };
                 match proposed {
                     Some(answer) => typing.text.clone_from(answer),
@@ -1123,12 +1255,9 @@ impl App {
             (Record::Mission, 'x') => confirm(Act::AbandonMission { id }),
             (Record::Decision, 'v') => confirm(Act::Accept { id }),
             (Record::Decision, 'x') => confirm(Act::Reject { id }),
-            (Record::Initiative, 'v') if state == "active" => confirm(Act::Finish { id }),
-            (Record::Initiative, 'v') => confirm(Act::Activate { id }),
-            (Record::Initiative, 'x') => confirm(Act::AbandonInitiative { id }),
-            (Record::Alert, 'v') => confirm(Act::Acknowledge { id }),
-            (Record::Alert, 'x') => confirm(Act::Close { id }),
-            (Record::Risk, 'v') => confirm(Act::AcceptRisk { id }),
+            (Record::Ticket, 'v') => confirm(Act::AcceptTicket { id }),
+            (Record::Ticket, 'l') => confirm(Act::WriteMission { ticket: id }),
+            (Record::Ticket, 'x') => ask(Ask::WontDo),
             // A row of the table with no act here would be a fault of the table: nothing.
             _ => None,
         }
@@ -1227,11 +1356,6 @@ impl App {
         let ledger = &self.snapshot.ledger;
         match crate::ui::kind_word(id) {
             "mission" => Some((Record::Mission, self.mission_state(id)?)),
-            "initiative" => ledger
-                .initiatives
-                .iter()
-                .find(|initiative| initiative.id.to_string() == id)
-                .map(|initiative| (Record::Initiative, initiative.status.as_str())),
             "decision" => ledger
                 .decisions
                 .iter()
@@ -1249,16 +1373,11 @@ impl App {
                     };
                     (Record::Question, state)
                 }),
-            "alert" => ledger
-                .notes
+            "defect" | "alert" | "risk" | "debt" | "task" | "request" => ledger
+                .tickets
                 .iter()
-                .find(|note| note.id == id)
-                .map(|note| (Record::Alert, note.status)),
-            "risk" => ledger
-                .notes
-                .iter()
-                .find(|note| note.id == id)
-                .map(|note| (Record::Risk, note.status)),
+                .find(|ticket| ticket.id.to_string() == id)
+                .map(|ticket| (Record::Ticket, ticket.status.as_str())),
             // Any other record has no act.
             _ => None,
         }
@@ -1457,12 +1576,21 @@ impl App {
             Action::Enter if self.page == Page::Preferences => self.apply_row(),
             Action::Enter => self.open(),
             Action::Layout => match self.page {
-                Page::Missions | Page::Sessions => self.switch_layout(),
+                Page::Missions
+                | Page::Sessions
+                | Page::Tickets
+                | Page::Bugs
+                | Page::Incidents
+                | Page::Risks
+                | Page::Debt
+                | Page::Tasks
+                | Page::Requests => self.switch_layout(),
                 Page::Home
                 | Page::Inbox
-                | Page::Initiatives
+                | Page::Deliveries
                 | Page::Decisions
                 | Page::Product
+                | Page::Checks
                 | Page::Drives
                 | Page::Settings
                 | Page::Preferences => {}
@@ -1478,6 +1606,7 @@ impl App {
             look: self.look,
             missions: self.missions_layout,
             sessions: self.sessions_layout,
+            tickets: self.tickets_layout,
         }
     }
 
@@ -1511,11 +1640,19 @@ impl App {
         match self.page {
             Page::Missions => self.missions_layout = self.missions_layout.other(),
             Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
+            Page::Tickets
+            | Page::Bugs
+            | Page::Incidents
+            | Page::Risks
+            | Page::Debt
+            | Page::Tasks
+            | Page::Requests => self.tickets_layout = self.tickets_layout.other(),
             Page::Home
             | Page::Inbox
-            | Page::Initiatives
+            | Page::Deliveries
             | Page::Decisions
             | Page::Product
+            | Page::Checks
             | Page::Drives
             | Page::Settings
             | Page::Preferences => return,
@@ -1526,6 +1663,7 @@ impl App {
         if let Err(why) = self.settings.save(self.values()) {
             self.missions_layout = before.missions;
             self.sessions_layout = before.sessions;
+            self.tickets_layout = before.tickets;
             self.result = Some(why);
         }
     }
@@ -1618,8 +1756,107 @@ impl App {
         }
     }
 
+    /// `r` on a failed run asks for its failed jobs to be run again; on any other run, or
+    /// with nothing that may write, it reads again. None leaves the key to the page.
+    fn rerun_selected(&mut self) -> Option<Flow> {
+        let record = self.snapshot.runs.get(self.cursor_of(Page::Checks).list)?;
+        Some(self.rerun_of(&record.clone()))
+    }
+
+    fn rerun_of(&self, record: &minifactory_model::RunRecord) -> Flow {
+        if record.state() == minifactory_model::RunState::Failed
+            && !self.read_only
+            && self.viewing.is_none()
+        {
+            Flow::Carry(Act::Rerun {
+                mission: record.mission.to_string(),
+                run: record.run.run,
+            })
+        } else {
+            Flow::Reread
+        }
+    }
+
+    /// A key inside an open run: tabs, jobs, scrolling, the rerun and leaving it.
+    fn run_key(&mut self, key: KeyEvent) -> Flow {
+        let Some(run) = self.run.as_mut() else {
+            return Flow::Continue;
+        };
+        let plain = key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT;
+        let logs = run.tab_name() == "Logs";
+        match key.code {
+            KeyCode::Esc => self.run = None,
+            KeyCode::Tab => run.next_tab(true),
+            KeyCode::BackTab => run.next_tab(false),
+            KeyCode::Up | KeyCode::Char('k') if logs && key.modifiers.is_empty() => {
+                run.scroll(true);
+            }
+            KeyCode::Down | KeyCode::Char('j') if logs && key.modifiers.is_empty() => {
+                run.scroll(false);
+            }
+            // The jobs are on the left of the frame: Left and Right choose among them.
+            KeyCode::Left if logs => run.select_job(false),
+            KeyCode::Right if logs => run.select_job(true),
+            KeyCode::Char('r') if plain => {
+                let record = run.record.clone();
+                return self.rerun_of(&record);
+            }
+            KeyCode::Char('q') if key.modifiers.is_empty() => return Flow::Quit,
+            _ => {}
+        }
+        Flow::Continue
+    }
+
+    /// What the open run still has to ask the server for.
+    pub fn take_wanted(&mut self) -> Option<(minifactory_model::MissionId, u64, Wanted)> {
+        let run = self.run.as_mut()?;
+        let (mission, number) = (run.mission_id(), run.record.run.run);
+        run.take_wanted().map(|wanted| (mission, number, wanted))
+    }
+
+    /// What the server answered to [`Self::take_wanted`].
+    pub fn loaded(&mut self, wanted: &Wanted, answer: Result<Fetched, String>) {
+        if let Some(run) = self.run.as_mut() {
+            run.loaded(wanted, answer);
+        }
+    }
+
+    /// Opens the selected run of the Checks page over it.
+    fn open_run(&mut self) {
+        let at = self.cursor_of(Page::Checks).list;
+        self.open_run_at(at);
+    }
+
+    /// Opens run `number` of `mission`, from the mission's Checks tab.
+    fn open_run_of(&mut self, mission: &str, number: u64) {
+        let at = self
+            .snapshot
+            .runs
+            .iter()
+            .position(|run| run.mission.to_string() == mission && run.run.run == number);
+        if let Some(at) = at {
+            self.open_run_at(at);
+        }
+    }
+
+    fn open_run_at(&mut self, at: usize) {
+        if let Some(record) = self.snapshot.runs.get(at) {
+            let title = self
+                .snapshot
+                .missions
+                .get(&record.mission.to_string())
+                .map(|mission| mission.mission.title.clone())
+                .unwrap_or_default();
+            self.run = Some(RunView::open(record.clone(), title));
+        }
+    }
+
     /// Opens the ticket of the selected record over the page.
     fn open(&mut self) {
+        if self.page == Page::Checks {
+            self.open_run();
+            return;
+        }
         if let Some(picked) = self.picked()
             && let Some(ticket) = Ticket::open(&self.snapshot, &picked.id)
         {
@@ -1645,10 +1882,12 @@ impl App {
             Action::Down => ticket.down(&self.snapshot),
             // Another record opens over this ticket, which stays under it.
             Action::Enter => {
-                if let Some(id) = ticket.enter(&self.snapshot)
-                    && let Some(next) = Ticket::open(&self.snapshot, &id)
-                {
-                    self.tickets.push(next);
+                if let Some(id) = ticket.enter(&self.snapshot) {
+                    if let Some((mission, number)) = super::ticket::run_of_pick(&id) {
+                        self.open_run_of(&mission, number);
+                    } else if let Some(next) = Ticket::open(&self.snapshot, &id) {
+                        self.tickets.push(next);
+                    }
                 }
             }
             Action::Left => ticket.left(),
@@ -1663,6 +1902,9 @@ impl App {
         self.clamp();
         for ticket in &mut self.tickets {
             ticket.reread(&self.snapshot);
+        }
+        if let Some(run) = self.run.as_mut() {
+            run.reread(&self.snapshot);
         }
     }
 }

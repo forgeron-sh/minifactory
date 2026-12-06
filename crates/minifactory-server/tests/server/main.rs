@@ -15,11 +15,15 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
 mod github;
 #[cfg(test)]
 mod http;
 #[cfg(test)]
 mod import;
+#[cfg(test)]
+mod jobs;
 #[cfg(test)]
 mod judge;
 #[cfg(test)]
@@ -42,6 +46,8 @@ mod settings;
 mod sweep;
 #[cfg(test)]
 mod sync;
+#[cfg(test)]
+mod ticket_follow;
 #[cfg(test)]
 mod tickets;
 #[cfg(test)]

@@ -2,17 +2,12 @@
 
 use std::borrow::Cow;
 
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-
 use crate::state::Store;
-use minifactory_model::defect::Defect;
 use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::plain_note::Note;
-use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
+    Decision, Delivery, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot,
     MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::{StoreError, Stored};
@@ -129,26 +124,14 @@ impl Shown for Decision {
     }
 }
 
-impl Shown for Initiative {
+impl Shown for Delivery {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.status.as_str())
     }
-    /// The goal: an initiative has no other text.
-    fn body(&self) -> Option<&str> {
-        Some(&self.goal)
-    }
-}
-
-impl Shown for minifactory_model::Delivery {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
+    /// The goal: a delivery has no other text.
     fn body(&self) -> Option<&str> {
         Some(&self.goal)
     }
@@ -166,7 +149,7 @@ impl Shown for minifactory_model::Ticket {
     }
 }
 
-impl Shown for minifactory_model::StrategicInitiative {
+impl Shown for minifactory_model::Initiative {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
@@ -216,42 +199,6 @@ impl Shown for Question {
     }
 }
 
-impl Shown for Debt {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Defect {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Risk {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
 impl Shown for Note {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.base.title)
@@ -276,18 +223,6 @@ impl Shown for Trap {
     }
 }
 
-impl Shown for Alert {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
 /// The plural a type is listed under.
 pub const fn plural(kind: EntityKind) -> &'static str {
     match kind {
@@ -298,15 +233,10 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Drive => "drives",
         EntityKind::Session => "sessions",
         EntityKind::Question => "questions",
-        EntityKind::Debt => "debts",
-        EntityKind::Defect => "defects",
-        EntityKind::Risk => "risks",
         EntityKind::Note => "notes",
         EntityKind::Trap => "traps",
-        EntityKind::Alert => "alerts",
-        EntityKind::Initiative => "initiatives",
         EntityKind::Delivery => "deliveries",
-        EntityKind::StrategicInitiative => "strategic-initiatives",
+        EntityKind::Initiative => "initiatives",
         EntityKind::Ticket => "tickets",
         EntityKind::Product => "products",
         EntityKind::Research => "research",
@@ -583,7 +513,7 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     // says where the question is asked.
     let mission = match question.scope() {
         NoteScope::Mission(mission) => json!(mission.to_string()),
-        NoteScope::Project | NoteScope::Initiative(_) => Value::Null,
+        NoteScope::Project | NoteScope::Delivery(_) => Value::Null,
     };
     fields.insert("mission".to_owned(), mission);
     fields.insert(
@@ -715,12 +645,7 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
 /// `notes` by type for the six note types, which `list` does not read (DEC-0053).
 pub(crate) fn list_command(kind: EntityKind) -> String {
     match kind {
-        EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
-        | EntityKind::Trap
-        | EntityKind::Alert => format!("minifactory notes --type {kind}"),
+        EntityKind::Note | EntityKind::Trap => format!("minifactory notes --type {kind}"),
         EntityKind::Mission
         | EntityKind::Milestone
         | EntityKind::Fix
@@ -728,9 +653,8 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research

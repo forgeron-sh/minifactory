@@ -13,21 +13,54 @@ use crate::output::Output;
 /// command calls. `ChangeSetting` is Enter on a row of the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
-    Answer { id: String, text: String },
-    Ready { id: String },
-    Accept { id: String },
-    Reject { id: String },
-    Release { id: String },
-    Resolve { id: String, resolution: Resolution },
-    Hold { id: String, reason: String },
-    Activate { id: String },
-    Finish { id: String },
-    AbandonInitiative { id: String },
-    Acknowledge { id: String },
-    AcceptRisk { id: String },
-    Close { id: String },
-    AbandonMission { id: String },
-    ChangeSetting { setting: minifactory_model::Setting },
+    Answer {
+        id: String,
+        text: String,
+    },
+    Ready {
+        id: String,
+    },
+    Accept {
+        id: String,
+    },
+    Reject {
+        id: String,
+    },
+    Release {
+        id: String,
+    },
+    Resolve {
+        id: String,
+        resolution: Resolution,
+    },
+    Hold {
+        id: String,
+        reason: String,
+    },
+    AbandonMission {
+        id: String,
+    },
+    ChangeSetting {
+        setting: minifactory_model::Setting,
+    },
+    /// `v` on a ticket in triage: it goes to the backlog (DEC-0065).
+    AcceptTicket {
+        id: String,
+    },
+    /// `x` on a ticket in triage or the backlog, with the reason typed.
+    WontDoTicket {
+        id: String,
+        reason: String,
+    },
+    /// `l` on a backlog ticket: a draft mission that closes it.
+    WriteMission {
+        ticket: String,
+    },
+    /// `r` on a failed run: its failed jobs run again, asked of the code host by the server.
+    Rerun {
+        mission: String,
+        run: u64,
+    },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
@@ -67,15 +100,21 @@ impl Act {
                 quoted(reason),
                 quoted(&release_command(id))
             ),
-            Self::Activate { id } => format!("minifactory initiative activate {id}"),
-            Self::Finish { id } => format!("minifactory initiative done {id}"),
-            Self::AbandonInitiative { id } => format!("minifactory initiative abandon {id}"),
-            Self::Acknowledge { id } => format!("minifactory note acknowledge {id}"),
-            Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
-            Self::Close { id } => format!("minifactory note close {id}"),
             Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
             Self::ChangeSetting { setting } => {
                 format!("settings: {}", super::factory::said(setting))
+            }
+            Self::Rerun { mission, run } => {
+                format!("rerun the failed jobs of run #{run} of {mission}")
+            }
+            Self::AcceptTicket { id } => format!("minifactory ticket accept {id}"),
+            Self::WontDoTicket { id, reason } => {
+                format!("minifactory ticket wontdo {id} {}", quoted(reason))
+            }
+            Self::WriteMission { ticket } => {
+                format!(
+                    "minifactory mission new --from <plan written from {ticket}> --closes {ticket}"
+                )
             }
         }
     }
@@ -100,12 +139,6 @@ impl Act {
             Self::Hold { id, reason } => {
                 crate::mission::hold_in(store, actor, id, reason, &release_command(id))
             }
-            Self::Activate { id } => crate::initiative::activate_in(store, actor, id),
-            Self::Finish { id } => crate::initiative::done_in(store, actor, id),
-            Self::AbandonInitiative { id } => crate::initiative::abandon_in(store, actor, id),
-            Self::Acknowledge { id } => crate::note::acknowledge_in(store, actor, id),
-            Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
-            Self::Close { id } => crate::note::close_in(store, actor, id),
             Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
             Self::ChangeSetting { setting } => {
                 store
@@ -114,6 +147,25 @@ impl Act {
                 Ok(Output::new(
                     vec![super::factory::said(setting)],
                     serde_json::json!({ "setting": setting }),
+                ))
+            }
+            Self::AcceptTicket { id } => crate::ticket::accept_in(store, actor, id),
+            Self::WontDoTicket { id, reason } => crate::ticket::wontdo_in(store, actor, id, reason),
+            Self::WriteMission { ticket } => crate::mission::new_closing_in(store, actor, ticket),
+            Self::Rerun { mission, run } => {
+                let id: minifactory_model::MissionId = mission.parse().map_err(|err| {
+                    Failure::new(
+                        "cannot rerun",
+                        format!("{mission} is no mission: {err}"),
+                        None,
+                    )
+                })?;
+                store
+                    .client()?
+                    .rerun(crate::drive::role_of(actor), id, *run)?;
+                Ok(Output::new(
+                    vec![format!("asked to run the failed jobs of run #{run} again")],
+                    serde_json::json!({ "mission": mission, "run": run }),
                 ))
             }
         }
@@ -145,22 +197,12 @@ pub enum Record {
     Mission,
     Decision,
     Question,
-    /// DEC-0048's initiative, until MIS-0126 makes it a delivery.
-    Initiative,
-    Alert,
-    Risk,
+    Ticket,
 }
 
 impl Record {
     #[cfg(test)]
-    pub const ALL: [Self; 6] = [
-        Self::Mission,
-        Self::Decision,
-        Self::Question,
-        Self::Initiative,
-        Self::Alert,
-        Self::Risk,
-    ];
+    pub const ALL: [Self; 4] = [Self::Mission, Self::Decision, Self::Question, Self::Ticket];
 }
 
 /// One row of the act table: a key that acts on a record of `record` in one of `states`.
@@ -189,7 +231,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 15] = [
+pub const ACTS: [ActKey; 12] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -211,14 +253,9 @@ pub const ACTS: [ActKey; 15] = [
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
-    row(Record::Initiative, &["draft"], 'v', "activate"),
-    // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
-    row(Record::Initiative, &["active"], 'v', "done"),
-    row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
-    row(Record::Alert, &["raised"], 'v', "acknowledge"),
-    // A raised alert cannot be closed: the model refuses it.
-    row(Record::Alert, &["acknowledged"], 'x', "close"),
-    row(Record::Risk, &["open"], 'v', "accept"),
+    row(Record::Ticket, &["triage"], 'v', "accept"),
+    row(Record::Ticket, &["backlog"], 'l', "plan"),
+    row(Record::Ticket, &["triage", "backlog"], 'x', "won't do"),
 ];
 
 /// The rows of the table for a record of `record` in `state`.

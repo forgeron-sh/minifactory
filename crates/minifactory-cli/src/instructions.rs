@@ -223,17 +223,14 @@ mod tests {
     ];
 
     /// What the steward's text names: the commands it reads with, and its two writes.
-    const STEWARD_REQUIRED: [&str; 14] = [
+    const STEWARD_REQUIRED: [&str; 11] = [
         "minifactory notes",
-        "minifactory list initiatives",
-        "minifactory show <INI-ID>",
+        "minifactory list deliveries",
+        "minifactory show <DLV-ID>",
+        "minifactory delivery new",
         "minifactory list decisions",
         "minifactory show <DEC-ID>",
         "AGENTS.md",
-        "minifactory initiative new",
-        "--title",
-        "--goal",
-        "--link <ID>",
         "minifactory question ask",
         "--scope project --blocking false",
         "minifactory mission ready",
@@ -260,7 +257,6 @@ mod tests {
                 "git worktree list",
                 "minifactory notes --for",
                 "minifactory notes --scope",
-                "minifactory note claim",
                 "--blocking false",
                 "Notes written",
             ],
@@ -274,7 +270,6 @@ mod tests {
                 "minifactory show <FIX-ID>",
                 "minifactory notes --for",
                 "minifactory notes --scope",
-                "minifactory note claim",
                 "--blocking false",
                 "Notes written",
             ],
@@ -294,8 +289,6 @@ mod tests {
                 "minifactory note move-to-project",
                 "minifactory note obsolete",
                 "minifactory note archive",
-                "minifactory note fix",
-                "minifactory note mitigate",
                 "minifactory note write",
                 "--scope project",
             ],
@@ -409,7 +402,13 @@ mod tests {
         ] {
             let section = note_section(text);
             for (kind, values) in TYPE_OPTIONS {
-                let line = line_with(section, &format!("minifactory note write {kind} "));
+                // The tickets are written with `ticket new`, under the name of their type.
+                let command = match kind {
+                    "defect" => "minifactory ticket new bug ".to_owned(),
+                    "debt" | "risk" => format!("minifactory ticket new {kind} "),
+                    _ => format!("minifactory note write {kind} "),
+                };
+                let line = line_with(section, &command);
                 let mut expected = vec!["--title", "--body", "--scope"];
                 for value in values {
                     assert!(line.contains(value), "{role} {kind} lacks {value:?}");
@@ -474,16 +473,11 @@ mod tests {
     /// The coder and the fixer write notes and claim fixes; the drive holds only detail.
     #[test]
     fn the_coder_and_the_fixer_name_no_notebook_and_claim_with_their_item() {
-        for (role, text, item) in [
-            ("coder", CODER, "--link <MIL-ID>"),
-            ("fixer", FIXER, "--link <FIX-ID>"),
-        ] {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER)] {
             assert!(!text.to_lowercase().contains("notebook"), "{role}");
             assert!(!text.contains("findings/<MIS-ID>"), "{role}");
             assert!(!text.contains("Notebook candidates"), "{role}");
-            let claim = line_with(text, "minifactory note claim <ID>");
-            assert!(claim.contains(item), "{role}: {claim}");
-            assert!(text.contains("sets it fixed"), "{role}");
+            assert!(!text.contains("minifactory note claim"), "{role}");
         }
     }
 
@@ -498,8 +492,6 @@ mod tests {
             "a question is left for the human",
             "minifactory note obsolete <ID> \"<reason>\"",
             "minifactory note move-to-project <ID>",
-            "minifactory note fix <ID>",
-            "minifactory note mitigate <ID>",
             "Non-goals name note identifiers",
         ] {
             assert!(text.contains(word), "reviewer lacks {word:?}");
@@ -525,9 +517,7 @@ mod tests {
     /// The steward's two writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
-    fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
-        let line = line_with(STEWARD, "minifactory initiative new --title");
-        assert!(line.contains("--link <ID>"), "{line}");
+    fn the_steward_asks_a_non_blocking_project_question_only() {
         let question = line_with(STEWARD, "--scope project --blocking false");
         assert!(question.contains("minifactory question ask"), "{question}");
         let procedure = STEWARD
@@ -538,8 +528,7 @@ mod tests {
             "minifactory note write",
             "minifactory mission new",
             "minifactory decision propose",
-            "minifactory note fix",
-            "minifactory initiative activate",
+            "minifactory note obsolete",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");
             assert!(STEWARD.contains(never), "the rules lack {never:?}");

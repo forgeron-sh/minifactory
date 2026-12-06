@@ -3,22 +3,15 @@
 
 use std::num::NonZeroU32;
 
-use minifactory_model::alert::{Alert, AlertEvent};
-use minifactory_model::debt::{Debt, DebtEvent};
-use minifactory_model::defect::{Defect, DefectEvent};
-use minifactory_model::note::{
-    Actor, Effort, Evidence, Level, NoteAuthor, NoteLink, NoteScope, Priority, SessionPlace,
-    Severity,
-};
+use minifactory_model::note::{Effort, NoteAuthor, NoteLink, NoteScope, Priority, SessionPlace};
 use minifactory_model::plain_note::{Note, NoteEvent};
-use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
-    AlertId, DebtId, Decision, DecisionEvent, DecisionId, DefectId, Drive, DriveEvent, DriveId,
-    EntityId, FixId, FixItem, HumanForm, Initiative, InitiativeEvent, InitiativeId, Layout,
-    Milestone, MilestoneEvent, MilestoneId, Mission, MissionEvent, MissionId, NoteId, Question,
-    QuestionEvent, QuestionId, RiskId, Role, Scope, Session, SessionEvent, SessionId, Timestamp,
-    TrapId,
+    Decision, DecisionEvent, DecisionId, Delivery, DeliveryEvent, DeliveryId, Drive, DriveEvent,
+    DriveId, EntityId, FixId, FixItem, HumanForm, Layout, Milestone, MilestoneEvent, MilestoneId,
+    Mission, MissionEvent, MissionId, NoteId, Origin, Question, QuestionEvent, QuestionId, Role,
+    Scope, Session, SessionEvent, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType,
+    Timestamp, TrapId,
 };
 use minifactory_protocol::{Definition, Event};
 
@@ -86,11 +79,13 @@ pub fn question(n: u32) -> Question {
     .unwrap()
 }
 
-pub fn initiative(n: u32) -> Initiative {
-    Initiative::new(
-        InitiativeId::new(n),
+pub fn delivery(n: u32) -> Delivery {
+    Delivery::new(
+        DeliveryId::new(n),
         "Typed notes",
         "Notes keep their kind.",
+        Origin::Human,
+        None,
     )
     .unwrap()
 }
@@ -105,7 +100,7 @@ fn author() -> NoteAuthor {
 fn place() -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(1),
-        initiative: None,
+        delivery: None,
     })
 }
 
@@ -117,9 +112,10 @@ fn scope() -> NoteScope {
     NoteScope::Mission(mis(1))
 }
 
-pub fn debt(n: u32) -> Debt {
-    Debt::write(
-        DebtId::new(n),
+/// A debt ticket written by the reviewer's session, so it waits in triage.
+pub fn ticket(n: u32) -> Ticket {
+    Ticket::write(
+        TicketId::new(TicketType::Debt, n),
         "Rename the helper",
         "",
         scope(),
@@ -127,41 +123,11 @@ pub fn debt(n: u32) -> Debt {
         place(),
         links(),
         Priority::Medium,
-        Effort::S,
-        t(0),
-    )
-    .unwrap()
-}
-
-pub fn defect(n: u32) -> Defect {
-    Defect::write(
-        DefectId::new(n),
-        "Off by one",
-        "",
-        scope(),
-        author(),
-        place(),
-        links(),
-        Severity::Medium,
-        Effort::S,
-        Evidence::Reproduced,
-        Actor::NormalUse,
-        t(0),
-    )
-    .unwrap()
-}
-
-pub fn risk(n: u32) -> Risk {
-    Risk::write(
-        RiskId::new(n),
-        "Slow on big repos",
-        "",
-        scope(),
-        author(),
-        place(),
-        links(),
-        Severity::Medium,
-        Actor::NormalUse,
+        Source::Agent {
+            role: Role::Reviewer,
+            session: SessionId::new(1),
+        },
+        minifactory_model::Properties::Debt { effort: Effort::S },
         t(0),
     )
     .unwrap()
@@ -190,21 +156,6 @@ pub fn trap(n: u32) -> Trap {
         author(),
         place(),
         links(),
-        t(0),
-    )
-    .unwrap()
-}
-
-pub fn alert(n: u32) -> Alert {
-    Alert::write(
-        AlertId::new(n),
-        "Disk almost full",
-        "",
-        scope(),
-        author(),
-        place(),
-        links(),
-        Level::Warning,
         t(0),
     )
     .unwrap()
@@ -323,64 +274,22 @@ pub fn cases() -> Vec<Case> {
             ],
         },
         Case {
-            name: "debt",
-            definition: Definition::Debt(debt(1)),
+            name: "ticket",
+            definition: Definition::Ticket(ticket(1)),
             events: vec![
                 (
-                    Event::Debt(DebtEvent::Fixed {
-                        by: Role::Coder,
-                        at: t(1),
-                    }),
-                    Role::Coder,
-                ),
-                (
-                    Event::Debt(DebtEvent::Obsoleted {
+                    Event::Ticket(TicketEvent::Accepted {
                         by: Role::Reviewer,
                         at: t(1),
-                        reason: "gone".to_owned(),
                     }),
                     Role::Reviewer,
                 ),
-            ],
-        },
-        Case {
-            name: "defect",
-            definition: Definition::Defect(defect(1)),
-            events: vec![
                 (
-                    Event::Defect(DefectEvent::Fixed {
-                        by: Role::Coder,
-                        at: t(1),
-                    }),
-                    Role::Coder,
-                ),
-                (
-                    Event::Defect(DefectEvent::Obsoleted {
+                    Event::Ticket(TicketEvent::Accepted {
                         by: human,
                         at: t(1),
-                        reason: "gone".to_owned(),
                     }),
                     human,
-                ),
-            ],
-        },
-        Case {
-            name: "risk",
-            definition: Definition::Risk(risk(1)),
-            events: vec![
-                (
-                    Event::Risk(RiskEvent::Accepted {
-                        by: Role::Reviewer,
-                        at: t(1),
-                    }),
-                    Role::Reviewer,
-                ),
-                (
-                    Event::Risk(RiskEvent::Mitigated {
-                        by: Role::Reviewer,
-                        at: t(1),
-                    }),
-                    Role::Reviewer,
                 ),
             ],
         },
@@ -427,38 +336,18 @@ pub fn cases() -> Vec<Case> {
             ],
         },
         Case {
-            name: "alert",
-            definition: Definition::Alert(alert(1)),
+            name: "delivery",
+            definition: Definition::Delivery(delivery(1)),
             events: vec![
                 (
-                    Event::Alert(AlertEvent::Acknowledged {
-                        by: Role::Reviewer,
-                        at: t(1),
-                    }),
-                    Role::Reviewer,
-                ),
-                (
-                    Event::Alert(AlertEvent::Acknowledged {
-                        by: human,
-                        at: t(1),
-                    }),
-                    human,
-                ),
-            ],
-        },
-        Case {
-            name: "initiative",
-            definition: Definition::Initiative(initiative(1)),
-            events: vec![
-                (
-                    Event::Initiative(InitiativeEvent::Activated {
-                        initiative: InitiativeId::new(1),
+                    Event::Delivery(DeliveryEvent::Activated {
+                        delivery: DeliveryId::new(1),
                     }),
                     Role::Coder,
                 ),
                 (
-                    Event::Initiative(InitiativeEvent::Activated {
-                        initiative: InitiativeId::new(1),
+                    Event::Delivery(DeliveryEvent::Activated {
+                        delivery: DeliveryId::new(1),
                     }),
                     human,
                 ),

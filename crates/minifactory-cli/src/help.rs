@@ -27,12 +27,12 @@ const WORK: Circle = Circle {
         ),
         ("login", "Keep the token for a server, read from stdin"),
         (
-            "decision",
-            "Propose a decision, or accept, reject or supersede one",
+            "machine",
+            "Set up or show this machine's projects and pools of runners",
         ),
         (
-            "initiative",
-            "Create an initiative, or activate, finish or abandon one",
+            "decision",
+            "Propose a decision, or accept, reject or supersede one",
         ),
         (
             "research",
@@ -42,6 +42,14 @@ const WORK: Circle = Circle {
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),
+        (
+            "delivery",
+            "Create a delivery, plan it, or start, review, finish or abandon it",
+        ),
+        (
+            "initiative",
+            "Create an initiative, plan it, move it, or record a reading of its measure",
+        ),
         ("run", "Ask the server to run missions on a runner"),
         (
             "replay",
@@ -50,6 +58,10 @@ const WORK: Circle = Circle {
         ("answer", "Answer an open question, blocking or not"),
         ("settings", "Show the factory's Settings, or set one key"),
         ("note", "Write a note, or move its status"),
+        (
+            "ticket",
+            "Write or list tickets, accept one out of triage or set it aside",
+        ),
         (
             "bench",
             "Pose a problem for a rational decision, read a bench or drop it",

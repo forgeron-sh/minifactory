@@ -4,13 +4,11 @@
 //! in any future server.
 
 pub mod agent;
-pub mod alert;
 pub mod architecture;
 pub mod bench;
+pub mod catalog;
 pub mod change;
-pub mod debt;
 pub mod decision;
-pub mod defect;
 pub mod delivery;
 pub mod drive;
 pub mod entity;
@@ -31,14 +29,12 @@ pub mod question;
 pub mod replay;
 pub mod research;
 pub mod review;
-pub mod risk;
 pub mod role;
 pub mod rule;
 pub mod schedule;
 pub mod session;
 pub mod settings;
 pub mod stored;
-pub mod strategic_initiative;
 pub mod sweep;
 pub mod ticket;
 pub mod trap;
@@ -46,10 +42,16 @@ pub mod usage;
 pub mod workflow;
 
 pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
+pub use catalog::{
+    Ability, By, Catalog, CatalogError, Class, Model, Resolution as ModelResolution,
+};
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
-    failure_findings, mission_branch, round_causes,
+    failure_findings,
+    logs::{LogWindow, WINDOW_MAX, first_failing_line, is_failing, strip_escapes},
+    mission_branch, round_causes,
+    runs::{Led, RunRecord, runs_of},
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{
@@ -69,14 +71,13 @@ pub use flow::{
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,
     state_names,
 };
-pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
+pub use gate::{Gate, GateError, Passage, Policy, PolicyError, ReviewRoute, decide, review_route};
 pub use id::{
-    AlertId, ArchitectureId, BenchId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId,
-    EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
-    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId,
-    TicketId, TrapId, WorkItemId, next,
+    ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
+    IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId, QuestionId,
+    ResearchId, SessionId, TicketId, TrapId, WorkItemId, next,
 };
-pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
+pub use initiative::{Initiative, InitiativeEvent, InitiativeStatus, Reading};
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
@@ -94,10 +95,10 @@ pub use session::{
     Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,
 };
 pub use settings::{
-    AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
+    AgentRole, AgentSetting, Dispatch, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,
 };
-pub use strategic_initiative::{Reading, StrategicEvent, StrategicInitiative, StrategicStatus};
 pub use ticket::{
     Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
+    may_pass_triage,
 };

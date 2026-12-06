@@ -1,7 +1,7 @@
 +++
 id = "MIS-0240"
 title = "Tickets: the notes of kinds `DEF`, `DBT`, `RSK` and `ALR` are removed from the CLI and the model, each ticket type gets its own id prefix, and the commands read tickets"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0109", "DEC-0110"]
@@ -15,39 +15,12 @@ context = [
   "crates/minifactory-cli/src/note.rs",
 ]
 touches = [
-  "crates/minifactory-model/src/note.rs",
-  "crates/minifactory-model/src/note/**",
-  "crates/minifactory-model/src/defect.rs",
-  "crates/minifactory-model/src/defect/**",
-  "crates/minifactory-model/src/debt.rs",
-  "crates/minifactory-model/src/debt/**",
-  "crates/minifactory-model/src/risk.rs",
-  "crates/minifactory-model/src/risk/**",
-  "crates/minifactory-model/src/alert.rs",
-  "crates/minifactory-model/src/alert/**",
-  "crates/minifactory-model/src/ticket.rs",
-  "crates/minifactory-model/src/ticket/**",
-  "crates/minifactory-model/src/id.rs",
-  "crates/minifactory-model/src/id/**",
-  "crates/minifactory-model/src/rule.rs",
-  "crates/minifactory-model/src/rule/**",
-  "crates/minifactory-model/src/stored.rs",
-  "crates/minifactory-model/src/entity.rs",
-  "crates/minifactory-model/src/entity/**",
-  "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-model/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
-  "crates/minifactory-cli/src/notes.rs",
-  "crates/minifactory-cli/src/note.rs",
-  "crates/minifactory-cli/src/note/**",
-  "crates/minifactory-cli/src/rules.rs",
-  "crates/minifactory-cli/src/mission.rs",
-  "crates/minifactory-cli/src/read.rs",
-  "crates/minifactory-cli/src/search.rs",
-  "crates/minifactory-cli/src/status.rs",
-  "crates/minifactory-cli/src/view/**",
-  "crates/minifactory-cli/tests/**",
+  "crates/minifactory-store/**",
+  "crates/minifactory-events/**",
+  "crates/minifactory-cli/**",
   "Cargo.lock",
 ]
 drives = []

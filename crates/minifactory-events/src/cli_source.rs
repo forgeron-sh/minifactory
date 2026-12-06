@@ -69,15 +69,10 @@ fn event_of(entry: Logged) -> Result<Event, String> {
         | EntityKind::Decision
         | EntityKind::Drive
         | EntityKind::Question
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research
@@ -130,15 +125,10 @@ fn mission_of(entity: EntityId, record: &Value) -> Option<String> {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
         | EntityKind::Research

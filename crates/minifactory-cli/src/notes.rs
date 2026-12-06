@@ -4,22 +4,18 @@
 use crate::state::Store;
 use anyhow::Result;
 use clap::ValueEnum;
-use minifactory_model::alert::{Alert, AlertStatus};
-use minifactory_model::debt::{Debt, DebtStatus};
-use minifactory_model::defect::{Defect, DefectStatus};
 use minifactory_model::note::{Actor, Effort, Evidence, Level, Priority, Severity};
 use minifactory_model::note::{NoteAuthor, NoteBase, NoteLink, NoteScope};
 use minifactory_model::plain_note::{Note, NoteStatus};
-use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{
-    EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Question, QuestionState,
-    Timestamp, glob,
+    EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Properties, Question,
+    QuestionState, Ticket, TicketStatus, Timestamp, glob,
 };
 use serde_json::{Value, json};
 use std::str::FromStr;
 
-use crate::cli::{ListedType, NotesArgs};
+use crate::cli::{ListedType, NoteType, NotesArgs};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::read::{self, Listed};
@@ -85,6 +81,11 @@ impl Entry {
             .iter()
             .find(|(property, _)| *property == name)
             .and_then(|(_, value)| *value)
+    }
+
+    /// The type's properties, in the order of DEC-0046 after the priority of a ticket.
+    pub(crate) fn properties(&self) -> Vec<(&'static str, Option<&'static str>)> {
+        self.properties.clone()
     }
 
     /// The entities the note links to, in the order of its links.
@@ -153,50 +154,51 @@ impl Entry {
     }
 }
 
-impl Noted for Debt {
+impl Noted for Ticket {
     fn entry(&self) -> Entry {
+        let priority = ("priority", Some(self.priority.as_str()));
+        let mut properties = vec![priority];
+        match &self.properties {
+            Properties::Bug {
+                severity,
+                effort,
+                evidence,
+                actor,
+            } => properties.extend([
+                ("severity", Some(severity.as_str())),
+                ("effort", Some(effort.as_str())),
+                ("evidence", Some(evidence.as_str())),
+                ("actor", Some(actor.as_str())),
+            ]),
+            Properties::Incident { level } => properties.push(("level", Some(level.as_str()))),
+            Properties::Risk { severity, actor } => properties.extend([
+                ("severity", Some(severity.as_str())),
+                ("actor", Some(actor.as_str())),
+            ]),
+            Properties::Debt { effort } | Properties::Task { effort } => {
+                properties.push(("effort", Some(effort.as_str())));
+            }
+            Properties::Request => {}
+        }
         entry(
             self.id,
-            "debt",
+            word_of_ticket(self.properties.ticket_type()),
             self.status.as_str(),
             &self.base,
-            vec![
-                ("priority", self.priority.map(|value| value.as_str())),
-                ("effort", self.effort.map(|value| value.as_str())),
-            ],
+            properties,
         )
     }
 }
 
-impl Noted for Defect {
-    fn entry(&self) -> Entry {
-        entry(
-            self.id,
-            "defect",
-            self.status.as_str(),
-            &self.base,
-            vec![
-                ("severity", self.severity.map(|value| value.as_str())),
-                ("effort", self.effort.map(|value| value.as_str())),
-                ("evidence", self.evidence.map(|value| value.as_str())),
-                ("actor", self.actor.map(|value| value.as_str())),
-            ],
-        )
-    }
-}
-
-impl Noted for Risk {
-    fn entry(&self) -> Entry {
-        entry(
-            self.id,
-            "risk",
-            self.status.as_str(),
-            &self.base,
-            vec![
-                ("severity", self.severity.map(|value| value.as_str())),
-                ("actor", self.actor.map(|value| value.as_str())),
-            ],
-        )
+/// The word `notes` and `note write` say a ticket type with.
+pub(crate) const fn word_of_ticket(ticket_type: minifactory_model::TicketType) -> &'static str {
+    match ticket_type {
+        minifactory_model::TicketType::Bug => "defect",
+        minifactory_model::TicketType::Incident => "alert",
+        minifactory_model::TicketType::Risk => "risk",
+        minifactory_model::TicketType::Debt => "debt",
+        minifactory_model::TicketType::Task => "task",
+        minifactory_model::TicketType::Request => "request",
     }
 }
 
@@ -220,18 +222,6 @@ impl Noted for Trap {
             self.status.as_str(),
             &self.base,
             Vec::new(),
-        )
-    }
-}
-
-impl Noted for Alert {
-    fn entry(&self) -> Entry {
-        entry(
-            self.id,
-            "alert",
-            self.status.as_str(),
-            &self.base,
-            vec![("level", Some(self.level.as_str()))],
         )
     }
 }
@@ -265,29 +255,35 @@ fn word(kind: ListedType) -> &'static str {
 /// The statuses of a type, in the order of its life.
 fn statuses(kind: ListedType) -> Vec<&'static str> {
     match kind {
-        ListedType::Debt => DebtStatus::ALL.map(DebtStatus::as_str).to_vec(),
-        ListedType::Defect => DefectStatus::ALL.map(DefectStatus::as_str).to_vec(),
-        ListedType::Risk => RiskStatus::ALL.map(RiskStatus::as_str).to_vec(),
+        ListedType::Debt
+        | ListedType::Defect
+        | ListedType::Risk
+        | ListedType::Alert
+        | ListedType::Task
+        | ListedType::Request => TicketStatus::ALL.map(TicketStatus::as_str).to_vec(),
         ListedType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
         ListedType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
-        ListedType::Alert => AlertStatus::ALL.map(AlertStatus::as_str).to_vec(),
         ListedType::Question => QuestionState::ALL.map(QuestionState::as_str).to_vec(),
     }
 }
 
 /// The statuses a note can still leave: what a reader acts on (DEC-0046).
 pub(crate) fn live(status: &str) -> bool {
-    matches!(status, "open" | "active" | "raised" | "acknowledged")
+    matches!(
+        status,
+        "open" | "active" | "triage" | "backlog" | "shaping" | "planned" | "in_progress"
+    )
 }
 
 /// The properties of a type in the order of DEC-0046, as the options that filter by them.
 const fn property_names(kind: ListedType) -> &'static [&'static str] {
     match kind {
-        ListedType::Debt => &["priority", "effort"],
-        ListedType::Defect => &["severity", "effort", "evidence", "actor"],
-        ListedType::Risk => &["severity", "actor"],
+        ListedType::Debt | ListedType::Task => &["priority", "effort"],
+        ListedType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
+        ListedType::Risk => &["priority", "severity", "actor"],
         ListedType::Note | ListedType::Trap => &[],
-        ListedType::Alert => &["level"],
+        ListedType::Alert => &["priority", "level"],
+        ListedType::Request => &["priority"],
         ListedType::Question => &["blocking"],
     }
 }
@@ -483,6 +479,24 @@ fn collect<S: Noted>(
     Ok(())
 }
 
+/// The tickets of the type given, or of every type, read once: a ticket type is a field of
+/// one entity kind, so the type filters what was read.
+fn collect_tickets(
+    store: &Store,
+    only: Option<ListedType>,
+    entries: &mut Vec<Entry>,
+    strays: &mut Vec<(String, String)>,
+) -> Result<(), Failure> {
+    let mut found = Vec::new();
+    collect::<Ticket>(store, &mut found, strays)?;
+    entries.extend(
+        found
+            .into_iter()
+            .filter(|entry| only.is_none_or(|kind| entry.word == word(kind))),
+    );
+    Ok(())
+}
+
 /// The plain fields of a row after its status: `<scope> <author> <written> <property>...`.
 fn fields(entry: &Entry) -> Vec<String> {
     let mut fields = vec![
@@ -544,21 +558,43 @@ type Strays = Vec<(String, String)>;
 
 /// Every note and question of the type given, or of all, and the refs that could not be read.
 fn gather(store: &Store, only: Option<ListedType>) -> Result<(Vec<Entry>, Strays), Failure> {
+    gather_in(store, only, false)
+}
+
+/// [`gather`], or only the tickets of the type given, or of every type.
+fn gather_in(
+    store: &Store,
+    only: Option<ListedType>,
+    tickets_only: bool,
+) -> Result<(Vec<Entry>, Strays), Failure> {
     let mut entries = Vec::new();
     let mut strays = Vec::new();
+    if tickets_only {
+        collect_tickets(store, only, &mut entries, &mut strays)?;
+        return Ok((entries, strays));
+    }
     for kind in ListedType::value_variants() {
         if only.is_some_and(|only| only != *kind) {
             continue;
         }
         match kind {
-            ListedType::Debt => collect::<Debt>(store, &mut entries, &mut strays)?,
-            ListedType::Defect => collect::<Defect>(store, &mut entries, &mut strays)?,
-            ListedType::Risk => collect::<Risk>(store, &mut entries, &mut strays)?,
+            // The tickets are read once, below.
+            ListedType::Debt
+            | ListedType::Defect
+            | ListedType::Risk
+            | ListedType::Alert
+            | ListedType::Task
+            | ListedType::Request => {}
             ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
             ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
-            ListedType::Alert => collect::<Alert>(store, &mut entries, &mut strays)?,
             ListedType::Question => collect::<Question>(store, &mut entries, &mut strays)?,
         }
+    }
+    if only.is_none_or(|only| {
+        only.note()
+            .is_some_and(|note| !matches!(note, NoteType::Note | NoteType::Trap))
+    }) {
+        collect_tickets(store, only, &mut entries, &mut strays)?;
     }
     Ok((entries, strays))
 }
@@ -578,7 +614,7 @@ fn sort(entries: &mut [Entry]) {
 }
 
 /// The live notes and open questions at `scope`, in the order of `notes`: what `show` of an
-/// initiative lists. A ref that cannot be read is left to `notes`, which names it.
+/// delivery lists. A ref that cannot be read is left to `notes`, which names it.
 pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Failure> {
     let (mut entries, _) = gather(store, None)?;
     entries.retain(|entry| entry.scope == scope && live(entry.status));
@@ -594,35 +630,25 @@ pub(crate) fn typed(store: &Store) -> Result<Vec<Entry>, Failure> {
     let mut strays = Vec::new();
     for kind in ListedType::value_variants() {
         match kind {
-            ListedType::Debt => collect::<Debt>(store, &mut entries, &mut strays)?,
-            ListedType::Defect => collect::<Defect>(store, &mut entries, &mut strays)?,
-            ListedType::Risk => collect::<Risk>(store, &mut entries, &mut strays)?,
             ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
             ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
-            ListedType::Alert => collect::<Alert>(store, &mut entries, &mut strays)?,
-            // The questions have their own page.
-            ListedType::Question => {}
+            // The tickets are read once, below; the questions have their own page.
+            ListedType::Debt
+            | ListedType::Defect
+            | ListedType::Risk
+            | ListedType::Alert
+            | ListedType::Task
+            | ListedType::Request
+            | ListedType::Question => {}
         }
     }
+    collect_tickets(store, None, &mut entries, &mut strays)?;
     sort(&mut entries);
     Ok(entries)
 }
 
-/// The note or question `id`, in any status, or none when this clone holds no readable
-/// one. A ref that cannot be read is left to `notes`, which names it.
-pub(crate) fn find(store: &Store, id: EntityId) -> Result<Option<Entry>, Failure> {
-    let (entries, _) = gather(store, None)?;
-    let id = id.to_string();
-    Ok(entries.into_iter().find(|entry| entry.id == id))
-}
-
-/// Whether a status is one `notes` lists by default.
-pub(crate) fn is_live(status: &str) -> bool {
-    live(status)
-}
-
 impl Entry {
-    /// The row `show` gives an initiative for this note: its type word, and its status
+    /// The row `show` gives an delivery for this note: its type word, and its status
     /// and title as a mission's row has its state and title.
     pub(crate) fn row(&self) -> (&'static str, Row) {
         (
@@ -639,6 +665,15 @@ impl Entry {
 }
 
 pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
+    listed(args, json, false)
+}
+
+/// `ticket list`: `notes` on the tickets alone.
+pub fn tickets(args: &NotesArgs, json: bool) -> Result<Output> {
+    listed(args, json, true)
+}
+
+fn listed(args: &NotesArgs, json: bool, tickets_only: bool) -> Result<Output> {
     let filters = Filters::parse(args)?;
     let store = crate::init::open()?;
     let touches = filters
@@ -650,7 +685,7 @@ pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
             })
         })
         .transpose()?;
-    let (mut entries, strays) = gather(&store, filters.kind)?;
+    let (mut entries, strays) = gather_in(&store, filters.kind, tickets_only)?;
     entries.retain(|entry| filters.keeps(entry, touches.as_ref()));
     sort(&mut entries);
     let rows: Vec<Row> = entries

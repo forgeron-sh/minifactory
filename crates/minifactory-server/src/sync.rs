@@ -267,7 +267,11 @@ async fn handle(
                     Done::Allocated(_)
                     | Done::Saved(_)
                     | Done::Logged { .. }
-                    | Done::Imported { .. },
+                    | Done::Imported { .. }
+                    | Done::Claimed { .. }
+                    | Done::Leased { .. }
+                    | Done::Expired(_)
+                    | Done::Released(_),
                 ) => {
                     client.pending.remove(&mutation);
                     let refusal = Refusal::internal("a mutation wrote something else");

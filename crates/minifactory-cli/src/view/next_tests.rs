@@ -3,12 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use minifactory_model::alert::Alert;
-use minifactory_model::note::{Level, NoteAuthor, NoteLink, NoteScope};
-use minifactory_model::{
-    AlertId, Declaration, EntityId, InitiativeEvent, MilestoneEvent, MissionId, SessionId,
-    Timestamp,
-};
+use minifactory_model::{Declaration, MilestoneEvent, MissionId, SessionId};
 use minifactory_store::Record;
 
 use crossterm::event::KeyCode;
@@ -23,39 +18,14 @@ use super::shell_tests::{app_of, press_all, render};
 use super::tests::{Fixture, seeded, shell_keys};
 use crate::actor::Actor;
 
-/// A raised alert on the project.
-fn raise(f: &Fixture, title: &str) -> AlertId {
-    let human = crate::drive::role_of(Actor::Human);
-    let id = f.store.allocate::<AlertId>(human).expect("id");
-    let alert = Alert::write(
-        id,
-        title,
-        "",
-        NoteScope::Project,
-        NoteAuthor {
-            role: human,
-            session: None,
-        },
-        None,
-        vec![NoteLink::Entity(EntityId::Mission(MissionId::new(1)))],
-        Level::Critical,
-        Timestamp::from_unix_seconds(5),
-    )
-    .expect("an alert");
-    f.store
-        .append::<Alert>(id, None, &Record::Created(alert), human)
-        .expect("alert");
-    id
-}
-
 /// `acting()` and one record of each kind of the next set that it lacks:
 ///
 /// In the set: MIS-0005 draft, MIS-0007 problem, MIS-0003 held with a recorded `next` that
-/// is not the release command, DEC-0001 proposed, INI-0001 draft, QST-0001 blocking,
-/// QST-0002 not blocking, ALR-0001 raised, MIS-0009 an orphan.
+/// is not the release command, DEC-0001 proposed, QST-0001 blocking, QST-0002 not
+/// blocking, MIS-0009 an orphan.
 ///
 /// Outside it: MIS-0006 ready, MIS-0001 running with a session (not an orphan), MIS-0004
-/// done, DEC-0002 accepted, INI-0002 active, QST-0003 answered, ALR-0002 acknowledged and
+/// done, DEC-0002 accepted, DLV-0001 draft, DLV-0002 active, QST-0003 answered,
 /// SES-0001, a session.
 pub(super) fn next_set() -> Fixture {
     let f = acting();
@@ -70,30 +40,18 @@ pub(super) fn next_set() -> Fixture {
         ],
     );
     assert_eq!(orphan, MissionId::new(9));
-    f.initiative("Draft goal", vec![]);
-    let active = f.initiative("Active goal", vec![]);
+    f.delivery("Draft goal", vec![]);
+    f.delivery(
+        "Active goal",
+        vec![minifactory_model::DeliveryEvent::Activated {
+            delivery: minifactory_model::DeliveryId::new(2),
+        }],
+    );
     let human = crate::drive::role_of(Actor::Human);
-    f.store
-        .append::<minifactory_model::Initiative>(
-            active,
-            f.store
-                .read::<minifactory_model::Initiative>(active)
-                .expect("reads")
-                .expect("exists")
-                .head
-                .into(),
-            &Record::Event(InitiativeEvent::Activated { initiative: active }),
-            human,
-        )
-        .expect("activated");
     let session = SessionId::new(1);
     f.ask_free(MissionId::new(1), session, "Later?");
     f.ask_free(MissionId::new(1), session, "Answered later?");
     crate::question::answer_in(&f.store, Actor::Human, "QST-0003", "yes").expect("answered");
-    raise(&f, "Disk almost full");
-    let seen = raise(&f, "Seen already");
-    f.here(|| crate::note::acknowledge(&seen.to_string()))
-        .expect("acknowledged");
     let decision = f
         .store
         .allocate::<minifactory_model::DecisionId>(human)
@@ -126,12 +84,11 @@ fn status_next(f: &Fixture) -> BTreeMap<String, String> {
     by_id
 }
 
-const IN_THE_SET: [&str; 9] = [
-    "MIS-0005", "MIS-0007", "MIS-0003", "DEC-0001", "INI-0001", "QST-0001", "QST-0002", "ALR-0001",
-    "MIS-0009",
+const IN_THE_SET: [&str; 7] = [
+    "MIS-0005", "MIS-0007", "MIS-0003", "DEC-0001", "QST-0001", "QST-0002", "MIS-0009",
 ];
 const OUTSIDE: [&str; 8] = [
-    "MIS-0006", "MIS-0001", "MIS-0004", "DEC-0002", "INI-0002", "QST-0003", "ALR-0002", "SES-0001",
+    "MIS-0006", "MIS-0001", "MIS-0004", "DEC-0002", "DLV-0001", "DLV-0002", "QST-0003", "SES-0001",
 ];
 
 #[test]
@@ -295,14 +252,9 @@ fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected
 fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() {
     let f = next_set();
     let said = status_next(&f);
-    // Missions as a list, Decisions and Initiatives. The questions and notes have no list
+    // Missions as a list, Decisions and Deliveries. The questions and notes have no list
     // since DEC-0076: on the Inbox every row shows its command.
-    let cases = [
-        ('4', "MIS-0005"),
-        ('4', "MIS-0003"),
-        ('8', "DEC-0001"),
-        ('3', "INI-0001"),
-    ];
+    let cases = [('4', "MIS-0005"), ('4', "MIS-0003"), ('8', "DEC-0001")];
     for (digit, id) in cases {
         let mut app = app_of(&f);
         if digit == '4' {
@@ -320,7 +272,7 @@ fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() 
         assert!(shown[0].contains(id), "{id}: {}", shown[0]);
     }
     // Outside the set: an arrow nowhere.
-    for (digit, id) in [('4', "MIS-0006"), ('8', "DEC-0002"), ('3', "INI-0002")] {
+    for (digit, id) in [('4', "MIS-0006"), ('8', "DEC-0002"), ('3', "DLV-0002")] {
         let mut app = app_of(&f);
         if digit == '4' {
             press_all(&mut app, shell_keys("4t"));
@@ -376,8 +328,6 @@ fn the_ticket_of_each_record_in_the_next_set_ends_its_properties_with_the_comman
         ('2', "MIS-0009"),
         ('2', "DEC-0001"),
         ('2', "QST-0001"),
-        ('2', "INI-0001"),
-        ('2', "ALR-0001"),
     ] {
         let mut app = app_of(&f);
         select(&mut app, digit, id);
@@ -442,30 +392,6 @@ fn the_key_line_shows_none_for_a_record_outside_the_next_set() {
     let mut app = app_of(&f);
     select(&mut app, '8', "DEC-0002");
     assert!(!last_line(&shown(&app, 200)).contains("next minifactory"));
-}
-
-#[test]
-fn the_key_line_names_the_ticket_record_when_the_selection_is_another_record() {
-    let f = next_set();
-    let rows = inbox(&read(&f.store, f.now).expect("reads"), f.now);
-    // The alert is above two rows: acknowledging it moves what the selection points at.
-    let alert = rows
-        .iter()
-        .position(|row| row.id == "ALR-0001")
-        .expect("the alert waits");
-    let (open, other) = (rows[alert + 1].id.clone(), rows[alert + 2].id.clone());
-    let mut app = app_of(&f);
-    select(&mut app, '2', &open);
-    f.here(|| app.press(key(KeyCode::Enter)));
-    f.here(|| crate::note::acknowledge("ALR-0001"))
-        .expect("acknowledged");
-    app.refresh(read(&f.store, f.now).expect("reads"));
-    assert_eq!(app.tickets.last().map(|t| t.id.clone()), Some(open.clone()));
-    assert_eq!(app.selected(), Some(other.clone()));
-    let said = status_next(&f);
-    let line = last_line(&shown(&app, 200));
-    assert!(line.contains(&format!("next {}", said[&open])), "{line}");
-    assert!(!line.contains(&said[&other]), "{line}");
 }
 
 #[test]

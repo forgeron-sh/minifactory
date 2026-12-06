@@ -21,11 +21,11 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     let store = crate::init::open()?;
     let mission = shown::read::<MissionSnapshot>(&store, id)?.mission;
     let mut drives = drives_of(&mission);
-    // The initiative's drive comes after the mission's own and declared ones, once.
-    if let Some(initiative) = mission.initiative
-        && let Some(drive) = store.initiative_drive(initiative).map_err(|err| {
+    // The delivery's drive comes after the mission's own and declared ones, once.
+    if let Some(delivery) = mission.delivery
+        && let Some(drive) = store.delivery_drive(delivery).map_err(|err| {
             Failure::store(
-                format!("cannot find the drive of {initiative} for {id}"),
+                format!("cannot find the drive of {delivery} for {id}"),
                 &err,
             )
         })?
@@ -33,7 +33,7 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     {
         drives.push(drive);
     }
-    // The drives of the mission's sessions come after the initiative's, once each
+    // The drives of the mission's sessions come after the delivery's, once each
     // (DEC-0052).
     for drive in store.session_drives(id).map_err(|err| {
         Failure::store(

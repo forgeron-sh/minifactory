@@ -61,6 +61,10 @@ fn done(done: Done) -> Value {
         Done::Saved(saved) => content(&saved, false),
         Done::Logged { bytes } => content(&json!({ "bytes": bytes }), false),
         Done::Imported { accepted } => content(&json!({ "accepted": accepted }), false),
+        Done::Leased { lease, .. } => content(&lease, false),
+        Done::Claimed { taken, .. } => content(&taken.map(|taken| taken.job), false),
+        Done::Expired(_) => content(&json!({}), false),
+        Done::Released(released) => content(&released, false),
     }
 }
 

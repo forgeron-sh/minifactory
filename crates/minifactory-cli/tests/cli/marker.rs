@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 43] = [
+pub(crate) const WRITING: [&[&str]; 33] = [
     &["init"],
     &["agents", "file"],
     &["checks"],
@@ -15,10 +15,6 @@ pub(crate) const WRITING: [&[&str]; 43] = [
     &["decision", "accept", "DEC-0001"],
     &["decision", "reject", "DEC-0001"],
     &["decision", "supersede", "DEC-0002", "--by", "DEC-0003"],
-    &["initiative", "new", "--title", "T", "--goal", "G"],
-    &["initiative", "activate", "INI-0001"],
-    &["initiative", "done", "INI-0001"],
-    &["initiative", "abandon", "INI-0001"],
     &["mission", "new", "--from", "plan.toml"],
     &["mission", "ready", "MIS-0001"],
     &["mission", "resolve", "MIS-0001", "done"],
@@ -43,15 +39,9 @@ pub(crate) const WRITING: [&[&str]; 43] = [
     &[
         "note", "write", "note", "--title", "T", "--scope", "project",
     ],
-    &["note", "claim", "DBT-0001", "--link", "MIL-0001"],
-    &["note", "fix", "DBT-0001"],
-    &["note", "mitigate", "RSK-0001"],
     &["note", "obsolete", "DBT-0001", "gone"],
     &["note", "archive", "NTE-0001"],
     &["note", "move-to-project", "DBT-0001"],
-    &["note", "accept", "RSK-0001"],
-    &["note", "acknowledge", "ALR-0001"],
-    &["note", "close", "ALR-0001"],
     &[
         "drive", "create", "--name", "other", "--scope", "shared", "--layout", "free",
     ],

@@ -5,9 +5,9 @@ use std::path::Path;
 use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, Initiative, InitiativeId,
-    InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
-    Resolution, SessionState, Unsettled,
+    BoardError, Decision, Declaration, Delivery, DeliveryId, DeliveryStatus, Drive, DriveId,
+    EntityId, EntityKind, Group, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
+    MissionState, Resolution, SessionState, Ticket, TicketId, TicketStatus, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
 use serde_json::json;
@@ -90,24 +90,27 @@ impl Created {
     }
 }
 
-/// Refuses an initiative a mission cannot join: one that does not exist, or that is
+/// Refuses an delivery a mission cannot join: one that does not exist, or that is
 /// closed. A draft or an active one is accepted.
-fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
-    let Some(entry) = store.read::<Initiative>(id)? else {
+fn check_delivery(store: &Store, id: DeliveryId) -> Result<(), Fault> {
+    let Some(entry) = store.read::<Delivery>(id)? else {
         return Err(Fault::Stop(Failure::new(
             "cannot create the mission",
             format!("it names {id}, which does not exist"),
-            Some("minifactory list initiatives".to_owned()),
+            Some("minifactory list deliveries".to_owned()),
         )));
     };
     match entry.snapshot.status {
-        InitiativeStatus::Draft | InitiativeStatus::Active => Ok(()),
-        status @ (InitiativeStatus::Done | InitiativeStatus::Abandoned) => {
+        DeliveryStatus::Draft
+        | DeliveryStatus::Planned
+        | DeliveryStatus::Active
+        | DeliveryStatus::Review => Ok(()),
+        status @ (DeliveryStatus::Done | DeliveryStatus::Abandoned) => {
             Err(Fault::Stop(Failure::new(
                 "cannot create the mission",
                 format!("it names {id}, which is {status}"),
                 Some(
-                    "name a draft or an active initiative, or none: minifactory list initiatives"
+                    "name a draft or an active delivery, or none: minifactory list deliveries"
                         .to_owned(),
                 ),
             )))
@@ -124,9 +127,9 @@ pub(crate) fn create(
     actor: minifactory_model::Role,
 ) -> Result<Created, Fault> {
     // Under the lock and before any identifier is allocated, so a refusal burns no number
-    // and `initiative done` on this clone cannot slip between the check and the write.
-    if let Some(initiative) = plan.initiative {
-        check_initiative(writer.store(), initiative)?;
+    // and `delivery done` on this clone cannot slip between the check and the write.
+    if let Some(delivery) = plan.delivery {
+        check_delivery(writer.store(), delivery)?;
     }
     let orphans = orphans(writer.store())?;
     let (mission, slots) = match resumable(plan, &orphans) {
@@ -174,12 +177,130 @@ fn joined(ids: &[MilestoneId]) -> String {
         .join(", ")
 }
 
-pub fn new(path: &Path) -> Result<Output> {
+/// The tickets a mission may close: each must exist, and none may be closed already by a
+/// mission that is done or be set aside; the server judges the status, this says it first.
+fn check_closes(store: &Store, what: &str, closes: &[TicketId]) -> Result<(), Failure> {
+    for id in closes {
+        let Some(entry) = store
+            .read::<Ticket>(*id)
+            .map_err(|err| shown::unreadable(id, &err))?
+        else {
+            return Err(Failure::new(
+                what,
+                format!("it closes {id}, which does not exist"),
+                Some("minifactory ticket list".to_owned()),
+            ));
+        };
+        match entry.snapshot.status {
+            TicketStatus::Done | TicketStatus::WontDo => {
+                return Err(Failure::new(
+                    what,
+                    format!(
+                        "it closes {id}, which is {}",
+                        entry.snapshot.status.as_str().replace('_', " ")
+                    ),
+                    Some("minifactory ticket list".to_owned()),
+                ));
+            }
+            TicketStatus::Triage
+            | TicketStatus::Backlog
+            | TicketStatus::Shaping
+            | TicketStatus::Planned
+            | TicketStatus::InProgress => {}
+        }
+    }
+    Ok(())
+}
+
+pub fn new(path: &Path, closes: &[String]) -> Result<Output> {
     // Open to every role (DEC-0010): the agent's role under a marker, the human without.
     let actor = role_of(Actor::from_env()?);
-    let plan = plan::read(path)?;
+    let mut plan = plan::read(path)?;
     let store = crate::init::open()?;
     let what = format!("cannot create a mission from {}", path.display());
+    for input in closes {
+        let id = match shown::parse_any(input) {
+            Ok(EntityId::Ticket(id)) => id,
+            Ok(other) => {
+                return Err(Failure::new(
+                    &what,
+                    format!("it closes {other}, which is not a ticket"),
+                    Some("minifactory ticket list".to_owned()),
+                )
+                .usage_error()
+                .into());
+            }
+            Err(failure) => return Err(failure.into()),
+        };
+        if !plan.closes.contains(&id) {
+            plan.closes.push(id);
+        }
+    }
+    write_plan(&store, actor, &plan, &what)
+}
+
+/// What the view's `l` on a backlog ticket does (DEC-0082): the mission that closes
+/// `input`, as a draft the human validates. The plan is the ticket's own: its title and body,
+/// one milestone that resolves it, a medium difficulty and the default model, none of which
+/// a ticket knows better than the human who edits the draft's plan before `ready`.
+pub fn new_closing_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    let role = role_of(actor);
+    let what = format!("cannot create a mission that closes {input}");
+    let id = match shown::parse_any(input)? {
+        EntityId::Ticket(id) => id,
+        other => {
+            return Err(Failure::new(
+                &what,
+                format!("{other} is not a ticket"),
+                Some("minifactory ticket list".to_owned()),
+            )
+            .usage_error()
+            .into());
+        }
+    };
+    let Some(entry) = store
+        .read::<minifactory_model::Ticket>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?
+    else {
+        return Err(shown::missing(&id, minifactory_model::EntityKind::Ticket).into());
+    };
+    let ticket = entry.snapshot;
+    let (Ok(difficulty), Ok(model)) = (
+        "medium".parse::<minifactory_model::Difficulty>(),
+        "sonnet".parse::<minifactory_model::ModelName>(),
+    ) else {
+        return Err(Failure::new(&what, "the default difficulty or model is refused", None).into());
+    };
+    let plan = Plan {
+        title: ticket.base.title.clone(),
+        body: ticket.base.body.clone(),
+        decided: Vec::new(),
+        touches: Vec::new(),
+        delivery: None,
+        closes: vec![id],
+        human_gate: false,
+        difficulty,
+        model,
+        milestones: vec![crate::plan::Planned {
+            position: std::num::NonZeroU32::MIN,
+            title: format!("Resolve {id}"),
+            body: ticket.base.body,
+        }],
+        rule: None,
+        links: Vec::new(),
+    };
+    write_plan(store, role, &plan, &what)
+}
+
+/// Writes a plan the model found sound, after the checks that need the store.
+fn write_plan(
+    store: &Store,
+    actor: minifactory_model::Role,
+    plan: &Plan,
+    what: &str,
+) -> Result<Output> {
+    let what = what.to_owned();
+    check_closes(store, &what, &plan.closes)?;
     for id in &plan.decided {
         if store
             .head(*id)
@@ -194,9 +315,9 @@ pub fn new(path: &Path) -> Result<Output> {
             .into());
         }
     }
-    let writer = writer(&store)?;
+    let writer = writer(store)?;
     let created = retried(&what, "minifactory list milestones", || {
-        create(&writer, &plan, actor)
+        create(&writer, plan, actor)
     })?;
     let mission = &created.mission.mission;
     let drive = mission
@@ -221,7 +342,8 @@ pub fn new(path: &Path) -> Result<Output> {
             "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
-            "initiative": mission.initiative.map(|initiative| initiative.to_string()),
+            "delivery": mission.delivery.map(|delivery| delivery.to_string()),
+            "closes": mission.closes.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     );
     output.warn_text(reused);

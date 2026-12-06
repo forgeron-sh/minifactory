@@ -6,15 +6,15 @@ use std::path::Path;
 
 use minifactory_model::rule::{Proposal, RuleName};
 use minifactory_model::{
-    DecisionId, Difficulty, EntityId, InitiativeId, Milestone, MilestoneId, Mission, MissionId,
-    ModelName, PlanIssue,
+    DecisionId, DeliveryId, Difficulty, EntityId, Milestone, MilestoneId, Mission, MissionId,
+    ModelName, PlanIssue, TicketId,
 };
 use serde::Deserialize;
 
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"INI-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"], delivery = \"DLV-…\" and closes = [\"<ticket ID>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +27,9 @@ struct PlanFile {
     #[serde(default)]
     touches: Vec<String>,
     #[serde(default)]
-    initiative: Option<InitiativeId>,
+    delivery: Option<DeliveryId>,
+    #[serde(default)]
+    closes: Vec<TicketId>,
     #[serde(default)]
     human_gate: bool,
     difficulty: String,
@@ -74,8 +76,10 @@ pub struct Plan {
     pub decided: Vec<DecisionId>,
     /// The path globs the mission may change (DEC-0015).
     pub touches: Vec<String>,
-    /// The initiative the mission belongs to (DEC-0048), if it names one.
-    pub initiative: Option<InitiativeId>,
+    /// The delivery the mission belongs to (DEC-0048), if it names one.
+    pub delivery: Option<DeliveryId>,
+    /// The tickets the mission closes (DEC-0065): each follows the mission.
+    pub closes: Vec<TicketId>,
     /// A human approves the change before it merges.
     pub human_gate: bool,
     pub difficulty: Difficulty,
@@ -116,7 +120,8 @@ impl Plan {
             body: mission.body,
             decided: mission.decided,
             touches: mission.touches,
-            initiative: mission.initiative,
+            delivery: mission.delivery,
+            closes: mission.closes,
             human_gate: mission.human_gate,
             difficulty,
             model,
@@ -135,7 +140,8 @@ impl Plan {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
-        mission.initiative = self.initiative;
+        mission.delivery = self.delivery;
+        mission.closes.clone_from(&self.closes);
         mission.human_gate = self.human_gate;
         mission.difficulty = Some(self.difficulty);
         mission.model = Some(self.model.clone());
@@ -241,7 +247,8 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         body: file.body,
         decided: file.decided,
         touches: file.touches,
-        initiative: file.initiative,
+        delivery: file.delivery,
+        closes: file.closes,
         human_gate: file.human_gate,
         difficulty,
         model,

@@ -180,7 +180,7 @@ fn the_file_is_written_in_the_format_of_dec_0062() {
     let values = Values::default();
     assert_eq!(
         render(&values),
-        "theme = \"Ember\"\nmotion = true\nbackdrop = true\nicons = \"nerd\"\n\n[layout]\nmissions = \"board\"\nsessions = \"board\"\n"
+        "theme = \"Ember\"\nmotion = true\nbackdrop = true\nicons = \"nerd\"\n\n[layout]\nmissions = \"board\"\nsessions = \"board\"\ntickets = \"board\"\n"
     );
     assert_eq!(parse(&render(&values)), Ok(values));
     let changed = Values {

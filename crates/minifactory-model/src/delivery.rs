@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{DecisionId, DeliveryId, EntityId, StrategicInitiativeId};
+use crate::id::{DecisionId, DeliveryId, EntityId, InitiativeId};
 use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
@@ -68,7 +68,7 @@ pub struct Delivery {
     pub origin: Origin,
     /// The strategic initiative it serves, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<StrategicInitiativeId>,
+    pub initiative: Option<InitiativeId>,
     /// The plan decision that authorized `draft → planned`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<DecisionId>,
@@ -100,7 +100,7 @@ impl Delivery {
         title: impl Into<String>,
         goal: impl Into<String>,
         origin: Origin,
-        initiative: Option<StrategicInitiativeId>,
+        initiative: Option<InitiativeId>,
     ) -> Result<Self, NoteError> {
         let (title, goal) = (title.into(), goal.into());
         Self::check(&title, &goal)?;

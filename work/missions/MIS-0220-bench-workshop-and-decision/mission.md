@@ -30,6 +30,9 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/run-bench/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-model/src/stored.rs",
 ]
 drives = []
 +++

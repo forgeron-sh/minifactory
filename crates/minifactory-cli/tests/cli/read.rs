@@ -546,11 +546,16 @@ fn what_to_run_for_a_missing_note_is_notes_and_not_list() {
         ("ALR-0001", "alert"),
     ] {
         let line = repo.run(&["show", id]).assert_one_line_error().to_owned();
-        assert!(
-            line.contains(&format!("minifactory notes --type {kind}")),
-            "{line}"
-        );
-        assert!(!line.contains("minifactory list"), "{line}");
+        if matches!(kind, "note" | "trap") {
+            assert!(
+                line.contains(&format!("minifactory notes --type {kind}")),
+                "{line}"
+            );
+            assert!(!line.contains("minifactory list"), "{line}");
+        } else {
+            // A ticket of any type is listed as a ticket.
+            assert!(line.contains("minifactory list tickets"), "{line}");
+        }
     }
 }
 

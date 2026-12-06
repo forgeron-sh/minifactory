@@ -2,20 +2,17 @@
 //! the proposals of a rule set.
 
 use super::*;
-use crate::debt::Debt;
-use crate::defect::Defect;
 use crate::flow::{MissionSnapshot, MissionState};
 use crate::id::{
-    AlertId, DebtId, DefectId, EntityId, MilestoneId, MissionId, NoteId, QuestionId, RiskId,
-    SessionId, TrapId,
+    EntityId, MilestoneId, MissionId, NoteId, QuestionId, SessionId, TicketId, TrapId,
 };
 use crate::note::{NoteAuthor, NoteLink};
 use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::Question;
-use crate::risk::Risk;
 use crate::role::{HumanForm, Role};
 use crate::session::{Ending, Session, SessionEnd};
+use crate::ticket::{Properties, Source, Ticket, TicketStatus, TicketType};
 use crate::trap::Trap;
 
 // ---------------------------------------------------------------------------------
@@ -168,8 +165,8 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
     // the properties are split over the two sets that carry the most.
     let rule = ok(&[
         ("types", "[\"defect\"]"),
-        ("status", "[\"open\", \"fixed\"]"),
-        ("scope", "[\"project\", \"initiative\", \"mission\"]"),
+        ("status", "[\"open\", \"done\"]"),
+        ("scope", "[\"project\", \"delivery\", \"mission\"]"),
         ("severity", "[\"critical\", \"high\"]"),
         ("effort", "[\"XS\"]"),
         ("evidence", "[\"reproduced\", \"read only\"]"),
@@ -184,14 +181,10 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
         ),
     ]);
     assert_eq!(rule.types, [NoteType::Defect]);
-    assert_eq!(rule.status, ["open", "fixed"]);
+    assert_eq!(rule.status, ["open", "done"]);
     assert_eq!(
         rule.scope,
-        [
-            ScopeKind::Project,
-            ScopeKind::Initiative,
-            ScopeKind::Mission
-        ]
+        [ScopeKind::Project, ScopeKind::Delivery, ScopeKind::Mission]
     );
     assert_eq!(rule.severity, [Severity::Critical, Severity::High]);
     assert_eq!(rule.effort, [Effort::Xs]);
@@ -207,7 +200,7 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
     assert_eq!(debt.priority, [Priority::Urgent]);
     let alert = ok(&[
         ("types", "[\"alert\"]"),
-        ("status", "[\"raised\"]"),
+        ("status", "[\"triage\"]"),
         ("level", "[\"warning\"]"),
     ]);
     assert_eq!(alert.level, [Level::Warning]);
@@ -455,7 +448,7 @@ fn an_empty_property_list_is_refused_for_each_property() {
         ("debt", "open", "effort"),
         ("defect", "open", "evidence"),
         ("defect", "open", "actor"),
-        ("alert", "raised", "level"),
+        ("alert", "triage", "level"),
     ] {
         let input = text(&[
             ("types", &format!("[\"{types}\"]")),
@@ -473,7 +466,7 @@ fn a_property_value_outside_its_list_is_refused_for_each_property() {
         ("defect", "open", "severity"),
         ("defect", "open", "evidence"),
         ("defect", "open", "actor"),
-        ("alert", "raised", "level"),
+        ("alert", "triage", "level"),
     ] {
         let input = text(&[
             ("types", &format!("[\"{types}\"]")),
@@ -704,26 +697,46 @@ fn scope_of(mission: u32) -> NoteScope {
     NoteScope::Mission(MissionId::new(mission))
 }
 
-#[test]
-fn the_facts_of_a_debt_hold_its_own_properties_and_no_other() {
-    let debt = Debt::write(
-        DebtId::new(4),
-        "Tidy the parser",
+/// A ticket `n` of `ticket_type` written by the human, at the project scope.
+fn ticket_with(
+    properties: Properties,
+    n: u32,
+    title: &str,
+    links: Vec<NoteLink>,
+    priority: Priority,
+    written_at: u64,
+) -> Ticket {
+    Ticket::write(
+        TicketId::new(properties.ticket_type(), n),
+        title,
         "Why.",
         NoteScope::Project,
         human(),
         None,
+        links,
+        priority,
+        Source::Human,
+        properties,
+        at(written_at),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_facts_of_a_debt_hold_its_own_properties_and_no_other() {
+    let debt = ticket_with(
+        Properties::Debt { effort: Effort::S },
+        4,
+        "Tidy the parser",
         vec![code("a.rs"), entity_link("MIS-0001"), code("b.rs")],
         Priority::High,
-        Effort::S,
-        at(500),
-    )
-    .unwrap();
-    let facts = NoteFacts::of_debt(&debt);
+        500,
+    );
+    let facts = NoteFacts::of_ticket(&debt);
     assert_eq!(facts.id, eid("DBT-0004"));
     assert_eq!(facts.note_type, NoteType::Debt);
     assert_eq!(facts.title, "Tidy the parser");
-    assert_eq!(facts.status, "open");
+    assert_eq!(facts.status, "backlog");
     assert_eq!(facts.scope, NoteScope::Project);
     assert_eq!(facts.priority, Some(Priority::High));
     assert_eq!(facts.effort, Some(Effort::S));
@@ -739,108 +752,167 @@ fn the_facts_of_a_debt_hold_its_own_properties_and_no_other() {
     );
     assert_eq!(facts.code_paths, ["a.rs", "b.rs"]);
     assert_eq!(facts.written_at, at(500));
-    assert_eq!(
-        (facts.rule, facts.links.as_slice(), facts.open),
-        (None, &[][..], false)
-    );
+    assert_eq!((facts.rule, facts.open), (None, true));
 }
 
 #[test]
-fn the_facts_of_an_imported_debt_with_no_priority_nor_effort_give_empty_ones() {
-    let mut debt = Debt::write(
-        DebtId::new(5),
+fn a_ticket_that_is_done_or_wont_do_is_not_open() {
+    let mut debt = ticket_with(
+        Properties::Debt { effort: Effort::S },
+        5,
         "Old",
-        "",
-        NoteScope::Project,
-        human(),
-        None,
         vec![],
         Priority::Low,
-        Effort::Xl,
-        at(1),
-    )
-    .unwrap();
-    debt.priority = None;
-    debt.effort = None;
-    debt.status = crate::debt::DebtStatus::Obsolete;
-    let facts = NoteFacts::of_debt(&debt);
-    assert_eq!((facts.priority, facts.effort), (None, None));
-    assert_eq!(facts.status, "obsolete");
-    assert!(facts.code_paths.is_empty());
+        1,
+    );
+    for (status, open) in [
+        (TicketStatus::Triage, true),
+        (TicketStatus::Backlog, true),
+        (TicketStatus::Shaping, true),
+        (TicketStatus::Planned, true),
+        (TicketStatus::InProgress, true),
+        (TicketStatus::Done, false),
+        (TicketStatus::WontDo, false),
+    ] {
+        debt.status = status;
+        let facts = NoteFacts::of_ticket(&debt);
+        assert_eq!(facts.status, status.as_str());
+        assert_eq!(facts.open, open, "{status:?}");
+    }
 }
 
 #[test]
 fn the_facts_of_a_defect_hold_its_own_properties_and_no_other() {
-    let defect = Defect::write(
-        DefectId::new(2),
-        "Crash",
-        "Why.",
-        scope_of(7),
-        NoteAuthor {
-            role: Role::Coder,
-            session: Some(SessionId::new(2)),
+    let defect = ticket_with(
+        Properties::Bug {
+            severity: Severity::Critical,
+            effort: Effort::M,
+            evidence: Evidence::ReadOnly,
+            actor: Actor::Crafted,
         },
-        Some(crate::note::SessionPlace {
-            mission: MissionId::new(7),
-            initiative: None,
-        }),
+        2,
+        "Crash",
         vec![code("src/x.rs")],
-        Severity::Critical,
-        Effort::M,
-        Evidence::ReadOnly,
-        Actor::Crafted,
-        at(600),
-    )
-    .unwrap();
-    let facts = NoteFacts::of_defect(&defect);
+        Priority::Low,
+        600,
+    );
+    let facts = NoteFacts::of_ticket(&defect);
     assert_eq!(facts.id, eid("DEF-0002"));
     assert_eq!(facts.note_type, NoteType::Defect);
-    assert_eq!(facts.status, "open");
-    assert_eq!(facts.scope, scope_of(7));
+    assert_eq!(facts.status, "backlog");
     assert_eq!(facts.severity, Some(Severity::Critical));
     assert_eq!(facts.effort, Some(Effort::M));
     assert_eq!(facts.evidence, Some(Evidence::ReadOnly));
     assert_eq!(facts.actor, Some(Actor::Crafted));
-    assert_eq!(
-        (facts.priority, facts.level, facts.blocking),
-        (None, None, None)
-    );
+    assert_eq!((facts.level, facts.blocking), (None, None));
     assert_eq!(facts.code_paths, ["src/x.rs"]);
     assert_eq!(facts.written_at, at(600));
 }
 
 #[test]
 fn the_facts_of_a_risk_hold_its_own_properties_and_no_other() {
-    let risk = Risk::write(
-        RiskId::new(3),
+    let risk = ticket_with(
+        Properties::Risk {
+            severity: Severity::High,
+            actor: Actor::PlausibleMisuse,
+        },
+        3,
         "Leak",
-        "",
-        NoteScope::Project,
-        human(),
-        None,
         vec![],
-        Severity::High,
-        Actor::PlausibleMisuse,
-        at(700),
-    )
-    .unwrap();
-    let facts = NoteFacts::of_risk(&risk);
+        Priority::Low,
+        700,
+    );
+    let facts = NoteFacts::of_ticket(&risk);
     assert_eq!(facts.id, eid("RSK-0003"));
     assert_eq!(facts.note_type, NoteType::Risk);
-    assert_eq!(facts.status, "open");
     assert_eq!(facts.severity, Some(Severity::High));
     assert_eq!(facts.actor, Some(Actor::PlausibleMisuse));
     assert_eq!(
-        (
-            facts.priority,
-            facts.effort,
-            facts.evidence,
-            facts.level,
-            facts.blocking
-        ),
-        (None, None, None, None, None)
+        (facts.effort, facts.evidence, facts.level, facts.blocking),
+        (None, None, None, None)
     );
     assert_eq!(facts.written_at, at(700));
+}
+
+fn alert_with(links: Vec<NoteLink>, rule: Option<&str>) -> Ticket {
+    let mut alert = ticket_with(
+        Properties::Incident {
+            level: Level::Critical,
+        },
+        1,
+        "Look",
+        links,
+        Priority::High,
+        1_000,
+    );
+    alert.rule = rule.map(name);
+    alert
+}
+
+#[test]
+fn the_facts_of_an_alert_give_its_level_rule_links_and_whether_it_is_open() {
+    let mut alert = alert_with(
+        vec![
+            entity_link("DBT-0002"),
+            code("a.rs"),
+            entity_link("DBT-0001"),
+        ],
+        Some("rule-a"),
+    );
+    for (status, open) in [
+        (TicketStatus::Triage, true),
+        (TicketStatus::Backlog, true),
+        (TicketStatus::Done, false),
+    ] {
+        alert.status = status;
+        let facts = NoteFacts::of_ticket(&alert);
+        assert_eq!(facts.id, eid("ALR-0001"));
+        assert_eq!(facts.note_type, NoteType::Alert);
+        assert_eq!(facts.status, status.as_str());
+        assert_eq!(facts.open, open, "{status:?}");
+        assert_eq!(facts.level, Some(Level::Critical));
+        assert_eq!(facts.rule, Some(name("rule-a")));
+        assert_eq!(facts.links, [eid("DBT-0002"), eid("DBT-0001")]);
+        assert_eq!(facts.code_paths, ["a.rs"]);
+        assert_eq!(facts.written_at, at(1_000));
+        assert_eq!(
+            (facts.severity, facts.effort, facts.blocking),
+            (None, None, None)
+        );
+    }
+}
+
+#[test]
+fn the_facts_of_an_alert_with_no_rule_give_none() {
+    let facts = NoteFacts::of_ticket(&alert_with(vec![entity_link("DBT-0001")], None));
+    assert_eq!(facts.rule, None);
+}
+
+#[test]
+fn a_rule_selects_the_open_tickets_of_its_type_by_the_word_open() {
+    let debt = ticket_with(
+        Properties::Debt { effort: Effort::S },
+        1,
+        "d",
+        vec![],
+        Priority::High,
+        100,
+    );
+    let mut r = rule();
+    r.status = vec!["open".to_owned()];
+    let mut facts_of = NoteFacts::of_ticket(&debt);
+    assert_eq!(counted(r.clone(), &facts(vec![facts_of.clone()])).len(), 1);
+    let mut many = Vec::new();
+    for n in 1..=5 {
+        let mut one = facts_of.clone();
+        one.id = EntityId::Ticket(TicketId::new(TicketType::Debt, n));
+        many.push(one);
+    }
+    assert_eq!(counted(r.clone(), &facts(many.clone())).len(), 5);
+    facts_of.open = false;
+    facts_of.status = "done";
+    many[0] = facts_of;
+    assert_eq!(counted(r, &facts(many)).len(), 4);
 }
 
 #[test]
@@ -898,64 +970,6 @@ fn the_facts_of_a_trap_hold_no_property() {
         (facts.severity, facts.level, facts.blocking),
         (None, None, None)
     );
-}
-
-fn alert_with(links: Vec<NoteLink>, rule: Option<&str>) -> Alert {
-    let mut alert = Alert::write(
-        AlertId::new(1),
-        "Look",
-        "Why.",
-        NoteScope::Project,
-        human(),
-        None,
-        links,
-        Level::Critical,
-        at(1_000),
-    )
-    .unwrap();
-    alert.rule = rule.map(name);
-    alert
-}
-
-use crate::alert::{Alert, AlertStatus};
-
-#[test]
-fn the_facts_of_an_alert_give_its_level_rule_links_and_whether_it_is_open() {
-    let mut alert = alert_with(
-        vec![
-            entity_link("DBT-0002"),
-            code("a.rs"),
-            entity_link("DBT-0001"),
-        ],
-        Some("rule-a"),
-    );
-    for (status, open) in [
-        (AlertStatus::Raised, true),
-        (AlertStatus::Acknowledged, true),
-        (AlertStatus::Closed, false),
-    ] {
-        alert.status = status;
-        let facts = NoteFacts::of_alert(&alert);
-        assert_eq!(facts.id, eid("ALR-0001"));
-        assert_eq!(facts.note_type, NoteType::Alert);
-        assert_eq!(facts.status, status.as_str());
-        assert_eq!(facts.open, open, "{status}");
-        assert_eq!(facts.level, Some(Level::Critical));
-        assert_eq!(facts.rule, Some(name("rule-a")));
-        assert_eq!(facts.links, [eid("DBT-0002"), eid("DBT-0001")]);
-        assert_eq!(facts.code_paths, ["a.rs"]);
-        assert_eq!(facts.written_at, at(1_000));
-        assert_eq!(
-            (facts.priority, facts.severity, facts.effort, facts.blocking),
-            (None, None, None, None)
-        );
-    }
-}
-
-#[test]
-fn the_facts_of_an_alert_with_no_rule_give_none() {
-    let facts = NoteFacts::of_alert(&alert_with(vec![entity_link("DBT-0001")], None));
-    assert_eq!(facts.rule, None);
 }
 
 fn question_with(blocking: bool, links: Vec<NoteLink>, rule: Option<&str>) -> Question {
@@ -1076,7 +1090,7 @@ fn rule() -> Rule {
 /// An open debt `DBT-000n` written at 100 on `a.rs`.
 fn note(n: u32) -> NoteFacts {
     NoteFacts {
-        id: EntityId::Debt(DebtId::new(n)),
+        id: EntityId::Ticket(TicketId::new(TicketType::Debt, n)),
         note_type: NoteType::Debt,
         title: format!("debt {n}"),
         status: "open",
@@ -1121,7 +1135,9 @@ fn counted(rule: Rule, facts: &Facts) -> Vec<EntityId> {
 }
 
 fn debts(ns: &[u32]) -> Vec<EntityId> {
-    ns.iter().map(|n| EntityId::Debt(DebtId::new(*n))).collect()
+    ns.iter()
+        .map(|n| EntityId::Ticket(TicketId::new(TicketType::Debt, *n)))
+        .collect()
 }
 
 #[test]
@@ -1139,11 +1155,15 @@ fn written_by_a_person(note_type: NoteType, n: u32) -> NoteFacts {
     let mut note = note(n);
     note.note_type = note_type;
     note.id = match note_type {
-        NoteType::Alert => EntityId::Alert(crate::id::AlertId::new(n)),
+        NoteType::Alert => EntityId::Ticket(TicketId::new(TicketType::Incident, n)),
         NoteType::Question => EntityId::Question(crate::id::QuestionId::new(n)),
-        NoteType::Debt | NoteType::Defect | NoteType::Risk | NoteType::Note | NoteType::Trap => {
-            EntityId::Debt(DebtId::new(n))
-        }
+        NoteType::Debt
+        | NoteType::Defect
+        | NoteType::Risk
+        | NoteType::Note
+        | NoteType::Trap
+        | NoteType::Task
+        | NoteType::Request => EntityId::Ticket(TicketId::new(TicketType::Debt, n)),
     };
     note.status = "open";
     note
@@ -1181,13 +1201,13 @@ fn a_note_of_an_unlisted_status_is_not_counted() {
 #[test]
 fn a_note_of_an_unlisted_scope_kind_is_not_counted() {
     let mut r = rule();
-    r.scope = vec![ScopeKind::Project, ScopeKind::Initiative];
+    r.scope = vec![ScopeKind::Project, ScopeKind::Delivery];
     let mut mission = note(2);
     mission.scope = scope_of(1);
-    let mut initiative = note(3);
-    initiative.scope = NoteScope::Initiative(crate::id::InitiativeId::new(1));
+    let mut delivery = note(3);
+    delivery.scope = NoteScope::Delivery(crate::id::DeliveryId::new(1));
     assert_eq!(
-        counted(r, &facts(vec![note(1), mission, initiative])),
+        counted(r, &facts(vec![note(1), mission, delivery])),
         debts(&[1, 3])
     );
 }
@@ -1467,7 +1487,7 @@ fn proposal_note(
     rule: Option<&str>,
 ) -> NoteFacts {
     let id = match note_type {
-        NoteType::Alert => EntityId::Alert(AlertId::new(n)),
+        NoteType::Alert => EntityId::Ticket(TicketId::new(TicketType::Incident, n)),
         _ => EntityId::Question(QuestionId::new(n)),
     };
     NoteFacts {
@@ -1752,7 +1772,7 @@ fn a_proposal_builds_a_mission_with_the_rules_fields_and_the_notes_as_links() {
     assert_eq!(mission.rule, Some(name("r")));
     assert_eq!(mission.links, debts(&[1, 2]));
     assert_eq!(mission.milestones, milestones);
-    assert_eq!((mission.drive, mission.initiative), (None, None));
+    assert_eq!((mission.drive, mission.delivery), (None, None));
     assert!(mission.decided.is_empty() && mission.drives.is_empty());
 }
 
@@ -2025,4 +2045,24 @@ fn the_launch_is_false_one_below_every_and_true_at_every() {
     assert!(due(3, &missions, &[], 100).launch);
     assert!(due(2, &missions, &[], 100).launch);
     assert_eq!(due(4, &missions, &[], 100).done, 3);
+}
+
+#[test]
+fn an_incident_a_rule_raises_waits_in_triage_whoever_ran_the_rule() {
+    use crate::ticket::TicketStatus;
+    let proposal = proposal_of(Action::Alert {
+        title: "T".to_owned(),
+        level: Level::Critical,
+    });
+    // The human ran the rule, and a ticket the human writes goes to the backlog: this one
+    // is a rule's proposal, which the human still has to accept (DEC-0050).
+    let ticket = Ticket::raise_by_rule(
+        TicketId::new(TicketType::Incident, 1),
+        &proposal,
+        human(),
+        Timestamp::from_unix_seconds(5),
+    )
+    .unwrap();
+    assert_eq!(ticket.status, TicketStatus::Triage);
+    assert_eq!(ticket.rule, Some(name("r")));
 }

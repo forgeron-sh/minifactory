@@ -19,9 +19,10 @@ use crate::note::{
 };
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
+use crate::rule::{Action, Proposal, ProposalError, RuleName};
 
 /// The six types. Question (`QST`) is DEC-0066 and not here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TicketType {
     Bug,
@@ -53,8 +54,7 @@ impl TicketType {
         }
     }
 
-    /// The prefix DEC-0065 gives the type. Until the notes of the same prefixes are
-    /// gone, a ticket's identifier is `TKT` whatever its type.
+    /// The prefix DEC-0065 gives the type, and its counter.
     pub const fn prefix(self) -> &'static str {
         match self {
             TicketType::Bug => "DEF",
@@ -208,6 +208,12 @@ impl fmt::Display for TicketStatus {
     }
 }
 
+/// Who may pass the triage gate (DEC-0065, DEC-0074): the human, and the steward or the
+/// policy once the policy of the gate lets them, which only the server can read.
+pub const fn may_pass_triage(role: Role) -> bool {
+    role.is_human() || matches!(role, Role::Steward | Role::Policy)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TicketError {
     #[error(transparent)]
@@ -216,6 +222,8 @@ pub enum TicketError {
     SourceNotAuthor,
     #[error("a GitHub issue number starts at 1")]
     IssueNumber,
+    #[error("the identifier's prefix must be the one of the ticket's type")]
+    IdType,
 }
 
 /// Who set `won't do`, when, and why.
@@ -238,6 +246,10 @@ pub struct Ticket {
     pub dismissal: Option<Dismissal>,
     /// The mission that last moved the status.
     pub followed: Option<MissionId>,
+    /// The rule of DEC-0050 that raised it, for an incident a rule wrote: a rule does not
+    /// count its own output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<RuleName>,
 }
 
 impl Ticket {
@@ -270,6 +282,7 @@ impl Ticket {
             status: TicketStatus::Triage,
             dismissal: None,
             followed: None,
+            rule: None,
         };
         ticket.check_content()?;
         Ok(Self {
@@ -282,13 +295,54 @@ impl Ticket {
         EntityId::Ticket(self.id)
     }
 
+    /// The incident a rule of DEC-0050 raises: at the project scope whatever the author's
+    /// role, since the rule, a file of the repository, decides and not the role. It starts
+    /// in triage like what any agent writes, or in the backlog when the human runs the rule.
+    pub fn raise_by_rule(
+        id: TicketId,
+        proposal: &Proposal,
+        author: NoteAuthor,
+        written_at: Timestamp,
+    ) -> Result<Self, ProposalError> {
+        // Any other action is refused, so a new one needs no answer here.
+        let Action::Alert { level, .. } = &proposal.action else {
+            return Err(proposal.wrong_action("alert"));
+        };
+        let source = match (author.role.is_human(), author.session) {
+            (true, _) => Source::Human,
+            (false, Some(session)) => Source::Agent {
+                role: author.role,
+                session,
+            },
+            (false, None) => return Err(TicketError::SourceNotAuthor.into()),
+        };
+        let mut ticket = Self::write(
+            id,
+            proposal.title.clone(),
+            proposal.body.clone(),
+            NoteScope::Project,
+            author,
+            None,
+            proposal.links(),
+            Priority::High,
+            source,
+            Properties::Incident { level: *level },
+            written_at,
+        )?;
+        ticket.rule = Some(proposal.rule.clone());
+        ticket.status = ticket.first_status();
+        Ok(ticket)
+    }
+
     pub const fn ticket_type(&self) -> TicketType {
         self.properties.ticket_type()
     }
 
-    /// Backlog for what the human wrote, triage for the rest.
+    /// Backlog for what the human wrote, triage for the rest, and for what a rule proposed
+    /// whoever ran it: a rule decides nothing (DEC-0050), the human accepts it.
     pub(crate) fn first_status(&self) -> TicketStatus {
         match (self.source, self.base.author.role.is_human()) {
+            _ if self.rule.is_some() => TicketStatus::Triage,
             (Source::Human, true) => TicketStatus::Backlog,
             (
                 Source::Human
@@ -302,6 +356,9 @@ impl Ticket {
     }
 
     fn check_content(&self) -> Result<(), TicketError> {
+        if self.id.ticket_type() != self.properties.ticket_type() {
+            return Err(TicketError::IdType);
+        }
         self.base.check_content()?;
         self.base.check_not_linked_to(self.entity())?;
         if self.ticket_type() == TicketType::Incident {
@@ -404,8 +461,8 @@ impl Snapshot for Ticket {
         let mut next = self.clone();
         match event {
             TicketEvent::Accepted { by, .. } => {
-                // The steward may also, once the project's gate policy says so (DEC-0074).
-                if !by.is_human() {
+                // The steward and the policy pass it once the gate's policy says so (DEC-0074).
+                if !may_pass_triage(*by) {
                     return Err(Refusal::NoteRole {
                         note,
                         role: *by,
@@ -418,7 +475,7 @@ impl Snapshot for Ticket {
                 next.status = TicketStatus::Backlog;
             }
             TicketEvent::WontDo { by, reason, .. } => {
-                if !by.is_human() {
+                if !may_pass_triage(*by) {
                     return Err(Refusal::NoteRole {
                         note,
                         role: *by,
@@ -474,7 +531,7 @@ impl Snapshot for Ticket {
         let note = self.entity();
         self.check_content().map_err(|error| match error {
             TicketError::Note(error) => SnapshotIssue::Note { note, error },
-            TicketError::SourceNotAuthor | TicketError::IssueNumber => {
+            TicketError::SourceNotAuthor | TicketError::IssueNumber | TicketError::IdType => {
                 SnapshotIssue::TicketSource {
                     ticket: note,
                     error,
@@ -483,7 +540,7 @@ impl Snapshot for Ticket {
         })?;
         match (self.status, &self.dismissal) {
             (TicketStatus::WontDo, Some(dismissal)) => {
-                if !dismissal.by.is_human() {
+                if !may_pass_triage(dismissal.by) {
                     return Err(SnapshotIssue::NoteRecordRole {
                         note,
                         role: dismissal.by,

@@ -6,42 +6,94 @@ use std::ffi::OsStr;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
+use crate::actor::{Actor, require_human};
 use crate::state::Store;
 use anyhow::Result;
+use minifactory_model::review::{DefectRuns, Stage};
 use minifactory_model::{
-    HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
+    Difficulty, HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
 };
+use minifactory_protocol::{Release, Waiting};
 use minifactory_store::StoreError;
 use minifactory_store::layout::LOCAL_DIR;
 
 use crate::failure::Failure;
 use crate::output::Output;
 
-/// `run MIS-ID...` and `run --steward` (DEC-0110): the request for a runner of the server.
-/// Nothing runs on this machine. The server has no queue to take it yet, so the request is
-/// refused, and nothing is written.
-pub fn request(ids: &[String], steward: bool) -> Result<Output> {
+mod named;
+
+pub use named::AgentFile;
+
+/// `run MIS-ID...` and `run --triage` (DEC-0110): the request for a runner of the server.
+/// Nothing runs on this machine. The server releases the jobs it holds for these missions
+/// (under `dispatch = manual`, or any job still waiting) and says where each one waits; a
+/// runner that is free takes it from there.
+pub fn request(ids: &[String], triage: bool) -> Result<Output> {
+    let mut missions = Vec::new();
     for id in ids {
-        id.parse::<MissionId>().map_err(|err| {
+        missions.push(id.parse::<MissionId>().map_err(|err| {
             Failure::new(
                 format!("cannot ask for a run of {id}"),
                 err,
                 Some("minifactory run <MIS-ID>".to_owned()),
             )
             .usage_error()
-        })?;
+        })?);
     }
-    let what = if steward {
-        "cannot ask for a steward session".to_owned()
+    let what = if triage {
+        "cannot ask for a triage session".to_owned()
     } else {
         format!("cannot ask for a run of {}", ids.join(", "))
     };
-    Err(Failure::new(
-        &what,
-        "queue not available yet: the server takes no run request",
-        Some("minifactory list missions".to_owned()),
-    )
-    .into())
+    require_human(Actor::from_env()?, "run")?;
+    let released = crate::init::open()?
+        .client()
+        .map_err(|err| Failure::store(&what, &err))?
+        .release(&Release { missions, triage })
+        .map_err(|err| Failure::new(&what, err, Some("minifactory list missions".to_owned())))?;
+    if !released.none.is_empty() {
+        let none: Vec<String> = released.none.iter().map(ToString::to_string).collect();
+        return Err(Failure::new(
+            &what,
+            format!("the flow calls for no session on {} now", none.join(", ")),
+            Some(format!("minifactory show {}", none.join(" "))),
+        )
+        .into());
+    }
+    let lines: Vec<String> = released.waiting.iter().map(waits).collect();
+    let jobs: Vec<serde_json::Value> = released
+        .waiting
+        .iter()
+        .map(|job| {
+            serde_json::json!({
+                "job": job.job,
+                "mission": job.mission.map(|mission| mission.to_string()),
+                "role": job.role,
+                "state": job.state,
+                "ahead": job.ahead,
+            })
+        })
+        .collect();
+    if lines.is_empty() {
+        return Ok(Output::new(
+            vec!["no job waits for a runner".to_owned()],
+            serde_json::json!({ "jobs": jobs }),
+        ));
+    }
+    Ok(Output::new(lines, serde_json::json!({ "jobs": jobs })))
+}
+
+/// One line of where a job waits.
+fn waits(job: &Waiting) -> String {
+    let who = job
+        .mission
+        .map_or_else(|| "project".to_owned(), |mission| mission.to_string());
+    let place = match job.state.as_str() {
+        "leased" => "a runner has it".to_owned(),
+        _ if job.ahead == 0 => "next for a runner".to_owned(),
+        _ => format!("{} jobs ahead", job.ahead),
+    };
+    format!("{who} {} job {} {}: {place}", job.role, job.job, job.state)
 }
 
 /// The variable that gives the agent its session's identifier, beside the role marker.
@@ -182,11 +234,113 @@ impl Models {
     }
 }
 
+/// What `[review]` of `agent.toml` holds (DEC-0086): how many defect runs a difficulty gets,
+/// and the model of each stage. A stage with no model runs on the machine's own choice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewConfig {
+    pub defect_runs: DefectRuns,
+    contract: Option<ModelEntry>,
+    defect: Option<ModelEntry>,
+    verify: Option<ModelEntry>,
+}
+
+impl ReviewConfig {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the runner that launches the stages is MIS-0167")
+    )]
+    pub const fn model(&self, stage: Stage, difficulty: Difficulty) -> Option<&ModelName> {
+        let entry = match stage {
+            Stage::Contract => self.contract.as_ref(),
+            Stage::Defect => self.defect.as_ref(),
+            Stage::Verifier => self.verify.as_ref(),
+        };
+        match entry {
+            None => None,
+            Some(ModelEntry::Any(name)) => Some(name),
+            Some(ModelEntry::ByDifficulty { low, medium, high }) => Some(match difficulty {
+                Difficulty::Low => low,
+                Difficulty::Medium => medium,
+                Difficulty::High => high,
+            }),
+        }
+    }
+
+    fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
+        let mut review = Self::default();
+        for (word, value) in table {
+            let key = format!("review.{word}");
+            let slot = match word.as_str() {
+                "defect_runs" => {
+                    review.defect_runs = defect_runs(&key, value)?;
+                    continue;
+                }
+                "contract" => &mut review.contract,
+                "defect" => &mut review.defect,
+                "verify" => &mut review.verify,
+                _ => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is unknown: only defect_runs, contract, defect and verify are read",
+                    ));
+                }
+            };
+            *slot = Some(ModelEntry::parse(&key, value)?);
+        }
+        Ok(review)
+    }
+}
+
+/// `{ low, medium, high }`, each from 1 to 3.
+fn defect_runs(key: &str, value: &toml::Value) -> Result<DefectRuns, ConfigIssue> {
+    let table = match value {
+        toml::Value::Table(table) => table,
+        toml::Value::Integer(runs) => {
+            let runs = u32::try_from(*runs).unwrap_or(u32::MAX);
+            return DefectRuns::new(runs, runs, runs)
+                .map_err(|err| ConfigIssue::key(key, err.to_string()));
+        }
+        other => {
+            return Err(ConfigIssue::key(
+                key,
+                format!(
+                    "must be a number, or a table with low, medium and high, not a {}",
+                    other.type_str()
+                ),
+            ));
+        }
+    };
+    if let Some(other) = table
+        .keys()
+        .find(|word| !matches!(word.as_str(), "low" | "medium" | "high"))
+    {
+        return Err(ConfigIssue::key(
+            key,
+            format!("has {other}: only low, medium and high are read"),
+        ));
+    }
+    let level = |word: &str| match table.get(word) {
+        Some(toml::Value::Integer(runs)) => Ok(u32::try_from(*runs).unwrap_or(u32::MAX)),
+        Some(other) => Err(ConfigIssue::key(
+            key,
+            format!("{word} must be a whole number, not a {}", other.type_str()),
+        )),
+        None => Err(ConfigIssue::key(
+            key,
+            format!("is missing {word}: a table gives low, medium and high"),
+        )),
+    };
+    DefectRuns::new(level("low")?, level("medium")?, level("high")?)
+        .map_err(|err| ConfigIssue::key(key, err.to_string()))
+}
+
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
     /// The model of the roles whose model is not the mission's.
     pub models: Models,
+    /// The stages of the review.
+    pub review: ReviewConfig,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
     /// The program and arguments that resume an agent session, when the agent can
@@ -260,29 +414,40 @@ fn program_list(key: &str, value: &toml::Value) -> Result<Vec<String>, ConfigIss
     Ok(list)
 }
 
+/// `text` as a TOML table, a syntax error naming its line.
+fn toml_table(text: &str) -> Result<toml::Table, ConfigIssue> {
+    text.parse().map_err(|err: toml::de::Error| {
+        let line = err.span().map_or_else(String::new, |span| {
+            format!("line {}: ", line_of(text, span.start))
+        });
+        ConfigIssue {
+            key: None,
+            why: format!("{line}{}", err.message()),
+            fix: None,
+        }
+    })
+}
+
 impl AgentConfig {
     /// Reads the configuration. Each key is checked by hand rather than through serde,
     /// so a failure names the key at fault, not only the line.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Self, ConfigIssue> {
-        let table: toml::Table = text.parse().map_err(|err: toml::de::Error| {
-            let line = err.span().map_or_else(String::new, |span| {
-                format!("line {}: ", line_of(text, span.start))
-            });
-            ConfigIssue {
-                key: None,
-                why: format!("{line}{}", err.message()),
-                fix: None,
-            }
-        })?;
+        Self::from_table(&toml_table(text)?)
+    }
+
+    /// The configuration a table holds: the whole file in the top-level form, or one
+    /// `[agents.<name>]` table.
+    fn from_table(table: &toml::Table) -> Result<Self, ConfigIssue> {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models"
+                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models" | "review"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, resume, prompt, heartbeat_seconds and models are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds, models and review are read",
             ));
         }
         let command = match table.get("command") {
@@ -337,8 +502,19 @@ impl AgentConfig {
                 ));
             }
         };
+        let review = match table.get("review") {
+            None => ReviewConfig::default(),
+            Some(toml::Value::Table(review)) => ReviewConfig::parse(review)?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "review",
+                    format!("must be a table, not a {}", other.type_str()),
+                ));
+            }
+        };
         Ok(Self {
             models,
+            review,
             command,
             resume,
             prompt,
@@ -478,6 +654,25 @@ pub fn config_variable(platform: Platform, vars: &ConfigVars<'_>) -> Option<&'st
     }
 }
 
+/// The names of the agents `agent.toml` declares: none when the file is missing, so a pool
+/// naming an agent is refused with that said.
+pub(crate) fn declared_agents(what: &str) -> Result<Vec<String>, Failure> {
+    let path = crate::overview::projects::path_of(CONFIG)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(Failure::new(
+                what,
+                format!("cannot read {}: {err}", path.display()),
+                Some(format!("make {} a readable file", path.display())),
+            ));
+        }
+    };
+    let file = AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))?;
+    Ok(file.names().map(str::to_owned).collect())
+}
+
 /// `path` with symbolic links resolved for the part that exists, the rest as written.
 fn resolve_existing(path: &Path) -> std::io::Result<PathBuf> {
     for ancestor in path.ancestors() {
@@ -584,7 +779,9 @@ fn read_config(path: &Path, what: &str, planted: Option<&Path>) -> Result<AgentC
             ));
         }
     };
-    AgentConfig::parse(&text).map_err(|issue| config_failure(what, path, &issue))
+    AgentFile::parse(&text)
+        .and_then(AgentFile::into_default)
+        .map_err(|issue| config_failure(what, path, &issue))
 }
 
 fn config_failure(what: &str, path: &Path, issue: &ConfigIssue) -> Failure {
@@ -702,3 +899,6 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod named_tests;

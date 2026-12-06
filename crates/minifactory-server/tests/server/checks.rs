@@ -7,16 +7,18 @@ use std::time::Duration;
 
 use minifactory_model::{
     Board, Change, ChangeId, ChangeRuns, ChangeText, CheckJob, CheckRun, Checks, ChecksOutcome,
-    Declaration, EntityId, FailedJob, FixEvent, Group, Head, Mergeability, MissionEvent,
-    MissionState,
+    Declaration, EntityId, FailedJob, FixEvent, Group, Head, HumanForm, Mergeability, MissionEvent,
+    MissionState, Role, Setting,
 };
-use minifactory_protocol::{Command, Entity, Event, GroupWrite, Kind, Recorded, Version};
+use minifactory_protocol::{
+    ChangeSettings, Command, Entity, Event, GroupWrite, Kind, Recorded, Version,
+};
 use minifactory_server::Project;
 use minifactory_server::Server;
 use minifactory_server::Work;
 use minifactory_server::change_flow::open_change_for;
 use minifactory_server::checks_flow::{self, ChecksSettings, Seen};
-use minifactory_server::code::{CodeBackend, CodeError, OpenChange};
+use minifactory_server::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use ring::hmac;
 
 use crate::common::*;
@@ -33,6 +35,10 @@ struct Fake {
     logs: Mutex<Vec<FailedJob>>,
     /// Every title and body the server wrote to the change, oldest first.
     texts: Mutex<Vec<ChangeText>>,
+    /// The full log the host keeps for every job.
+    job_log: Mutex<String>,
+    /// The runs the server asked the host to run again.
+    reran: Mutex<Vec<u64>>,
 }
 
 impl Fake {
@@ -45,6 +51,9 @@ impl Fake {
 }
 
 impl CodeBackend for Fake {
+    fn close_issue(&self, _: &str, _: u64) -> Result<(), CodeError> {
+        Ok(())
+    }
     fn open_change(&self, _: &OpenChange<'_>) -> Result<ChangeId, CodeError> {
         Ok(ChangeId::new("7").unwrap())
     }
@@ -69,6 +78,19 @@ impl CodeBackend for Fake {
     }
     fn runs(&self, _: &str, _: &ChangeId) -> Result<ChangeRuns, CodeError> {
         Ok(self.runs.lock().unwrap().clone().unwrap())
+    }
+    fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
+        Ok(self.job_log.lock().unwrap().clone())
+    }
+    fn workflow(&self, _: &str, _: u64) -> Result<WorkflowText, CodeError> {
+        Ok(WorkflowText {
+            path: ".github/workflows/ci.yml".to_owned(),
+            text: "name: ci\njobs:\n  check:\n    runs-on: ubuntu-latest\n".to_owned(),
+        })
+    }
+    fn rerun_failed(&self, _: &str, run: u64) -> Result<(), CodeError> {
+        self.reran.lock().unwrap().push(run);
+        Ok(())
     }
     fn merge(&self, _: &str, _: &ChangeId, _: &Head) -> Result<(), CodeError> {
         Ok(())
@@ -136,7 +158,7 @@ async fn look(
     backend: &Arc<dyn CodeBackend>,
     seen: Option<&Head>,
 ) -> Result<Seen, minifactory_server::change_flow::FlowError> {
-    checks_flow::refresh(project, backend, "acme/app", &[], mis(1), seen).await
+    checks_flow::refresh(project, backend, "acme/app", mis(1), seen).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -207,9 +229,13 @@ async fn only_the_gating_jobs_decide_and_an_unchanged_run_is_recorded_once() {
         HEAD,
         vec![run(2, HEAD, &[("check", Passed), ("lint", Failed)])],
     );
-    let gate = ["check".to_owned()];
+    let work = Work::Command(Command::ChangeSettings(ChangeSettings {
+        actor: Role::Human(HumanForm::Terminal),
+        setting: Setting::GatingWorkflow(Some("check".to_owned())),
+    }));
+    opened.project.write(human(), work).await.unwrap();
 
-    let first = checks_flow::refresh(&opened.project, &backend, "acme/app", &gate, mis(1), None)
+    let first = checks_flow::refresh(&opened.project, &backend, "acme/app", mis(1), None)
         .await
         .unwrap();
     assert_eq!(first, Seen::Passed);
@@ -226,7 +252,6 @@ async fn with_a_poll_and_no_webhook_a_passing_run_is_seen_within_one_interval() 
         Arc::clone(&opened.project),
         backend,
         "acme/app".to_owned(),
-        Vec::new(),
         every,
     );
     tokio::time::advance(every).await;
@@ -687,6 +712,61 @@ fn warehoused(project: &Project) -> Vec<(String, u64, String, String, Option<Str
         .collect()
 }
 
+/// The part of JSON Schema the registered schemas use: `required`, `type` and `enum`.
+fn conforms(schema: &serde_json::Value, data: &serde_json::Value) -> Result<(), String> {
+    let object = data.as_object().ok_or("data is not an object")?;
+    for key in schema["required"].as_array().into_iter().flatten() {
+        let key = key.as_str().unwrap();
+        if !object.contains_key(key) {
+            return Err(format!("`{key}` is missing"));
+        }
+    }
+    for (key, value) in object {
+        let Some(property) = schema["properties"].get(key) else {
+            return Err(format!("`{key}` is not in the schema"));
+        };
+        let typed = match property["type"].as_str() {
+            Some("string") => value.is_string(),
+            Some("integer") => value.is_u64() || value.is_i64(),
+            Some(other) => return Err(format!("`{key}` has the unsupported type {other}")),
+            None => true,
+        };
+        if !typed {
+            return Err(format!("`{key}` is {value}"));
+        }
+        if let Some(allowed) = property["enum"].as_array()
+            && !allowed.contains(value)
+        {
+            return Err(format!("`{key}` is {value}, not one of {allowed:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_events_of_a_run_are_registered_and_match_their_schemas() {
+    let (opened, fake, backend) = in_checks().await;
+    fake.answer(
+        HEAD,
+        vec![run(2, HEAD, &[("check", Pending), ("lint", Failed)])],
+    );
+    look(&opened.project, &backend, None).await.unwrap();
+    let table = opened
+        .project
+        .warehouse()
+        .query("select type, cast(data as varchar) from events where source like 'checks://%'")
+        .unwrap();
+    assert_eq!(table.rows.len(), 3, "{:?}", table.rows);
+    for row in &table.rows {
+        let name = row[0].as_str().unwrap();
+        let known = minifactory_model::event::registered(name)
+            .unwrap_or_else(|| panic!("{name} is emitted but not registered"));
+        let schema: serde_json::Value = serde_json::from_str(known.schema).unwrap();
+        let data: serde_json::Value = serde_json::from_str(row[1].as_str().unwrap()).unwrap();
+        conforms(&schema, &data).unwrap_or_else(|why| panic!("{name}: {why}: {data}"));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_with_four_jobs_enters_the_warehouse_as_five_events_once() {
     let (opened, fake, backend) = in_checks().await;
@@ -714,4 +794,208 @@ async fn a_run_with_four_jobs_enters_the_warehouse_as_five_events_once() {
     // The same webhook again records nothing, so the warehouse gains nothing.
     look(&opened.project, &backend, None).await.unwrap();
     assert_eq!(warehoused(&opened.project).len(), 5);
+}
+
+/// A running server with a mission in `checks` whose run 2 is recorded, and a token of
+/// each kind: the owner's, a human's and a runner's.
+struct Served {
+    fake: Arc<Fake>,
+    url: String,
+    owner: String,
+    human: String,
+    runner: String,
+}
+
+async fn served(first: minifactory_model::RunState) -> Served {
+    let dir = tempfile::tempdir().unwrap().keep();
+    let data = dir.join("data");
+    let owner = Server::init(&data).unwrap();
+    let mut server = Server::open(&data).unwrap();
+    server.create_project("demo", Some("acme/app")).unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.answer(HEAD, vec![run(2, HEAD, &[("check", first)])]);
+    server.set_code_backend(fake.clone());
+    let mint = |kind, name: &str| {
+        server
+            .mint(kind, name, &["demo".to_owned()], Some(&owner.id))
+            .unwrap()
+            .token
+    };
+    let human = mint(minifactory_protocol::TokenKind::Human, "ely");
+    let runner = mint(minifactory_protocol::TokenKind::Runner, "job");
+    let server = Arc::new(server);
+    let project = server.project("demo").unwrap();
+    drive_to_review(&project).await;
+    for _ in 0..200 {
+        if state(&project).await == MissionState::Checks {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let backend: Arc<dyn CodeBackend> = fake.clone();
+    checks_flow::refresh(&project, &backend, "acme/app", mis(1), None)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/p/demo", listener.local_addr().unwrap());
+    tokio::spawn(minifactory_server::http::serve_plain(
+        listener,
+        server,
+        std::future::pending(),
+    ));
+    Served {
+        fake,
+        url,
+        owner: owner.token,
+        human,
+        runner,
+    }
+}
+
+/// One request as `token`: the status and the body.
+async fn ask(
+    token: &str,
+    method: &'static str,
+    url: String,
+    body: Option<String>,
+) -> (u16, String) {
+    let token = token.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let bearer = format!("Bearer {token}");
+        let mut response = if method == "GET" {
+            agent.get(&url).header("authorization", &bearer).call()
+        } else {
+            agent
+                .post(&url)
+                .header("authorization", &bearer)
+                .send(body.unwrap_or_default().as_bytes())
+        }
+        .unwrap();
+        let status = response.status().as_u16();
+        (status, response.body_mut().read_to_string().unwrap())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_log_window_and_the_workflow_are_served_from_the_recorded_run() {
+    let served = served(Pending).await;
+    let log: String = (0..300)
+        .map(|n| format!("\u{1b}[32mline {n}\u{1b}[0m\n"))
+        .collect();
+    *served.fake.job_log.lock().unwrap() = log;
+
+    let (status, body) = ask(
+        &served.runner,
+        "GET",
+        format!(
+            "{}/runs/MIS-0001/2/log?job=check&start=290&limit=50",
+            served.url
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let window: minifactory_model::LogWindow = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (window.total, window.start, window.lines.len()),
+        (300, 290, 10)
+    );
+    assert_eq!(window.lines[0], "line 290");
+    assert!(!body.contains("\\u001b"));
+
+    let (status, body) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/workflow", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let file: minifactory_protocol::RunWorkflow = serde_json::from_str(&body).unwrap();
+    assert_eq!(file.path, ".github/workflows/ci.yml");
+    assert!(file.text.starts_with("name: ci"));
+
+    let (status, body) = ask(
+        &served.runner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/log?job=check&limit=2", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let tail: minifactory_model::LogWindow = serde_json::from_str(&body).unwrap();
+    assert_eq!(tail.lines, ["line 298", "line 299"]);
+
+    // A run the mission never recorded, and a job it does not have, are not read.
+    let (status, _) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/99/log?job=check", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _) = ask(
+        &served.owner,
+        "GET",
+        format!("{}/runs/MIS-0001/2/log?job=nope", served.url),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_token_cannot_rerun_and_a_human_can() {
+    let served = served(Failed).await;
+    let body = |actor: &str| format!(r#"{{"actor":{actor},"mission":"MIS-0001","run":2}}"#);
+    let human = serde_json::to_string(&minifactory_model::Role::Human(
+        minifactory_model::HumanForm::Terminal,
+    ))
+    .unwrap();
+
+    let (status, _) = ask(
+        &served.runner,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body(&human)),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(served.fake.reran.lock().unwrap().is_empty());
+
+    let (status, text) = ask(
+        &served.human,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body(&human)),
+    )
+    .await;
+    assert_eq!(status, 204, "{text}");
+    assert_eq!(*served.fake.reran.lock().unwrap(), vec![2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_failed_run_is_run_again() {
+    let served = served(Pending).await;
+    let human = serde_json::to_string(&minifactory_model::Role::Human(
+        minifactory_model::HumanForm::Terminal,
+    ))
+    .unwrap();
+    let body = format!(r#"{{"actor":{human},"mission":"MIS-0001","run":2}}"#);
+    let (status, text) = ask(
+        &served.human,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, 400, "{text}");
+    assert!(served.fake.reran.lock().unwrap().is_empty());
 }

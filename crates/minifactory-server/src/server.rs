@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use minifactory_protocol::{Minted, Refusal, TokenKind};
+use minifactory_protocol::{Job, JobScope, Minted, Refusal, TokenKind};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -21,6 +21,7 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::issues_flow;
 use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
@@ -57,9 +58,7 @@ listen = "127.0.0.1:8080"
 # Seconds between reads of the checks, for a server GitHub cannot reach.
 # poll = 30
 
-# The jobs that gate a project's changes; without this section every job does.
-# [projects.<slug>]
-# gate = ["check"]
+# What a project's changes are gated on is a Setting of the project (`gating_workflow`).
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -69,11 +68,17 @@ pub struct Token {
     pub kind: TokenKind,
     /// The projects it reaches; every project for the owner.
     pub projects: Vec<String>,
+    /// What a job token is scoped to; none for any other kind.
+    pub scope: Option<JobScope>,
 }
 
 impl Token {
     pub fn caller(&self) -> Caller {
-        Caller::new(self.id.clone(), self.kind)
+        Caller {
+            token: self.id.clone(),
+            kind: self.kind,
+            scope: self.scope,
+        }
     }
 }
 
@@ -141,6 +146,7 @@ fn kind_of(text: &str) -> Result<TokenKind, Refusal> {
         "owner" => Ok(TokenKind::Owner),
         "human" => Ok(TokenKind::Human),
         "runner" => Ok(TokenKind::Runner),
+        "job" => Ok(TokenKind::Job),
         other => Err(Refusal::internal(format!("unknown token kind {other:?}"))),
     }
 }
@@ -317,6 +323,12 @@ impl Server {
         let reached: &[String] = match kind {
             TokenKind::Owner => &[],
             TokenKind::Human | TokenKind::Runner => projects,
+            // A job token is minted by a claim, for the claim's project only.
+            TokenKind::Job => {
+                return Err(Refusal::bad_request(
+                    "a job token is minted by a claim, not on request",
+                ));
+            }
         };
         for slug in reached {
             if !Self::project_exists(tx, slug)? {
@@ -337,6 +349,33 @@ impl Server {
             )
             .map_err(sql)?;
         }
+        Ok(Minted { id, token })
+    }
+
+    /// Mints the token of a job a claim handed out: it reaches the project the job is
+    /// in, scoped to the job's mission and session. A claim whose token cannot be minted
+    /// is left to its lease, which puts the job back.
+    pub fn mint_job(&self, slug: &str, job: &Job) -> Result<Minted, Refusal> {
+        let mut database = self.database()?;
+        let tx = database.transaction().map_err(sql)?;
+        let id = format!("tok_{}", hex(&random(8)?));
+        let token = format!("mf_{}", hex(&random(32)?));
+        tx.execute(
+            "INSERT INTO tokens (id, kind, name, hash, created_by, created) VALUES (?1, 'job', ?2, ?3, NULL, ?4)",
+            params![id, format!("job {} of {slug}", job.id), hash(&token), now()],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            "INSERT INTO token_projects (token, slug) VALUES (?1, ?2)",
+            params![id, slug],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            "INSERT INTO token_jobs (token, slug, job, mission, session) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, slug, job.id, job.mission.to_string(), job.session.to_string()],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
         Ok(Minted { id, token })
     }
 
@@ -402,7 +441,41 @@ impl Server {
                     .collect::<Result<Vec<String>, _>>()
             })
             .map_err(sql)?;
-        Ok(Token { id, kind, projects })
+        let scope = if kind == TokenKind::Job {
+            database
+                .prepare_cached("SELECT job, mission, session FROM token_jobs WHERE token = ?1")
+                .and_then(|mut statement| {
+                    statement
+                        .query_row([&id], |row| {
+                            Ok((
+                                row.get::<_, u64>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                            ))
+                        })
+                        .optional()
+                })
+                .map_err(sql)?
+                .map(|(job, mission, session)| {
+                    let corrupt = |err: minifactory_model::IdError| {
+                        Refusal::internal(format!("token {id}: {err}"))
+                    };
+                    Ok::<_, Refusal>(JobScope {
+                        job,
+                        mission: mission.parse().map_err(corrupt)?,
+                        session: session.parse().map_err(corrupt)?,
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        Ok(Token {
+            id,
+            kind,
+            projects,
+            scope,
+        })
     }
 
     /// The token, if it reaches project `slug`: the owner reaches every project, any
@@ -411,7 +484,9 @@ impl Server {
         let token = self.authenticate(authorization)?;
         let reaches = match token.kind {
             TokenKind::Owner => true,
-            TokenKind::Human | TokenKind::Runner => token.projects.iter().any(|p| p == slug),
+            TokenKind::Human | TokenKind::Runner | TokenKind::Job => {
+                token.projects.iter().any(|p| p == slug)
+            }
         };
         if !reaches {
             return Err(Refusal::forbidden(format!(
@@ -427,10 +502,12 @@ impl Server {
         let token = self.authenticate(authorization)?;
         match token.kind {
             TokenKind::Owner => Ok(token),
-            TokenKind::Human | TokenKind::Runner => Err(Refusal::forbidden(format!(
-                "token {} is not the owner's: only the owner creates projects and mints tokens",
-                token.id
-            ))),
+            TokenKind::Human | TokenKind::Runner | TokenKind::Job => {
+                Err(Refusal::forbidden(format!(
+                    "token {} is not the owner's: only the owner creates projects and mints tokens",
+                    token.id
+                )))
+            }
         }
     }
 
@@ -478,7 +555,6 @@ impl Server {
                     Arc::clone(&project),
                     Arc::clone(backend),
                     repository.clone(),
-                    self.checks.gates.get(slug).cloned().unwrap_or_default(),
                     every,
                 );
             }
@@ -486,10 +562,14 @@ impl Server {
                 Arc::clone(&project),
                 Arc::clone(backend),
                 repository.clone(),
-                self.checks.gates.get(slug).cloned().unwrap_or_default(),
                 self.checks.poll,
             );
-            change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
+            change_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+            );
+            issues_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));
         Ok(project)

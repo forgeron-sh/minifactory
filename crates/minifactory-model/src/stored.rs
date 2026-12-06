@@ -2,25 +2,22 @@
 //! checks every writer runs before writing one. They do no I/O, so the git store and
 //! the server call the same ones (DEC-0104).
 
-use crate::alert::{Alert, AlertEvent, AlertStatus};
 use crate::architecture::Architecture;
-use crate::debt::{Debt, DebtEvent, DebtStatus};
-use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
 use crate::research::Research;
-use crate::risk::{Risk, RiskEvent, RiskStatus};
+use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, ArchitectureId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
-    NoteId, ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative,
-    StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
+    ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
+    InitiativeEvent, InitiativeId, InitiativeStatus, NoteId, ProductId, ResearchId, Ticket,
+    TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
-    FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
-    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
-    Question, QuestionEvent, QuestionId, Role, Session, SessionId, Snapshot,
+    FixSnapshot, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId,
+    MissionSnapshot, NumberedId, Question, QuestionEvent, QuestionId, Role, Session, SessionId,
+    Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -135,15 +132,10 @@ mod sealed {
     impl Sealed for crate::Drive {}
     impl Sealed for crate::Session {}
     impl Sealed for crate::Question {}
-    impl Sealed for crate::debt::Debt {}
-    impl Sealed for crate::defect::Defect {}
-    impl Sealed for crate::risk::Risk {}
     impl Sealed for crate::plain_note::Note {}
     impl Sealed for crate::trap::Trap {}
-    impl Sealed for crate::alert::Alert {}
-    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Delivery {}
-    impl Sealed for crate::StrategicInitiative {}
+    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
@@ -204,7 +196,14 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Conflicted { .. } => false,
             },
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of a gate stands in for the human on the two passages Settings may
+        // loosen (DEC-0074); every other gate of a mission stays the human's.
+        let by_policy = actor == Role::Policy
+            && matches!(
+                record,
+                Record::Event(MissionEvent::Validated { .. } | MissionEvent::HumanApproved { .. })
+            );
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
@@ -334,60 +333,6 @@ impl Stored for Decision {
     }
 }
 
-impl Stored for Initiative {
-    type Id = InitiativeId;
-    type Definition = Initiative;
-
-    fn id(&self) -> InitiativeId {
-        self.id
-    }
-
-    fn definition_id(definition: &Initiative) -> InitiativeId {
-        definition.id
-    }
-
-    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
-        Initiative { id, ..definition }
-    }
-
-    /// An initiative is created draft whatever its definition says: only an event, which
-    /// the CLI lets a human alone send, moves it.
-    fn create(definition: Initiative) -> Self {
-        Initiative {
-            status: InitiativeStatus::Draft,
-            ..definition
-        }
-    }
-
-    /// An initiative belongs to no board.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-
-    /// The three events are an initiative's human gates (DEC-0010): the model's `apply`
-    /// has no actor, so the store holds them. Creating one is open to every role, a draft
-    /// waits on the human.
-    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        match record {
-            Record::Created(_) => None,
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) if !actor.is_human() => Some(
-                "an initiative is activated, finished or abandoned by the human alone (DEC-0010)",
-            ),
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) => None,
-        }
-    }
-}
-
 impl Stored for Delivery {
     type Id = DeliveryId;
     type Definition = Delivery;
@@ -434,32 +379,35 @@ impl Stored for Delivery {
                 | DeliveryEvent::Abandoned { .. },
             ) => true,
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of the gate that starts a delivery (DEC-0074) stands in for the human.
+        let by_policy = actor == Role::Policy
+            && matches!(record, Record::Event(DeliveryEvent::Activated { .. }));
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a delivery is moved on by the human alone, once the draft exists (DEC-0010)",
         )
     }
 }
 
-impl Stored for StrategicInitiative {
-    type Id = StrategicInitiativeId;
-    type Definition = StrategicInitiative;
+impl Stored for Initiative {
+    type Id = InitiativeId;
+    type Definition = Initiative;
 
-    fn id(&self) -> StrategicInitiativeId {
+    fn id(&self) -> InitiativeId {
         self.id
     }
 
-    fn definition_id(definition: &StrategicInitiative) -> StrategicInitiativeId {
+    fn definition_id(definition: &Initiative) -> InitiativeId {
         definition.id
     }
 
-    fn numbered(definition: StrategicInitiative, id: StrategicInitiativeId) -> StrategicInitiative {
-        StrategicInitiative { id, ..definition }
+    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
+        Initiative { id, ..definition }
     }
 
     /// Created draft, with no reading and no plan, whatever its definition says.
-    fn create(definition: StrategicInitiative) -> Self {
-        StrategicInitiative {
-            status: StrategicStatus::Draft,
+    fn create(definition: Initiative) -> Self {
+        Initiative {
+            status: InitiativeStatus::Draft,
             history: Vec::new(),
             plan: None,
             ..definition
@@ -483,14 +431,14 @@ impl Stored for StrategicInitiative {
             );
         }
         let gate = match record {
-            Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
+            Record::Created(_) | Record::Event(InitiativeEvent::Measured { .. }) => false,
             Record::Event(
-                StrategicEvent::Planned { .. }
-                | StrategicEvent::Retargeted { .. }
-                | StrategicEvent::Activated { .. }
-                | StrategicEvent::ReviewRequested { .. }
-                | StrategicEvent::Achieved { .. }
-                | StrategicEvent::Dropped { .. },
+                InitiativeEvent::Planned { .. }
+                | InitiativeEvent::Retargeted { .. }
+                | InitiativeEvent::Activated { .. }
+                | InitiativeEvent::ReviewRequested { .. }
+                | InitiativeEvent::Achieved { .. }
+                | InitiativeEvent::Dropped { .. },
             ) => true,
         };
         (gate && !actor.is_human()).then_some(
@@ -598,6 +546,7 @@ impl Stored for crate::bench::Bench {
             rounds: Vec::new(),
             presented_rounds: 0,
             recommendation: None,
+            chosen: None,
             dropped: None,
             ..definition
         }
@@ -662,7 +611,9 @@ impl Stored for Ticket {
         definition.id
     }
 
+    /// The number goes under the definition's own type: each type has its own counter.
     fn numbered(definition: Ticket, id: TicketId) -> Ticket {
+        let id = TicketId::new(definition.properties.ticket_type(), id.number());
         Ticket { id, ..definition }
     }
 
@@ -694,9 +645,13 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
-            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => (!actor
-                .is_human())
-            .then_some("a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)"),
+            // The steward and the policy pass it only when the gate's policy says so, which
+            // the server reads before it writes (DEC-0074).
+            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => {
+                (!may_pass_triage(actor)).then_some(
+                    "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
+                )
+            }
         }
     }
 }
@@ -901,20 +856,6 @@ macro_rules! stored_note {
     };
 }
 
-stored_note!(Debt, DebtId, {
-    status: DebtStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Defect, DefectId, {
-    status: DefectStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Risk, RiskId, {
-    status: RiskStatus::Open,
-    record: None,
-});
 stored_note!(Note, NoteId, {
     status: NoteStatus::Open,
     record: None,
@@ -922,11 +863,6 @@ stored_note!(Note, NoteId, {
 stored_note!(Trap, TrapId, {
     status: TrapStatus::Active,
     record: None,
-});
-stored_note!(Alert, AlertId, {
-    status: AlertStatus::Raised,
-    acknowledged: None,
-    closed: None,
 });
 
 /// The role a note's event names as the one that took its step.
@@ -936,39 +872,6 @@ trait NamedBy {
 
 fn event_by(event: &impl NamedBy) -> Role {
     event.by()
-}
-
-impl NamedBy for DebtEvent {
-    fn by(&self) -> Role {
-        match self {
-            DebtEvent::FixClaimed { by, .. }
-            | DebtEvent::Fixed { by, .. }
-            | DebtEvent::Obsoleted { by, .. }
-            | DebtEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for DefectEvent {
-    fn by(&self) -> Role {
-        match self {
-            DefectEvent::FixClaimed { by, .. }
-            | DefectEvent::Fixed { by, .. }
-            | DefectEvent::Obsoleted { by, .. }
-            | DefectEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for RiskEvent {
-    fn by(&self) -> Role {
-        match self {
-            RiskEvent::Mitigated { by, .. }
-            | RiskEvent::Accepted { by, .. }
-            | RiskEvent::Obsoleted { by, .. }
-            | RiskEvent::MovedToProject { by, .. } => *by,
-        }
-    }
 }
 
 impl NamedBy for NoteEvent {
@@ -983,16 +886,6 @@ impl NamedBy for TrapEvent {
     fn by(&self) -> Role {
         match self {
             TrapEvent::Obsoleted { by, .. } | TrapEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for AlertEvent {
-    fn by(&self) -> Role {
-        match self {
-            AlertEvent::Acknowledged { by, .. }
-            | AlertEvent::Closed { by, .. }
-            | AlertEvent::MovedToProject { by, .. } => *by,
         }
     }
 }

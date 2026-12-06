@@ -6,6 +6,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::ticket::TicketType;
+
 /// A malformed identifier. It keeps the input so the message can quote it.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("invalid {kind} identifier {input:?}: {expected}")]
@@ -29,16 +31,16 @@ impl IdError {
 /// leading zero beyond the padding, so printing the value gives the input back. The
 /// alphabet has no `.`, `/` or `\`, so an identifier is always one safe folder name.
 /// Numbering starts at 1, so 0 is refused: no counter ever hands it out.
-fn parse_numbered(kind: EntityKind, input: &str) -> Result<u32, IdError> {
+fn parse_numbered(name: &'static str, prefix: &str, input: &str) -> Result<u32, IdError> {
     let fail = || {
         IdError::new(
-            kind.as_str(),
+            name,
             input,
             "expected its prefix, '-' and at least 4 digits, not all zero",
         )
     };
     let digits = input
-        .strip_prefix(kind.prefix())
+        .strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix('-'))
         .ok_or_else(fail)?;
     if digits.len() < 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -61,15 +63,10 @@ pub enum EntityKind {
     Drive,
     Session,
     Question,
-    Debt,
-    Defect,
-    Risk,
     Note,
     Trap,
-    Alert,
-    Initiative,
     Delivery,
-    StrategicInitiative,
+    Initiative,
     Ticket,
     Product,
     Research,
@@ -78,7 +75,7 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 21] = [
+    pub const ALL: [EntityKind; 16] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -86,15 +83,10 @@ impl EntityKind {
         EntityKind::Drive,
         EntityKind::Session,
         EntityKind::Question,
-        EntityKind::Debt,
-        EntityKind::Defect,
-        EntityKind::Risk,
         EntityKind::Note,
         EntityKind::Trap,
-        EntityKind::Alert,
-        EntityKind::Initiative,
         EntityKind::Delivery,
-        EntityKind::StrategicInitiative,
+        EntityKind::Initiative,
         EntityKind::Ticket,
         EntityKind::Product,
         EntityKind::Research,
@@ -111,18 +103,12 @@ impl EntityKind {
             EntityKind::Drive => "DRV",
             EntityKind::Session => "SES",
             EntityKind::Question => "QST",
-            EntityKind::Debt => "DBT",
-            EntityKind::Defect => "DEF",
-            EntityKind::Risk => "RSK",
             EntityKind::Note => "NTE",
             EntityKind::Trap => "TRP",
-            EntityKind::Alert => "ALR",
-            EntityKind::Initiative => "INI",
             EntityKind::Delivery => "DLV",
-            // Provisional: INI is still the old delivery until the CLI stops using it.
-            EntityKind::StrategicInitiative => "SIN",
-            // Provisional: DEC-0065 gives each type its own prefix, which DEF, DBT, RSK and
-            // ALR still carry as notes. One counter until those notes are gone.
+            EntityKind::Initiative => "INI",
+            // Names the family in listings only: DEC-0065 gives each ticket type its own
+            // prefix and counter, and no identifier starts with this one.
             EntityKind::Ticket => "TKT",
             EntityKind::Product => "PRD",
             EntityKind::Research => "RES",
@@ -140,15 +126,10 @@ impl EntityKind {
             EntityKind::Drive => "drive",
             EntityKind::Session => "session",
             EntityKind::Question => "question",
-            EntityKind::Debt => "debt",
-            EntityKind::Defect => "defect",
-            EntityKind::Risk => "risk",
             EntityKind::Note => "note",
             EntityKind::Trap => "trap",
-            EntityKind::Alert => "alert",
-            EntityKind::Initiative => "initiative",
             EntityKind::Delivery => "delivery",
-            EntityKind::StrategicInitiative => "strategic initiative",
+            EntityKind::Initiative => "initiative",
             EntityKind::Ticket => "ticket",
             EntityKind::Product => "product",
             EntityKind::Research => "research",
@@ -263,7 +244,7 @@ macro_rules! numbered_id {
             type Err = IdError;
 
             fn from_str(input: &str) -> Result<Self, IdError> {
-                parse_numbered(<Self as NumberedId>::KIND, input).map(Self)
+                parse_numbered(<Self as NumberedId>::KIND.as_str(), <Self as NumberedId>::KIND.prefix(), input).map(Self)
             }
         }
     };
@@ -306,24 +287,6 @@ numbered_id!(
     EntityKind::Question
 );
 numbered_id!(
-    /// `DBT-0001`. A debt is a note (DEC-0046): design, refactoring, naming or a missing
-    /// test that someone saw and left.
-    DebtId,
-    EntityKind::Debt
-);
-numbered_id!(
-    /// `DEF-0001`. A defect is a note (DEC-0046): a flaw in the product that someone saw,
-    /// with how bad it is and how it was shown.
-    DefectId,
-    EntityKind::Defect
-);
-numbered_id!(
-    /// `RSK-0001`. A risk is a note (DEC-0046): something that may go wrong, which the
-    /// human may accept (DEC-0010).
-    RiskId,
-    EntityKind::Risk
-);
-numbered_id!(
     /// `NTE-0001`. A note is the plain note type (DEC-0046): anything that fits no other
     /// type.
     NoteId,
@@ -335,28 +298,94 @@ numbered_id!(
     EntityKind::Trap
 );
 numbered_id!(
-    /// `ALR-0001`. An alert is a note (DEC-0046): something critical, pointing at other
-    /// entities, which the human acknowledges and closes.
-    AlertId,
-    EntityKind::Alert
-);
-numbered_id!(
-    /// `INI-0001`. An initiative groups missions under one goal (DEC-0048); a mission
-    /// names it, and it holds no list of missions.
-    InitiativeId,
-    EntityKind::Initiative
-);
-numbered_id!(
     /// `DLV-0001`. A delivery groups missions toward a result (DEC-0063); a mission names
     /// it, and it holds no list of missions.
     DeliveryId,
     EntityKind::Delivery
 );
-numbered_id!(
-    /// `TKT-0001`. A ticket is work to do (DEC-0065); its type is a field.
-    TicketId,
-    EntityKind::Ticket
-);
+/// `DEF-0001`, `ALR-0001`, `RSK-0001`, `DBT-0001`, `TSK-0001` or `REQ-0001`. A ticket is
+/// work to do (DEC-0065); its type gives its prefix and its own counter, so `DEF-0001` and
+/// `DBT-0001` are two tickets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct TicketId {
+    ticket_type: TicketType,
+    number: u32,
+}
+
+impl TicketId {
+    pub const fn new(ticket_type: TicketType, number: u32) -> Self {
+        Self {
+            ticket_type,
+            number,
+        }
+    }
+
+    pub const fn ticket_type(self) -> TicketType {
+        self.ticket_type
+    }
+
+    pub const fn number(self) -> u32 {
+        self.number
+    }
+}
+
+impl TryFrom<String> for TicketId {
+    type Error = IdError;
+
+    fn try_from(text: String) -> Result<Self, IdError> {
+        text.parse()
+    }
+}
+
+impl From<TicketId> for String {
+    fn from(id: TicketId) -> Self {
+        id.to_string()
+    }
+}
+
+impl sealed::Sealed for TicketId {}
+
+/// The counter of a ticket type is its own, so the number alone is not an identifier:
+/// `from_number` gives the type that has no property of its own, and the writer that
+/// numbers a ticket (`Stored::numbered`) puts the number under the type of the definition.
+impl NumberedId for TicketId {
+    const KIND: EntityKind = EntityKind::Ticket;
+
+    fn from_number(number: u32) -> Self {
+        Self::new(TicketType::Request, number)
+    }
+
+    fn to_number(self) -> u32 {
+        self.number
+    }
+}
+
+impl fmt::Display for TicketId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{:04}", self.ticket_type.prefix(), self.number)
+    }
+}
+
+impl FromStr for TicketId {
+    type Err = IdError;
+
+    fn from_str(input: &str) -> Result<Self, IdError> {
+        let ticket_type = TicketType::ALL
+            .into_iter()
+            .find(|ticket_type| {
+                input
+                    .strip_prefix(ticket_type.prefix())
+                    .is_some_and(|rest| rest.starts_with('-'))
+            })
+            .ok_or_else(|| {
+                IdError::new("ticket", input, "expected DEF, ALR, RSK, DBT, TSK or REQ")
+            })?;
+        let number = parse_numbered("ticket", ticket_type.prefix(), input)?;
+        Ok(Self::new(ticket_type, number))
+    }
+}
+
 numbered_id!(
     /// `PRD-0001`. The Product of a project (DEC-0069): one per project, so its number is
     /// always 1. Its entries (`TRM`, `FEAT`) are numbered inside it.
@@ -382,10 +411,9 @@ numbered_id!(
     EntityKind::Architecture
 );
 numbered_id!(
-    /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
-    /// Becomes `INI` once the old initiative is gone.
-    StrategicInitiativeId,
-    EntityKind::StrategicInitiative
+    /// `INI-0001`. The initiative of DEC-0063: why, a measure and a target.
+    InitiativeId,
+    EntityKind::Initiative
 );
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
@@ -400,15 +428,10 @@ pub enum EntityId {
     Drive(DriveId),
     Session(SessionId),
     Question(QuestionId),
-    Debt(DebtId),
-    Defect(DefectId),
-    Risk(RiskId),
     Note(NoteId),
     Trap(TrapId),
-    Alert(AlertId),
-    Initiative(InitiativeId),
     Delivery(DeliveryId),
-    StrategicInitiative(StrategicInitiativeId),
+    Initiative(InitiativeId),
     Ticket(TicketId),
     Product(ProductId),
     Research(ResearchId),
@@ -440,15 +463,10 @@ impl EntityId {
             EntityId::Drive(_) => EntityKind::Drive,
             EntityId::Session(_) => EntityKind::Session,
             EntityId::Question(_) => EntityKind::Question,
-            EntityId::Debt(_) => EntityKind::Debt,
-            EntityId::Defect(_) => EntityKind::Defect,
-            EntityId::Risk(_) => EntityKind::Risk,
             EntityId::Note(_) => EntityKind::Note,
             EntityId::Trap(_) => EntityKind::Trap,
-            EntityId::Alert(_) => EntityKind::Alert,
-            EntityId::Initiative(_) => EntityKind::Initiative,
             EntityId::Delivery(_) => EntityKind::Delivery,
-            EntityId::StrategicInitiative(_) => EntityKind::StrategicInitiative,
+            EntityId::Initiative(_) => EntityKind::Initiative,
             EntityId::Ticket(_) => EntityKind::Ticket,
             EntityId::Product(_) => EntityKind::Product,
             EntityId::Research(_) => EntityKind::Research,
@@ -468,15 +486,10 @@ impl fmt::Display for EntityId {
             EntityId::Drive(id) => id.fmt(f),
             EntityId::Session(id) => id.fmt(f),
             EntityId::Question(id) => id.fmt(f),
-            EntityId::Debt(id) => id.fmt(f),
-            EntityId::Defect(id) => id.fmt(f),
-            EntityId::Risk(id) => id.fmt(f),
             EntityId::Note(id) => id.fmt(f),
             EntityId::Trap(id) => id.fmt(f),
-            EntityId::Alert(id) => id.fmt(f),
-            EntityId::Initiative(id) => id.fmt(f),
             EntityId::Delivery(id) => id.fmt(f),
-            EntityId::StrategicInitiative(id) => id.fmt(f),
+            EntityId::Initiative(id) => id.fmt(f),
             EntityId::Ticket(id) => id.fmt(f),
             EntityId::Product(id) => id.fmt(f),
             EntityId::Research(id) => id.fmt(f),
@@ -490,11 +503,15 @@ impl FromStr for EntityId {
     type Err = IdError;
 
     fn from_str(input: &str) -> Result<Self, IdError> {
+        if let Ok(ticket) = input.parse::<TicketId>() {
+            return Ok(EntityId::Ticket(ticket));
+        }
         let kind = EntityKind::ALL
             .into_iter()
+            .filter(|kind| *kind != EntityKind::Ticket)
             .find(|kind| input.starts_with(kind.prefix()))
             .ok_or_else(|| IdError::new("entity", input, "expected a known prefix"))?;
-        let number = parse_numbered(kind, input)?;
+        let number = parse_numbered(kind.as_str(), kind.prefix(), input)?;
         Ok(match kind {
             EntityKind::Mission => EntityId::Mission(MissionId(number)),
             EntityKind::Milestone => EntityId::Milestone(MilestoneId(number)),
@@ -503,18 +520,13 @@ impl FromStr for EntityId {
             EntityKind::Drive => EntityId::Drive(DriveId(number)),
             EntityKind::Session => EntityId::Session(SessionId(number)),
             EntityKind::Question => EntityId::Question(QuestionId(number)),
-            EntityKind::Debt => EntityId::Debt(DebtId(number)),
-            EntityKind::Defect => EntityId::Defect(DefectId(number)),
-            EntityKind::Risk => EntityId::Risk(RiskId(number)),
             EntityKind::Note => EntityId::Note(NoteId(number)),
             EntityKind::Trap => EntityId::Trap(TrapId(number)),
-            EntityKind::Alert => EntityId::Alert(AlertId(number)),
-            EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
             EntityKind::Delivery => EntityId::Delivery(DeliveryId(number)),
-            EntityKind::StrategicInitiative => {
-                EntityId::StrategicInitiative(StrategicInitiativeId(number))
+            EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
+            EntityKind::Ticket => {
+                return Err(IdError::new("entity", input, "expected a known prefix"));
             }
-            EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
             EntityKind::Research => EntityId::Research(ResearchId(number)),
             EntityKind::Bench => EntityId::Bench(BenchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
@@ -564,15 +576,10 @@ impl FromStr for WorkItemId {
                 | EntityId::Drive(_)
                 | EntityId::Session(_)
                 | EntityId::Question(_)
-                | EntityId::Debt(_)
-                | EntityId::Defect(_)
-                | EntityId::Risk(_)
                 | EntityId::Note(_)
                 | EntityId::Trap(_)
-                | EntityId::Alert(_)
-                | EntityId::Initiative(_)
                 | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_)
+                | EntityId::Initiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)

@@ -38,6 +38,12 @@ pub enum Command {
         #[arg(value_name = "URL")]
         url: String,
     },
+    /// This machine's file, `machine.toml`: the projects it serves with a priority each and
+    /// its pools of runners (DEC-0103).
+    Machine {
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
     /// List the entities of one type. With --json, one JSON object per line.
     List {
         #[arg(value_name = "TYPE")]
@@ -148,20 +154,20 @@ pub enum Command {
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Ask the server to run missions, or one steward session, on a runner. Nothing runs on
-    /// this machine: the server queues the request for the next runner that is ready. A
-    /// human gate.
+    /// Ask the server to run missions, or one triage session, on a runner. Nothing runs on
+    /// this machine: the server releases the job it holds and says where it waits; the
+    /// next runner that is free takes it. A human gate.
     Run {
         #[arg(
             value_name = "MIS-ID",
-            required_unless_present = "steward",
+            required_unless_present = "triage",
             num_args = 1..
         )]
         ids: Vec<String>,
-        /// Ask for one steward session, bound to the project and not to a mission
-        /// (DEC-0051).
+        /// Ask for one triage session, bound to the project and not to a mission
+        /// (DEC-0114).
         #[arg(long, conflicts_with = "ids")]
-        steward: bool,
+        triage: bool,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -176,9 +182,6 @@ pub enum Command {
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
-    /// Create an initiative, or activate, finish or abandon one (DEC-0048).
-    #[command(subcommand)]
-    Initiative(InitiativeCommand),
     /// Write research, or list and show it with how stale it is (DEC-0071).
     #[command(subcommand)]
     Research(ResearchCommand),
@@ -206,6 +209,9 @@ pub enum Command {
     /// Write a note, or move its status (DEC-0046).
     #[command(subcommand)]
     Note(NoteCommand),
+    /// List, show, write and triage tickets (DEC-0065).
+    #[command(subcommand)]
+    Ticket(TicketCommand),
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
@@ -215,10 +221,145 @@ pub enum Command {
     /// Show the factory's Settings, or set one key of it. Setting is a human gate.
     #[command(subcommand)]
     Settings(SettingsCommand),
+    /// The deliveries (DLV): the result a group of missions aims at. A new one is a draft;
+    /// every move after it is a human gate, judged by the server.
+    #[command(subcommand)]
+    Delivery(DeliveryCommand),
+    /// The initiatives (INI): the result aimed at over a period, with a measure and a
+    /// target. A new one is a draft; every move after it is a human gate, judged by the
+    /// server, and a reading of the measure is open to every role.
+    #[command(subcommand)]
+    Initiative(InitiativeCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
     /// run it at any time. It never fails the session: when the report cannot be written,
     /// it prints why and exits 0.
     Report(ReportArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DeliveryCommand {
+    /// List the deliveries.
+    List {
+        /// Keep only the deliveries in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show one delivery.
+    Show {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Create a draft delivery. A steward's is marked as its proposal.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// The result aimed at, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        goal: String,
+        /// The initiative it serves.
+        #[arg(long, value_name = "INI-ID")]
+        initiative: Option<String>,
+    },
+    /// Propose the decision whose acceptance plans a draft delivery.
+    Plan {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Start a planned delivery. A human gate.
+    Start {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Put an active delivery in review. A human gate.
+    Review {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Finish a delivery in review. A human gate.
+    Done {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Give up a delivery that is not finished. A human gate.
+    Abandon {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum InitiativeCommand {
+    /// List the initiatives.
+    List {
+        /// Keep only the initiatives in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show one initiative.
+    Show {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Create a draft initiative.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// Why it matters, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        why: String,
+        /// What is measured and in which unit, in one line.
+        #[arg(long, allow_hyphen_values = true)]
+        measure: String,
+        /// The value the measure should reach.
+        #[arg(long, allow_negative_numbers = true)]
+        target: i64,
+        /// Start of the period, a date such as 2026-01-31 or seconds since the epoch. Now
+        /// by default.
+        #[arg(long, value_name = "DATE")]
+        from: Option<String>,
+        /// End of the period, in the same forms.
+        #[arg(long, value_name = "DATE")]
+        to: String,
+    },
+    /// Propose the decision whose acceptance plans a draft initiative.
+    Plan {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Start a planned initiative. A human gate.
+    Start {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Put an active initiative in review. A human gate.
+    Review {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Record that an initiative in review reached its target. A human gate.
+    Achieve {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Give up an initiative that is not finished. A human gate.
+    Drop {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Record a reading of the measure of an active initiative. Open to every role.
+    Measure {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "VALUE", allow_negative_numbers = true)]
+        value: i64,
+    },
+    /// Change the target. A human gate: an agent never moves the goal it reads against.
+    Retarget {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "TARGET", allow_negative_numbers = true)]
+        target: i64,
+    },
 }
 
 #[derive(Debug, clap::Args)]
@@ -317,6 +458,18 @@ pub enum ProjectCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum MachineCommand {
+    /// Write machine.toml from answers read on the terminal.
+    Setup {
+        /// Replace the file when it exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print machine.toml, checked against agent.toml.
+    Show,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum RulesCommand {
     /// What each rule would do now, one line for each proposal; writes nothing.
     Check,
@@ -344,6 +497,7 @@ impl Command {
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => writes_file(*check, words),
+            Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -358,13 +512,6 @@ impl Command {
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => true,
-            },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => true,
-                InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
             },
             Command::Research(command) => match command {
                 ResearchCommand::New { .. } => true,
@@ -399,7 +546,11 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Bench(command) => match command {
-                BenchCommand::New { .. } | BenchCommand::Drop { .. } => true,
+                BenchCommand::New { .. }
+                | BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => true,
                 BenchCommand::List { .. } | BenchCommand::Show { .. } => false,
             },
             Command::Question(command) => match command {
@@ -419,21 +570,41 @@ impl Command {
                 SettingsCommand::Set { .. } => true,
                 SettingsCommand::Show => false,
             },
+            Command::Delivery(command) => match command {
+                DeliveryCommand::List { .. } | DeliveryCommand::Show { .. } => false,
+                DeliveryCommand::New { .. }
+                | DeliveryCommand::Plan { .. }
+                | DeliveryCommand::Start { .. }
+                | DeliveryCommand::Review { .. }
+                | DeliveryCommand::Done { .. }
+                | DeliveryCommand::Abandon { .. } => true,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::List { .. } | InitiativeCommand::Show { .. } => false,
+                InitiativeCommand::New { .. }
+                | InitiativeCommand::Plan { .. }
+                | InitiativeCommand::Start { .. }
+                | InitiativeCommand::Review { .. }
+                | InitiativeCommand::Achieve { .. }
+                | InitiativeCommand::Drop { .. }
+                | InitiativeCommand::Measure { .. }
+                | InitiativeCommand::Retarget { .. } => true,
+            },
             Command::Report(_) => false,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
-                | NoteCommand::Claim { .. }
-                | NoteCommand::Fix { .. }
-                | NoteCommand::Mitigate { .. }
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
-                | NoteCommand::MoveToProject { .. }
-                | NoteCommand::Accept { .. }
-                | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. } => true,
+                | NoteCommand::MoveToProject { .. } => true,
+            },
+            Command::Ticket(command) => match command {
+                TicketCommand::List(_) | TicketCommand::Show { .. } => false,
+                TicketCommand::New(_)
+                | TicketCommand::Accept { .. }
+                | TicketCommand::Wontdo { .. } => true,
             },
         }
     }
@@ -441,7 +612,7 @@ impl Command {
 
 impl Command {
     /// Whether the steward may run this command (DEC-0051): every command that does not
-    /// write, `initiative new` and `question ask`. One exhaustive match beside
+    /// write, `delivery new` and `question ask`. One exhaustive match beside
     /// [`Command::writes`]: a new writing command is refused to the steward until it is
     /// classed here.
     pub fn steward_may(&self) -> bool {
@@ -455,6 +626,7 @@ impl Command {
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => !writes_file(*check, words),
+            Command::Machine { command } => matches!(command, MachineCommand::Show),
             Command::List { .. }
             | Command::Show { .. }
             | Command::Search { .. }
@@ -469,14 +641,6 @@ impl Command {
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => false,
-            },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Show { .. }
-                | InitiativeCommand::List => true,
-                InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => false,
             },
             Command::Research(command) => match command {
                 ResearchCommand::Show { .. } | ResearchCommand::List { .. } => true,
@@ -515,7 +679,10 @@ impl Command {
                 BenchCommand::New { .. }
                 | BenchCommand::List { .. }
                 | BenchCommand::Show { .. } => true,
-                BenchCommand::Drop { .. } => false,
+                BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => false,
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
@@ -533,6 +700,31 @@ impl Command {
                 SettingsCommand::Show => true,
                 SettingsCommand::Set { .. } => false,
             },
+            // The steward writes a draft delivery (DEC-0063) and proposes no plan. Every move
+            // and every initiative write it may attempt is the server's to refuse, whose
+            // failure says why.
+            Command::Delivery(command) => match command {
+                DeliveryCommand::List { .. }
+                | DeliveryCommand::Show { .. }
+                | DeliveryCommand::New { .. }
+                | DeliveryCommand::Start { .. }
+                | DeliveryCommand::Review { .. }
+                | DeliveryCommand::Done { .. }
+                | DeliveryCommand::Abandon { .. } => true,
+                DeliveryCommand::Plan { .. } => false,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::List { .. }
+                | InitiativeCommand::Show { .. }
+                | InitiativeCommand::New { .. }
+                | InitiativeCommand::Start { .. }
+                | InitiativeCommand::Review { .. }
+                | InitiativeCommand::Achieve { .. }
+                | InitiativeCommand::Drop { .. }
+                | InitiativeCommand::Measure { .. }
+                | InitiativeCommand::Retarget { .. } => true,
+                InitiativeCommand::Plan { .. } => false,
+            },
             // Friction is the steward's to report too.
             Command::Report(_) => true,
             Command::Check(command) => match command {
@@ -540,21 +732,25 @@ impl Command {
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
-                | NoteCommand::Claim { .. }
-                | NoteCommand::Fix { .. }
-                | NoteCommand::Mitigate { .. }
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
-                | NoteCommand::MoveToProject { .. }
-                | NoteCommand::Accept { .. }
-                | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. } => false,
+                | NoteCommand::MoveToProject { .. } => false,
+            },
+            // The steward leaves triage only where the gate's policy lets it, which the
+            // server reads (DEC-0074, DEC-0065); it writes no ticket.
+            Command::Ticket(command) => match command {
+                TicketCommand::List(_)
+                | TicketCommand::Show { .. }
+                | TicketCommand::Accept { .. }
+                | TicketCommand::Wontdo { .. } => true,
+                TicketCommand::New(_) => false,
             },
         }
     }
 }
 
-/// The six note types of DEC-0046 that `note write` takes.
+/// What `note write` takes: the two notes that remain, and the tickets (DEC-0065) the four
+/// retired note types became, which it keeps writing until `ticket` does (MIS-0184).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum NoteType {
     Debt,
@@ -563,9 +759,11 @@ pub enum NoteType {
     Note,
     Trap,
     Alert,
+    Task,
+    Request,
 }
 
-/// The seven types `notes` reads: the six of `note write`, and the question (DEC-0049),
+/// The types `notes` reads: those of `note write`, and the question (DEC-0049),
 /// which is asked with `question ask`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ListedType {
@@ -576,6 +774,8 @@ pub enum ListedType {
     Trap,
     Alert,
     Question,
+    Task,
+    Request,
 }
 
 impl ListedType {
@@ -588,6 +788,8 @@ impl ListedType {
             ListedType::Note => Some(NoteType::Note),
             ListedType::Trap => Some(NoteType::Trap),
             ListedType::Alert => Some(NoteType::Alert),
+            ListedType::Task => Some(NoteType::Task),
+            ListedType::Request => Some(NoteType::Request),
             ListedType::Question => None,
         }
     }
@@ -606,16 +808,16 @@ pub struct NotesArgs {
     #[arg(long = "type", value_name = "TYPE")]
     pub kind: Option<ListedType>,
     /// Only the notes at this scope: project, or the identifier of a mission or of an
-    /// initiative.
+    /// delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
     /// Only the notes with a code link that one of this mission's touches matches.
     #[arg(long = "for", value_name = "MIS-ID", allow_hyphen_values = true)]
     pub mission: Option<String>,
-    /// Debt: urgent, high, medium or low.
+    /// Every ticket type: urgent, high, medium or low.
     #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
     pub priority: Option<String>,
-    /// Debt and defect: XS, S, M, L or XL.
+    /// Debt, defect and task: XS, S, M, L or XL.
     #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
     pub effort: Option<String>,
     /// Defect and risk: critical, high, medium or low.
@@ -638,7 +840,7 @@ pub struct NotesArgs {
 /// What `note write` takes. Each type requires exactly its own property options.
 #[derive(Debug, Args)]
 pub struct NoteWrite {
-    /// debt, defect, risk, note, trap or alert.
+    /// debt, defect, risk, alert, task, request, note or trap.
     #[arg(value_name = "TYPE")]
     pub kind: NoteType,
     /// One line, at most 120 characters.
@@ -647,16 +849,16 @@ pub struct NoteWrite {
     /// Several lines, at most 2048 bytes.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// project, or the identifier of a mission or of an active initiative.
+    /// project, or the identifier of a mission or of an active delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: String,
     /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
     #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
     pub links: Vec<String>,
-    /// Debt: urgent, high, medium or low.
+    /// Every ticket type: urgent, high, medium or low.
     #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
     pub priority: Option<String>,
-    /// Debt and defect: XS, S, M, L or XL.
+    /// Debt, defect and task: XS, S, M, L or XL.
     #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
     pub effort: Option<String>,
     /// Defect and risk: critical, high, medium or low.
@@ -675,27 +877,9 @@ pub struct NoteWrite {
 
 #[derive(Debug, Subcommand)]
 pub enum NoteCommand {
-    /// Write a note of one of the six types, at a scope, from an agent session or as the human.
+    /// Write a note or a ticket, at a scope, from an agent session or as the human.
     Write(NoteWrite),
-    /// Claim that a debt or a defect is fixed, with a link to the fix. The reviewer sets it fixed.
-    Claim {
-        #[arg(value_name = "ID")]
-        id: String,
-        /// A code link, or the identifier of the fix item or milestone that fixed it.
-        #[arg(long, value_name = "LINK", allow_hyphen_values = true)]
-        link: String,
-    },
-    /// Set a debt or a defect fixed.
-    Fix {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Set a risk mitigated.
-    Mitigate {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Set a debt, a defect, a risk or a trap obsolete, with the reason.
+    /// Set a trap obsolete, with the reason.
     Obsolete {
         #[arg(value_name = "ID")]
         id: String,
@@ -712,20 +896,189 @@ pub enum NoteCommand {
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// Accept a risk. A human gate.
+}
+
+/// The six ticket types (DEC-0065), as `ticket new` and `ticket list` name them. The words
+/// `defect` and `alert` are the ones `note write` said, which still work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TicketKind {
+    #[value(alias = "defect")]
+    Bug,
+    #[value(alias = "alert")]
+    Incident,
+    Risk,
+    Debt,
+    Task,
+    Request,
+}
+
+impl TicketKind {
+    /// The type of `note write` and `notes` it is.
+    pub const fn listed(self) -> ListedType {
+        match self {
+            TicketKind::Bug => ListedType::Defect,
+            TicketKind::Incident => ListedType::Alert,
+            TicketKind::Risk => ListedType::Risk,
+            TicketKind::Debt => ListedType::Debt,
+            TicketKind::Task => ListedType::Task,
+            TicketKind::Request => ListedType::Request,
+        }
+    }
+
+    pub const fn note(self) -> NoteType {
+        match self {
+            TicketKind::Bug => NoteType::Defect,
+            TicketKind::Incident => NoteType::Alert,
+            TicketKind::Risk => NoteType::Risk,
+            TicketKind::Debt => NoteType::Debt,
+            TicketKind::Task => NoteType::Task,
+            TicketKind::Request => NoteType::Request,
+        }
+    }
+}
+
+/// What `ticket list` takes: the filters of `notes`, on tickets only.
+#[derive(Debug, Args)]
+pub struct TicketList {
+    /// Every status, not only the live ones.
+    #[arg(long, conflicts_with = "status")]
+    pub all: bool,
+    /// Only the tickets in this status: triage, backlog, shaping, planned, in_progress,
+    /// done or wont_do.
+    #[arg(long, value_name = "STATUS", allow_hyphen_values = true)]
+    pub status: Option<String>,
+    /// Only the tickets of this type.
+    #[arg(long = "type", value_name = "TYPE")]
+    pub kind: Option<TicketKind>,
+    /// Only the tickets at this scope: project, or the identifier of a mission or of a
+    /// delivery.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: Option<String>,
+    /// Only the tickets with a code link that one of this mission's touches matches.
+    #[arg(long = "for", value_name = "MIS-ID", allow_hyphen_values = true)]
+    pub mission: Option<String>,
+    /// Urgent, high, medium or low.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Bug, debt and task: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Bug and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Bug: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Bug and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Incident: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
+}
+
+impl TicketList {
+    /// The filters as `notes` takes them.
+    pub fn notes(&self) -> NotesArgs {
+        NotesArgs {
+            all: self.all,
+            status: self.status.clone(),
+            kind: self.kind.map(TicketKind::listed),
+            scope: self.scope.clone(),
+            mission: self.mission.clone(),
+            priority: self.priority.clone(),
+            effort: self.effort.clone(),
+            severity: self.severity.clone(),
+            evidence: self.evidence.clone(),
+            actor: self.actor.clone(),
+            level: self.level.clone(),
+            blocking: None,
+        }
+    }
+}
+
+/// What `ticket new` takes: the options of `note write` for a ticket.
+#[derive(Debug, Args)]
+pub struct TicketNew {
+    /// bug, incident, risk, debt, task or request.
+    #[arg(value_name = "TYPE")]
+    pub kind: TicketKind,
+    /// One line, at most 120 characters.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub title: String,
+    /// Several lines, at most 2048 bytes.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub body: Option<String>,
+    /// project, or the identifier of a mission or of an active delivery.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: String,
+    /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
+    #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
+    pub links: Vec<String>,
+    /// Urgent, high, medium or low; medium when it is not given.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Bug, debt and task: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Bug and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Bug: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Bug and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Incident: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
+}
+
+impl TicketNew {
+    /// The write `note write` makes of it.
+    pub fn note(&self) -> NoteWrite {
+        NoteWrite {
+            kind: self.kind.note(),
+            title: self.title.clone(),
+            body: self.body.clone(),
+            scope: self.scope.clone(),
+            links: self.links.clone(),
+            priority: self.priority.clone(),
+            effort: self.effort.clone(),
+            severity: self.severity.clone(),
+            evidence: self.evidence.clone(),
+            actor: self.actor.clone(),
+            level: self.level.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TicketCommand {
+    /// The tickets, with filters: the live ones by default.
+    List(TicketList),
+    /// One ticket, as `show` prints it.
+    Show {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Write a ticket: in the backlog when the human writes it, in triage when an agent
+    /// does.
+    New(TicketNew),
+    /// Move a ticket out of triage into the backlog. The human's gate; the steward passes
+    /// it where the policy of `gate.triage-ticket` lets it (DEC-0074).
     Accept {
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// Acknowledge a raised alert. A human gate.
-    Acknowledge {
+    /// Set a ticket in triage or in the backlog to won't do, with the reason. The same gate
+    /// as `accept`.
+    Wontdo {
         #[arg(value_name = "ID")]
         id: String,
-    },
-    /// Close an acknowledged alert. A human gate.
-    Close {
-        #[arg(value_name = "ID")]
-        id: String,
+        #[arg(value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
     },
 }
 
@@ -782,6 +1135,40 @@ pub enum BenchCommand {
         #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
         reason: String,
     },
+    /// Answer the workshop as the human, from the shell: what you said, and what it changed.
+    /// A change sends the bench back to try; with none the agent recommends.
+    Feedback {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// A criterion, an option or a must that changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Read a bench in the workshop, and with `--said` answer it: for the human's own Claude.
+    Workshop {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The human's answer.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        said: Option<String>,
+        /// What the answer changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Choose an option of a recommended bench, as the human: writes a proposed decision whose
+    /// gain, risk and size come from the measures. A tech bench with no delta given drafts the
+    /// chosen library as adopted.
+    Choose {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The option to choose; the recommended one by default.
+        #[arg(long, value_name = "NAME", allow_hyphen_values = true)]
+        option: Option<String>,
+        #[command(flatten)]
+        delta: DeltaArgs,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -795,7 +1182,7 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
-        /// project, or the identifier of a mission or of an active initiative; an agent's own
+        /// project, or the identifier of a mission or of an active delivery; an agent's own
         /// mission by default, required for the human.
         #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
         scope: Option<String>,
@@ -846,22 +1233,22 @@ pub enum DriveCommand {
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
-        /// project, initiative, mission or session (shared reads as project).
+        /// project, delivery, mission or session (shared reads as project).
         #[arg(long)]
         scope: Scope,
         /// imposed or free.
         #[arg(long)]
         layout: Layout,
         /// A role that may save the drive; the scope's default writers when none is
-        /// given (reviewer for project, author and reviewer for initiative).
+        /// given (reviewer for project, author and reviewer for delivery).
         #[arg(long = "writer", value_name = "ROLE")]
         writers: Vec<Role>,
         /// A role that may restore the drive; everyone when none is given.
         #[arg(long = "reader", value_name = "ROLE")]
         readers: Vec<Role>,
-        /// The active initiative a drive of scope initiative belongs to.
-        #[arg(long, value_name = "INI-ID")]
-        initiative: Option<String>,
+        /// The active delivery a drive of scope delivery belongs to.
+        #[arg(long, value_name = "DLV-ID")]
+        delivery: Option<String>,
         /// The running session a drive of scope session belongs to.
         #[arg(long, value_name = "SES-ID")]
         session: Option<String>,
@@ -1116,48 +1503,8 @@ pub enum ResearchCommand {
         stale: bool,
     },
 }
-
 #[derive(Debug, Subcommand)]
-pub enum InitiativeCommand {
-    /// Create an initiative, as a draft that waits for the human to activate it.
-    New {
-        #[arg(long, allow_hyphen_values = true)]
-        title: String,
-        /// What the initiative is for, in a few lines.
-        #[arg(long, allow_hyphen_values = true)]
-        goal: String,
-        /// A live note, debt, defect, risk, trap, question or alert it gathers, given
-        /// once for each; none is gathered by another draft or active initiative. The
-        /// steward gives at least one (DEC-0051).
-        #[arg(long = "link", value_name = "ID", allow_hyphen_values = true)]
-        links: Vec<String>,
-    },
-    /// Activate a draft initiative. A human gate.
-    Activate {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Finish an active initiative, once none of its missions is under way. A human gate.
-    Done {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Give up a draft or an active initiative; its missions stay as they are. A human
-    /// gate.
-    Abandon {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// One initiative, as `show` prints it, with its missions.
-    Show {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// The initiatives, as `list initiatives` prints them.
-    List,
-}
 
-#[derive(Debug, Subcommand)]
 pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
@@ -1166,6 +1513,10 @@ pub enum MissionCommand {
         /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,
+        /// A ticket the mission closes (DEC-0065); repeat it for more. The ticket follows
+        /// the mission: planned, in progress, done.
+        #[arg(long = "closes", value_name = "ID", allow_hyphen_values = true)]
+        closes: Vec<String>,
     },
     /// Validate a draft mission so the coder may start. A human gate.
     Ready {
@@ -1213,6 +1564,7 @@ pub enum Kind {
     Drives,
     Sessions,
     Questions,
+    Deliveries,
     Initiatives,
 }
 
@@ -1226,6 +1578,7 @@ impl Kind {
             Kind::Drives => EntityKind::Drive,
             Kind::Sessions => EntityKind::Session,
             Kind::Questions => EntityKind::Question,
+            Kind::Deliveries => EntityKind::Delivery,
             Kind::Initiatives => EntityKind::Initiative,
         }
     }

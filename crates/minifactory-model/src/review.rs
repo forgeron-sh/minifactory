@@ -12,13 +12,24 @@ use crate::id::MissionId;
 use crate::note::{Actor, Effort, Evidence, Priority, Severity};
 use crate::ticket::{Properties, Source};
 
+mod document;
 mod gate;
 mod pack;
+mod rereview;
+mod stages;
 
+pub use document::{ReviewDocument, Verified};
 pub use gate::{DiffId, Gate, checks_passed, start};
 pub use pack::{
     Caller, Claim, ClaimSource, ContextPack, Declined, MissionParts, PackError, PackInputs,
     RuleDocument,
+};
+pub use rereview::{
+    Block, BlockStatus, Changed, FixDiff, ProofRun, Reround, block_status, rereview_outcome,
+};
+pub use stages::{
+    DefectRuns, FileOrder, Launch, Next, Stage, StageResult, StagesError, coverage, finder_plan,
+    next, verifier_plan,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -375,6 +386,10 @@ pub fn needs_human(verified: &[(Outcome, Verification)]) -> bool {
 }
 
 #[cfg(test)]
+mod document_tests;
+#[cfg(test)]
 mod pack_tests;
+#[cfg(test)]
+mod rereview_tests;
 #[cfg(test)]
 mod tests;

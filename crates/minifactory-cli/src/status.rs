@@ -2,12 +2,11 @@
 
 use crate::state::Store;
 use anyhow::Result;
-use minifactory_model::alert::{Alert, AlertStatus};
 use minifactory_model::flow::Hold;
 use minifactory_model::note::NoteScope;
 use minifactory_model::{
-    Decision, DecisionStatus, Initiative, InitiativeStatus, MissionId, MissionSnapshot,
-    MissionState, Question, QuestionState, Route, Timestamp,
+    Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
+    Route, Ticket, TicketStatus, Timestamp,
 };
 use serde_json::json;
 
@@ -61,9 +60,9 @@ impl Waiting {
         match crate::ui::kind_word(id) {
             "decision" => format!("minifactory decision accept {id}"),
             "question" => format!("minifactory answer {id} <text>"),
-            "alert" => format!("minifactory note acknowledge {id}"),
-            // Before the state is read: a draft initiative is not a draft mission.
-            "initiative" => format!("minifactory initiative activate {id}"),
+            "defect" | "alert" | "risk" | "debt" | "task" | "request" => {
+                format!("minifactory ticket accept {id}")
+            }
             _ => match self.row.state_text() {
                 "draft" => format!("minifactory mission ready {id}"),
                 "held" => self.held.as_ref().map_or_else(
@@ -130,17 +129,22 @@ fn question_waits(question: &Question) -> Option<&'static str> {
     }
 }
 
-/// A raised alert waits for the human's acknowledgment (DEC-0010); once seen it waits on
-/// nobody. No other note waits: DEC-0046 makes nothing but an alert wait on the human.
-const fn alert_waits(status: AlertStatus) -> Option<&'static str> {
+/// A ticket in triage waits for the human's gate (DEC-0065, DEC-0083); once it left
+/// triage it waits on the missions that close it, not on the human.
+const fn ticket_waits(status: TicketStatus) -> Option<&'static str> {
     match status {
-        AlertStatus::Raised => Some("acknowledge"),
-        AlertStatus::Acknowledged | AlertStatus::Closed => None,
+        TicketStatus::Triage => Some("triage"),
+        TicketStatus::Backlog
+        | TicketStatus::Shaping
+        | TicketStatus::Planned
+        | TicketStatus::InProgress
+        | TicketStatus::Done
+        | TicketStatus::WontDo => None,
     }
 }
 
 /// What an entity records of its own wait: when it began, and the mission it is about.
-/// Only a question and an alert record either.
+/// Only a question and a ticket record either.
 #[derive(Default)]
 struct Own {
     since: Option<Timestamp>,
@@ -154,14 +158,6 @@ const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
         DecisionStatus::Proposed => Some("accept or reject"),
         DecisionStatus::Draft => Some("rewrite or reject"),
         DecisionStatus::Accepted | DecisionStatus::Rejected | DecisionStatus::Superseded => None,
-    }
-}
-
-/// A draft initiative waits for the human to activate it (DEC-0048, DEC-0010).
-const fn initiative_waits(status: InitiativeStatus) -> Option<&'static str> {
-    match status {
-        InitiativeStatus::Draft => Some("activate"),
-        InitiativeStatus::Active | InitiativeStatus::Done | InitiativeStatus::Abandoned => None,
     }
 }
 
@@ -229,13 +225,6 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         &mut found,
         &mut strays,
     )?;
-    waiting::<Initiative>(
-        store,
-        |initiative| initiative_waits(initiative.status),
-        |_| Own::default(),
-        &mut found,
-        &mut strays,
-    )?;
     waiting::<Question>(
         store,
         question_waits,
@@ -248,16 +237,16 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         &mut found,
         &mut strays,
     )?;
-    // An alert records when it was written, which is when it began to wait, and the
+    // A ticket records when it was written, which is when it began to wait, and the
     // mission of its scope when it has one.
-    waiting::<Alert>(
+    waiting::<Ticket>(
         store,
-        |alert| alert_waits(alert.status),
-        |alert| Own {
-            since: Some(alert.base.written_at),
-            mission: match alert.base.scope {
+        |ticket| ticket_waits(ticket.status),
+        |ticket| Own {
+            since: Some(ticket.base.written_at),
+            mission: match ticket.base.scope {
                 NoteScope::Mission(mission) => Some(mission),
-                NoteScope::Project | NoteScope::Initiative(_) => None,
+                NoteScope::Project | NoteScope::Delivery(_) => None,
             },
             held: None,
             non_blocking: false,
@@ -277,7 +266,6 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InboxKind {
     Question,
-    Initiative,
     Delivery,
     Ticket,
     Decision,
@@ -291,9 +279,8 @@ pub(crate) enum InboxKind {
 }
 
 impl InboxKind {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Question,
-        Self::Initiative,
         Self::Delivery,
         Self::Ticket,
         Self::Decision,
@@ -321,10 +308,11 @@ pub(crate) fn place(waiting: &Waiting) -> (InboxKind, u8) {
     match crate::ui::kind_word(&waiting.row.id) {
         // Those a mission is blocked on first, then the rest (DEC-0083, DEC-0049).
         "question" => (InboxKind::Question, u8::from(waiting.non_blocking)),
-        // DEC-0048's initiative is DEC-0063's delivery: a draft waits for its start.
-        "initiative" => (InboxKind::Delivery, 0),
-        // A raised alert is an incident to triage (DEC-0065).
+        // DEC-0048's delivery is DEC-0063's delivery: a draft waits for its start.
+        "delivery" => (InboxKind::Delivery, 0),
+        // A ticket in triage waits for the human's gate, incidents first (DEC-0065).
         "alert" => (InboxKind::Ticket, 0),
+        "defect" | "risk" | "debt" | "task" | "request" => (InboxKind::Ticket, 1),
         "decision" => (InboxKind::Decision, 0),
         // A draft to validate, then held, then at a human gate.
         _ => match waiting.row.state_text() {

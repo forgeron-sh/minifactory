@@ -18,6 +18,80 @@ use crate::read::{
     EventLine, NoteLinkView, NoteView, link_views, mission_events, missions_of, note_view_in,
 };
 
+/// What the picks of a mission's Checks tab begin with: they name a run, not a record.
+pub const RUN_PREFIX: &str = "run:";
+
+/// The runs of the change of mission `id`, newest first.
+pub fn mission_runs<'a>(snapshot: &'a Snapshot, id: &str) -> Vec<&'a minifactory_model::RunRecord> {
+    snapshot
+        .runs
+        .iter()
+        .filter(|run| run.mission.to_string() == id)
+        .collect()
+}
+
+/// The run a pick of the Checks tab names: its mission and number.
+pub fn run_of_pick(pick: &str) -> Option<(String, u64)> {
+    let (mission, number) = pick.strip_prefix(RUN_PREFIX)?.split_once(':')?;
+    Some((mission.to_owned(), number.parse().ok()?))
+}
+
+/// What the PR tab says of a mission's change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrFacts {
+    pub title: String,
+    pub labels: Vec<&'static str>,
+    /// The host's number for it; none before the server opened it.
+    pub number: Option<String>,
+    pub state: &'static str,
+    pub review: String,
+}
+
+/// The change as the model writes it for the host (DEC-0064): its title and label, its
+/// state and where its review stands. The host's own text is not kept by the store, so the
+/// body is not shown here.
+pub fn pr_facts(mission: &MissionSnapshot, body: &MissionBody) -> PrFacts {
+    let title = minifactory_model::change_text(
+        &mission.mission,
+        &[],
+        &minifactory_model::ChangeReport::default(),
+        minifactory_model::Rounds {
+            fix: mission.round,
+            merge: mission.merge_rounds,
+        },
+    )
+    .title;
+    let number = body.events.iter().find_map(|line| match &line.record {
+        Record::Event(MissionEvent::ChangeOpened { change, .. }) => Some(change.to_string()),
+        Record::Event(_) | Record::Created(_) => None,
+    });
+    let state = match (number.is_some(), mission.state) {
+        (false, _) => "none yet",
+        (true, MissionState::Abandoned) => "closed",
+        (true, _) if body.merged => "merged",
+        (true, MissionState::Done) => "approved, merging",
+        (true, _) => "open",
+    };
+    let verdict = body.events.iter().find_map(|line| match &line.record {
+        Record::Event(MissionEvent::Verdict { verdict, .. }) => Some(*verdict),
+        Record::Event(_) | Record::Created(_) => None,
+    });
+    let review = match (verdict, mission.state) {
+        (_, MissionState::Checks) => "waiting for the checks".to_owned(),
+        (_, MissionState::Human) => "waiting for a human".to_owned(),
+        (_, MissionState::Review) => "in review".to_owned(),
+        (Some(verdict), _) => format!("last verdict {verdict}"),
+        (None, _) => "not reviewed yet".to_owned(),
+    };
+    PrFacts {
+        title,
+        labels: vec![minifactory_model::CHANGE_LABEL],
+        number,
+        state,
+        review,
+    }
+}
+
 /// What a ticket is about. Each kind has its own tabs and properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -26,7 +100,7 @@ pub enum Kind {
     Drive,
     Decision,
     Question,
-    Initiative,
+    Delivery,
     /// A note of any of the six types of DEC-0046.
     Note,
     /// A record DEC-0060 lists no ticket for, such as a milestone: its `show`.
@@ -42,20 +116,12 @@ impl Kind {
             Ok(EntityId::Drive(_)) => Self::Drive,
             Ok(EntityId::Decision(_)) => Self::Decision,
             Ok(EntityId::Question(_)) => Self::Question,
-            Ok(EntityId::Initiative(_)) => Self::Initiative,
-            Ok(
-                EntityId::Debt(_)
-                | EntityId::Defect(_)
-                | EntityId::Risk(_)
-                | EntityId::Note(_)
-                | EntityId::Trap(_)
-                | EntityId::Alert(_),
-            ) => Self::Note,
+            Ok(EntityId::Delivery(_)) => Self::Delivery,
+            Ok(EntityId::Note(_) | EntityId::Trap(_)) => Self::Note,
             Ok(
                 EntityId::Milestone(_)
                 | EntityId::Fix(_)
-                | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_)
+                | EntityId::Initiative(_)
                 | EntityId::Ticket(_)
                 | EntityId::Product(_)
                 | EntityId::Research(_)
@@ -78,7 +144,7 @@ impl Kind {
                     | MissionState::Review
                     | MissionState::Human,
                 ) => &[
-                    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+                    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive", "PR", "Checks",
                 ],
                 Some(
                     MissionState::Draft
@@ -89,12 +155,12 @@ impl Kind {
                     | MissionState::Abandoned,
                 )
                 | None => &[
-                    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
+                    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases", "PR", "Checks",
                 ],
             },
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
-            Self::Initiative => &["Overview", "Gathers", "Missions"],
+            Self::Delivery => &["Overview", "Missions"],
             Self::Decision => &["Decision", "Delta"],
             Self::Question | Self::Note | Self::Other => &["Text"],
         }
@@ -108,7 +174,7 @@ impl Kind {
             Self::Drive => "Drives",
             Self::Decision => "Decisions",
             Self::Question => "Questions",
-            Self::Initiative => "Initiatives",
+            Self::Delivery => "Deliveries",
             Self::Note => "Notes",
             Self::Other => "Records",
         }
@@ -386,10 +452,10 @@ fn exists(snapshot: &Snapshot, kind: Kind, id: &str) -> bool {
             .questions
             .iter()
             .any(|question| question.id.to_string() == id),
-        Kind::Initiative => ledger
-            .initiatives
+        Kind::Delivery => ledger
+            .deliveries
             .iter()
-            .any(|initiative| initiative.id.to_string() == id),
+            .any(|delivery| delivery.id.to_string() == id),
         Kind::Note => ledger.notes.iter().any(|note| note.id == id),
         Kind::Other => true,
     }
@@ -403,7 +469,7 @@ fn state_of(snapshot: &Snapshot, kind: Kind, id: &str) -> Option<MissionState> {
         | Kind::Drive
         | Kind::Decision
         | Kind::Question
-        | Kind::Initiative
+        | Kind::Delivery
         | Kind::Note
         | Kind::Other => None,
     }
@@ -449,7 +515,7 @@ impl Ticket {
             Kind::Drive => Body::Drive(Box::new(read_drive_ticket(snapshot, &self.id))),
             Kind::Note => read_note(snapshot, &self.id),
             Kind::Question => read_question(snapshot, &self.id),
-            Kind::Decision | Kind::Initiative => Body::Nothing,
+            Kind::Decision | Kind::Delivery => Body::Nothing,
         };
         let rows = self.rows(snapshot);
         self.sel = self.sel.min(rows.saturating_sub(1));
@@ -501,7 +567,12 @@ impl Ticket {
                 .flatten()
                 .map(|card| card.id)
                 .collect(),
-            (Kind::Initiative, "Missions") => initiative_missions(snapshot, &self.id),
+            (Kind::Delivery, "Missions") => delivery_missions(snapshot, &self.id),
+            // The runs of the mission's change, which Enter opens over the ticket.
+            (Kind::Mission, "Checks") => mission_runs(snapshot, &self.id)
+                .iter()
+                .map(|run| format!("{RUN_PREFIX}{}:{}", run.mission, run.run.run))
+                .collect(),
             // The session's mission: the one record a log has to open.
             (Kind::Session, "Log") => snapshot
                 .sessions
@@ -512,8 +583,6 @@ impl Ticket {
                 .filter(|mission| snapshot.missions.contains_key(mission))
                 .into_iter()
                 .collect(),
-            // Every record gathered: one the ledger lacks opens nothing when picked.
-            (Kind::Initiative, "Gathers") => gathered(snapshot, &self.id),
             (Kind::Note | Kind::Question, _) => match &self.body {
                 Body::Note(view) => view
                     .links
@@ -592,7 +661,7 @@ impl Ticket {
             return self.file.is_none();
         }
         match (self.kind, self.tab_name()) {
-            (Kind::Mission, "Sessions") | (Kind::Initiative, "Gathers" | "Missions") => true,
+            (Kind::Mission, "Sessions" | "Checks") | (Kind::Delivery, "Missions") => true,
             (Kind::Note | Kind::Question, _) => !self.picks_in_body().is_empty(),
             _ => false,
         }
@@ -693,24 +762,13 @@ pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCa
         .collect()
 }
 
-/// The records an initiative gathers, in the order of its links.
-pub fn gathered(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+/// The missions of an delivery, in identifier order.
+pub fn delivery_missions(snapshot: &Snapshot, delivery: &str) -> Vec<String> {
     snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
-        .find(|found| found.id.to_string() == initiative)
-        .map(|found| found.links.iter().map(ToString::to_string).collect())
-        .unwrap_or_default()
-}
-
-/// The missions of an initiative, in identifier order.
-pub fn initiative_missions(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
-    snapshot
-        .ledger
-        .initiatives
-        .iter()
-        .find(|found| found.id.to_string() == initiative)
+        .find(|found| found.id.to_string() == delivery)
         .map(|found| {
             missions_of(snapshot.missions.values(), found.id)
                 .into_iter()

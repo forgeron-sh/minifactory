@@ -5,6 +5,8 @@
 pub(crate) mod act;
 mod app;
 mod blocks;
+mod checks;
+mod checks_draw;
 mod draw;
 mod editor;
 mod factory;
@@ -24,6 +26,8 @@ pub(crate) mod settings;
 pub(crate) mod theme;
 pub(crate) mod ticket;
 mod ticket_draw;
+pub(crate) mod tickets;
+mod tickets_draw;
 pub(crate) mod views;
 mod views_draw;
 
@@ -31,6 +35,8 @@ mod views_draw;
 mod act_tests;
 #[cfg(test)]
 mod blocks_tests;
+#[cfg(test)]
+mod checks_tests;
 #[cfg(test)]
 mod factory_tests;
 #[cfg(test)]
@@ -81,6 +87,8 @@ mod ticket_draw_tests;
 mod ticket_facts_tests;
 #[cfg(test)]
 mod ticket_tests;
+#[cfg(test)]
+mod tickets_tests;
 #[cfg(test)]
 mod views_tests;
 
@@ -297,6 +305,20 @@ pub trait World {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure>;
     /// Carries one act out, through the function of its command.
     fn carry(&mut self, act: &Act) -> Result<Output>;
+    /// What an open run asks of the server: a window of a log or the workflow file. A world
+    /// without a server has neither.
+    fn fetch_run(
+        &mut self,
+        _mission: minifactory_model::MissionId,
+        _run: u64,
+        _wanted: &checks::Wanted,
+    ) -> Result<checks::Fetched, Failure> {
+        Err(Failure::new(
+            "cannot read the run",
+            "this view has no server to ask",
+            None,
+        ))
+    }
     /// The signals the process has caught: the loop starts nothing new once one is.
     fn raised(&self) -> Raised;
     /// Where the view runs: with a project selector, or inside the overview.
@@ -557,6 +579,12 @@ pub fn event_loop_on<B: Backend>(
             app.pending = world.pending();
             last = clock.now();
         }
+        while let Some((mission, run, wanted)) = app.take_wanted() {
+            let answer = world
+                .fetch_run(mission, run, &wanted)
+                .map_err(|failure| failure.to_string());
+            app.loaded(&wanted, answer);
+        }
     }
 }
 
@@ -618,6 +646,30 @@ impl World for Live<'_> {
             .into());
         }
         act.run(self.switcher.store(), self.actor)
+    }
+
+    fn fetch_run(
+        &mut self,
+        mission: minifactory_model::MissionId,
+        run: u64,
+        wanted: &checks::Wanted,
+    ) -> Result<checks::Fetched, Failure> {
+        let unreadable =
+            |why: &dyn std::fmt::Display| Failure::new("cannot read the run", why, None);
+        let client = self
+            .switcher
+            .store()
+            .client()
+            .map_err(|err| unreadable(&err))?;
+        match wanted {
+            checks::Wanted::Log { job, start } => client
+                .run_log(mission, run, job, *start, checks::WINDOW)
+                .map(checks::Fetched::Log),
+            checks::Wanted::Workflow => client
+                .run_workflow(mission, run)
+                .map(checks::Fetched::Workflow),
+        }
+        .map_err(|err| unreadable(&err))
     }
 
     fn raised(&self) -> Raised {

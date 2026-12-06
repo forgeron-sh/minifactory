@@ -4,21 +4,17 @@
 //! exactly what the store refuses (DEC-0104). No I/O: the writer reads the snapshots
 //! and writes what the judge returns.
 
-use minifactory_model::alert::Alert;
 use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
 use minifactory_model::product::Product;
 use minifactory_model::research::Research;
-use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Authorizes, Board, Change, Decision, DecisionEvent, Delivery, DeliveryEvent, Drive, EntityId,
-    FixSnapshot, Group, Initiative, MilestoneSnapshot, MissionSnapshot, NumberedId, Question,
-    Refusal, Role, Session, Snapshot, SnapshotIssue, StrategicEvent, StrategicInitiative, Ticket,
+    FixSnapshot, Group, Initiative, InitiativeEvent, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Question, Refusal, Role, Session, Snapshot, SnapshotIssue, Ticket,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -96,15 +92,10 @@ macro_rules! by_kind {
             Drive: Drive,
             Session: Session,
             Question: Question,
-            Debt: Debt,
-            Defect: Defect,
-            Risk: Risk,
             Note: Note,
             Trap: Trap,
-            Alert: Alert,
-            Initiative: Initiative,
             Delivery: Delivery,
-            StrategicInitiative: StrategicInitiative,
+            Initiative: Initiative,
             Ticket: Ticket,
             Product: Product,
             Research: Research,
@@ -232,12 +223,10 @@ pub fn plan_move(decision: &Decision, event: &Event) -> Option<(EntityId, Event)
             delivery,
             decision: decision.id,
         }),
-        Authorizes::StrategicInitiative(initiative) => {
-            Event::StrategicInitiative(StrategicEvent::Planned {
-                initiative,
-                decision: decision.id,
-            })
-        }
+        Authorizes::Initiative(initiative) => Event::Initiative(InitiativeEvent::Planned {
+            initiative,
+            decision: decision.id,
+        }),
     };
     Some((authorizes.entity(), moved))
 }
@@ -408,15 +397,10 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Decision(_)
         | Definition::Drive(_)
         | Definition::Question(_)
-        | Definition::Debt(_)
-        | Definition::Defect(_)
-        | Definition::Risk(_)
         | Definition::Note(_)
         | Definition::Trap(_)
-        | Definition::Alert(_)
-        | Definition::Initiative(_)
         | Definition::Delivery(_)
-        | Definition::StrategicInitiative(_)
+        | Definition::Initiative(_)
         | Definition::Ticket(_)
         | Definition::Product(_)
         | Definition::Research(_)
@@ -432,16 +416,16 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
 }
 
 /// Whether `drive` is the one the model makes for initiative `initiative`.
-pub fn initiative_drive(
-    initiative: minifactory_model::InitiativeId,
+pub fn delivery_drive(
+    initiative: minifactory_model::DeliveryId,
     drive: &Drive,
 ) -> Result<(), JudgeError> {
-    if *drive == Drive::for_initiative(drive.id, initiative) {
+    if *drive == Drive::for_delivery(drive.id, initiative) {
         Ok(())
     } else {
         Err(JudgeError::Wrong {
             id: EntityId::Drive(drive.id),
-            reason: "the drive created with an initiative is the one Drive::for_initiative makes for it",
+            reason: "the drive created with an initiative is the one Drive::for_delivery makes for it",
         })
     }
 }

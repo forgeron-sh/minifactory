@@ -1,24 +1,20 @@
 //! `minifactory rules` and the run of the rules of DEC-0050 after a note or a verdict.
-//! A rule only proposes: what it writes is a draft mission, a raised alert or an open
+//! A rule only proposes: what it writes is a draft mission, an incident ticket or an open
 //! question that blocks nothing, each of which waits on a human.
 
 use std::path::Path;
 
 use crate::state::{Store, Writer};
 use anyhow::Result;
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
 use minifactory_model::note::NoteAuthor;
 use minifactory_model::plain_note::Note;
-use minifactory_model::risk::Risk;
 use minifactory_model::rule::{
     self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
 };
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
-    Snapshot, Timestamp,
+    MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId, Snapshot,
+    Ticket, Timestamp,
 };
 use minifactory_store::Record;
 use serde_json::{Value, json};
@@ -63,26 +59,14 @@ pub(crate) fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
     })
 }
 
-/// The notes of the seven types and the missions, as the rules count them.
+/// The tickets, the notes, the questions and the missions, as the rules count them.
 fn facts(store: &Store) -> Result<Facts, Failure> {
     let mut notes = Vec::new();
     notes.extend(
-        read::listed::<Debt>(store)?
+        read::listed::<Ticket>(store)?
             .snapshots
             .iter()
-            .map(NoteFacts::of_debt),
-    );
-    notes.extend(
-        read::listed::<Defect>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_defect),
-    );
-    notes.extend(
-        read::listed::<Risk>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_risk),
+            .map(NoteFacts::of_ticket),
     );
     notes.extend(
         read::listed::<Note>(store)?
@@ -95,12 +79,6 @@ fn facts(store: &Store) -> Result<Facts, Failure> {
             .snapshots
             .iter()
             .map(NoteFacts::of_trap),
-    );
-    notes.extend(
-        read::listed::<Alert>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_alert),
     );
     notes.extend(
         read::listed::<Question>(store)?
@@ -511,12 +489,12 @@ fn write_one(
             ("mission", created.id().to_string())
         }
         Action::Alert { .. } => {
-            let what = "cannot write the alert the rule proposed";
+            let what = "cannot write the incident the rule proposed";
             let alert = retried(what, "minifactory", || {
-                let id = writer.allocate::<AlertId>(role)?;
-                let alert = Alert::raise_by_rule(id, proposal, author, now())
+                let id = writer.allocate_ticket(role, minifactory_model::TicketType::Incident)?;
+                let alert = Ticket::raise_by_rule(id, proposal, author, now())
                     .map_err(|err| Failure::new(what, err, None))?;
-                writer.append::<Alert>(id, None, &Record::Created(alert.clone()), role)?;
+                writer.append::<Ticket>(id, None, &Record::Created(alert.clone()), role)?;
                 Ok(alert)
             })?;
             ("alert", alert.id.to_string())

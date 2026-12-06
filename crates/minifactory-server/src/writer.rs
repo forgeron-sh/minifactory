@@ -12,14 +12,15 @@ use minifactory_model::architecture::{Architecture, ArchitectureDraft, Architect
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
     ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
-    EntityId, MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent,
-    SettingsRefusal, Snapshot, Timestamp,
+    EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId, Settings,
+    SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
-    CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest, ExportedEvent,
-    ExportedSave, ExportedSetting, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved,
-    TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
+    Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
+    ExportedEvent, ExportedSave, ExportedSetting, Finish, GroupWrite, Job, JobScope, Kind, Lease,
+    Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved, TokenKind, Usage, Versioned,
+    Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -27,6 +28,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::blobs::Blobs;
 use crate::db;
 use crate::judge::{self, JudgeError};
+
+mod jobs;
 
 /// The token id of the server's own writes: tokens minted for clients are `tok_...`.
 pub const FLOW_TOKEN: &str = "server";
@@ -39,6 +42,8 @@ const QUEUE: usize = 256;
 pub struct Caller {
     pub token: String,
     pub kind: TokenKind,
+    /// What a job token is scoped to; none for any other kind.
+    pub scope: Option<JobScope>,
 }
 
 impl Caller {
@@ -46,6 +51,16 @@ impl Caller {
         Self {
             token: token.into(),
             kind,
+            scope: None,
+        }
+    }
+
+    /// The caller of a job token: it writes for `scope` and nothing else (DEC-0102).
+    pub fn job(token: impl Into<String>, scope: JobScope) -> Self {
+        Self {
+            token: token.into(),
+            kind: TokenKind::Job,
+            scope: Some(scope),
         }
     }
 }
@@ -81,6 +96,31 @@ pub enum Work {
     /// A step of an import (DEC-0109): the only writes a project that is `importing`
     /// accepts, and accepted only from an owner token.
     Import(Import),
+    /// A runner asks for a job. `at` is the clock's time in seconds, taken by the caller
+    /// so that a test can control it.
+    Claim {
+        claim: Claim,
+        at: u64,
+    },
+    /// A job token renews its lease and reports what the session used so far.
+    Heartbeat {
+        job: u64,
+        usage: Usage,
+        at: u64,
+    },
+    /// A job token ends its job, with its session and log, in one write.
+    Finish {
+        job: u64,
+        finish: Finish,
+        log: Vec<u8>,
+        at: u64,
+    },
+    /// The server puts back the jobs whose lease ended by `at`.
+    Expire {
+        at: u64,
+    },
+    /// The human releases held jobs and asks where they wait.
+    Release(Release),
 }
 
 /// The steps of an import, in the order the importer takes them.
@@ -158,6 +198,27 @@ pub enum Done {
     Imported {
         accepted: u64,
     },
+    /// A claim: the job it got, if any, and the sessions it wrote (the new one, and the
+    /// ones lost on the way).
+    Claimed {
+        taken: Option<Taken>,
+        written: Option<Written>,
+    },
+    /// A heartbeat: the lease, renewed, and the session's heartbeat it wrote.
+    Leased {
+        lease: Lease,
+        written: Written,
+    },
+    /// The sessions marked lost by a pass over the leases, if any.
+    Expired(Option<Written>),
+    /// A release: where each job it named waits.
+    Released(Released),
+}
+
+/// The job a claim handed out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub job: Job,
 }
 
 /// One accepted write, as the writer announces it once committed: who wrote it, under
@@ -180,7 +241,14 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
         // every `syncId` in turn.
         Done::Allocated(allocated) => (allocated.sync_id, Vec::new()),
         Done::Saved(saved) => (saved.sync_id, Vec::new()),
-        Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } => return None,
+        Done::Claimed { written, .. } | Done::Expired(written) => match written {
+            Some(written) => (written.sync_id, written.entities.clone()),
+            None => return None,
+        },
+        Done::Leased { written, .. } => (written.sync_id, written.entities.clone()),
+        Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } | Done::Released(_) => {
+            return None;
+        }
     };
     Some(Announced {
         token: caller.token.clone(),
@@ -193,7 +261,7 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
     })
 }
 
-struct Job {
+struct Request {
     caller: Caller,
     work: Work,
     reply: oneshot::Sender<Result<Done, Refusal>>,
@@ -202,7 +270,7 @@ struct Job {
 /// The way to a project's writer thread. The thread ends once every handle is dropped.
 #[derive(Clone)]
 pub struct WriterHandle {
-    sender: mpsc::Sender<Job>,
+    sender: mpsc::Sender<Request>,
 }
 
 impl WriterHandle {
@@ -214,7 +282,7 @@ impl WriterHandle {
         blobs: Arc<dyn Blobs>,
         announcer: Announcer,
     ) -> std::io::Result<Self> {
-        let (sender, mut receiver) = mpsc::channel::<Job>(QUEUE);
+        let (sender, mut receiver) = mpsc::channel::<Request>(QUEUE);
         std::thread::Builder::new()
             .name(format!("writer {name}"))
             .spawn(move || {
@@ -230,7 +298,12 @@ impl WriterHandle {
                         | Work::Save { .. }
                         | Work::Log { .. }
                         | Work::EndSession { .. }
-                        | Work::Import(_) => None,
+                        | Work::Import(_)
+                        | Work::Claim { .. }
+                        | Work::Heartbeat { .. }
+                        | Work::Finish { .. }
+                        | Work::Expire { .. }
+                        | Work::Release(_) => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -251,7 +324,7 @@ impl WriterHandle {
     pub async fn run(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
         let (reply, answer) = oneshot::channel();
         self.sender
-            .send(Job {
+            .send(Request {
                 caller,
                 work,
                 reply,
@@ -287,6 +360,15 @@ pub(crate) fn number_of(id: EntityId) -> u32 {
         .next()
         .and_then(|digits| digits.parse().ok())
         .unwrap_or(0)
+}
+
+/// The counter an identifier is numbered from: each ticket type has its own (DEC-0065),
+/// every other kind has one.
+pub(crate) fn counter_key(id: EntityId) -> &'static str {
+    match id {
+        EntityId::Ticket(ticket) => ticket.ticket_type().prefix(),
+        other => other.kind().prefix(),
+    }
 }
 
 /// The identifier of number `number` of `kind`.
@@ -356,6 +438,8 @@ impl Writer {
             }
             (_, None) => {}
         }
+        written.check_scope(&work)?;
+        let imports = matches!(work, Work::Import(_));
         let (done, save) = match work {
             Work::Command(Command::Create(create)) => (written.create(create)?, None),
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
@@ -369,9 +453,34 @@ impl Writer {
                 (written.change_settings(change)?, None)
             }
             Work::Command(Command::CleanDrive(clean)) => (written.clean_drive(clean)?, None),
-            Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
+            Work::EndSession { command, log } => {
+                let outcome = match command.event {
+                    minifactory_model::SessionEvent::Ended {
+                        how: minifactory_model::Ending::Exited { code: 0 },
+                        ..
+                    } => "done",
+                    _ => "failed",
+                };
+                let done = written.end_session(command, &log)?;
+                // A job token that ends its session ends its job too; a runner that
+                // never calls `finish` must not see the work handed out again.
+                if let Some(scope) = caller.scope {
+                    written.close_job(scope, outcome)?;
+                }
+                (done, None)
+            }
             Work::Import(step) => written.import(step, importing)?,
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
+            Work::Claim { claim, at } => (written.claim(claim, at)?, None),
+            Work::Heartbeat { job, usage, at } => (written.heartbeat(job, usage, at)?, None),
+            Work::Finish {
+                job,
+                finish,
+                log,
+                at,
+            } => (written.finish(job, finish, &log, at)?, None),
+            Work::Expire { at } => (written.expire_leases(at)?, None),
+            Work::Release(release) => (written.release(&release)?, None),
             Work::Save {
                 drive,
                 actor,
@@ -385,6 +494,15 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
         };
+        // An import writes the records it was given, and the follows are among them.
+        let done = if imports {
+            done
+        } else {
+            written.followed(done)?
+        };
+        if !imports {
+            written.after_write(&done)?;
+        }
         let State {
             tx, blobs, cleared, ..
         } = written;
@@ -429,58 +547,45 @@ impl State<'_> {
             .map_err(sql)
     }
 
-    fn counter(&self, kind: Kind) -> Result<Option<u32>, Refusal> {
+    fn counter(&self, key: &str) -> Result<Option<u32>, Refusal> {
         self.tx
             .prepare_cached("SELECT last FROM counters WHERE kind = ?1")
-            .and_then(|mut statement| {
-                statement
-                    .query_row([kind.entity_kind().prefix()], |row| row.get(0))
-                    .optional()
-            })
+            .and_then(|mut statement| statement.query_row([key], |row| row.get(0)).optional())
             .map_err(sql)
     }
 
-    fn set_counter(&self, kind: Kind, last: u32) -> Result<(), Refusal> {
+    fn set_counter(&self, key: &str, last: u32) -> Result<(), Refusal> {
         self.tx
             .prepare_cached(
                 "INSERT INTO counters (kind, last) VALUES (?1, ?2)
                  ON CONFLICT (kind) DO UPDATE SET last = excluded.last",
             )
-            .and_then(|mut statement| statement.execute(params![kind.entity_kind().prefix(), last]))
+            .and_then(|mut statement| statement.execute(params![key, last]))
             .map(|_| ())
             .map_err(sql)
     }
 
-    /// The next number of `kind`, recorded as handed out.
-    fn take_number(&self, kind: Kind) -> Result<u32, Refusal> {
+    /// The next number of the counter `key`, recorded as handed out.
+    fn take_number(&self, key: &str) -> Result<u32, Refusal> {
         let next = self
-            .counter(kind)?
+            .counter(key)?
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| {
-                Refusal::model(format!(
-                    "no {} identifier is left",
-                    kind.entity_kind().as_str()
-                ))
-            })?;
-        self.set_counter(kind, next)?;
+            .ok_or_else(|| Refusal::model(format!("no {key} identifier is left")))?;
+        self.set_counter(key, next)?;
         Ok(next)
     }
 
     /// Refuses the creation of `id` unless its kind's counter handed it out, as the git
     /// store does: otherwise a later allocation would hand out a number in use.
     fn check_allocated(&self, id: EntityId) -> Result<(), Refusal> {
-        let last = self.counter(Kind::of(id.kind()))?;
+        let last = self.counter(counter_key(id))?;
         if last.is_some_and(|last| number_of(id) <= last) {
             Ok(())
         } else {
             Err(Refusal::model(format!(
                 "{id} was never allocated: its counter's last is {}",
-                last.map_or_else(
-                    || "nothing".to_owned(),
-                    |last| id_of(Kind::of(id.kind()), last)
-                        .map_or_else(|_| last.to_string(), |id| id.to_string())
-                )
+                last.map_or_else(|| "nothing".to_owned(), |last| last.to_string())
             )))
         }
     }
@@ -598,10 +703,15 @@ impl State<'_> {
         numbering: Numbering,
         actor: Role,
     ) -> Result<(Definition, Entity), Refusal> {
-        let kind = definition.kind();
         let definition = match numbering {
             Numbering::Next => {
-                let number = self.take_number(kind)?;
+                // A ticket draws from the counter of its definition's own type: the
+                // placeholder id of a draft may carry another.
+                let key = match &definition {
+                    Definition::Ticket(ticket) => ticket.properties.ticket_type().prefix(),
+                    _ => counter_key(definition.id()),
+                };
+                let number = self.take_number(key)?;
                 judge::numbered(definition, number)
             }
             Numbering::Allocated => {
@@ -614,7 +724,190 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id} already exists")));
         }
         let entity = judge::create(&definition, actor).map_err(refused)?;
+        self.check_closes(&definition)?;
         Ok((definition, entity))
+    }
+
+    /// A mission closes tickets that exist and still wait for work: one that is done or
+    /// won't do has nothing left to close (DEC-0065).
+    fn check_closes(&self, definition: &Definition) -> Result<(), Refusal> {
+        let Definition::Mission(mission) = definition else {
+            return Ok(());
+        };
+        for (index, id) in mission.closes.iter().enumerate() {
+            if mission
+                .closes
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == id)
+            {
+                return Err(Refusal::model(format!("it closes {id} twice")));
+            }
+            let Some((_, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(*id))? else {
+                return Err(Refusal::model(format!(
+                    "it closes {id}, which does not exist"
+                )));
+            };
+            let gone = match ticket.status {
+                TicketStatus::Done => Some("done"),
+                TicketStatus::WontDo => Some("won't do"),
+                TicketStatus::Triage
+                | TicketStatus::Backlog
+                | TicketStatus::Shaping
+                | TicketStatus::Planned
+                | TicketStatus::InProgress => None,
+            };
+            if let Some(status) = gone {
+                return Err(Refusal::model(format!("it closes {id}, which is {status}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The Settings the rows of the project fold to.
+    fn settings(&self) -> Result<Settings, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        judge::fold_settings(&rows)
+    }
+
+    /// The steward and the policy pass the triage gate only where its policy lets them
+    /// (DEC-0074): `auto` at once, `veto` once its delay went by since the ticket was
+    /// written, `human` never. The event names the one who passes it.
+    fn check_triage_gate(&self, ticket: &Entity, append: &Append) -> Result<(), Refusal> {
+        let (Entity::Ticket(ticket), Event::Ticket(event)) = (ticket, &append.event) else {
+            return Ok(());
+        };
+        let by = match event {
+            TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
+            TicketEvent::Followed { .. } => return Ok(()),
+        };
+        let same = by == append.actor || (by.is_human() && append.actor.is_human());
+        if !same {
+            return Err(Refusal::forbidden(format!(
+                "the event names {by} but {} writes it",
+                append.actor
+            )));
+        }
+        if by.is_human() {
+            return Ok(());
+        }
+        let settings = self.settings()?;
+        let policy = settings.policy(Gate::TriageTicket);
+        let passage = minifactory_model::decide(
+            Gate::TriageTicket,
+            policy,
+            ticket.base.written_at,
+            false,
+            Timestamp::from_unix_seconds(now()),
+        );
+        match passage {
+            Passage::Passes | Passage::Due(_) => Ok(()),
+            Passage::Waits | Passage::PassesAt(_) => Err(Refusal::forbidden(format!(
+                "the {} gate is under policy {policy}: {by} does not pass it, the human does (DEC-0074)",
+                Gate::TriageTicket
+            ))),
+        }
+    }
+
+    /// The tickets that follow the missions that close them, moved in the write that moved
+    /// a mission or accepted a ticket: each one's status says what its missions say, as the
+    /// policy (DEC-0065). The ticket after the move is added to what the write answers, so
+    /// the sync sends it with the mission.
+    fn followed(&self, done: Done) -> Result<Done, Refusal> {
+        let Done::Written(mut written) = done else {
+            return Ok(done);
+        };
+        let mut tickets: Vec<TicketId> = Vec::new();
+        let mut moved: Vec<minifactory_model::MissionId> = Vec::new();
+        for versioned in &written.entities {
+            match &versioned.entity {
+                Entity::Mission(snapshot) => {
+                    moved.push(snapshot.mission.id);
+                    tickets.extend(snapshot.mission.closes.iter().copied());
+                }
+                Entity::Ticket(ticket) if ticket.status == TicketStatus::Backlog => {
+                    tickets.push(ticket.id);
+                }
+                Entity::Ticket(_)
+                | Entity::Milestone(_)
+                | Entity::Fix(_)
+                | Entity::Decision(_)
+                | Entity::Drive(_)
+                | Entity::Session(_)
+                | Entity::Question(_)
+                | Entity::Note(_)
+                | Entity::Trap(_)
+                | Entity::Delivery(_)
+                | Entity::Initiative(_)
+                | Entity::Product(_)
+                | Entity::Research(_)
+                | Entity::Bench(_)
+                | Entity::Architecture(_) => {}
+            }
+        }
+        tickets.sort();
+        tickets.dedup();
+        if tickets.is_empty() {
+            return Ok(Done::Written(written));
+        }
+        let missions = self.missions()?;
+        let time = now();
+        for id in tickets {
+            let Some((sequence, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(id))? else {
+                continue;
+            };
+            let closing: Vec<_> = missions
+                .iter()
+                .filter(|snapshot| snapshot.mission.closes.contains(&id))
+                .collect();
+            let Some(last) = closing
+                .iter()
+                .find(|snapshot| moved.contains(&snapshot.mission.id))
+                .or_else(|| closing.last())
+            else {
+                continue;
+            };
+            let states: Vec<_> = closing.iter().map(|snapshot| snapshot.state).collect();
+            // Never before the ticket was written, whatever the clock of its author said.
+            let at = ticket
+                .base
+                .written_at
+                .max(Timestamp::from_unix_seconds(time));
+            let Some(event) = ticket.follow(last.mission.id, &states, at) else {
+                continue;
+            };
+            let record = Recorded::Event(Event::Ticket(event));
+            let entity =
+                judge::replay(EntityId::Ticket(id), Some(&Entity::Ticket(ticket)), &record)
+                    .map_err(refused)?;
+            let sequence = sequence.saturating_add(1);
+            self.put(
+                written.sync_id,
+                sequence,
+                &entity,
+                &record,
+                Role::Policy,
+                time,
+            )?;
+            let versioned = Versioned { sequence, entity };
+            match written
+                .entities
+                .iter_mut()
+                .find(|known| known.entity.id() == EntityId::Ticket(id))
+            {
+                Some(known) => *known = versioned,
+                None => written.entities.push(versioned),
+            }
+        }
+        Ok(Done::Written(written))
     }
 
     fn create(&self, create: Create) -> Result<Done, Refusal> {
@@ -681,9 +974,9 @@ impl State<'_> {
     fn activate(&self, activate: Activate) -> Result<Done, Refusal> {
         gate(self.caller, activate.actor)?;
         if let Some(drive) = &activate.drive {
-            judge::initiative_drive(activate.id, drive).map_err(refused)?;
+            judge::delivery_drive(activate.id, drive).map_err(refused)?;
         }
-        let id = EntityId::Initiative(activate.id);
+        let id = EntityId::Delivery(activate.id);
         let (sequence, current) = self
             .load(id)?
             .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
@@ -694,8 +987,8 @@ impl State<'_> {
                 current: sequence,
             });
         }
-        let event = Event::Initiative(minifactory_model::InitiativeEvent::Activated {
-            initiative: activate.id,
+        let event = Event::Delivery(minifactory_model::DeliveryEvent::Activated {
+            delivery: activate.id,
         });
         let activated = judge::append(&current, &event, activate.actor).map_err(refused)?;
         let drive = activate
@@ -768,10 +1061,10 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id}: only a drive is cleaned")));
         };
         let missions = self.missions()?;
-        let bound = match (drive.scope, drive.initiative, drive.session) {
-            (minifactory_model::Scope::Initiative, Some(initiative), _) => {
-                match self.load(EntityId::Initiative(initiative))? {
-                    Some((_, Entity::Initiative(entry))) => BoundState::Initiative(entry.status),
+        let bound = match (drive.scope, drive.delivery, drive.session) {
+            (minifactory_model::Scope::Delivery, Some(initiative), _) => {
+                match self.load(EntityId::Delivery(initiative))? {
+                    Some((_, Entity::Delivery(entry))) => BoundState::Delivery(entry.status),
                     Some(_) | None => BoundState::None,
                 }
             }
@@ -905,6 +1198,7 @@ impl State<'_> {
             });
         }
         let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        self.check_triage_gate(&current, &append)?;
         // Accepting a decision that carries a delta applies it to the Product in this
         // write; a delta written on a version that moved since sends the decision back to
         // draft instead (DEC-0068).
@@ -1368,8 +1662,27 @@ impl State<'_> {
     }
 
     fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {
-        let number = self.take_number(allocate.kind)?;
-        let id = id_of(allocate.kind, number)?;
+        let (key, ticket_type) = match (allocate.kind, allocate.ticket_type) {
+            (Kind::Ticket, Some(ticket_type)) => (ticket_type.prefix(), Some(ticket_type)),
+            (Kind::Ticket, None) => {
+                return Err(Refusal::model(
+                    "a ticket is numbered under the counter of its type (DEC-0065): name the type"
+                        .to_owned(),
+                ));
+            }
+            (kind, Some(_)) => {
+                return Err(Refusal::model(format!(
+                    "only a ticket has a type: {} takes none",
+                    kind.entity_kind().as_str()
+                )));
+            }
+            (kind, None) => (kind.entity_kind().prefix(), None),
+        };
+        let number = self.take_number(key)?;
+        let id = match ticket_type {
+            Some(ticket_type) => EntityId::Ticket(TicketId::new(ticket_type, number)),
+            None => id_of(allocate.kind, number)?,
+        };
         let sync_id = self.next_sync_id()?;
         Ok(Done::Allocated(Allocated { sync_id, id }))
     }

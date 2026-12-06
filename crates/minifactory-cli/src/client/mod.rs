@@ -16,15 +16,16 @@ use std::collections::BTreeMap;
 
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
-    Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, Timestamp,
+    Board, DeliveryId, Drive, DriveId, EntityId, Group, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, TicketId, TicketType,
+    Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
     EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
     ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SettingsRead, SyncId, Version,
-    Versioned, Written,
+    Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
+    SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -234,6 +235,23 @@ impl Client {
             "allocate",
             &Allocate {
                 kind: kind_of::<I>(),
+                ticket_type: None,
+            },
+        )?;
+        allocated
+            .id
+            .to_string()
+            .parse()
+            .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+    }
+
+    /// Hands out the next number of a ticket type: each type has its own counter (DEC-0065).
+    pub fn allocate_ticket(&self, ticket_type: TicketType) -> Result<TicketId, ClientError> {
+        let allocated: Allocated = self.post(
+            "allocate",
+            &Allocate {
+                kind: Kind::Ticket,
+                ticket_type: Some(ticket_type),
             },
         )?;
         allocated
@@ -273,6 +291,43 @@ impl Client {
     /// The factory's Settings.
     pub fn settings(&self) -> Result<SettingsRead, ClientError> {
         self.get("settings")
+    }
+
+    /// A window of the log of a job of a run of `mission`'s change, from line `start`, or
+    /// its end without one.
+    pub fn run_log(
+        &self,
+        mission: MissionId,
+        run: u64,
+        job: &str,
+        start: Option<usize>,
+        limit: usize,
+    ) -> Result<minifactory_model::LogWindow, ClientError> {
+        let from = start.map_or_else(String::new, |start| format!("&start={start}"));
+        self.get(&format!(
+            "runs/{mission}/{run}/log?job={}&limit={limit}{from}",
+            http::encode(job)
+        ))
+    }
+
+    /// The workflow file of a run, as it was at the run's head.
+    pub fn run_workflow(
+        &self,
+        mission: MissionId,
+        run: u64,
+    ) -> Result<minifactory_protocol::RunWorkflow, ClientError> {
+        self.get(&format!("runs/{mission}/{run}/workflow"))
+    }
+
+    /// Asks the host, through the server, to run the failed jobs of a run again.
+    pub fn rerun(&self, actor: Role, mission: MissionId, run: u64) -> Result<(), ClientError> {
+        let body = serde_json::to_vec(&minifactory_protocol::Rerun {
+            actor,
+            mission,
+            run,
+        })
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http.bytes(&self.path("rerun"), Some(body)).map(|_| ())
     }
 
     /// The identifiers of `I`'s kind, in order.
@@ -466,10 +521,10 @@ impl Client {
         ))
     }
 
-    /// Activates the initiative read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    /// Activates the delivery read at `head` and, with `drive`, creates its drive.
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
@@ -486,7 +541,7 @@ impl Client {
         let drive = drive
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
-        Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+        Ok((sequence_of(&wrote, EntityId::Delivery(id))?, drive))
     }
 
     /// Changes one setting. The server refuses any actor but the human, and a fixed gate
@@ -494,6 +549,12 @@ impl Client {
     pub fn change_settings(&self, setting: Setting, actor: Role) -> Result<(), ClientError> {
         let _: Written = self.post("change_settings", &ChangeSettings { actor, setting })?;
         Ok(())
+    }
+
+    /// Asks the server to release the held jobs of these missions, or the triage job, and
+    /// say where each waits. Nothing is started by the answer.
+    pub fn release(&self, release: &Release) -> Result<Released, ClientError> {
+        self.post("release", release)
     }
 
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.
