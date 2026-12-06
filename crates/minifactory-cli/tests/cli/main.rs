@@ -73,6 +73,8 @@ mod overview;
 #[cfg(test)]
 mod pipe;
 #[cfg(test)]
+mod pitches;
+#[cfg(test)]
 mod project_add;
 #[cfg(test)]
 mod questions;
@@ -86,7 +88,6 @@ mod replay;
 mod research;
 #[cfg(test)]
 mod review;
-#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod rules;

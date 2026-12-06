@@ -101,6 +101,7 @@ const fn drawn(kind: EntityKind) -> bool {
         | EntityKind::Product
         | EntityKind::Research
         | EntityKind::Architecture
+        | EntityKind::Pitch
         | EntityKind::Bench
         | EntityKind::Ticket => true,
         EntityKind::Trap => false,

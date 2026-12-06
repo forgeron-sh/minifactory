@@ -134,7 +134,8 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
         | EntityId::Product(_)
         | EntityId::Research(_)
         | EntityId::Bench(_)
-        | EntityId::Architecture(_) => {
+        | EntityId::Architecture(_)
+        | EntityId::Pitch(_) => {
             let kind = shown::parse_any(id)?.kind();
             Err(Failure::new(
                 format!("cannot show the log of {id}"),

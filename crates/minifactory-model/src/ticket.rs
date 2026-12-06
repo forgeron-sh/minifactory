@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flow::MissionState;
-use crate::id::{EntityId, MissionId, SessionId, TicketId};
+use crate::id::{DeliveryId, EntityId, MissionId, PitchId, SessionId, TicketId};
 use crate::note::{
     Actor, Effort, Evidence, Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Priority,
     SessionPlace, Severity, check_line,
@@ -140,7 +140,7 @@ pub enum Source {
 pub enum TicketStatus {
     Triage,
     Backlog,
-    /// A request a pitch answers; MIS-0138 moves a ticket in, nothing here does.
+    /// A request a pitch answers (DEC-0072).
     Shaping,
     Planned,
     InProgress,
@@ -470,6 +470,16 @@ pub enum TicketEvent {
         to: TicketStatus,
         at: Timestamp,
     },
+    /// `backlog → shaping`: a pitch took the request on (DEC-0072).
+    Shaping { pitch: PitchId, at: Timestamp },
+    /// `shaping → backlog`: the pitch that took the request on was dropped.
+    Unshaped { pitch: PitchId, at: Timestamp },
+    /// `shaping → planned`: the bet on the pitch created or extended `delivery`.
+    Bet {
+        pitch: PitchId,
+        delivery: DeliveryId,
+        at: Timestamp,
+    },
     /// The triage agent's advice for a ticket in triage; the latest one stands.
     Recommended {
         by: Role,
@@ -493,6 +503,9 @@ impl TicketEvent {
             TicketEvent::Accepted { at, .. }
             | TicketEvent::WontDo { at, .. }
             | TicketEvent::Followed { at, .. }
+            | TicketEvent::Shaping { at, .. }
+            | TicketEvent::Unshaped { at, .. }
+            | TicketEvent::Bet { at, .. }
             | TicketEvent::Recommended { at, .. }
             | TicketEvent::Refused { at, .. }
             | TicketEvent::Duplicated { at, .. } => *at,
@@ -504,6 +517,9 @@ impl TicketEvent {
             TicketEvent::Accepted { .. } => "accept a ticket out of triage",
             TicketEvent::WontDo { .. } => "set a ticket to won't do",
             TicketEvent::Followed { .. } => "move a ticket along its missions",
+            TicketEvent::Shaping { .. } => "move a ticket into shaping",
+            TicketEvent::Unshaped { .. } => "move a ticket out of a dropped pitch",
+            TicketEvent::Bet { .. } => "move a ticket along the bet on its pitch",
             TicketEvent::Recommended { .. } => "recommend on a ticket",
             TicketEvent::Refused { .. } => "refuse a recommendation",
             TicketEvent::Duplicated { .. } => "set a ticket aside as a duplicate",
@@ -683,6 +699,24 @@ impl Snapshot for Ticket {
                 }
                 next.status = *to;
                 next.followed = Some(*mission);
+            }
+            TicketEvent::Shaping { .. } => {
+                if self.status != TicketStatus::Backlog {
+                    return Err(out_of_order(TicketStatus::Shaping));
+                }
+                next.status = TicketStatus::Shaping;
+            }
+            TicketEvent::Unshaped { .. } => {
+                if self.status != TicketStatus::Shaping {
+                    return Err(out_of_order(TicketStatus::Backlog));
+                }
+                next.status = TicketStatus::Backlog;
+            }
+            TicketEvent::Bet { .. } => {
+                if self.status != TicketStatus::Shaping {
+                    return Err(out_of_order(TicketStatus::Planned));
+                }
+                next.status = TicketStatus::Planned;
             }
         }
         Ok(next)

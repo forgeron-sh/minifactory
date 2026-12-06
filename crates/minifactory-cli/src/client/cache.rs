@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use minifactory_model::Pitch;
 use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
 use minifactory_model::product::Product;
@@ -419,6 +420,7 @@ macro_rules! by_kind {
             Research: Research,
             Bench: Bench,
             Architecture: Architecture,
+            Pitch: Pitch,
         }
     };
 }

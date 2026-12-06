@@ -36,6 +36,7 @@ fn written(delivery: &Delivery) -> Output {
             "origin": match delivery.origin {
                 Origin::Human => "human",
                 Origin::Triage => "triage",
+                Origin::Pitch(_) => "pitch",
             },
         }),
     )
@@ -100,6 +101,14 @@ pub(crate) fn propose_plan(
                     initiative,
                     kind,
                 )?;
+            }
+            Authorizes::Bet { pitch, .. } => {
+                return Err(Failure::new(
+                    &what,
+                    format!("{pitch} is bet on, not planned"),
+                    Some(format!("minifactory pitch bet {pitch}")),
+                )
+                .into());
             }
         }
         let number = writer.allocate::<DecisionId>(actor)?;
