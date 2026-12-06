@@ -4,6 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod pool;
+
+pub use pool::{Account, Billing, Isolation, Pick, Pool, missing};
+
 use super::{Step, next_step};
 use crate::entity::ModelName;
 use crate::event::time::{civil_from_days, days_from_civil};
@@ -33,6 +37,18 @@ pub struct Needs {
     pub builds: bool,
     /// The higher goes first; ties go to the oldest job.
     pub priority: u8,
+    /// Models tried in order when no pool offers `model` (DEC-0111).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback: Vec<ModelName>,
+    /// None: any isolation will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<Isolation>,
+    /// None: any way of paying will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<Billing>,
+    /// Every tag must be offered by the pool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// What a runner can do, as it says it when it claims.
@@ -42,10 +58,15 @@ pub struct Offer {
     pub models: Vec<ModelName>,
     #[serde(default)]
     pub builds: bool,
+    /// The pools of the runner's machine. An offer with none is matched on the three
+    /// fields above, as before MIS-0244.
+    #[serde(default)]
+    pub pools: Vec<Pool>,
 }
 
 impl Offer {
-    /// Whether a runner with this offer can run a session with `needs`.
+    /// Whether a runner with this offer, read as an offer with no pools, can run a
+    /// session with `needs`.
     pub fn meets(&self, needs: &Needs) -> bool {
         self.agent_tools.contains(&needs.agent_tool)
             && needs
@@ -94,10 +115,16 @@ pub fn job_for(snapshot: &MissionSnapshot, settings: &Settings) -> Option<Needs>
             .as_ref()
             .and_then(|setting| setting.model.clone())
             .or_else(|| snapshot.mission.model.clone()),
-        effort: named.and_then(|setting| setting.effort),
+        effort: named.as_ref().and_then(|setting| setting.effort),
         agent_tool: DEFAULT_AGENT_TOOL.to_owned(),
         builds: matches!(role, Role::Coder | Role::Fixer),
         priority: priority(role),
+        fallback: named
+            .as_ref()
+            .map_or_else(Vec::new, |setting| setting.fallback.clone()),
+        isolation: named.as_ref().and_then(|setting| setting.isolation),
+        billing: named.as_ref().and_then(|setting| setting.billing),
+        tags: named.map_or_else(Vec::new, |setting| setting.tags),
     })
 }
 
