@@ -454,7 +454,8 @@ impl Project {
                     | Entity::Product(_)
                     | Entity::Research(_)
                     | Entity::Bench(_)
-                    | Entity::Architecture(_) => {}
+                    | Entity::Architecture(_)
+                    | Entity::Pitch(_) => {}
                 }
             }
             // Tickets moved or decided since the job was made are no longer its to treat.
