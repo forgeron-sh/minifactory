@@ -87,3 +87,51 @@ async fn a_job_that_succeeds_between_failures_starts_the_count_again() {
     assert_ne!(state(project).await.0, MissionState::Held);
     assert!(next(project, T + 100).await.is_some());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_runner_records_the_cost_of_a_session_the_agent_ended_itself() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    let job = next(project, T).await.expect("a job is queued");
+    end(project, &job, 0, T + 1).await;
+    let read = project
+        .entity(EntityId::Session(job.session))
+        .await
+        .unwrap()
+        .unwrap();
+    let cost = minifactory_model::SessionCost {
+        model: Some("claude-sonnet-5-5".to_owned()),
+        input_tokens: 10,
+        output_tokens: 5,
+        cached_input_tokens: 0,
+        cache_creation_tokens: 0,
+        cost_micros_usd: 1_500,
+    };
+    let append = minifactory_protocol::Append {
+        actor: Role::Coder,
+        id: EntityId::Session(job.session),
+        sequence: read.sequence,
+        event: minifactory_protocol::Event::Session(SessionEvent::Costed {
+            at: Timestamp::from_unix_seconds(T + 20),
+            cost: cost.clone(),
+        }),
+    };
+    project
+        .write(
+            runner(1),
+            Work::Command(minifactory_protocol::Command::Append(append)),
+        )
+        .await
+        .unwrap();
+    let Entity::Session(session) = project
+        .entity(EntityId::Session(job.session))
+        .await
+        .unwrap()
+        .unwrap()
+        .entity
+    else {
+        panic!("a session was read as another kind");
+    };
+    assert_eq!(session.cost, Some(cost));
+}
