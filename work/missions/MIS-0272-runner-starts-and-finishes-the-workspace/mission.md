@@ -56,5 +56,5 @@ Each milestone is a commit, tests first.
 
 ## Notes for the coder
 
-- Needs MIS-0170, MIS-0268, MIS-0271.
+- Needs MIS-0170, MIS-0268, MIS-0271 and MIS-0275.
 - Name the branch `claude/mis-0272-...` so CI runs `check mission`.
