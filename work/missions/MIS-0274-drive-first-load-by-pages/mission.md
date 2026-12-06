@@ -1,7 +1,7 @@
 +++
 id = "MIS-0274"
 title = "Drives: the first load of a drive comes in pages and a file larger than a message crosses in chunks"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = [
@@ -21,6 +21,7 @@ touches = [
   "crates/minifactory-model/src/drive/**",
   "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/tests/**",
+  "Cargo.lock",
 ]
 drives = []
 +++
@@ -49,11 +50,11 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
-- [ ] A drive of 3 MiB in many files loads in several pages, none over the cap, and the client holds every file, shown by a server and client test.
-- [ ] One file of 5 MiB crosses in chunks and arrives with the same hash, shown by a test; a repeated chunk is ignored and a missing chunk makes the transfer fail with the file named, shown by tests.
-- [ ] A drive over the cap of DEC-0018 is refused with the reason before any page is sent, shown by a test.
-- [ ] `cargo fmt` and the tests of the touched crates pass, and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [x] A drive of 3 MiB in many files loads in several pages, none over the cap, and the client holds every file, shown by a server and client test.
+- [x] One file of 5 MiB crosses in chunks and arrives with the same hash, shown by a test; a repeated chunk is ignored and a missing chunk makes the transfer fail with the file named, shown by tests.
+- [x] A drive over the cap of DEC-0018 is refused with the reason before any page is sent, shown by a test.
+- [x] `cargo fmt` and the tests of the touched crates pass, and the code rules of `CLAUDE.md` hold.
+- [x] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 

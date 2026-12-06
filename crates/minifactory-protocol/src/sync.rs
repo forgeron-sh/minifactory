@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::files::{FilesAnswer, FilesBatch, FilesDelta};
 use crate::kinds::Entity;
 use crate::message::{Command, Versioned};
+use crate::pages::{ChunkRequest, FileChunk, FilesPage, FilesRequest};
 use crate::refusal::Refusal;
 
 /// A set of entities a client keeps in step with the server: the project's own, and the
@@ -72,6 +73,12 @@ pub enum ClientMessage {
     /// with no change only makes it a holder. Sent again with the same `batch`, it is
     /// answered with the first answer and written once.
     Files(FilesBatch),
+    /// The next page of a drive's files (DEC-0117): a first load, or what changed since a
+    /// `syncId`, in pages under the protocol's size. Reads only; it does not make the sender
+    /// a holder, a batch with no change does.
+    FilesPage(FilesRequest),
+    /// One chunk of a file a page named as too large for it.
+    FileChunk(ChunkRequest),
 }
 
 /// What one accepted write changed, under its `syncId`. `entities` holds the ones in the
@@ -112,6 +119,10 @@ pub enum ServerMessage {
     /// their content and the conflicts. Sent for every `syncId` a batch takes, beside its
     /// (empty) `delta`.
     FilesDelta(FilesDelta),
+    /// The answer to a files request.
+    FilesPage(FilesPage),
+    /// The answer to a chunk request.
+    FileChunk(FileChunk),
     /// A mutation the server refused, or a message it could not use. Nothing was written.
     Refused {
         #[serde(default)]

@@ -27,6 +27,8 @@ use crate::warehouse::Warehouse;
 use crate::writer::{Announced, Announcer, Caller, Done, Work, WriterHandle};
 use tokio::sync::broadcast;
 
+mod pages;
+
 const STATE: &str = "state.sqlite";
 const BLOBS: &str = "blobs";
 
