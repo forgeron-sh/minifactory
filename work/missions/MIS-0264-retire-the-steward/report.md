@@ -71,6 +71,7 @@ Renamed, same assertions, because the role is `triage` (listed because `check mi
 - `only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate` is `only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate`.
 - `the_steward_accepts_a_ticket_under_auto_and_is_refused_under_human` is `the_triage_accepts_a_ticket_under_auto_and_is_refused_under_human`.
 - `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` is `the_version_is_4_5_0_and_its_changelog_entry_stands_above_4_4_0`, since main took 4.2.0 meanwhile.
+- `the_version_is_4_4_0_and_its_changelog_entry_stands_above_4_3_0` is `the_version_is_4_5_0_and_its_changelog_entry_stands_above_4_4_0`, since main took 4.3.0 and 4.4.0 meanwhile.
 
 Changed, not removed: `instructions::tests::the_triage_asks_a_non_blocking_project_question_only` and the required-commands list of the triage text now fit the placeholder (the delivery and decision commands left the list, since MIS-0265 writes the procedure); the Settings `show` test no longer expects `steward-every`.
 
