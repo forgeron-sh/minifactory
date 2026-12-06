@@ -27,9 +27,10 @@ The one-pass review found that a job queued under `auto` stayed takeable after a
 Ely widened the touches for this mission (his message of 2026-12-05, "J'autorise"). The files outside the original list, now added to `mission.md`:
 
 - `crates/minifactory-model/src/settings.rs` (the `Dispatch` type and `Setting::Dispatch`)
+- `crates/minifactory-model/src/change/runs.rs` (one test of main stopped compiling after MIS-0181 added `route` to `ChecksPassed`: `route: None`)
 - `crates/minifactory-cli/src/cli.rs`, `main.rs` (`--triage`), `settings.rs` (the key), `client/mod.rs` (`release`), `view/factory.rs` (the row and an exhaustive match)
 
-Test helpers in `crates/minifactory-server/tests/server/jobs.rs` and `merge.rs` became `pub(crate)` so the new test reuses them, and `SCHEMA` in `import.rs` is 9.
+Test helpers in `crates/minifactory-server/tests/server/jobs.rs` and `merge.rs` became `pub(crate)` so the new test reuses them, and `SCHEMA` in `import.rs` is 9. Three tests of main did not compile against main's own new signatures (`checks.rs`, `ticket_follow.rs`, and `runs.rs` above); they follow them, with no assertion changed.
 
 ## Tests removed
 

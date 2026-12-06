@@ -20,6 +20,7 @@ touches = [
   "crates/minifactory-model/src/schedule/**",
   "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/change/runs.rs",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/settings.rs",
