@@ -188,7 +188,9 @@ pub fn list(
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Delivery => listed_rows::<Delivery>(&store, filters, |_| None)?,
-        EntityKind::Initiative => listed_rows::<Delivery>(&store, filters, |_| None)?,
+        EntityKind::Initiative => {
+            listed_rows::<minifactory_model::Initiative>(&store, filters, |_| None)?
+        }
         EntityKind::Ticket => listed_rows::<minifactory_model::Ticket>(&store, filters, |_| None)?,
         EntityKind::Product => {
             listed_rows::<minifactory_model::product::Product>(&store, filters, |_| None)?

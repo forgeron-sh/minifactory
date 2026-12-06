@@ -218,10 +218,145 @@ pub enum Command {
     /// Show the factory's Settings, or set one key of it. Setting is a human gate.
     #[command(subcommand)]
     Settings(SettingsCommand),
+    /// The deliveries (DLV): the result a group of missions aims at. A new one is a draft;
+    /// every move after it is a human gate, judged by the server.
+    #[command(subcommand)]
+    Delivery(DeliveryCommand),
+    /// The initiatives (INI): the result aimed at over a period, with a measure and a
+    /// target. A new one is a draft; every move after it is a human gate, judged by the
+    /// server, and a reading of the measure is open to every role.
+    #[command(subcommand)]
+    Initiative(InitiativeCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
     /// run it at any time. It never fails the session: when the report cannot be written,
     /// it prints why and exits 0.
     Report(ReportArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DeliveryCommand {
+    /// List the deliveries.
+    List {
+        /// Keep only the deliveries in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show one delivery.
+    Show {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Create a draft delivery. A steward's is marked as its proposal.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// The result aimed at, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        goal: String,
+        /// The initiative it serves.
+        #[arg(long, value_name = "INI-ID")]
+        initiative: Option<String>,
+    },
+    /// Propose the decision whose acceptance plans a draft delivery.
+    Plan {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Start a planned delivery. A human gate.
+    Start {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Put an active delivery in review. A human gate.
+    Review {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Finish a delivery in review. A human gate.
+    Done {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+    /// Give up a delivery that is not finished. A human gate.
+    Abandon {
+        #[arg(value_name = "DLV-ID")]
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum InitiativeCommand {
+    /// List the initiatives.
+    List {
+        /// Keep only the initiatives in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show one initiative.
+    Show {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Create a draft initiative.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// Why it matters, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        why: String,
+        /// What is measured and in which unit, in one line.
+        #[arg(long, allow_hyphen_values = true)]
+        measure: String,
+        /// The value the measure should reach.
+        #[arg(long, allow_negative_numbers = true)]
+        target: i64,
+        /// Start of the period, a date such as 2026-01-31 or seconds since the epoch. Now
+        /// by default.
+        #[arg(long, value_name = "DATE")]
+        from: Option<String>,
+        /// End of the period, in the same forms.
+        #[arg(long, value_name = "DATE")]
+        to: String,
+    },
+    /// Propose the decision whose acceptance plans a draft initiative.
+    Plan {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Start a planned initiative. A human gate.
+    Start {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Put an active initiative in review. A human gate.
+    Review {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Record that an initiative in review reached its target. A human gate.
+    Achieve {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Give up an initiative that is not finished. A human gate.
+    Drop {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+    },
+    /// Record a reading of the measure of an active initiative. Open to every role.
+    Measure {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "VALUE", allow_negative_numbers = true)]
+        value: i64,
+    },
+    /// Change the target. A human gate: an agent never moves the goal it reads against.
+    Retarget {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "TARGET", allow_negative_numbers = true)]
+        target: i64,
+    },
 }
 
 #[derive(Debug, clap::Args)]
@@ -428,6 +563,26 @@ impl Command {
                 SettingsCommand::Set { .. } => true,
                 SettingsCommand::Show => false,
             },
+            Command::Delivery(command) => match command {
+                DeliveryCommand::List { .. } | DeliveryCommand::Show { .. } => false,
+                DeliveryCommand::New { .. }
+                | DeliveryCommand::Plan { .. }
+                | DeliveryCommand::Start { .. }
+                | DeliveryCommand::Review { .. }
+                | DeliveryCommand::Done { .. }
+                | DeliveryCommand::Abandon { .. } => true,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::List { .. } | InitiativeCommand::Show { .. } => false,
+                InitiativeCommand::New { .. }
+                | InitiativeCommand::Plan { .. }
+                | InitiativeCommand::Start { .. }
+                | InitiativeCommand::Review { .. }
+                | InitiativeCommand::Achieve { .. }
+                | InitiativeCommand::Drop { .. }
+                | InitiativeCommand::Measure { .. }
+                | InitiativeCommand::Retarget { .. } => true,
+            },
             Command::Report(_) => false,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
@@ -528,6 +683,31 @@ impl Command {
             Command::Settings(command) => match command {
                 SettingsCommand::Show => true,
                 SettingsCommand::Set { .. } => false,
+            },
+            // The steward writes a draft delivery (DEC-0063) and proposes no plan. Every move
+            // and every initiative write it may attempt is the server's to refuse, whose
+            // failure says why.
+            Command::Delivery(command) => match command {
+                DeliveryCommand::List { .. }
+                | DeliveryCommand::Show { .. }
+                | DeliveryCommand::New { .. }
+                | DeliveryCommand::Start { .. }
+                | DeliveryCommand::Review { .. }
+                | DeliveryCommand::Done { .. }
+                | DeliveryCommand::Abandon { .. } => true,
+                DeliveryCommand::Plan { .. } => false,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::List { .. }
+                | InitiativeCommand::Show { .. }
+                | InitiativeCommand::New { .. }
+                | InitiativeCommand::Start { .. }
+                | InitiativeCommand::Review { .. }
+                | InitiativeCommand::Achieve { .. }
+                | InitiativeCommand::Drop { .. }
+                | InitiativeCommand::Measure { .. }
+                | InitiativeCommand::Retarget { .. } => true,
+                InitiativeCommand::Plan { .. } => false,
             },
             // Friction is the steward's to report too.
             Command::Report(_) => true,
@@ -1138,6 +1318,7 @@ pub enum Kind {
     Sessions,
     Questions,
     Deliveries,
+    Initiatives,
 }
 
 impl Kind {
@@ -1151,6 +1332,7 @@ impl Kind {
             Kind::Sessions => EntityKind::Session,
             Kind::Questions => EntityKind::Question,
             Kind::Deliveries => EntityKind::Delivery,
+            Kind::Initiatives => EntityKind::Initiative,
         }
     }
 }

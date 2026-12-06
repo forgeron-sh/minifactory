@@ -32,7 +32,7 @@ The feature as a whole, of which this slice does only its own milestones:
 **Out of scope.**
 - The entity and its pipeline: MIS-0219.
 - The workshop and the decision: MIS-0220.
-- Comparing benches across projects. Launching benches automatically from tickets: a human or the product role or the steward asks.
+- Comparing benches across projects. Launching benches automatically from tickets: a human or the product role or the triage agent asks.
 
 **Accepted risks.**
 - The try stage's measures are only as good as the script the frame names. Bounded: the script is stored with the bench and shown in Options.
