@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.6.0 (2026-12-06)
+
+The `triage` agent gets its procedure (DEC-0114, MIS-0265), replacing the placeholder.
+
+Changed:
+- `triage`: reads the decisions, the open missions and deliveries and the other tickets, then does one thing per ticket: accept, won't do, duplicate, group into a draft delivery (never an initiative), ask, or leave for shaping. Its move out of `triage` is the gate `gate.triage-ticket`: where the server refuses it, the agent writes its choice as a non-blocking project question instead. A risk is only ever recommended.
+
+Expected effect: tickets in `triage` leave it, or carry a stated recommendation, without the human reading each one first.
+
+Measure: tickets accepted or set to won't do by a triage session, and how many of them the human then reverses.
+
 ## 4.5.0 (2026-12-06)
 
 The steward is retired and the `triage` agent takes its place (DEC-0114). Its text is a short placeholder until MIS-0265 writes the procedure.
