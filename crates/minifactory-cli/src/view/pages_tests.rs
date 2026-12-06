@@ -298,6 +298,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
             (Page::Inbox, Some(records.len())),
             (Page::Deliveries, Some(snapshot.ledger.deliveries.len())),
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            (Page::Tickets, Some(0)),
             (Page::Product, None),
             (Page::Missions, Some(snapshot.missions.len())),
             (Page::Checks, Some(0)),

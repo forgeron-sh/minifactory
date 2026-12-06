@@ -236,7 +236,71 @@ pub fn new(path: &Path, closes: &[String]) -> Result<Output> {
             plan.closes.push(id);
         }
     }
-    check_closes(&store, &what, &plan.closes)?;
+    write_plan(&store, actor, &plan, &what)
+}
+
+/// What the view's `l` on a backlog ticket does (DEC-0082): the mission that closes
+/// `input`, as a draft the human validates. The plan is the ticket's own: its title and body,
+/// one milestone that resolves it, a medium difficulty and the default model, none of which
+/// a ticket knows better than the human who edits the draft's plan before `ready`.
+pub fn new_closing_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    let role = role_of(actor);
+    let what = format!("cannot create a mission that closes {input}");
+    let id = match shown::parse_any(input)? {
+        EntityId::Ticket(id) => id,
+        other => {
+            return Err(Failure::new(
+                &what,
+                format!("{other} is not a ticket"),
+                Some("minifactory ticket list".to_owned()),
+            )
+            .usage_error()
+            .into());
+        }
+    };
+    let Some(entry) = store
+        .read::<minifactory_model::Ticket>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?
+    else {
+        return Err(shown::missing(&id, minifactory_model::EntityKind::Ticket).into());
+    };
+    let ticket = entry.snapshot;
+    let (Ok(difficulty), Ok(model)) = (
+        "medium".parse::<minifactory_model::Difficulty>(),
+        "sonnet".parse::<minifactory_model::ModelName>(),
+    ) else {
+        return Err(Failure::new(&what, "the default difficulty or model is refused", None).into());
+    };
+    let plan = Plan {
+        title: ticket.base.title.clone(),
+        body: ticket.base.body.clone(),
+        decided: Vec::new(),
+        touches: Vec::new(),
+        delivery: None,
+        closes: vec![id],
+        human_gate: false,
+        difficulty,
+        model,
+        milestones: vec![crate::plan::Planned {
+            position: std::num::NonZeroU32::MIN,
+            title: format!("Resolve {id}"),
+            body: ticket.base.body,
+        }],
+        rule: None,
+        links: Vec::new(),
+    };
+    write_plan(store, role, &plan, &what)
+}
+
+/// Writes a plan the model found sound, after the checks that need the store.
+fn write_plan(
+    store: &Store,
+    actor: minifactory_model::Role,
+    plan: &Plan,
+    what: &str,
+) -> Result<Output> {
+    let what = what.to_owned();
+    check_closes(store, &what, &plan.closes)?;
     for id in &plan.decided {
         if store
             .head(*id)
@@ -251,9 +315,9 @@ pub fn new(path: &Path, closes: &[String]) -> Result<Output> {
             .into());
         }
     }
-    let writer = writer(&store)?;
+    let writer = writer(store)?;
     let created = retried(&what, "minifactory list milestones", || {
-        create(&writer, &plan, actor)
+        create(&writer, plan, actor)
     })?;
     let mission = &created.mission.mission;
     let drive = mission
