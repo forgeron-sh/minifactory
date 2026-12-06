@@ -6,10 +6,12 @@
 //! of `notes`, `show` and `note write`, which this command forwards to.
 
 use anyhow::Result;
-use minifactory_model::{EntityId, Role, Ticket, TicketEvent, TicketId};
+use minifactory_model::note::Priority;
+use minifactory_model::{Advice, EntityId, Role, Ticket, TicketEvent, TicketId};
 use minifactory_store::Record;
 
 use crate::actor::{Actor, require_human};
+use crate::cli::RecommendAdvice;
 use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
@@ -81,6 +83,49 @@ pub fn wontdo_in(store: &Store, actor: Actor, input: &str, reason: &str) -> Resu
             by,
             at,
             reason: reason.clone(),
+        },
+        by,
+    )
+}
+
+/// `ticket recommend`: the triage agent's advice, written on the ticket. The model refuses any
+/// other role and any ticket outside triage, so the gate's judgment stays the server's.
+pub fn recommend(input: &str, advice: &RecommendAdvice) -> Result<Output> {
+    let store = crate::init::open()?;
+    recommend_in(&store, Actor::from_env()?, input, advice)
+}
+
+pub fn recommend_in(
+    store: &Store,
+    actor: Actor,
+    input: &str,
+    advice: &RecommendAdvice,
+) -> Result<Output> {
+    let what = format!("cannot recommend on {input}");
+    let advice = match advice {
+        RecommendAdvice::Accept { priority } => Advice::Accept {
+            priority: priority.parse::<Priority>().map_err(
+                |error: minifactory_model::note::NoteError| {
+                    Failure::new(&what, error.to_string(), Some(FIX.to_owned()))
+                },
+            )?,
+        },
+        RecommendAdvice::Wontdo { reason } => Advice::WontDo {
+            reason: reason.clone(),
+        },
+        RecommendAdvice::Duplicate { of } => Advice::Duplicate {
+            of: ticket_of(&what, of)?,
+        },
+    };
+    let by = role_of(actor);
+    moved(
+        store,
+        input,
+        "recommend",
+        &move |at| TicketEvent::Recommended {
+            by,
+            at,
+            advice: advice.clone(),
         },
         by,
     )

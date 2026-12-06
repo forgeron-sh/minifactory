@@ -349,7 +349,14 @@ fn recommend_is_the_triage_agents_alone_and_writes_the_advice_on_the_ticket() {
         &repo.path,
         Some("triage"),
         None,
-        &["ticket", "recommend", &id, "wontdo", "--reason", "settled by DEC-0065"],
+        &[
+            "ticket",
+            "recommend",
+            &id,
+            "wontdo",
+            "--reason",
+            "settled by DEC-0065",
+        ],
     );
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(
@@ -383,7 +390,14 @@ fn recommend_duplicate_names_another_ticket_and_refuses_the_ticket_itself() {
         &repo.path,
         Some("triage"),
         None,
-        &["ticket", "recommend", &second, "accept", "--priority", "soon"],
+        &[
+            "ticket",
+            "recommend",
+            &second,
+            "accept",
+            "--priority",
+            "soon",
+        ],
     );
     bad.assert_one_line_error();
 }
