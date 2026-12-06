@@ -8,10 +8,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref makes the older run useless.
+# A newer push to a pull request makes its older run useless. A run on main is
+# never cancelled: each merge must be built and tested whole (DEC-0118).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -46,7 +47,10 @@ jobs:
       - name: Scope
         id: scope
         run: |
-          if files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
+          # On main the last commit's files miss what an earlier merge changed, so every
+          # crate is tested (DEC-0118).
+          if [ "$GITHUB_EVENT_NAME" = push ]; then files=ALL
+          elif files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
           echo "$files" | sed 's/^/changed: /'
           has() { echo "$files" | grep -qE "$1"; }
           model=false; store=false; events=false; cli=false; protocol=false; server=false
