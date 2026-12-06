@@ -15,7 +15,7 @@ use minifactory_model::workspace::{self, Facts};
 use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead,
+    ExportedSetting, InboxEntry, Kind, Logged, PoolBusy, Recorded, Refusal, SaveInfo, SettingsRead,
     Versioned, Workspace, WorkspaceFile,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -560,6 +560,37 @@ impl Project {
                         })
                     },
                 )
+                .collect()
+        })
+        .await
+    }
+
+    /// The pools runners have offered, with the sessions leased on each now.
+    pub async fn machines(&self) -> Result<Vec<PoolBusy>, Refusal> {
+        self.read(|connection| {
+            let rows: Vec<(String, u64, u32)> = connection
+                .prepare_cached(
+                    "SELECT p.pool, p.seen,
+                            (SELECT COUNT(*) FROM jobs j
+                             WHERE j.state = 'leased' AND j.runner || ':' || j.pool = p.key)
+                     FROM pools p ORDER BY p.key",
+                )
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            rows.into_iter()
+                .map(|(pool, seen, busy)| {
+                    Ok(PoolBusy {
+                        pool: serde_json::from_str(&pool).map_err(|err| {
+                            Refusal::internal(format!("a registered pool cannot be read: {err}"))
+                        })?,
+                        busy,
+                        seen,
+                    })
+                })
                 .collect()
         })
         .await

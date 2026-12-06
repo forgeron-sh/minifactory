@@ -115,6 +115,11 @@ pub enum Work {
         log: Vec<u8>,
         at: u64,
     },
+    /// A job token gives its lease back, as a runner does when it stops.
+    GiveBack {
+        job: u64,
+        at: u64,
+    },
     /// The server puts back the jobs whose lease ended by `at`.
     Expire {
         at: u64,
@@ -302,6 +307,7 @@ impl WriterHandle {
                         | Work::Claim { .. }
                         | Work::Heartbeat { .. }
                         | Work::Finish { .. }
+                        | Work::GiveBack { .. }
                         | Work::Expire { .. }
                         | Work::Release(_) => None,
                     };
@@ -479,6 +485,7 @@ impl Writer {
                 log,
                 at,
             } => (written.finish(job, finish, &log, at)?, None),
+            Work::GiveBack { job, at } => (written.give_back(job, at)?, None),
             Work::Expire { at } => (written.expire_leases(at)?, None),
             Work::Release(release) => (written.release(&release)?, None),
             Work::Save {

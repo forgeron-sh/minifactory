@@ -82,6 +82,8 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/release", post(release))
         .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
         .route("/p/{slug}/jobs/{job}/finish", post(finish))
+        .route("/p/{slug}/jobs/{job}/return", post(give_back))
+        .route("/p/{slug}/machines", get(machines))
         .route("/p/{slug}/inbox", get(inbox))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
@@ -495,6 +497,31 @@ async fn heartbeat(
         at: now_seconds(),
     };
     Ok(done(project.write(caller, work).await?))
+}
+
+/// A runner that stops gives the lease of a job back.
+async fn give_back(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::GiveBack {
+        job,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// The pools runners have offered, with the slots busy in each.
+async fn machines(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.machines().await?).into_response())
 }
 
 /// The end of a job: a bundle of `command` (the JSON of [`Finish`]) and `log`.

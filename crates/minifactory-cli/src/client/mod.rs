@@ -21,11 +21,11 @@ use minifactory_model::{
     Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
-    EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
-    ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
-    SyncId, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, Claim, Claimed, CleanDrive,
+    CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest,
+    ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting, Finish, GroupWrite,
+    Kind, Lease, Logged as WireLogged, Numbering, PoolBusy, Release, Released, SaveInfo,
+    Saved as WireSaved, SettingsRead, SyncId, Usage, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -555,6 +555,61 @@ impl Client {
     /// say where each waits. Nothing is started by the answer.
     pub fn release(&self, release: &Release) -> Result<Released, ClientError> {
         self.post("release", release)
+    }
+
+    /// A runner asks for a job it can run: the job and the token that writes for it, or
+    /// nothing when none fits its offer. Only a runner's token claims.
+    pub fn claim(&self, claim: &Claim) -> Result<Option<Claimed>, ClientError> {
+        self.post("claim", claim)
+    }
+
+    /// Renews the lease of `job` and reports what its session used so far. Only the job's
+    /// own token does.
+    pub fn heartbeat(&self, job: u64, usage: &Usage) -> Result<Lease, ClientError> {
+        self.post(&format!("jobs/{job}/heartbeat"), usage)
+    }
+
+    /// Ends `job` with its session and log, in one write. Only the job's own token does.
+    pub fn finish(&self, job: u64, finish: &Finish, log: &[u8]) -> Result<(), ClientError> {
+        let command =
+            serde_json::to_vec(finish).map_err(|err| ClientError::bad(err.to_string()))?;
+        let body = Bundle {
+            files: vec![
+                BundleFile {
+                    path: "command".to_owned(),
+                    bytes: command,
+                },
+                BundleFile {
+                    path: "log".to_owned(),
+                    bytes: log.to_vec(),
+                },
+            ],
+        }
+        .encode()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/finish")), Some(body))?;
+        Ok(())
+    }
+
+    /// Gives the lease of `job` back, so another runner can take it. Only the job's own
+    /// token does.
+    pub fn give_back(&self, job: u64) -> Result<(), ClientError> {
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/return")), Some(Vec::new()))?;
+        Ok(())
+    }
+
+    /// Every job of the project, oldest first: the queue and what became of the rest.
+    pub fn jobs(&self) -> Result<Vec<Value>, ClientError> {
+        self.get("jobs")
+    }
+
+    /// The pools runners have offered this project, with the sessions busy in each.
+    pub fn machines(&self) -> Result<Vec<PoolBusy>, ClientError> {
+        self.get("machines")
     }
 
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.

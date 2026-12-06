@@ -18,8 +18,8 @@ pub use export::{
     ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
 };
 pub use job::{
-    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Release, Released, Usage,
-    Waiting,
+    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, PoolBusy, Release, Released,
+    Usage, Waiting,
 };
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
