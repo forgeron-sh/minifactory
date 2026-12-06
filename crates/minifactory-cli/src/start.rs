@@ -237,6 +237,7 @@ fn remove_file(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|err| format!("{}: {err}", path.display()))?;
     // Left-over empty folders of a removed milestone would show a layout the pack lacks.
     if let Some(parent) = path.parent() {
+        // Fails while the folder still holds files, which is what is wanted.
         std::fs::remove_dir(parent).ok();
     }
     Ok(())
