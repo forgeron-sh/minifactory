@@ -34,6 +34,7 @@ fn from_record() -> Event {
         at: at(5),
         text: "keep it".to_owned(),
         reference: "DEC-0017".to_owned(),
+        destination: minifactory_model::Destination::Local,
     })
 }
 
@@ -79,6 +80,7 @@ fn a_declined_question_is_the_humans_and_the_author_cannot_answer_it_again() {
     let human = Event::Question(QuestionEvent::Answered {
         at: at(6),
         text: "yes".to_owned(),
+        destination: minifactory_model::Destination::Local,
     });
     let Entity::Question(answered) = judge::append(&declined_entity, &human, HUMAN).unwrap() else {
         panic!("not a question");
@@ -162,6 +164,7 @@ fn only_the_human_contradicts_and_only_an_assumption() {
         &Event::Question(QuestionEvent::Answered {
             at: at(5),
             text: "yes".to_owned(),
+            destination: minifactory_model::Destination::Local,
         }),
         HUMAN,
     )

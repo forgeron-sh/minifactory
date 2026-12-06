@@ -338,14 +338,14 @@ fn the_command_line_of_each_act() {
                 id: id("QST-0001"),
                 text: id("yes"),
             },
-            "minifactory answer QST-0001 \"yes\"",
+            "minifactory answer QST-0001 \"yes\" --to local",
         ),
         (
             Act::Answer {
                 id: id("QST-0001"),
                 text: id("say \"hi\" $HOME `x` \\"),
             },
-            "minifactory answer QST-0001 \"say \\\"hi\\\" \\$HOME \\`x\\` \\\\\"",
+            "minifactory answer QST-0001 \"say \\\"hi\\\" \\$HOME \\`x\\` \\\\\" --to local",
         ),
         (
             Act::Ready { id: id("MIS-0005") },
@@ -644,7 +644,7 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     .collect();
     // The other command answers between the confirmation and `y`.
     steps.push_back(Step::Do(Box::new(|| {
-        f.here(|| crate::question::answer("QST-0001", "theirs"))
+        f.here(|| crate::question::answer_to("QST-0001", "theirs", Some("local")))
             .expect("answered");
     })));
     steps.push_back(Step::Key(k('y')));

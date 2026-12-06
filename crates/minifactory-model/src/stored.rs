@@ -636,6 +636,9 @@ impl Stored for Ticket {
             status,
             dismissal: None,
             followed: None,
+            recommendation: None,
+            refused: Vec::new(),
+            duplicate_of: None,
             ..definition
         }
     }
@@ -665,11 +668,18 @@ impl Stored for Ticket {
             ),
             // The triage agent and the policy pass it only when the gate's policy says so, which
             // the server reads before it writes (DEC-0074).
-            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => {
-                (!may_pass_triage(actor)).then_some(
-                    "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
-                )
+            Record::Event(TicketEvent::Recommended { .. }) => (actor != Role::Triage)
+                .then_some("only the triage agent recommends on a ticket (DEC-0114)"),
+            Record::Event(TicketEvent::Refused { .. }) => {
+                (!actor.is_human()).then_some("only the human refuses a recommendation (DEC-0074)")
             }
+            Record::Event(
+                TicketEvent::Accepted { .. }
+                | TicketEvent::WontDo { .. }
+                | TicketEvent::Duplicated { .. },
+            ) => (!may_pass_triage(actor)).then_some(
+                "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
+            ),
         }
     }
 }

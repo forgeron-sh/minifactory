@@ -23,6 +23,8 @@ mod checks;
 #[cfg(test)]
 mod clean;
 #[cfg(test)]
+mod close;
+#[cfg(test)]
 mod coder;
 #[cfg(test)]
 mod coder_push;

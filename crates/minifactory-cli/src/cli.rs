@@ -152,6 +152,10 @@ pub enum Command {
         id: String,
         #[arg(value_name = "TEXT", allow_hyphen_values = true)]
         text: String,
+        /// Where the answer goes: `local` (this mission only), `decision` (a proposed decision
+        /// holding the answer) or a ticket identifier such as TSK-0001. Required.
+        #[arg(long, value_name = "DESTINATION", allow_hyphen_values = true)]
+        to: Option<String>,
     },
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
@@ -1343,6 +1347,9 @@ pub enum QuestionCommand {
         /// A decision, a file or any record the answer comes from.
         #[arg(long = "from-record", value_name = "REF", allow_hyphen_values = true)]
         from_record: String,
+        /// Where the answer goes: `local`, `decision` or a ticket identifier. Required.
+        #[arg(long, value_name = "DESTINATION", allow_hyphen_values = true)]
+        to: Option<String>,
     },
     /// Answer a question that went assumed, which replaces the assumption and sends back the
     /// missions that relied on it (DEC-0066). A human gate.

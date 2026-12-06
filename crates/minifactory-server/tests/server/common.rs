@@ -277,6 +277,7 @@ pub fn cases() -> Vec<Case> {
                     Event::Question(QuestionEvent::Answered {
                         at: t(1),
                         text: " ".to_owned(),
+                        destination: minifactory_model::Destination::Local,
                     }),
                     human,
                 ),
@@ -284,6 +285,7 @@ pub fn cases() -> Vec<Case> {
                     Event::Question(QuestionEvent::Answered {
                         at: t(1),
                         text: "yes".to_owned(),
+                        destination: minifactory_model::Destination::Local,
                     }),
                     human,
                 ),
