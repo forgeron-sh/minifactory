@@ -19,7 +19,7 @@ const AGENTS: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
@@ -175,9 +175,9 @@ fn any_role_writes_a_ticket_and_it_starts_where_its_author_puts_it() {
 fn leaving_triage_and_wont_do_are_the_humans() {
     for ticket_type in TicketType::ALL {
         let entity = judge::create(&ticket(ticket_type, false), HUMAN).unwrap();
-        // The steward passes it under the policy of the gate, which the writer reads and
+        // The triage agent passes it under the policy of the gate, which the writer reads and
         // the judge does not: see ticket_follow.rs.
-        for role in AGENTS.into_iter().filter(|role| *role != Role::Steward) {
+        for role in AGENTS.into_iter().filter(|role| *role != Role::Triage) {
             for event in [accepted(role), wont_do(role)] {
                 let error = judge::append(&entity, &event, role)
                     .unwrap_err()

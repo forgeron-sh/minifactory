@@ -99,7 +99,7 @@ fn citing(path: &str) -> Research {
         vec![Source::Path {
             path: path.to_owned(),
         }],
-        Role::Steward,
+        Role::Triage,
         Timestamp::from_unix_seconds(86_400),
         Vec::new(),
     )

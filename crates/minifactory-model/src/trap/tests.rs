@@ -12,7 +12,7 @@ const ALL_ROLES: [Role; 6] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
     HUMAN,
 ];
 const WRITTEN: u64 = 1_000;
@@ -228,7 +228,7 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
             Role::Author | Role::Coder | Role::Fixer => {
                 assert_eq!(project.unwrap_err(), NoteError::ProjectScope { role });
             }
-            Role::Steward | Role::Policy | Role::Human(_) => unreachable!(),
+            Role::Triage | Role::Policy | Role::Human(_) => unreachable!(),
         }
     }
     assert!(write(NoteScope::Mission(mis(8)), human(), None).is_ok());
@@ -615,14 +615,14 @@ fn replaying_obsoleted_gives_an_obsolete_trap_that_validates() {
     assert_eq!(trap.validate(), Ok(()));
 }
 
-// MIS-0091 milestone 1: the steward writes no note of any type (DEC-0051).
+// MIS-0091 milestone 1: the triage agent writes no note of any type (DEC-0114).
 #[test]
-fn a_steward_writes_no_trap_at_the_project_a_mission_or_an_delivery() {
-    let role = Role::Steward;
-    // A steward's session has no mission; a place given anyway changes nothing.
+fn a_triage_writes_no_trap_at_the_project_a_mission_or_an_delivery() {
+    let role = Role::Triage;
+    // A triage's session has no mission; a place given anyway changes nothing.
     for place in [None, place(7), placed(7, 1)] {
         let refused = |scope: NoteScope| {
-            write_with(scope, agent(Role::Steward), place, "t", "", vec![]).unwrap_err()
+            write_with(scope, agent(Role::Triage), place, "t", "", vec![]).unwrap_err()
         };
         assert_eq!(
             refused(NoteScope::Project),

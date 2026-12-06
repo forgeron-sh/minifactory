@@ -91,8 +91,8 @@ fn every_role_asks_a_bench_and_the_stages_follow_the_model() {
 
 #[test]
 fn an_event_out_of_order_is_refused_by_the_server() {
-    let entity = judge::create(&asked(Role::Steward), Role::Steward).unwrap();
-    assert!(judge::append(&entity, &tried(), Role::Steward).is_err());
+    let entity = judge::create(&asked(Role::Triage), Role::Triage).unwrap();
+    assert!(judge::append(&entity, &tried(), Role::Triage).is_err());
 }
 
 #[tokio::test]

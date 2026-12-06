@@ -585,9 +585,9 @@ pub fn check_scope(
     scope: &NoteScope,
 ) -> Result<(), NoteError> {
     let role = author.role;
-    // The steward's session is bound to the project and has no mission or delivery: a
-    // place given for it changes nothing (DEC-0051).
-    let place = if role == Role::Steward { None } else { place };
+    // The triage agent's session is bound to the project and has no mission or delivery: a
+    // place given for it changes nothing (DEC-0114).
+    let place = if role == Role::Triage { None } else { place };
     match scope {
         NoteScope::Delivery(delivery) => {
             if role.is_human() || place.and_then(|place| place.delivery) == Some(*delivery) {
@@ -601,7 +601,7 @@ pub fn check_scope(
         }
         NoteScope::Project => match role {
             Role::Reviewer | Role::Human(_) => Ok(()),
-            Role::Author | Role::Coder | Role::Fixer | Role::Steward | Role::Policy => {
+            Role::Author | Role::Coder | Role::Fixer | Role::Triage | Role::Policy => {
                 Err(NoteError::ProjectScope { role })
             }
         },
@@ -703,7 +703,7 @@ pub struct StatusRecord {
 pub(crate) const fn is_reviewer_or_human(role: Role) -> bool {
     match role {
         Role::Reviewer | Role::Human(_) => true,
-        Role::Author | Role::Coder | Role::Fixer | Role::Steward | Role::Policy => false,
+        Role::Author | Role::Coder | Role::Fixer | Role::Triage | Role::Policy => false,
     }
 }
 

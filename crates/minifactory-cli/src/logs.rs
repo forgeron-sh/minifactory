@@ -169,7 +169,7 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
                 session_id = session.id
             ),
             format!("{} has no log on this machine", session.id),
-            // The steward's session names no mission to point at.
+            // The triage agent's session names no mission to point at.
             Some(match session.mission {
                 Some(mission) => format!("minifactory show {mission}"),
                 None => format!("minifactory show {}", session.id),

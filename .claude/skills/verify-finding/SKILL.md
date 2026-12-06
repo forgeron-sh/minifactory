@@ -26,3 +26,15 @@ Do not rate severity. A cheap fix does not turn a ticket into a block.
 ## On a re-review
 
 A finding outside the fix diff is at most a ticket. A finding that asks to undo what an earlier round asked for is refuted, unless it is marked `security` and the change did open a hole.
+
+## Debrief
+
+End with these five fields about your method, not about the code under review. As a verifier you restate no verdict here: say what the finding or the pack lacked to settle it, not whether it holds. "Nothing to report" is a valid answer to each, and none blocks or fails the review. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

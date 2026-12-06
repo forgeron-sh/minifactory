@@ -136,15 +136,10 @@ fn accept_moves_a_ticket_out_of_triage_for_the_human_only() {
 }
 
 #[test]
-fn the_steward_accepts_only_under_a_policy_that_lets_it() {
+fn the_triage_accepts_only_under_a_policy_that_lets_it() {
     let repo = with_a_mission();
     let id = in_triage(&repo);
-    let refused = with(
-        &repo.path,
-        Some("steward"),
-        None,
-        &["ticket", "accept", &id],
-    );
+    let refused = with(&repo.path, Some("triage"), None, &["ticket", "accept", &id]);
     assert_eq!(refused.code, 1, "{}{}", refused.stdout, refused.stderr);
     assert!(
         refused.stderr.contains("triage-ticket"),
@@ -157,16 +152,11 @@ fn the_steward_accepts_only_under_a_policy_that_lets_it() {
         &repo.path,
         &["settings", "set", "gate.triage-ticket", "auto"],
     );
-    let run = with(
-        &repo.path,
-        Some("steward"),
-        None,
-        &["ticket", "accept", &id],
-    );
+    let run = with(&repo.path, Some("triage"), None, &["ticket", "accept", &id]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(status_of(&repo, &id), "backlog");
 
-    // The coder is no steward, whatever the policy says.
+    // The coder is no triage, whatever the policy says.
     let other = in_triage(&repo);
     with(
         &repo.path,

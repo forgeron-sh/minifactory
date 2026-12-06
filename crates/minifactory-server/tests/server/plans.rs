@@ -24,7 +24,7 @@ fn dec() -> DecisionId {
 }
 
 fn delivery() -> Definition {
-    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Steward, None).unwrap())
+    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Triage, None).unwrap())
 }
 
 fn initiative() -> Definition {

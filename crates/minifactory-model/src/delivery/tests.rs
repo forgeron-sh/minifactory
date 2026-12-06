@@ -38,9 +38,9 @@ fn events() -> [DeliveryEvent; 5] {
 
 #[test]
 fn a_new_delivery_is_a_draft_with_its_origin_and_no_plan() {
-    let delivery = Delivery::new(dlv(), "T", "G", Origin::Steward, None).unwrap();
+    let delivery = Delivery::new(dlv(), "T", "G", Origin::Triage, None).unwrap();
     assert_eq!(delivery.status, DeliveryStatus::Draft);
-    assert_eq!(delivery.origin, Origin::Steward);
+    assert_eq!(delivery.origin, Origin::Triage);
     assert_eq!(delivery.plan, None);
 }
 
@@ -115,7 +115,7 @@ fn each_move_is_refused_to_each_agent_role() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ] {
         assert_eq!(
             <Delivery as Stored>::refused_for(&Record::Created(draft()), role),

@@ -14,7 +14,7 @@ const AGENTS: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
@@ -27,7 +27,7 @@ fn sin() -> InitiativeId {
 }
 
 fn delivery() -> Definition {
-    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Steward, None).unwrap())
+    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Triage, None).unwrap())
 }
 
 fn initiative() -> Definition {
@@ -111,16 +111,16 @@ per_role! {
     the_coder_is_refused_every_move: Role::Coder,
     the_reviewer_is_refused_every_move: Role::Reviewer,
     the_fixer_is_refused_every_move: Role::Fixer,
-    the_steward_is_refused_every_move: Role::Steward,
+    the_triage_is_refused_every_move: Role::Triage,
 }
 
 #[test]
-fn an_agent_writes_a_draft_delivery_and_the_steward_no_initiative() {
+fn an_agent_writes_a_draft_delivery_and_the_triage_no_initiative() {
     for role in AGENTS.into_iter().chain([HUMAN]) {
         assert!(judge::create(&delivery(), role).is_ok(), "{role}");
         assert_eq!(
             judge::create(&initiative(), role).is_ok(),
-            role != Role::Steward,
+            role != Role::Triage,
             "{role}"
         );
     }
@@ -168,7 +168,7 @@ fn an_agent_records_a_reading_of_an_active_initiative_and_the_history_grows() {
         entity = judge::append(&entity, &Event::Initiative(event), HUMAN).unwrap();
     }
     entity = judge::append(&entity, &reading(9), Role::Coder).unwrap();
-    entity = judge::append(&entity, &reading(7), Role::Steward).unwrap();
+    entity = judge::append(&entity, &reading(7), Role::Triage).unwrap();
     let Entity::Initiative(snapshot) = entity else {
         panic!("not a strategic initiative");
     };
