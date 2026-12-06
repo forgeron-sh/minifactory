@@ -427,6 +427,7 @@ fn answered(store: &Store, id: QuestionId, text: &str, close: Close) -> Result<O
     let what = format!("cannot answer {id}");
     let writer = writer(store)?;
     let fix = format!("minifactory show {id}");
+    let resolved = std::cell::Cell::new(None);
     let question = retried(&what, &fix, || {
         let Some(entry) = writer.store().read::<Question>(id)? else {
             return Err(shown::missing(&id, EntityKind::Question).into());
@@ -442,10 +443,25 @@ fn answered(store: &Store, id: QuestionId, text: &str, close: Close) -> Result<O
             )
             .into());
         }
-        let destination =
-            close.resolve(&writer, &entry.snapshot, text, None, role_of(Actor::Human))?;
+        let at = now();
+        // The model judges the answer before a decision is written for it, and a retry
+        // reuses the decision, so a refusal or a conflict leaves none behind.
+        entry.snapshot.apply(&QuestionEvent::Answered {
+            at,
+            text: text.to_owned(),
+            destination: Destination::Local,
+        })?;
+        let destination = match resolved.get() {
+            Some(destination) => destination,
+            None => {
+                let destination =
+                    close.resolve(&writer, &entry.snapshot, text, None, role_of(Actor::Human))?;
+                resolved.set(Some(destination));
+                destination
+            }
+        };
         let event = QuestionEvent::Answered {
-            at: now(),
+            at,
             text: text.to_owned(),
             destination,
         };
@@ -556,14 +572,26 @@ pub fn answer_from_record(
     let what = "cannot answer a question from the record";
     let id = routed(what, input, "question answer")?;
     let close = Close::parse(to)?;
+    let resolved = std::cell::Cell::new(None);
     let question = routed_write(id, what, |writer, question| {
-        let destination = close.resolve(writer, question, text, Some(reference), Role::Author)?;
-        Ok(QuestionEvent::AnsweredFromRecord {
-            at: now(),
+        let at = now();
+        let event = |destination| QuestionEvent::AnsweredFromRecord {
+            at,
             text: text.to_owned(),
             reference: reference.to_owned(),
             destination,
-        })
+        };
+        question.apply(&event(Destination::Local))?;
+        let destination = match resolved.get() {
+            Some(destination) => destination,
+            None => {
+                let destination =
+                    close.resolve(writer, question, text, Some(reference), Role::Author)?;
+                resolved.set(Some(destination));
+                destination
+            }
+        };
+        Ok(event(destination))
     })?;
     Ok(routed_output(&question, "answered from the record"))
 }

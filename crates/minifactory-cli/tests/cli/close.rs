@@ -160,3 +160,32 @@ fn the_authors_answer_from_the_record_names_a_destination_too() {
     assert_eq!(question.destination, Some(Destination::Local));
     assert_eq!(question.answer.unwrap().by, Answerer::Agent);
 }
+
+#[test]
+fn a_refused_closing_leaves_no_decision_behind() {
+    let repo = asked();
+    let run = repo.run(&["answer", "QST-0001", "  ", "--to", "decision"]);
+    run.assert_one_line_error();
+    let run = with(
+        &repo.path,
+        Some("author"),
+        None,
+        &[
+            "question",
+            "answer",
+            "QST-0001",
+            " ",
+            "--from-record",
+            "DEC-0017",
+            "--to",
+            "decision",
+        ],
+    );
+    run.assert_one_line_error();
+    assert!(
+        repo.store()
+            .read::<Decision>(DecisionId::new(1))
+            .unwrap()
+            .is_none()
+    );
+}
