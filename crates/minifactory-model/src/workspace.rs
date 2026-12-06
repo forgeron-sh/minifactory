@@ -20,8 +20,9 @@ pub struct PackFile {
     pub read_only: bool,
 }
 
-/// A file the mission lists under context, read on its base. `content` is none when the
-/// base does not hold the path.
+/// A file the mission lists under context, read on its base by the client that writes
+/// the pack. `content` is none when the base does not hold the path. A listed path with
+/// no entry here is written as the same placeholder, which the client replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextEntry {
     pub path: String,
@@ -64,15 +65,27 @@ pub fn pack(facts: &Facts<'_>, role: Role) -> Vec<PackFile> {
         };
         files.push(file(format!("decisions/{id}.md"), content));
     }
-    for entry in facts.context {
-        let content = match &entry.content {
-            Some(content) => content.clone(),
-            None => format!(
-                "`{}` is listed under context but the mission's base does not hold it.\n",
-                entry.path
+    let mut listed: Vec<&String> = Vec::new();
+    for path in &mission.context {
+        // A path listed twice is one file.
+        if listed.contains(&path) {
+            continue;
+        }
+        listed.push(path);
+        // A decision the mission lists as decided is already in `decisions/`.
+        if names_a_decision_of(path, &mission.decided) {
+            continue;
+        }
+        let content = match facts.context.iter().find(|entry| entry.path == *path) {
+            Some(ContextEntry {
+                content: Some(content),
+                ..
+            }) => content.clone(),
+            Some(ContextEntry { content: None, .. }) | None => format!(
+                "`{path}` is listed under context but the mission's base does not hold it.\n"
             ),
         };
-        files.push(file(format!("context/{}", entry.path), content));
+        files.push(file(format!("context/{path}"), content));
     }
     for id in &mission.closes {
         if let Some(ticket) = facts.tickets.iter().find(|ticket| ticket.id == *id) {
@@ -100,6 +113,16 @@ pub fn pack(facts: &Facts<'_>, role: Role) -> Vec<PackFile> {
     let readme = readme(&files);
     files.push(file("README.md", readme));
     files
+}
+
+/// Whether `path` is the file of a decision of `decided` (`work/decisions/DEC-0115-name.md`).
+fn names_a_decision_of(path: &str, decided: &[crate::DecisionId]) -> bool {
+    let Some(name) = path.strip_prefix("work/decisions/") else {
+        return false;
+    };
+    decided
+        .iter()
+        .any(|id| name.starts_with(&format!("{id}-")) || name == format!("{id}.md"))
 }
 
 fn file(path: impl Into<String>, content: String) -> PackFile {

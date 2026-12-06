@@ -1,7 +1,7 @@
 +++
 id = "MIS-0276"
 title = "Workspace: a mission lists its context paths in the model, the pack names them and `start` writes them from the base of the mission"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = [
@@ -16,6 +16,10 @@ context = [
 ]
 touches = [
   "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/entity.rs",
+  "crates/minifactory-model/src/entity/tests.rs",
+  "crates/minifactory-cli/src/plan.rs",
+  "crates/minifactory-cli/src/mission.rs",
   "crates/minifactory-model/src/workspace.rs",
   "crates/minifactory-model/src/workspace/**",
   "crates/minifactory-protocol/**",
