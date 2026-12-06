@@ -8,7 +8,8 @@ use minifactory_model::{TicketType, Timestamp};
 use minifactory_store::Record;
 
 use super::act::{Act, Record as ActRecord, acts_on};
-use super::act_tests::{play, typed, with_y};
+use super::act_tests::{cat, goto, play, typed, with_y};
+use super::model::Section;
 use super::model::{Snapshot, read};
 use super::pages::inbox;
 use super::tests::Fixture;
@@ -113,7 +114,13 @@ fn y_confirms_a_wont_do_and_a_duplicate_as_the_advice_says() {
     let first = ticket(&f, TicketType::Request, "Export to XLS", true);
     let second = ticket(&f, TicketType::Request, "Export sheets", true);
     recommend(&f, second, Advice::Duplicate { of: first });
-    play(&f, with_y(typed("2y")));
+    play(
+        &f,
+        with_y(cat(vec![
+            goto(&f, Section::Waiting, &second.to_string()),
+            typed("y"),
+        ])),
+    );
     let linked = read_ticket(&f, second);
     assert_eq!(linked.status, TicketStatus::WontDo);
     assert_eq!(linked.duplicate_of, Some(first));
@@ -201,7 +208,10 @@ fn the_page_of_the_ticket_shows_the_advice_and_the_time_a_veto_passes_it() {
         at,
     };
     let human = recommendation_line(&recommendation, Policy::Human, at);
-    assert!(human.contains("accept") && human.contains("high"), "{human}");
+    assert!(
+        human.contains("accept") && human.contains("high"),
+        "{human}"
+    );
     assert!(human.contains("you"), "waits for the human: {human}");
     let veto = recommendation_line(
         &recommendation,
@@ -214,19 +224,19 @@ fn the_page_of_the_ticket_shows_the_advice_and_the_time_a_veto_passes_it() {
 }
 
 #[test]
-fn the_ticket_page_lists_the_recommendation_among_its_properties() {
+fn the_ticket_page_shows_the_recommendation_and_its_policy() {
     let f = Fixture::empty();
     let id = ticket(&f, TicketType::Request, "Export to CSV", true);
+    let snap = snapshot(&f);
+    assert!(!super::model::detail(&snap, &id.to_string()).contains("recommended"));
     recommend(&f, id, accept_high());
     let snap = snapshot(&f);
-    let page = super::ticket::Ticket::open(&snap, &id.to_string()).expect("opens");
-    let super::ticket::Body::Note(view) = &page.body else {
-        panic!("a note body");
-    };
-    let line = view
-        .properties
-        .iter()
-        .find(|(name, _)| *name == "recommended")
-        .expect("a recommended property");
-    assert!(line.1.contains("accept"), "{}", line.1);
+    let text = super::model::detail(&snap, &id.to_string());
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("recommended"))
+        .unwrap_or_else(|| panic!("no recommended line in {text}"));
+    for word in ["accept", "high", "triage", "waits for you"] {
+        assert!(line.contains(word), "{word} in {line}");
+    }
 }
