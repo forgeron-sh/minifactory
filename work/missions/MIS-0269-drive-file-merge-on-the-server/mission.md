@@ -1,7 +1,7 @@
 +++
 id = "MIS-0269"
 title = "Drives: the server holds file versions and merges concurrent changes, keeping both when it cannot"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = [
@@ -20,6 +20,11 @@ touches = [
   "crates/minifactory-model/src/drive/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
+  # Widened by Ely on 2026-12-05 (msg cmsg_01AQRAMNgk9Rom14CVokWNoANdfQr4mJZSt6VnnuDPtsL1).
+  "Cargo.lock",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
+  "crates/minifactory-cli/src/client/sync.rs",
 ]
 drives = []
 +++

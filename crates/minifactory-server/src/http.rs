@@ -237,6 +237,7 @@ fn done(done: Done) -> Response {
         Done::Written(written) | Done::Replayed(written) => Json(written).into_response(),
         Done::Allocated(allocated) => Json(allocated).into_response(),
         Done::Saved(saved) => Json(saved).into_response(),
+        Done::Files(files) => Json(files.answer).into_response(),
         Done::Logged { bytes } => Json(serde_json::json!({ "bytes": bytes })).into_response(),
         Done::Imported { accepted } => {
             Json(serde_json::json!({ "accepted": accepted })).into_response()

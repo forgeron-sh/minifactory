@@ -93,6 +93,8 @@ mod sessions;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]
+mod start;
+#[cfg(test)]
 mod status;
 #[cfg(test)]
 mod tickets;

@@ -151,6 +151,21 @@ pub enum Command {
     /// Checks a mission's branch against what a program can decide (DEC-0086).
     #[command(subcommand)]
     Check(CheckCommand),
+    /// Write the workspace of a mission under .minifactory/ of this worktree: the files a
+    /// session reads, read-only and never committed (DEC-0115). It prints the path of the
+    /// README.
+    Start {
+        /// The mission, or the session whose mission and role it takes.
+        #[arg(value_name = "MIS-ID|SES-ID")]
+        id: String,
+        /// Rewrite only the files that changed since, and remove the ones that went away.
+        #[arg(long)]
+        refresh: bool,
+        /// The role the workspace is made for. A session's own, else the role marker's,
+        /// else coder.
+        #[arg(long, value_name = "ROLE")]
+        role: Option<Role>,
+    },
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
@@ -509,6 +524,7 @@ impl Command {
             | Command::Notes { .. }
             | Command::Log { .. }
             | Command::Logs { .. }
+            | Command::Start { .. }
             | Command::Instructions { .. } => false,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
@@ -637,6 +653,7 @@ impl Command {
             | Command::Notes { .. }
             | Command::Log { .. }
             | Command::Logs { .. }
+            | Command::Start { .. }
             | Command::Instructions { .. } => true,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }

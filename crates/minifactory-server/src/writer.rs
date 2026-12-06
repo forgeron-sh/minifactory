@@ -18,9 +18,9 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
     Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
-    ExportedEvent, ExportedSave, ExportedSetting, Finish, GroupWrite, Job, JobScope, Kind, Lease,
-    Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved, TokenKind, Usage, Versioned,
-    Written,
+    ExportedEvent, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish, GroupWrite, Job,
+    JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved,
+    TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -29,7 +29,10 @@ use crate::blobs::Blobs;
 use crate::db;
 use crate::judge::{self, JudgeError};
 
+mod files;
 mod jobs;
+
+pub use files::FilesDone;
 
 /// The token id of the server's own writes: tokens minted for clients are `tok_...`.
 pub const FLOW_TOKEN: &str = "server";
@@ -88,6 +91,8 @@ pub enum Work {
         actor: Role,
         bytes: Vec<u8>,
     },
+    /// File-level changes to a drive, each judged and merged on its own (DEC-0117).
+    Files(FilesBatch),
     /// The end of a session and its log, kept together (DEC-0044). An empty log is none.
     EndSession {
         command: EndSession,
@@ -189,6 +194,8 @@ pub enum Done {
     Replayed(Written),
     Allocated(Allocated),
     Saved(Saved),
+    /// A batch of file changes and what became of each.
+    Files(FilesDone),
     /// The log's size after the append. A log takes no `syncId`: it is a stream kept
     /// beside its session, not a change of the project's state.
     Logged {
@@ -228,6 +235,8 @@ pub struct Announced {
     pub token: String,
     pub mutation: Option<String>,
     pub delta: Delta,
+    /// What a batch of file changes wrote, for the sessions that hold the drive.
+    pub files: Option<FilesDelta>,
 }
 
 /// The channel the writer announces on. A receiver that falls behind it is told so and
@@ -246,9 +255,37 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
             None => return None,
         },
         Done::Leased { written, .. } => (written.sync_id, written.entities.clone()),
-        Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } | Done::Released(_) => {
+        Done::Files(done) if done.written => (done.answer.sync_id, Vec::new()),
+        Done::Files(_)
+        | Done::Replayed(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. }
+        | Done::Released(_) => {
             return None;
         }
+    };
+    let files = match done {
+        Done::Files(done) => Some(FilesDelta {
+            sync_id,
+            drive: done.answer.delta.drive,
+            files: done
+                .answer
+                .delta
+                .files
+                .iter()
+                .filter(|file| file.version == sync_id)
+                .cloned()
+                .collect(),
+            conflicts: done
+                .answer
+                .delta
+                .conflicts
+                .iter()
+                .filter(|conflict| conflict.sync_id == sync_id)
+                .cloned()
+                .collect(),
+        }),
+        _ => None,
     };
     Some(Announced {
         token: caller.token.clone(),
@@ -258,6 +295,7 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
             mutation: None,
             entities,
         },
+        files,
     })
 }
 
@@ -294,6 +332,7 @@ impl WriterHandle {
                 while let Some(job) = receiver.blocking_recv() {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
+                        Work::Files(batch) => Some(batch.batch.clone()),
                         Work::Command(_)
                         | Work::Save { .. }
                         | Work::Log { .. }
@@ -413,6 +452,9 @@ impl Writer {
             blobs,
             caller,
             cleared: std::cell::RefCell::new(Vec::new()),
+            written_files: std::cell::RefCell::new(Vec::new()),
+            pruned: std::cell::RefCell::new(Vec::new()),
+            cleared_files: std::cell::RefCell::new(Vec::new()),
         };
         // A project that is importing takes the import's steps and nothing else; the
         // steps are the owner's.
@@ -493,6 +535,7 @@ impl Writer {
                 actor,
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
+            Work::Files(batch) => (written.files(&batch)?, None),
         };
         // An import writes the records it was given, and the follows are among them.
         let done = if imports {
@@ -504,9 +547,19 @@ impl Writer {
             written.after_write(&done)?;
         }
         let State {
-            tx, blobs, cleared, ..
+            tx,
+            blobs,
+            cleared,
+            written_files,
+            pruned,
+            cleared_files,
+            ..
         } = written;
         if let Err(err) = tx.commit() {
+            // The files of a batch the database does not record are taken back too.
+            for (drive, version, path) in written_files.into_inner() {
+                blobs.remove_file(drive, version, &path).ok();
+            }
             // The files of a save the database does not record are taken back, so no
             // reader finds them.
             if let Some((drive, save)) = save {
@@ -517,6 +570,13 @@ impl Writer {
         // The files of a cleaned drive go only once its rows are gone for good.
         for (drive, save) in cleared.into_inner() {
             blobs.remove_save(drive, save).ok();
+        }
+        // The versions a file no longer keeps, and every version of a cleaned drive.
+        for (drive, version, path) in pruned.into_inner() {
+            blobs.remove_file(drive, version, &path).ok();
+        }
+        for drive in cleared_files.into_inner() {
+            blobs.remove_files(drive).ok();
         }
         Ok(done)
     }
@@ -529,6 +589,12 @@ struct State<'a> {
     caller: &'a Caller,
     /// The saves a clean deleted, whose files are removed after the commit.
     cleared: std::cell::RefCell<Vec<(DriveId, u64)>>,
+    /// The file versions a batch wrote, taken back if the commit fails.
+    written_files: std::cell::RefCell<Vec<(DriveId, u64, String)>>,
+    /// The file versions past the ones a file keeps, removed after the commit.
+    pruned: std::cell::RefCell<Vec<(DriveId, u64, String)>>,
+    /// The drives a clean emptied of files, removed after the commit.
+    cleared_files: std::cell::RefCell<Vec<DriveId>>,
 }
 
 fn sql(err: rusqlite::Error) -> Refusal {
@@ -1130,6 +1196,7 @@ impl State<'_> {
         self.cleared
             .borrow_mut()
             .extend(kept.into_iter().map(|save| (clean.id, save)));
+        self.clear_drive_files(clean.id)?;
         Ok(Done::Written(Written {
             sync_id,
             entities: vec![Versioned {
@@ -1869,6 +1936,10 @@ impl State<'_> {
                 "events",
                 "entities",
                 "saves",
+                "drive_file_versions",
+                "drive_holds",
+                "drive_conflicts",
+                "drive_batches",
                 "counters",
                 "mutations",
                 "settings_events",
