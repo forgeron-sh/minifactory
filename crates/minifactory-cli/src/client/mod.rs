@@ -7,7 +7,9 @@
 
 mod cache;
 mod error;
+mod files;
 mod http;
+mod load;
 mod sync;
 mod types;
 mod ws;
@@ -16,14 +18,17 @@ use std::collections::BTreeMap;
 
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
-    Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, Timestamp,
+    Board, DeliveryId, Drive, DriveId, EntityId, Group, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, TicketId, TicketType,
+    Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
-    EndSession, EventsAck, EventsBatch, ExportManifest, ExportPage, ExportState, ExportedEvent,
-    ExportedSave, ExportedSetting, GroupWrite, Kind, Logged as WireLogged, Numbering, SaveInfo,
-    Saved as WireSaved, SettingsRead, SyncId, Version, Versioned, Written,
+    Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, Claim, Claimed, CleanDrive,
+    CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest,
+    ExportPage, ExportState, ExportedEvent, ExportedFile, ExportedSave, ExportedSetting,
+    FilesAnswer, FilesRestore, Finish, GroupWrite, Kind, Lease, Logged as WireLogged, Numbering,
+    PoolBusy, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead, SyncId, Usage,
+    Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -31,7 +36,9 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
-pub use sync::{Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
+pub use files::FilesLink;
+pub use load::{Load, LoadError, Loaded, Remote, load_drive};
+pub use sync::{Changes, Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
 
 use http::Http;
@@ -95,6 +102,72 @@ fn record<S: Stored>(
     }
 }
 
+/// The entity `id` as the sync cache holds it: confirmed state with pending writes on top.
+pub fn cached<S: Stored>(sync: &Sync, id: S::Id) -> Result<Option<Entry<S>>, ClientError> {
+    let found = sync
+        .read(entity_id(id)?)
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    found.as_ref().map(entry_of::<S>).transpose()
+}
+
+/// Every entity of `S`'s kind the sync cache holds, in identifier order.
+pub fn cached_all<S: Stored>(sync: &Sync) -> Result<Vec<Entry<S>>, ClientError> {
+    let all = sync
+        .entities()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    all.iter()
+        .filter(|held| held.versioned.entity.id().kind() == <S::Id as NumberedId>::KIND)
+        .map(entry_of::<S>)
+        .collect()
+}
+
+/// The board of `mission` from the entities of its group that the sync cache holds.
+pub fn cached_board(sync: &Sync, mission: MissionId) -> Result<BoardRead, ClientError> {
+    let Some(found) = cached::<MissionSnapshot>(sync, mission)? else {
+        return Err(ClientError::not_found(format!("{mission} does not exist")));
+    };
+    let mut milestones = Vec::new();
+    for id in &found.snapshot.mission.milestones {
+        if let Some(entry) = cached::<MilestoneSnapshot>(sync, *id)? {
+            milestones.push(entry);
+        }
+    }
+    board_of(mission, found, milestones, cached_all(sync)?)
+}
+
+/// The board of `mission`, with the sequence of every entity it was read from.
+fn board_of(
+    mission: MissionId,
+    found: Entry<MissionSnapshot>,
+    milestones: Vec<Entry<MilestoneSnapshot>>,
+    fixes: Vec<Entry<minifactory_model::FixSnapshot>>,
+) -> Result<BoardRead, ClientError> {
+    let mut heads: BTreeMap<EntityId, Head> = BTreeMap::new();
+    heads.insert(EntityId::Mission(mission), found.head);
+    let mut parts = Vec::new();
+    for entry in milestones {
+        heads.insert(EntityId::Milestone(entry.snapshot.milestone.id), entry.head);
+        parts.push(entry.snapshot);
+    }
+    let mut items = Vec::new();
+    for entry in fixes {
+        if entry.snapshot.item.mission == mission {
+            heads.insert(EntityId::Fix(entry.snapshot.item.id), entry.head);
+            items.push(entry.snapshot);
+        }
+    }
+    let board = Board::from_snapshots(found.snapshot, parts, items)
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+    Ok(BoardRead::new(board, heads))
+}
+
+fn entry_of<S: Stored>(held: &Cached) -> Result<Entry<S>, ClientError> {
+    Ok(Entry {
+        head: Head::new(held.versioned.sequence),
+        snapshot: snapshot::<S>(&held.versioned.entity)?,
+    })
+}
+
 impl Client {
     /// The project `slug` of the server at `url`, reached with `token`.
     pub fn new(url: &str, slug: &str, token: &str) -> Result<Self, ClientError> {
@@ -106,6 +179,12 @@ impl Client {
 
     pub fn url(&self) -> &str {
         self.http.url()
+    }
+
+    /// A WebSocket to the project for file batches and pages (DEC-0117), opened at the
+    /// first use.
+    pub fn files_link(&self) -> FilesLink {
+        FilesLink::new(self.http.url(), &self.slug, self.http.token())
     }
 
     fn path(&self, rest: &str) -> String {
@@ -144,6 +223,17 @@ impl Client {
         self.post("events", batch)
     }
 
+    /// Runs `sql` over the project's warehouse on the server, which answers read-only and
+    /// within its time limit (DEC-0106).
+    pub fn events_query(&self, sql: &str) -> Result<EventsTable, ClientError> {
+        self.post(
+            "events/query",
+            &EventsQuery {
+                sql: sql.to_owned(),
+            },
+        )
+    }
+
     /// The last `syncId` of the project. It also tells whether the server speaks this
     /// client's protocol and whether the token reaches the project.
     pub fn sync_id(&self) -> Result<u64, ClientError> {
@@ -156,6 +246,23 @@ impl Client {
             "allocate",
             &Allocate {
                 kind: kind_of::<I>(),
+                ticket_type: None,
+            },
+        )?;
+        allocated
+            .id
+            .to_string()
+            .parse()
+            .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+    }
+
+    /// Hands out the next number of a ticket type: each type has its own counter (DEC-0065).
+    pub fn allocate_ticket(&self, ticket_type: TicketType) -> Result<TicketId, ClientError> {
+        let allocated: Allocated = self.post(
+            "allocate",
+            &Allocate {
+                kind: Kind::Ticket,
+                ticket_type: Some(ticket_type),
             },
         )?;
         allocated
@@ -195,6 +302,57 @@ impl Client {
     /// The factory's Settings.
     pub fn settings(&self) -> Result<SettingsRead, ClientError> {
         self.get("settings")
+    }
+
+    /// A window of the log of a job of a run of `mission`'s change, from line `start`, or
+    /// its end without one.
+    pub fn run_log(
+        &self,
+        mission: MissionId,
+        run: u64,
+        job: &str,
+        start: Option<usize>,
+        limit: usize,
+    ) -> Result<minifactory_model::LogWindow, ClientError> {
+        let from = start.map_or_else(String::new, |start| format!("&start={start}"));
+        self.get(&format!(
+            "runs/{mission}/{run}/log?job={}&limit={limit}{from}",
+            http::encode(job)
+        ))
+    }
+
+    /// The pack of files a session of `role` reads for `mission` (DEC-0115).
+    pub fn workspace(
+        &self,
+        mission: MissionId,
+        role: Role,
+    ) -> Result<minifactory_protocol::Workspace, ClientError> {
+        self.get(&format!("workspace/{mission}/{role}"))
+    }
+
+    /// The pack of the triage agent's session, bound to the project (DEC-0114).
+    pub fn triage_workspace(&self) -> Result<minifactory_protocol::Workspace, ClientError> {
+        self.get("workspace/triage")
+    }
+
+    /// The workflow file of a run, as it was at the run's head.
+    pub fn run_workflow(
+        &self,
+        mission: MissionId,
+        run: u64,
+    ) -> Result<minifactory_protocol::RunWorkflow, ClientError> {
+        self.get(&format!("runs/{mission}/{run}/workflow"))
+    }
+
+    /// Asks the host, through the server, to run the failed jobs of a run again.
+    pub fn rerun(&self, actor: Role, mission: MissionId, run: u64) -> Result<(), ClientError> {
+        let body = serde_json::to_vec(&minifactory_protocol::Rerun {
+            actor,
+            mission,
+            run,
+        })
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http.bytes(&self.path("rerun"), Some(body)).map(|_| ())
     }
 
     /// The identifiers of `I`'s kind, in order.
@@ -326,27 +484,16 @@ impl Client {
         let Some(found) = self.read::<MissionSnapshot>(mission)? else {
             return Err(ClientError::not_found(format!("{mission} does not exist")));
         };
-        let mut heads: BTreeMap<EntityId, Head> = BTreeMap::new();
-        heads.insert(EntityId::Mission(mission), found.head);
         let mut milestones = Vec::new();
         for id in &found.snapshot.mission.milestones {
             // A listed milestone that does not exist is left out, so the plan check
             // names it.
             if let Some(entry) = self.read::<MilestoneSnapshot>(*id)? {
-                heads.insert(EntityId::Milestone(*id), entry.head);
-                milestones.push(entry.snapshot);
+                milestones.push(entry);
             }
         }
-        let mut fixes = Vec::new();
-        for entry in self.read_all::<minifactory_model::FixSnapshot>()? {
-            if entry.snapshot.item.mission == mission {
-                heads.insert(EntityId::Fix(entry.snapshot.item.id), entry.head);
-                fixes.push(entry.snapshot);
-            }
-        }
-        let board = Board::from_snapshots(found.snapshot, milestones, fixes)
-            .map_err(|err| ClientError::bad(err.to_string()))?;
-        Ok(BoardRead::new(board, heads))
+        let fixes = self.read_all::<minifactory_model::FixSnapshot>()?;
+        board_of(mission, found, milestones, fixes)
     }
 
     /// Writes a group on the board it was decided on, all or none. A change of an entity
@@ -399,10 +546,10 @@ impl Client {
         ))
     }
 
-    /// Activates the initiative read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    /// Activates the delivery read at `head` and, with `drive`, creates its drive.
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
@@ -419,7 +566,7 @@ impl Client {
         let drive = drive
             .map(|drive| sequence_of(&wrote, EntityId::Drive(drive.id)))
             .transpose()?;
-        Ok((sequence_of(&wrote, EntityId::Initiative(id))?, drive))
+        Ok((sequence_of(&wrote, EntityId::Delivery(id))?, drive))
     }
 
     /// Changes one setting. The server refuses any actor but the human, and a fixed gate
@@ -427,6 +574,72 @@ impl Client {
     pub fn change_settings(&self, setting: Setting, actor: Role) -> Result<(), ClientError> {
         let _: Written = self.post("change_settings", &ChangeSettings { actor, setting })?;
         Ok(())
+    }
+
+    /// Asks the server to release the held jobs of these missions, or the triage job, and
+    /// say where each waits. Nothing is started by the answer.
+    pub fn release(&self, release: &Release) -> Result<Released, ClientError> {
+        self.post("release", release)
+    }
+
+    /// A runner asks for a job it can run: the job and the token that writes for it, or
+    /// nothing when none fits its offer. Only a runner's token claims.
+    pub fn claim(&self, claim: &Claim) -> Result<Option<Claimed>, ClientError> {
+        self.post("claim", claim)
+    }
+
+    /// What the server tells the human of this project, such as a job no pool can take.
+    pub fn inbox(&self) -> Result<Vec<minifactory_protocol::InboxEntry>, ClientError> {
+        self.get("inbox")
+    }
+
+    /// Renews the lease of `job` and reports what its session used so far. Only the job's
+    /// own token does.
+    pub fn heartbeat(&self, job: u64, usage: &Usage) -> Result<Lease, ClientError> {
+        self.post(&format!("jobs/{job}/heartbeat"), usage)
+    }
+
+    /// Ends `job` with its session and log, in one write. Only the job's own token does.
+    pub fn finish(&self, job: u64, finish: &Finish, log: &[u8]) -> Result<(), ClientError> {
+        let command =
+            serde_json::to_vec(finish).map_err(|err| ClientError::bad(err.to_string()))?;
+        let body = Bundle {
+            files: vec![
+                BundleFile {
+                    path: "command".to_owned(),
+                    bytes: command,
+                },
+                BundleFile {
+                    path: "log".to_owned(),
+                    bytes: log.to_vec(),
+                },
+            ],
+        }
+        .encode()
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/finish")), Some(body))?;
+        Ok(())
+    }
+
+    /// Gives the lease of `job` back, so another runner can take it. Only the job's own
+    /// token does.
+    pub fn give_back(&self, job: u64) -> Result<(), ClientError> {
+        let _: Value = self
+            .http
+            .json(&self.path(&format!("jobs/{job}/return")), Some(Vec::new()))?;
+        Ok(())
+    }
+
+    /// Every job of the project, oldest first: the queue and what became of the rest.
+    pub fn jobs(&self) -> Result<Vec<Value>, ClientError> {
+        self.get("jobs")
+    }
+
+    /// The pools runners have offered this project, with the sessions busy in each.
+    pub fn machines(&self) -> Result<Vec<PoolBusy>, ClientError> {
+        self.get("machines")
     }
 
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.
@@ -519,6 +732,44 @@ impl Client {
         Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
     }
 
+    /// Saves the files the drive holds on the server now as its next save (DEC-0117).
+    pub fn save_drive_files(
+        &self,
+        id: DriveId,
+        actor: Role,
+        message: &str,
+    ) -> Result<SaveInfo, ClientError> {
+        let saved: WireSaved = self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/save?actor={actor}&message={}",
+                http::encode(message)
+            )),
+            Some(Vec::new()),
+        )?;
+        Ok(saved.save)
+    }
+
+    /// Brings the drive back to save `save` as ordinary file changes. `since` is the
+    /// `syncId` this session last applied: a file changed by someone else after it is
+    /// merged or kept as a copy, never overwritten. `batch` makes a retry write once.
+    pub fn restore_drive_files(
+        &self,
+        id: DriveId,
+        restore: &FilesRestore,
+    ) -> Result<FilesAnswer, ClientError> {
+        self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/restore?actor={}&batch={}&session={}&save={}&since={}",
+                restore.actor,
+                http::encode(&restore.batch),
+                restore.session,
+                restore.save,
+                restore.since
+            )),
+            Some(Vec::new()),
+        )
+    }
+
     /// Saves `files` as the next save of a drive, written as `actor`. With `expected`, the
     /// save the writer last restored (0: none), a drive that moved since is refused.
     pub fn save_drive(
@@ -560,6 +811,20 @@ impl Client {
         self.get(&format!("export/saves?until={until}"))
     }
 
+    /// The live files of every drive as of `until`, each at its version.
+    pub fn export_files(&self, until: u64) -> Result<Vec<ExportedFile>, ClientError> {
+        self.get(&format!("export/files?until={until}"))
+    }
+
+    /// The content of `drive`'s files that [`Self::export_files`] lists, under their paths.
+    pub fn export_file_bundle(&self, drive: DriveId, until: u64) -> Result<Bundle, ClientError> {
+        let bytes = self.http.bytes(
+            &self.path(&format!("export/files/{drive}?until={until}")),
+            None,
+        )?;
+        Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
+    }
+
     /// Every Settings event written up to `until`.
     pub fn export_settings(&self, until: u64) -> Result<Vec<ExportedSetting>, ClientError> {
         self.get(&format!("export/settings?until={until}"))
@@ -599,6 +864,29 @@ impl Client {
             .map_err(|err| ClientError::bad(err.to_string()))?;
         self.http
             .json::<Value>(&self.path("import/save"), Some(body))
+            .map(drop)
+    }
+
+    /// The live files of a drive, each under the version it had.
+    pub fn import_files(
+        &self,
+        drive: DriveId,
+        files: &[ExportedFile],
+        content: &Bundle,
+    ) -> Result<(), ClientError> {
+        let mut sent = vec![BundleFile {
+            path: "meta".to_owned(),
+            bytes: serde_json::to_vec(files).map_err(|err| ClientError::bad(err.to_string()))?,
+        }];
+        sent.extend(content.files.iter().map(|file| BundleFile {
+            path: format!("files/{}", file.path),
+            bytes: file.bytes.clone(),
+        }));
+        let body = Bundle { files: sent }
+            .encode()
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http
+            .json::<Value>(&self.path(&format!("import/files/{drive}")), Some(body))
             .map(drop)
     }
 

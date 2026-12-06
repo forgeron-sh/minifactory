@@ -81,6 +81,8 @@ pub struct Snapshot {
     pub done_total: usize,
     /// How many of them are `abandoned`: `done_total` less these are the `done` ones.
     pub abandoned_total: usize,
+    /// The runs of the changes of the missions, newest first, as the server recorded them.
+    pub runs: Vec<minifactory_model::RunRecord>,
     /// The records the ledger pages list.
     pub ledger: super::ledger::Ledger,
     /// How the project is set up, for the Project page and the warning line. Read apart
@@ -89,6 +91,9 @@ pub struct Snapshot {
     pub project: Option<super::project::Project>,
     /// The factory's Settings, none when the server could not be asked.
     pub settings: Option<minifactory_model::Settings>,
+    /// The pools runners have offered the project, with their busy slots; none when the
+    /// server could not be asked.
+    pub pools: Vec<minifactory_protocol::PoolBusy>,
 }
 
 /// What decides the section of a mission.
@@ -217,6 +222,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .filter(|finished| finished.snapshot.state == MissionState::Abandoned)
         .count();
     done.truncate(DONE_SHOWN);
+    let runs = super::checks::read(store, &missions);
     Ok(Snapshot {
         repository: store
             .workdir()
@@ -239,6 +245,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         places,
         done_total,
         abandoned_total,
+        runs,
         ledger: super::ledger::read(store)?,
         project: None,
         settings: store
@@ -246,6 +253,10 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             .and_then(|client| client.settings().map_err(Into::into))
             .ok()
             .map(|read| read.settings),
+        pools: store
+            .client()
+            .and_then(|client| client.machines().map_err(Into::into))
+            .unwrap_or_default(),
     })
 }
 
@@ -750,10 +761,37 @@ pub fn detail(snapshot: &Snapshot, id: &str) -> String {
             let block = Store::discover(&snapshot.repository)
                 .map(|store| log_block(snapshot, &store, id))
                 .unwrap_or_default();
-            format!("{}{block}", output.text())
+            format!(
+                "{}{}{block}",
+                output.text(),
+                recommendation_line(snapshot, id)
+            )
         }
         Err(err) => format!("{}\n", Failure::from_error(&err)),
     }
+}
+
+/// The line a ticket's page adds when the triage agent recommended on it: what, by whom,
+/// and what the policy of the gate does with it. Empty for any other record.
+fn recommendation_line(snapshot: &Snapshot, id: &str) -> String {
+    let Some(recommendation) = snapshot
+        .ledger
+        .tickets
+        .iter()
+        .find(|ticket| ticket.id.to_string() == id)
+        .and_then(|ticket| ticket.recommendation.as_ref())
+    else {
+        return String::new();
+    };
+    let gate = minifactory_model::Gate::TriageTicket;
+    let policy = snapshot
+        .settings
+        .as_ref()
+        .map_or_else(|| gate.default_policy(), |settings| settings.policy(gate));
+    format!(
+        "recommended {}\n",
+        crate::ticket::recommendation_line(recommendation, policy, snapshot.read_at)
+    )
 }
 
 /// How a session ended, in a few words.

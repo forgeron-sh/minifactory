@@ -215,7 +215,14 @@ fn every_command_and_query_route_answers_over_http() {
     // allocate and a group
     for kind in [Kind::Mission, Kind::Milestone] {
         let allocated: Allocated = running
-            .post("/p/demo/allocate", &token, &Allocate { kind })
+            .post(
+                "/p/demo/allocate",
+                &token,
+                &Allocate {
+                    kind,
+                    ticket_type: None,
+                },
+            )
             .ok();
         assert!(allocated.sync_id > 2);
     }
@@ -259,6 +266,46 @@ fn every_command_and_query_route_answers_over_http() {
         refusal.to_string(),
         "the client speaks protocol 99, this server speaks 1"
     );
+}
+
+#[test]
+fn the_routes_of_a_drives_files_answer_for_a_drive_with_none() {
+    let running = running();
+    let token = running.project("demo", TokenKind::Human);
+    let _: Written = running
+        .post(
+            "/p/demo/create",
+            &token,
+            &Create {
+                actor: minifactory_model::Role::Human(minifactory_model::HumanForm::Terminal),
+                numbering: Numbering::Next,
+                definition: Definition::Drive(drive(1)),
+            },
+        )
+        .ok();
+    let saved: Saved = running
+        .send(
+            "POST",
+            "/p/demo/drives/DRV-0001/files/save?actor=human&message=empty",
+            Some(&token),
+            Some(Vec::new()),
+        )
+        .ok();
+    assert_eq!((saved.save.save, saved.save.files), (1, 0));
+    let listed = running.get("/p/demo/export/files?until=100", &token);
+    assert_eq!(listed.status, 200);
+    assert_eq!(listed.body, b"[]");
+    let bundle = running.get("/p/demo/export/files/DRV-0001?until=100", &token);
+    assert_eq!(bundle.status, 200);
+    assert!(Bundle::decode(&bundle.body).unwrap().files.is_empty());
+    running
+        .send(
+            "POST",
+            "/p/demo/drives/DRV-0001/files/restore?actor=human&batch=r1&session=SES-0001&save=9&since=0",
+            Some(&token),
+            Some(Vec::new()),
+        )
+        .refused(404);
 }
 
 #[test]
@@ -431,6 +478,7 @@ fn serve_refuses_plain_http_off_loopback_before_it_listens() {
         listen: "0.0.0.0:0".parse().unwrap(),
         tls: None,
         projects: Default::default(),
+        sweep: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let refused = runtime
@@ -525,4 +573,79 @@ fn a_batch_of_events_is_acknowledged_and_a_replay_is_counted_as_held() {
     let replay: EventsAck = running.post("/p/demo/events", &token, &batch).ok();
     assert_eq!((replay.accepted, replay.duplicates), (0, 1));
     running.post("/p/demo/events", &other, &batch).refused(403);
+}
+
+// MIS-0251: the policy is the server's sweep, never a request.
+#[test]
+fn no_token_kind_writes_as_the_policy_or_assumes_by_hand_over_http() {
+    let running = running();
+    let human = running.project("demo", TokenKind::Human);
+    let owner = running.mint("demo", TokenKind::Owner).token;
+    let runner = running.mint("demo", TokenKind::Runner).token;
+    let create = Create {
+        actor: minifactory_model::Role::Coder,
+        numbering: Numbering::Next,
+        definition: Definition::Question(question(1)),
+    };
+    let _: Written = running.post("/p/demo/create", &human, &create).ok();
+    for token in [&human, &owner, &runner] {
+        for actor in [minifactory_model::Role::Policy, HUMAN] {
+            let assume = Append {
+                actor,
+                id: EntityId::Question(minifactory_model::QuestionId::new(1)),
+                sequence: 1,
+                event: Event::Question(minifactory_model::QuestionEvent::Assumed { at: t(9) }),
+            };
+            let answer = running.post("/p/demo/append", token, &assume);
+            assert!(
+                answer.status == 403 || answer.status == 422,
+                "{actor}: {}",
+                answer.status
+            );
+        }
+    }
+}
+
+#[test]
+fn a_query_runs_on_the_server_and_a_query_that_writes_is_refused() {
+    use minifactory_protocol::{EventsBatch, EventsQuery, EventsTable};
+
+    let running = running();
+    let token = running.project("demo", TokenKind::Runner);
+    let other = running.project("other", TokenKind::Runner);
+    let mut event: minifactory_model::event::Envelope<serde_json::Value> =
+        minifactory_model::event::Envelope::new(
+            minifactory_model::event::Ulid::from_parts(1_796_464_800_000, 1),
+            "test://a",
+            "test.event.v1",
+            "2026-12-05T10:00:00Z",
+        );
+    event.data = Some(serde_json::json!({"n": 1}));
+    let batch = EventsBatch {
+        events: vec![event],
+    };
+    running
+        .post("/p/demo/events", &token, &batch)
+        .ok::<minifactory_protocol::EventsAck>();
+    let table: EventsTable = running
+        .post(
+            "/p/demo/events/query",
+            &token,
+            &EventsQuery {
+                sql: "select count(*) as n from events".to_owned(),
+            },
+        )
+        .ok();
+    assert_eq!(table.columns, ["n"]);
+    assert_eq!(table.rows, [[serde_json::json!(1)]]);
+    let write = EventsQuery {
+        sql: "insert into events select * from events".to_owned(),
+    };
+    let refusal = running
+        .post("/p/demo/events/query", &token, &write)
+        .refused(400);
+    assert!(matches!(&refusal, Refusal::BadRequest { message } if !message.contains('\n')));
+    running
+        .post("/p/demo/events/query", &other, &write)
+        .refused(403);
 }

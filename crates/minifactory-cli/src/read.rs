@@ -2,20 +2,14 @@
 
 use crate::state::{Logged, Store};
 use anyhow::Result;
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
 use minifactory_model::note::{NoteBase, NoteLink};
-use minifactory_model::plain_note::Note;
-use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, Mission, MissionEvent,
-    MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
-    Session, SessionId, Timestamp, TrapId, parse_state,
+    Decision, DecisionId, DeliveryId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
+    Question, QuestionId, Role, Scope, Session, SessionId, Timestamp, TrapId, parse_state,
 };
-use minifactory_model::{Delivery, StrategicInitiative};
+use minifactory_model::{Delivery, Initiative};
 use minifactory_store::{Record, RecordOf, StoreError};
 use serde_json::{Value, json};
 
@@ -43,18 +37,15 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         EntityKind::Mission
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
-        | EntityKind::Research => false,
+        | EntityKind::Research
+        | EntityKind::Bench
+        | EntityKind::Architecture
+        | EntityKind::Pitch => false,
     }
 }
 
@@ -194,10 +185,9 @@ pub fn list(
         }
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
-        EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Delivery => listed_rows::<Delivery>(&store, filters, |_| None)?,
-        EntityKind::StrategicInitiative => {
-            listed_rows::<StrategicInitiative>(&store, filters, |_| None)?
+        EntityKind::Initiative => {
+            listed_rows::<minifactory_model::Initiative>(&store, filters, |_| None)?
         }
         EntityKind::Ticket => listed_rows::<minifactory_model::Ticket>(&store, filters, |_| None)?,
         EntityKind::Product => {
@@ -206,32 +196,24 @@ pub fn list(
         EntityKind::Research => {
             listed_rows::<minifactory_model::research::Research>(&store, filters, |_| None)?
         }
+        EntityKind::Bench => {
+            listed_rows::<minifactory_model::bench::Bench>(&store, filters, |_| None)?
+        }
+        EntityKind::Architecture => {
+            listed_rows::<minifactory_model::architecture::Architecture>(&store, filters, |_| None)?
+        }
+        EntityKind::Pitch => listed_rows::<minifactory_model::Pitch>(&store, filters, |_| None)?,
         EntityKind::Session => {
             listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
         }
-        EntityKind::Debt => {
-            return Err(listed_by_notes(EntityKind::Debt, "cannot list debts".to_owned()).into());
-        }
-        EntityKind::Defect => {
-            return Err(
-                listed_by_notes(EntityKind::Defect, "cannot list defects".to_owned()).into(),
-            );
-        }
-        EntityKind::Risk => {
-            return Err(listed_by_notes(EntityKind::Risk, "cannot list risks".to_owned()).into());
-        }
-        EntityKind::Note => {
-            return Err(listed_by_notes(EntityKind::Note, "cannot list notes".to_owned()).into());
-        }
-        EntityKind::Trap => {
-            return Err(listed_by_notes(EntityKind::Trap, "cannot list traps".to_owned()).into());
-        }
-        EntityKind::Alert => {
-            return Err(listed_by_notes(EntityKind::Alert, "cannot list alerts".to_owned()).into());
-        }
+        EntityKind::Trap => listed_rows::<Trap>(&store, filters, |trap| match trap.base.scope {
+            minifactory_model::note::NoteScope::Mission(mission) => Some(mission),
+            minifactory_model::note::NoteScope::Project
+            | minifactory_model::note::NoteScope::Delivery(_) => None,
+        })?,
     };
     let mut rows: Vec<Row> = rows;
     match kind {
@@ -272,18 +254,15 @@ pub fn list(
         | EntityKind::Milestone
         | EntityKind::Fix
         | EntityKind::Decision
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
-        | EntityKind::Research => {}
+        | EntityKind::Research
+        | EntityKind::Bench
+        | EntityKind::Architecture
+        | EntityKind::Pitch => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -310,18 +289,15 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
-        | EntityKind::Research => Vec::new(),
+        | EntityKind::Research
+        | EntityKind::Bench
+        | EntityKind::Architecture
+        | EntityKind::Pitch => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -335,18 +311,15 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
-        | EntityKind::Research => Vec::new(),
+        | EntityKind::Research
+        | EntityKind::Bench
+        | EntityKind::Architecture
+        | EntityKind::Pitch => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -445,36 +418,39 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     );
     links.extend(
         mission
-            .initiative
-            .map(|id| link::<Initiative>(store, "initiative", id)),
+            .delivery
+            .map(|id| link::<Delivery>(store, "delivery", id)),
     );
     // The notes a rule proposed the mission for, by their type (DEC-0050).
-    links.extend(
-        mission
-            .links
-            .iter()
-            .map(|id| entity_link(store, id.kind().as_str(), *id)),
-    );
+    links.extend(mission.links.iter().map(|id| match id {
+        // A ticket is named by its type, as `notes` says it.
+        EntityId::Ticket(ticket) => entity_link(
+            store,
+            crate::notes::word_of_ticket(ticket.ticket_type()),
+            *id,
+        ),
+        _ => entity_link(store, id.kind().as_str(), *id),
+    }));
     Ok(links)
 }
 
-/// The missions of `missions` that name the initiative, in their order: what `show` of an
-/// initiative lists, and what the view counts for its progress.
+/// The missions of `missions` that name the delivery, in their order: what `show` of an
+/// delivery lists, and what the view counts for its progress.
 pub(crate) fn missions_of<'a>(
     missions: impl IntoIterator<Item = &'a MissionSnapshot>,
-    initiative: InitiativeId,
+    delivery: DeliveryId,
 ) -> Vec<&'a MissionSnapshot> {
     missions
         .into_iter()
-        .filter(|mission| mission.mission.initiative == Some(initiative))
+        .filter(|mission| mission.mission.delivery == Some(delivery))
         .collect()
 }
 
-/// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), the notes it gathers (DEC-0051), its drives, then
+/// The missions that name an delivery, in identifier order, read from the missions (the
+/// delivery holds no list, DEC-0048), its drives, then
 /// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
-fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
+fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
     let missions = missions_of(&snapshots, snapshot.id)
         .into_iter()
@@ -482,49 +458,35 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             relation: "mission",
             row: Row::of(mission),
         });
-    // Then each drive of scope initiative that names it, in identifier order (DEC-0048).
+    // Then each drive of scope delivery that names it, in identifier order (DEC-0048).
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     let drives = snapshots
         .iter()
-        .filter(|drive| drive.scope == Scope::Initiative && drive.initiative == Some(snapshot.id))
+        .filter(|drive| drive.scope == Scope::Delivery && drive.delivery == Some(snapshot.id))
         .map(|drive| Link {
             relation: "drive",
             row: Row::of(drive),
         })
         .collect::<Vec<_>>();
-    // The notes it gathers, in the order given (DEC-0051), in any status.
-    let mut gathered = Vec::new();
-    for id in &snapshot.links {
-        if let Some(entry) = crate::notes::find(store, *id)? {
-            let (relation, row) = entry.row();
-            gathered.push(Link { relation, row });
-        }
-    }
-    // Then its live notes and open questions, in the order of `notes` (DEC-0048); one it
-    // also gathers is printed once, among the gathered.
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
     let notes = crate::notes::live_at(
         store,
-        minifactory_model::note::NoteScope::Initiative(snapshot.id),
+        minifactory_model::note::NoteScope::Delivery(snapshot.id),
     )?
     .iter()
-    .filter(|entry| !snapshot.links.iter().any(|id| id.to_string() == entry.id))
     .map(|entry| {
         let (relation, row) = entry.row();
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions
-        .chain(gathered)
-        .chain(drives)
-        .chain(notes)
-        .collect())
+    Ok(missions.chain(drives).chain(notes).collect())
 }
 
 /// A session's mission, then each drive of scope `session` that names it, in identifier
 /// order (DEC-0052): the drive `run` made with it, which a session recorded before that
 /// has none of.
 fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
-    // The steward's session has no mission to link (DEC-0051).
+    // The triage agent's session has no mission to link (DEC-0114).
     let mut links = Vec::new();
     if let Some(mission) = snapshot.mission {
         links.push(link::<MissionSnapshot>(store, "mission", mission));
@@ -580,6 +542,47 @@ fn shown<S: Shown>(
         }
     }
     Ok(output.with_human(human))
+}
+
+/// What a snapshot of research holds beyond the generic fields: its kind, the last check,
+/// the sources and the findings a recheck replaced. `kind` stays the entity kind, so the
+/// research kind is `research_kind`.
+fn research_detail(
+    research: &minifactory_model::research::Research,
+) -> (String, serde_json::Map<String, Value>) {
+    use minifactory_model::research::Source;
+    let names: Vec<String> = research.sources.iter().map(Source::name).collect();
+    let history: Vec<Value> = research
+        .history
+        .iter()
+        .map(|revision| {
+            json!({
+                "finding": revision.finding,
+                "sources": revision.sources.iter().map(Source::name).collect::<Vec<_>>(),
+                "checked": utc(revision.checked),
+            })
+        })
+        .collect();
+    let mut fields = serde_json::Map::new();
+    fields.insert("research_kind".to_owned(), json!(research.kind.as_str()));
+    fields.insert("checked".to_owned(), json!(utc(research.checked)));
+    fields.insert("sources".to_owned(), json!(names));
+    fields.insert("history".to_owned(), json!(history));
+    // The human form prints this text and not the fields, so the history is in it too.
+    let mut lines = vec![format!(
+        "{} checked {} sources {}",
+        research.kind,
+        utc(research.checked),
+        names.join(", ")
+    )];
+    lines.extend(research.history.iter().map(|revision| {
+        format!(
+            "replaced {} {}",
+            utc(revision.checked),
+            revision.finding.replace('\n', " ")
+        )
+    }));
+    (lines.join("\n"), fields)
 }
 
 /// One field of an entity as plain lines: `<key> <value>`, one line for each item of a
@@ -749,16 +752,6 @@ fn mission_row_lines(snapshot: &MissionSnapshot) -> Vec<String> {
         .collect()
 }
 
-/// The failure for a note type given to `list` or `search --type`, which the parser does
-/// not take: notes are read by `notes`.
-pub(crate) fn listed_by_notes(kind: EntityKind, what: String) -> Failure {
-    Failure::new(
-        what,
-        format!("{kind}s are read by minifactory notes"),
-        Some(format!("minifactory notes --type {kind}")),
-    )
-}
-
 /// An entity a note links to, as a row of its `show`.
 fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
     match id {
@@ -769,20 +762,19 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Drive(id) => link::<Drive>(store, relation, id),
         EntityId::Session(id) => link::<Session>(store, relation, id),
         EntityId::Question(id) => link::<Question>(store, relation, id),
-        EntityId::Debt(id) => link::<Debt>(store, relation, id),
-        EntityId::Defect(id) => link::<Defect>(store, relation, id),
-        EntityId::Risk(id) => link::<Risk>(store, relation, id),
-        EntityId::Note(id) => link::<Note>(store, relation, id),
         EntityId::Trap(id) => link::<Trap>(store, relation, id),
-        EntityId::Alert(id) => link::<Alert>(store, relation, id),
-        EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
         EntityId::Delivery(id) => link::<Delivery>(store, relation, id),
-        EntityId::StrategicInitiative(id) => link::<StrategicInitiative>(store, relation, id),
+        EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
         EntityId::Ticket(id) => link::<minifactory_model::Ticket>(store, relation, id),
         EntityId::Product(id) => link::<minifactory_model::product::Product>(store, relation, id),
         EntityId::Research(id) => {
             link::<minifactory_model::research::Research>(store, relation, id)
         }
+        EntityId::Bench(id) => link::<minifactory_model::bench::Bench>(store, relation, id),
+        EntityId::Architecture(id) => {
+            link::<minifactory_model::architecture::Architecture>(store, relation, id)
+        }
+        EntityId::Pitch(id) => link::<minifactory_model::Pitch>(store, relation, id),
     }
 }
 
@@ -850,44 +842,14 @@ pub(crate) fn link_views(store: &Store, links: &[NoteLink]) -> Vec<NoteLinkView>
 /// types. The properties are those `notes` lists for each type (DEC-0046).
 pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteView>, Failure> {
     Ok(match id {
-        EntityId::Debt(id) => {
-            let note = shown::read::<Debt>(store, id)?;
-            let properties = vec![
-                ("priority", note.priority.map(|value| value.as_str())),
-                ("effort", note.effort.map(|value| value.as_str())),
-            ];
-            Some(note_view(store, &note.base, properties))
-        }
-        EntityId::Defect(id) => {
-            let note = shown::read::<Defect>(store, id)?;
-            let properties = vec![
-                ("severity", note.severity.map(|value| value.as_str())),
-                ("effort", note.effort.map(|value| value.as_str())),
-                ("evidence", note.evidence.map(|value| value.as_str())),
-                ("actor", note.actor.map(|value| value.as_str())),
-            ];
-            Some(note_view(store, &note.base, properties))
-        }
-        EntityId::Risk(id) => {
-            let note = shown::read::<Risk>(store, id)?;
-            let properties = vec![
-                ("severity", note.severity.map(|value| value.as_str())),
-                ("actor", note.actor.map(|value| value.as_str())),
-            ];
-            Some(note_view(store, &note.base, properties))
-        }
-        EntityId::Note(id) => {
-            let note = shown::read::<Note>(store, id)?;
-            Some(note_view(store, &note.base, Vec::new()))
-        }
         EntityId::Trap(id) => {
             let note = shown::read::<Trap>(store, id)?;
             Some(note_view(store, &note.base, Vec::new()))
         }
-        EntityId::Alert(id) => {
-            let note = shown::read::<Alert>(store, id)?;
-            let properties = vec![("level", Some(note.level.as_str()))];
-            Some(note_view(store, &note.base, properties))
+        EntityId::Ticket(id) => {
+            let ticket = shown::read::<minifactory_model::Ticket>(store, id)?;
+            let properties = crate::notes::Noted::entry(&ticket).properties();
+            Some(note_view(store, &ticket.base, properties))
         }
         EntityId::Mission(_)
         | EntityId::Milestone(_)
@@ -896,12 +858,13 @@ pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteVie
         | EntityId::Drive(_)
         | EntityId::Session(_)
         | EntityId::Question(_)
-        | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_)
-        | EntityId::Ticket(_)
+        | EntityId::Initiative(_)
         | EntityId::Product(_)
-        | EntityId::Research(_) => None,
+        | EntityId::Research(_)
+        | EntityId::Bench(_)
+        | EntityId::Architecture(_)
+        | EntityId::Pitch(_) => None,
     })
 }
 
@@ -980,16 +943,11 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             |_, _| None,
         ),
         EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
+        EntityId::Delivery(id) => shown::<Delivery>(store, id, links_of_delivery, |_, _| None),
         EntityId::Initiative(id) => {
-            shown::<Initiative>(store, id, links_of_initiative, |_, _| None)
+            shown::<Initiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
         }
-        EntityId::Delivery(id) => shown::<Delivery>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
-        EntityId::StrategicInitiative(id) => {
-            shown::<StrategicInitiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
-        }
-        EntityId::Ticket(id) => {
-            shown::<minifactory_model::Ticket>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
-        }
+        EntityId::Ticket(id) => note_shown::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => shown::<minifactory_model::product::Product>(
             store,
             id,
@@ -1000,8 +958,20 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             store,
             id,
             |_, _| Ok(Vec::new()),
+            |_, research| Some(research_detail(research)),
+        ),
+        EntityId::Bench(id) => {
+            shown::<minifactory_model::bench::Bench>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+        }
+        EntityId::Architecture(id) => shown::<minifactory_model::architecture::Architecture>(
+            store,
+            id,
+            |_, _| Ok(Vec::new()),
             |_, _| None,
         ),
+        EntityId::Pitch(id) => {
+            shown::<minifactory_model::Pitch>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+        }
         EntityId::Drive(id) => shown::<Drive>(
             store,
             id,
@@ -1046,12 +1016,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Debt(id) => note_shown::<Debt>(store, id),
-        EntityId::Defect(id) => note_shown::<Defect>(store, id),
-        EntityId::Risk(id) => note_shown::<Risk>(store, id),
-        EntityId::Note(id) => note_shown::<Note>(store, id),
         EntityId::Trap(id) => note_shown::<Trap>(store, id),
-        EntityId::Alert(id) => note_shown::<Alert>(store, id),
     }
 }
 
@@ -1179,18 +1144,17 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
         EntityId::Question(id) => events_of::<Question>(store, id),
-        EntityId::Debt(id) => events_of::<Debt>(store, id),
-        EntityId::Defect(id) => events_of::<Defect>(store, id),
-        EntityId::Risk(id) => events_of::<Risk>(store, id),
-        EntityId::Note(id) => events_of::<Note>(store, id),
         EntityId::Trap(id) => events_of::<Trap>(store, id),
-        EntityId::Alert(id) => events_of::<Alert>(store, id),
-        EntityId::Initiative(id) => events_of::<Initiative>(store, id),
         EntityId::Delivery(id) => events_of::<Delivery>(store, id),
-        EntityId::StrategicInitiative(id) => events_of::<StrategicInitiative>(store, id),
+        EntityId::Initiative(id) => events_of::<Initiative>(store, id),
         EntityId::Ticket(id) => events_of::<minifactory_model::Ticket>(store, id),
         EntityId::Product(id) => events_of::<minifactory_model::product::Product>(store, id),
         EntityId::Research(id) => events_of::<minifactory_model::research::Research>(store, id),
+        EntityId::Bench(id) => events_of::<minifactory_model::bench::Bench>(store, id),
+        EntityId::Architecture(id) => {
+            events_of::<minifactory_model::architecture::Architecture>(store, id)
+        }
+        EntityId::Pitch(id) => events_of::<minifactory_model::Pitch>(store, id),
     }
 }
 
@@ -1238,20 +1202,11 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<DriveId>(store, EntityId::Drive)?);
     all.extend(ids::<SessionId>(store, EntityId::Session)?);
     all.extend(ids::<QuestionId>(store, EntityId::Question)?);
-    all.extend(ids::<DebtId>(store, EntityId::Debt)?);
-    all.extend(ids::<DefectId>(store, EntityId::Defect)?);
-    all.extend(ids::<RiskId>(store, EntityId::Risk)?);
-    all.extend(ids::<NoteId>(store, EntityId::Note)?);
     all.extend(ids::<TrapId>(store, EntityId::Trap)?);
-    all.extend(ids::<AlertId>(store, EntityId::Alert)?);
-    all.extend(ids::<InitiativeId>(store, EntityId::Initiative)?);
-    all.extend(ids::<minifactory_model::DeliveryId>(
+    all.extend(ids::<DeliveryId>(store, EntityId::Delivery)?);
+    all.extend(ids::<minifactory_model::InitiativeId>(
         store,
-        EntityId::Delivery,
-    )?);
-    all.extend(ids::<minifactory_model::StrategicInitiativeId>(
-        store,
-        EntityId::StrategicInitiative,
+        EntityId::Initiative,
     )?);
     all.extend(ids::<minifactory_model::TicketId>(store, EntityId::Ticket)?);
     all.extend(ids::<minifactory_model::ProductId>(
@@ -1262,6 +1217,12 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
         store,
         EntityId::Research,
     )?);
+    all.extend(ids::<minifactory_model::BenchId>(store, EntityId::Bench)?);
+    all.extend(ids::<minifactory_model::ArchitectureId>(
+        store,
+        EntityId::Architecture,
+    )?);
+    all.extend(ids::<minifactory_model::PitchId>(store, EntityId::Pitch)?);
     Ok(all)
 }
 
@@ -1703,5 +1664,36 @@ mod tests {
     fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
         assert!(line.ends_with("1 agent:reviewer"), "{line}");
+    }
+
+    /// The human form prints only this text, so the replaced findings must be in it.
+    #[test]
+    fn the_human_detail_of_research_lists_the_replaced_findings() {
+        use minifactory_model::ResearchId;
+        use minifactory_model::research::{Research, ResearchKind, Revision, Source};
+        let source = || Source::Path {
+            path: "crates".to_owned(),
+        };
+        let mut research = Research::new(
+            ResearchId::new(1),
+            "Speed",
+            "Now.",
+            ResearchKind::Benchmark,
+            vec![source()],
+            Role::Human(HumanForm::Terminal),
+            Timestamp::from_unix_seconds(2_000_000),
+            Vec::new(),
+        )
+        .unwrap();
+        research.history.push(Revision {
+            finding: "Before.".to_owned(),
+            sources: vec![source()],
+            checked: Timestamp::from_unix_seconds(1_000_000),
+            by: Role::Human(HumanForm::Terminal),
+        });
+        let (line, _) = super::research_detail(&research);
+        assert!(line.contains("sources crates"), "{line}");
+        assert!(line.contains("replaced"), "{line}");
+        assert!(line.contains("Before."), "{line}");
     }
 }

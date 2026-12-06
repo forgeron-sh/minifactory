@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use minifactory_cli::state::Store;
 use minifactory_model::{
     Answerer, EntityId, Milestone, MilestoneSnapshot, Mission, MissionId, MissionSnapshot,
-    MissionState, Question, QuestionEvent, QuestionId, QuestionState, Role, SessionId,
+    MissionState, Question, QuestionId, QuestionState, Role, SessionId,
 };
 use minifactory_store::Record;
 
@@ -53,7 +53,8 @@ fn state(store: &Store, mission: MissionId) -> (MissionState, u8) {
 }
 
 /// QST-0001, asked by `asker`'s session, not blocking, assuming; assumed when `assumed`.
-fn assumption(store: &Store, asker: MissionId, session: SessionId, assumed: bool) -> QuestionId {
+fn assumption(repo: &Repo, asker: MissionId, session: SessionId, assumed: bool) -> QuestionId {
+    let store = &repo.store();
     let id = store.allocate::<QuestionId>(HUMAN_ACTOR).unwrap();
     let asked = Question::ask(
         id,
@@ -62,7 +63,7 @@ fn assumption(store: &Store, asker: MissionId, session: SessionId, assumed: bool
         Role::Coder,
         "Keep the old flag?",
         Vec::new(),
-        at(now() - 3_600),
+        at(now() - 3 * 86_400),
     )
     .unwrap();
     let question = Question {
@@ -71,17 +72,15 @@ fn assumption(store: &Store, asker: MissionId, session: SessionId, assumed: bool
     }
     .assuming("keep it")
     .unwrap();
-    let head = store
+    store
         .append::<Question>(id, None, &Record::Created(question), Role::Coder)
         .unwrap();
     if assumed {
-        store
-            .append::<Question>(
-                id,
-                Some(head),
-                &Record::Event(QuestionEvent::Assumed { at: at(now() - 60) }),
-                HUMAN_ACTOR,
-            )
+        // Only the server's sweep writes an assumption, once the delay has passed.
+        let project = repo.served.server.project(PROJECT).unwrap();
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(minifactory_server::sweep::sweep(&project, at(now())))
             .unwrap();
     }
     id
@@ -95,7 +94,7 @@ fn contradicting_an_assumption_sends_back_the_missions_that_relied_on_it_and_no_
     let question = QuestionId::new(1);
     let asker = reviewed(&store, "Asked it", None, true);
     let asked_from = session(&store, asker, Role::Coder, &[]);
-    assert_eq!(assumption(&store, asker, asked_from, true), question);
+    assert_eq!(assumption(&repo, asker, asked_from, true), question);
     let naming = reviewed(&store, "Names it", Some(question), true);
     let stranger = reviewed(&store, "Never heard of it", None, true);
     let idle = reviewed(&store, "Names it but never ran", Some(question), false);
@@ -134,7 +133,7 @@ fn contradicting_an_answered_or_an_open_question_is_refused_and_writes_nothing()
     let store = repo.store();
     let asker = reviewed(&store, "Asked it", None, true);
     let asked_from = session(&store, asker, Role::Coder, &[]);
-    let open = assumption(&store, asker, asked_from, false);
+    let open = assumption(&repo, asker, asked_from, false);
     let before = state_of(&repo.path);
     let run = repo.run(&["question", "contradict", &open.to_string(), "no"]);
     assert_eq!(run.code, 1, "{}", run.stderr);
@@ -142,7 +141,7 @@ fn contradicting_an_answered_or_an_open_question_is_refused_and_writes_nothing()
     assert_eq!(state_of(&repo.path), before);
     assert_eq!(state(&store, asker), (MissionState::Review, 0));
 
-    let answered = repo.run(&["answer", &open.to_string(), "yes"]);
+    let answered = repo.run(&["answer", &open.to_string(), "yes", "--to", "local"]);
     assert_eq!(answered.code, 0, "{}", answered.stderr);
     let before = state_of(&repo.path);
     let run = repo.run(&["question", "contradict", &open.to_string(), "no"]);
@@ -156,7 +155,7 @@ fn only_the_human_contradicts() {
     let store = repo.store();
     let asker = reviewed(&store, "Asked it", None, true);
     let asked_from = session(&store, asker, Role::Coder, &[]);
-    let id = assumption(&store, asker, asked_from, true);
+    let id = assumption(&repo, asker, asked_from, true);
     let before = state_of(&repo.path);
     let mut command = minifactory(&repo.path);
     let output = command

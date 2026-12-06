@@ -53,8 +53,8 @@ impl SessionEnd {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub id: SessionId,
-    /// The mission it works on. Only the steward's session has none: it is bound to the
-    /// project (DEC-0051). A session stored before the steward always has one, and a
+    /// The mission it works on. Only the triage agent's session has none: it is bound to the
+    /// project (DEC-0114). A session stored before the triage agent always has one, and a
     /// session without one does not write the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<MissionId>,
@@ -74,7 +74,7 @@ pub struct Session {
     pub resumed: Option<AgentSessionId>,
     /// The mission's fix round when the session started, which tells a fixer of round 1
     /// from one of round 3 (NB-0222). Absent from a session recorded before it, and from
-    /// the steward's.
+    /// the triage agent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<u8>,
     /// What the agent's own telemetry says the session used, summed once at its end. Absent
@@ -178,8 +178,8 @@ impl fmt::Display for AgentSessionId {
 pub enum SessionError {
     #[error("a session runs an agent role, not {role}")]
     NotAnAgent { role: Role },
-    #[error("a steward session has no mission: start it with Session::for_steward")]
-    StewardHasNoMission,
+    #[error("a triage session has no mission: start it with Session::for_triage")]
+    TriageHasNoMission,
     #[error("a session needs a heartbeat interval of at least one second")]
     ZeroInterval,
     #[error("a session host cannot hold a control character")]
@@ -233,8 +233,8 @@ impl Session {
         if role.is_human() {
             return Err(SessionError::NotAnAgent { role });
         }
-        if role == Role::Steward {
-            return Err(SessionError::StewardHasNoMission);
+        if role == Role::Triage {
+            return Err(SessionError::TriageHasNoMission);
         }
         Self::build(
             id,
@@ -246,8 +246,8 @@ impl Session {
         )
     }
 
-    /// The steward's session: bound to the project, so it has no mission (DEC-0051).
-    pub fn for_steward(
+    /// The triage agent's session: bound to the project, so it has no mission (DEC-0114).
+    pub fn for_triage(
         id: SessionId,
         host: impl Into<String>,
         started_at: Timestamp,
@@ -256,7 +256,7 @@ impl Session {
         Self::build(
             id,
             None,
-            Role::Steward,
+            Role::Triage,
             host.into(),
             started_at,
             interval_seconds,
@@ -352,7 +352,7 @@ pub enum SessionEvent {
     Lost {
         at: Timestamp,
     },
-    /// The cost of the session, written once before its end; a second one replaces it.
+    /// The cost of the session, written once; a second one replaces it. It may follow the end.
     Costed {
         at: Timestamp,
         cost: SessionCost,
@@ -363,7 +363,9 @@ impl Snapshot for Session {
     type Event = SessionEvent;
 
     fn apply(&self, event: &SessionEvent) -> Result<Self, Refusal> {
-        if self.end.is_some() {
+        // An agent may end its own session before the runner has read its telemetry, so the
+        // cost is the one event a session takes after its end.
+        if self.end.is_some() && !matches!(event, SessionEvent::Costed { .. }) {
             return Err(Refusal::SessionOver { session: self.id });
         }
         let at = match event {
@@ -395,7 +397,10 @@ impl Snapshot for Session {
             }
             SessionEvent::Lost { .. } => next.end = Some(SessionEnd::Lost { at }),
             SessionEvent::Costed { cost, .. } => {
-                next.last_heartbeat = at;
+                // The end fixes the last heartbeat: a later cost does not move it past.
+                if self.end.is_none() {
+                    next.last_heartbeat = at;
+                }
                 next.cost = Some(cost.clone());
             }
         }
@@ -413,10 +418,10 @@ impl Snapshot for Session {
         if self.interval_seconds == 0 {
             return Err(SnapshotIssue::SessionZeroInterval { session });
         }
-        // Only the steward is bound to the project; the role's own variant is tested, not
+        // Only the triage agent is bound to the project; the role's own variant is tested, not
         // the others, so a new role starts as a mission's role.
-        match (self.role == Role::Steward, self.mission.is_some()) {
-            (true, true) => return Err(SnapshotIssue::SessionStewardWithMission { session }),
+        match (self.role == Role::Triage, self.mission.is_some()) {
+            (true, true) => return Err(SnapshotIssue::SessionTriageWithMission { session }),
             (false, false) => {
                 return Err(SnapshotIssue::SessionWithoutMission {
                     session,

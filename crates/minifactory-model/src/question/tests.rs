@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::flow::{parse_state, state_names};
-use crate::id::InitiativeId;
+use crate::id::DeliveryId;
 use crate::id::{DecisionId, TicketId};
 use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
 use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::role::HumanForm;
 use crate::stored::Record;
-use crate::ticket::TicketStatus;
+use crate::ticket::{TicketStatus, TicketType};
 
 const ASKED: u64 = 1_000_000;
 
@@ -50,6 +50,7 @@ fn answered(seconds: u64, text: &str) -> QuestionEvent {
     QuestionEvent::Answered {
         at: at(seconds),
         text: text.to_owned(),
+        destination: Destination::Local,
     }
 }
 
@@ -224,6 +225,7 @@ fn an_answer_is_accepted() {
         assert_eq!(after.validate(), Ok(()));
         let mut expected = open();
         expected.answer = after.answer.clone();
+        expected.destination = Some(Destination::Local);
         assert_eq!(after, expected);
     }
 }
@@ -365,15 +367,15 @@ fn code_link() -> NoteLink {
     }
 }
 
-fn ini(n: u32) -> InitiativeId {
-    InitiativeId::new(n)
+fn ini(n: u32) -> DeliveryId {
+    DeliveryId::new(n)
 }
 
-/// The place of a session on mission 7, whose mission names `initiative`.
-fn place(initiative: Option<u32>) -> SessionPlace {
+/// The place of a session on mission 7, whose mission names `delivery`.
+fn place(delivery: Option<u32>) -> SessionPlace {
     SessionPlace {
         mission: MissionId::new(7),
-        initiative: initiative.map(ini),
+        delivery: delivery.map(ini),
     }
 }
 
@@ -476,25 +478,25 @@ fn write_refuses_the_project_scope_to_author_coder_and_fixer() {
     }
 }
 
-const AT_INI: NoteScope = NoteScope::Initiative(InitiativeId::new(1));
+const AT_INI: NoteScope = NoteScope::Delivery(DeliveryId::new(1));
 
 #[test]
-fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
+fn write_accepts_each_agent_at_its_missions_delivery_and_the_human_at_any() {
     for role in AGENTS {
         let question =
             written_in(role, AT_INI, false, vec![entity_link()], place(Some(1))).unwrap();
         assert_eq!(question.mission, None);
-        assert_eq!(question.initiative, Some(ini(1)));
+        assert_eq!(question.delivery, Some(ini(1)));
         assert_eq!(question.session, Some(SessionId::new(3)));
         assert_eq!(question.role, role);
         assert!(!question.blocking);
         assert_eq!(question.scope(), AT_INI);
         assert_eq!(question.validate(), Ok(()), "{role}");
     }
-    for initiative in [1, 2] {
-        let scope = NoteScope::Initiative(ini(initiative));
+    for delivery in [1, 2] {
+        let scope = NoteScope::Delivery(ini(delivery));
         let human = written(HUMAN, scope, false, Vec::new()).unwrap();
-        assert_eq!(human.initiative, Some(ini(initiative)));
+        assert_eq!(human.delivery, Some(ini(delivery)));
         assert_eq!(human.mission, None);
         assert_eq!(human.scope(), scope);
         assert_eq!(human.validate(), Ok(()));
@@ -502,14 +504,14 @@ fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
 }
 
 #[test]
-fn write_refuses_an_agent_at_another_initiative_or_when_its_mission_names_none() {
+fn write_refuses_an_agent_at_another_delivery_or_when_its_mission_names_none() {
     for role in AGENTS {
         for own in [Some(2), None] {
             assert_eq!(
                 written_in(role, AT_INI, false, Vec::new(), place(own)),
-                Err(QuestionError::Note(NoteError::NotItsInitiative {
+                Err(QuestionError::Note(NoteError::NotItsDelivery {
                     role,
-                    initiative: ini(1)
+                    delivery: ini(1)
                 })),
                 "{role} {own:?}"
             );
@@ -518,7 +520,7 @@ fn write_refuses_an_agent_at_another_initiative_or_when_its_mission_names_none()
 }
 
 #[test]
-fn a_question_at_an_initiative_never_blocks() {
+fn a_question_at_an_delivery_never_blocks() {
     for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
         assert_eq!(
             written_in(role, AT_INI, true, Vec::new(), place(Some(1))),
@@ -533,20 +535,20 @@ fn a_question_at_an_initiative_never_blocks() {
 }
 
 #[test]
-fn a_question_at_an_initiative_is_stored_without_a_mission_and_reads_back_equal() {
+fn a_question_at_an_delivery_is_stored_without_a_mission_and_reads_back_equal() {
     let question = written_in(Role::Reviewer, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
     let json = serde_json::to_value(&question).unwrap();
-    assert_eq!(json["initiative"], "INI-0001");
+    assert_eq!(json["delivery"], "DLV-0001");
     assert!(json.get("mission").is_none());
     assert_eq!(serde_json::from_value::<Question>(json).unwrap(), question);
 }
 
 #[test]
-fn a_question_of_the_shape_before_the_initiative_field_reads_back_with_none() {
+fn a_question_of_the_shape_before_the_delivery_field_reads_back_with_none() {
     let mut json = serde_json::to_value(open()).unwrap();
-    assert!(json.get("initiative").is_none());
+    assert!(json.get("delivery").is_none());
     let question: Question = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(question.initiative, None);
+    assert_eq!(question.delivery, None);
     assert_eq!(question.scope(), NoteScope::Mission(MissionId::new(7)));
     json.as_object_mut().unwrap().remove("mission");
     let project: Question = serde_json::from_value(json).unwrap();
@@ -554,12 +556,12 @@ fn a_question_of_the_shape_before_the_initiative_field_reads_back_with_none() {
 }
 
 #[test]
-fn a_stored_question_holding_a_mission_and_an_initiative_is_invalid() {
+fn a_stored_question_holding_a_mission_and_an_delivery_is_invalid() {
     let mut question = open();
-    question.initiative = Some(ini(1));
+    question.delivery = Some(ini(1));
     let error = QuestionError::TwoScopes {
         mission: MissionId::new(7),
-        initiative: ini(1),
+        delivery: ini(1),
     };
     assert_eq!(
         question.validate(),
@@ -568,11 +570,11 @@ fn a_stored_question_holding_a_mission_and_an_initiative_is_invalid() {
             error
         })
     );
-    let mut blocking_at_an_initiative =
+    let mut blocking_at_an_delivery =
         written_in(Role::Coder, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
-    blocking_at_an_initiative.blocking = true;
+    blocking_at_an_delivery.blocking = true;
     assert!(matches!(
-        blocking_at_an_initiative.validate(),
+        blocking_at_an_delivery.validate(),
         Err(SnapshotIssue::Question {
             error: QuestionError::CannotBlock,
             ..
@@ -899,7 +901,7 @@ fn ask_by_rule_gives_an_open_non_blocking_question_at_the_project_scope() {
         assert!(!question.blocking);
         assert!(question.options.is_empty());
         assert_eq!(question.scope(), NoteScope::Project);
-        assert_eq!((question.mission, question.initiative), (None, None));
+        assert_eq!((question.mission, question.delivery), (None, None));
         assert_eq!(question.author(), author);
         assert_eq!(question.asked_at, at(ASKED));
         assert_eq!(
@@ -960,7 +962,7 @@ fn ask_by_rule_is_refused_for_a_proposal_of_another_action() {
     }
 }
 
-// MIS-0091 milestone 1: the steward asks only at the project scope, not blocking.
+// MIS-0091 milestone 1: the triage agent asks only at the project scope, not blocking.
 fn written_by(
     role: Role,
     place: Option<SessionPlace>,
@@ -984,43 +986,43 @@ fn written_by(
 }
 
 #[test]
-fn a_steward_asks_at_the_project_scope_not_blocking() {
-    let question = written_by(Role::Steward, None, NoteScope::Project, false).unwrap();
-    assert_eq!(question.role, Role::Steward);
+fn a_triage_asks_at_the_project_scope_not_blocking() {
+    let question = written_by(Role::Triage, None, NoteScope::Project, false).unwrap();
+    assert_eq!(question.role, Role::Triage);
     assert_eq!(question.session, Some(SessionId::new(3)));
     assert_eq!(question.mission, None);
-    assert_eq!(question.initiative, None);
+    assert_eq!(question.delivery, None);
     assert!(!question.blocking);
     assert_eq!(question.validate(), Ok(()));
 }
 
 #[test]
-fn a_steward_cannot_block_at_the_project_scope() {
+fn a_triage_cannot_block_at_the_project_scope() {
     assert_eq!(
-        written_by(Role::Steward, None, NoteScope::Project, true),
+        written_by(Role::Triage, None, NoteScope::Project, true),
         Err(QuestionError::CannotBlock)
     );
 }
 
 #[test]
-fn a_steward_is_refused_at_a_mission_and_at_an_initiative_naming_the_project_scope() {
+fn a_triage_is_refused_at_a_mission_and_at_an_delivery_naming_the_project_scope() {
     let place = Some(SessionPlace {
         mission: MissionId::new(7),
-        initiative: Some(InitiativeId::new(1)),
+        delivery: Some(DeliveryId::new(1)),
     });
     for place in [None, place] {
         for (scope, text) in [
             (NoteScope::Mission(MissionId::new(7)), "MIS-0007"),
-            (NoteScope::Initiative(InitiativeId::new(1)), "INI-0001"),
+            (NoteScope::Delivery(DeliveryId::new(1)), "DLV-0001"),
         ] {
             for blocking in [false, true] {
-                let error = written_by(Role::Steward, place, scope, blocking).unwrap_err();
+                let error = written_by(Role::Triage, place, scope, blocking).unwrap_err();
                 assert!(
-                    matches!(error, QuestionError::StewardScope { .. }),
+                    matches!(error, QuestionError::TriageScope { .. }),
                     "{error:?}"
                 );
                 let message = error.to_string();
-                assert!(message.contains("steward"), "{message}");
+                assert!(message.contains("triage"), "{message}");
                 assert!(message.contains("project scope"), "{message}");
                 assert!(message.contains(text), "{message}");
             }
@@ -1035,6 +1037,7 @@ fn from_record(seconds: u64) -> QuestionEvent {
         at: at(seconds),
         text: "keep it".to_owned(),
         reference: "DEC-0017".to_owned(),
+        destination: Destination::Local,
     }
 }
 
@@ -1110,6 +1113,7 @@ fn an_answer_from_the_record_needs_a_route_a_reference_and_a_text() {
         at: at(ASKED + 1),
         text: "keep it".to_owned(),
         reference: " ".to_owned(),
+        destination: Destination::Local,
     };
     assert_eq!(
         open().apply(&blank_reference),
@@ -1119,6 +1123,7 @@ fn an_answer_from_the_record_needs_a_route_a_reference_and_a_text() {
         at: at(ASKED + 1),
         text: String::new(),
         reference: "DEC-0017".to_owned(),
+        destination: Destination::Local,
     };
     assert_eq!(
         open().apply(&blank_text),
@@ -1200,7 +1205,7 @@ fn the_destination_names_where_an_answer_goes() {
             decision: DecisionId::new(17),
         },
         Destination::Ticket {
-            ticket: TicketId::new(3),
+            ticket: TicketId::new(TicketType::Task, 3),
         },
     ] {
         question.destination = Some(destination);
@@ -1214,16 +1219,16 @@ fn the_destination_names_where_an_answer_goes() {
 fn the_author_alone_answers_from_the_record_or_declines_and_nobody_assumes_by_hand() {
     use crate::stored::Stored;
     let record = |event| Record::Event(event);
-    for role in [Role::Coder, Role::Reviewer, Role::Fixer, Role::Steward] {
+    for role in [Role::Coder, Role::Reviewer, Role::Fixer, Role::Triage] {
         assert!(Question::refused_for(&record(from_record(1)), role).is_some());
         assert!(Question::refused_for(&record(declined(1)), role).is_some());
     }
     assert!(Question::refused_for(&record(from_record(1)), Role::Author).is_none());
     assert!(Question::refused_for(&record(declined(1)), Role::Author).is_none());
-    // The orchestrator writes it, as the human it acts for (MIS-0192): no agent does.
+    // The server's sweep writes it as the policy (MIS-0251): no person and no agent does.
     for role in Role::ALL {
         let assumed = Question::refused_for(&record(QuestionEvent::Assumed { at: at(1) }), role);
-        assert_eq!(assumed.is_some(), !role.is_human(), "{role}");
+        assert_eq!(assumed.is_some(), role != Role::Policy, "{role}");
     }
 }
 
@@ -1379,4 +1384,56 @@ fn a_superseded_answer_only_stands_under_the_humans_contradiction() {
     assert_eq!(still.validate(), issue);
     contradicted.superseded.as_mut().unwrap().by = Answerer::Human;
     assert_eq!(contradicted.validate(), issue);
+}
+
+// MIS-0193 milestone 1: closing says where the answer goes.
+
+#[test]
+fn closing_a_question_records_the_destination_the_human_named() {
+    let destinations = [
+        Destination::Local,
+        Destination::Decision {
+            decision: DecisionId::new(7),
+        },
+        Destination::Ticket {
+            ticket: TicketId::new(TicketType::Task, 3),
+        },
+    ];
+    for destination in destinations {
+        let closed = open()
+            .apply(&QuestionEvent::Answered {
+                at: at(ASKED + 1),
+                text: "yes".to_owned(),
+                destination,
+            })
+            .unwrap();
+        assert_eq!(closed.destination, Some(destination));
+        assert_eq!(closed.answer.unwrap().by, Answerer::Human);
+    }
+}
+
+#[test]
+fn the_authors_answer_from_the_record_records_its_destination_too() {
+    let destination = Destination::Decision {
+        decision: DecisionId::new(2),
+    };
+    let closed = open()
+        .apply(&QuestionEvent::AnsweredFromRecord {
+            at: at(ASKED + 1),
+            text: "keep it".to_owned(),
+            reference: "DEC-0017".to_owned(),
+            destination,
+        })
+        .unwrap();
+    assert_eq!(closed.destination, Some(destination));
+    assert_eq!(closed.answer.unwrap().by, Answerer::Agent);
+}
+
+#[test]
+fn an_open_question_has_no_destination_and_an_assumed_one_is_local() {
+    assert_eq!(open().destination, None);
+    let assumed = assuming()
+        .apply(&QuestionEvent::Assumed { at: at(ASKED + 1) })
+        .unwrap();
+    assert_eq!(assumed.destination, Some(Destination::Local));
 }

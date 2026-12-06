@@ -2,8 +2,10 @@
 //! record's title, tabs, and a card of its properties on the right.
 
 use crate::state::DriveSave;
+use minifactory_model::knowledge::Draft;
+use minifactory_model::product::{Content, EntryId, Product};
 use minifactory_model::{
-    Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
+    Decision, Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
 };
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -11,16 +13,16 @@ use ratatui::style::{Color, Modifier, Style};
 
 use super::app::{App, Mode};
 use super::draw::{
-    Mark, Pal, Tone, boxed, capitalised, clip, column_mark, decision_tone, initiative_tone,
-    keys_of, mission_tone, put, put_hints, rule_of, session_tone, width_of,
+    Mark, Pal, Tone, boxed, capitalised, clip, column_mark, decision_tone, delivery_tone, keys_of,
+    mission_tone, put, put_hints, rule_of, session_tone, width_of,
 };
 use super::icons::Icon;
-use super::ledger::{bar, initiative_glyph};
+use super::ledger::{bar, delivery_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted, gathered,
-    initiative_missions, last_findings, mission_sessions, sentence, session_drive,
+    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted,
+    delivery_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
 use crate::read::{NoteLinkView, NoteView, missions_of};
@@ -92,13 +94,13 @@ fn mission_props(
 ) -> Vec<Prop> {
     let definition = &mission.mission;
     let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
-    let initiative = definition.initiative.map(|id| {
+    let delivery = definition.delivery.map(|id| {
         let title = snapshot
             .ledger
-            .initiatives
+            .deliveries
             .iter()
-            .find(|initiative| initiative.id == id)
-            .map_or(String::new(), |initiative| initiative.title.clone());
+            .find(|delivery| delivery.id == id)
+            .map_or(String::new(), |delivery| delivery.title.clone());
         format!("{id}  {title}")
     });
     let round = if mission.merge_rounds > 0 {
@@ -138,7 +140,7 @@ fn mission_props(
             word(definition.model.as_ref().map(ToString::to_string)),
         ),
         prop(Icon::Dot, Tone::Violet, round),
-        prop(Icon::Initiative, Tone::Dim, word(initiative)),
+        prop(Icon::Delivery, Tone::Dim, word(delivery)),
         prop(
             Icon::Branch,
             Tone::Dim,
@@ -243,9 +245,9 @@ fn bound_to(snapshot: &Snapshot, drive: &Drive) -> String {
                 || "bound to no mission".to_owned(),
                 |mission| format!("bound to {}", mission.mission.id),
             ),
-        Scope::Initiative => drive.initiative.map_or_else(
-            || "bound to no initiative".to_owned(),
-            |initiative| format!("bound to {initiative}"),
+        Scope::Delivery => drive.delivery.map_or_else(
+            || "bound to no delivery".to_owned(),
+            |delivery| format!("bound to {delivery}"),
         ),
         Scope::Session => drive.session.map_or_else(
             || "bound to no session".to_owned(),
@@ -476,15 +478,15 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             .iter()
             .find(|question| question.id.to_string() == id)
             .map_or_else(|| gone(ticket), |question| question_head(question, now)),
-        Kind::Initiative => ledger
-            .initiatives
+        Kind::Delivery => ledger
+            .deliveries
             .iter()
-            .find(|initiative| initiative.id.to_string() == id)
+            .find(|delivery| delivery.id.to_string() == id)
             .map_or_else(
                 || gone(ticket),
-                |initiative| {
-                    let tone = initiative_tone(initiative.status);
-                    let missions = missions_of(snapshot.missions.values(), initiative.id);
+                |delivery| {
+                    let tone = delivery_tone(delivery.status);
+                    let missions = missions_of(snapshot.missions.values(), delivery.id);
                     let done = missions
                         .iter()
                         .filter(|mission| mission.state == MissionState::Done)
@@ -500,9 +502,9 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         .count();
                     let mut props = vec![
                         prop(
-                            initiative_glyph(initiative.status),
+                            delivery_glyph(delivery.status),
                             tone,
-                            initiative.status.as_str(),
+                            delivery.status.as_str(),
                         ),
                         prop(
                             Icon::Merge,
@@ -527,9 +529,9 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         });
                     }
                     Head {
-                        glyph: initiative_glyph(initiative.status).into(),
+                        glyph: delivery_glyph(delivery.status).into(),
                         tone,
-                        title: initiative.title.clone(),
+                        title: delivery.title.clone(),
                         props,
                         gone: false,
                     }
@@ -880,7 +882,7 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
         | Kind::Drive
         | Kind::Decision
         | Kind::Question
-        | Kind::Initiative
+        | Kind::Delivery
         | Kind::Note
         | Kind::Other => Vec::new(),
     };
@@ -1029,6 +1031,70 @@ fn blocking_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> 
     }
     lines.push(Vec::new());
     lines
+}
+
+fn pr_lines(mission: &MissionSnapshot, body: &MissionBody) -> Vec<Line> {
+    let facts = super::ticket::pr_facts(mission, body);
+    let row = |name: &str, value: String, tone: Tone| {
+        vec![
+            (format!("{name:<8}"), Tone::Dim, false),
+            (value, tone, false),
+        ]
+    };
+    let mut lines = vec![
+        heading(&facts.title),
+        Vec::new(),
+        row(
+            "Pull",
+            facts
+                .number
+                .map_or_else(|| "none yet".to_owned(), |n| format!("#{n}")),
+            Tone::Fg,
+        ),
+        row("State", facts.state.to_owned(), Tone::Fg),
+        row("Review", facts.review, Tone::Fg),
+        row("Labels", facts.labels.join(", "), Tone::Violet),
+    ];
+    for round in &body.rounds {
+        lines.push(Vec::new());
+        lines.push(heading(&round.name));
+        lines.extend(
+            round
+                .items
+                .iter()
+                .map(|item| text_line(item.title.clone(), Tone::Dim)),
+        );
+    }
+    lines
+}
+
+/// The runs of the mission's change, the selected one marked: Enter opens it.
+fn check_lines(snapshot: &Snapshot, ticket: &Ticket, pal: Pal) -> Vec<Line> {
+    let runs = super::ticket::mission_runs(snapshot, &ticket.id);
+    if runs.is_empty() {
+        return vec![text_line("No run of the checks recorded yet.", Tone::Dim)];
+    }
+    runs.iter()
+        .enumerate()
+        .map(|(at, run)| {
+            let tone = match run.state() {
+                minifactory_model::RunState::Pending => Tone::Yellow,
+                minifactory_model::RunState::Passed => Tone::Green,
+                minifactory_model::RunState::Failed => Tone::Red,
+            };
+            let mark = if at == ticket.sel {
+                pal.icon(Icon::Chevron)
+            } else {
+                " "
+            };
+            vec![
+                (format!("{mark} "), Tone::Accent, false),
+                (format!("#{:<8}", run.run.run), Tone::Fg, true),
+                (format!("{:<8}", run.state()), tone, false),
+                (super::checks::led_text(run), Tone::Dim, false),
+            ]
+        })
+        .collect()
 }
 
 fn overview_lines(
@@ -1416,9 +1482,9 @@ fn draw_session_log(
     }
 }
 
-/// How many of an initiative's missions are done and how many it has.
-fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
-    let ids = initiative_missions(snapshot, initiative);
+/// How many of an delivery's missions are done and how many it has.
+fn progress(snapshot: &Snapshot, delivery: &str) -> (usize, usize) {
+    let ids = delivery_missions(snapshot, delivery);
     let done = ids
         .iter()
         .filter(|id| {
@@ -1431,10 +1497,10 @@ fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
     (done, ids.len())
 }
 
-fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
+fn delivery_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
     let goal = snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
         .find(|found| found.id.to_string() == ticket.id)
         .map_or(String::new(), |found| found.goal.clone());
@@ -1458,21 +1524,15 @@ fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pa
     lines
 }
 
-fn draw_initiative_missions(
-    frame: &mut Frame<'_>,
-    main: Rect,
-    app: &App,
-    ticket: &Ticket,
-    pal: Pal,
-) {
-    let ids = initiative_missions(&app.snapshot, &ticket.id);
+fn draw_delivery_missions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
+    let ids = delivery_missions(&app.snapshot, &ticket.id);
     if ids.is_empty() {
         put(
             frame,
             main,
             0,
             0,
-            "No mission belongs to this initiative.",
+            "No mission belongs to this delivery.",
             pal.dim(),
         );
         return;
@@ -1560,7 +1620,7 @@ fn draw_browser(
             | Kind::Drive
             | Kind::Decision
             | Kind::Question
-            | Kind::Initiative
+            | Kind::Delivery
             | Kind::Note
             | Kind::Other => "This mission has no drive.",
         };
@@ -1799,90 +1859,119 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Lin
     lines
 }
 
-/// The records an initiative gathers, one row each: the id, the type word, the status and
-/// the title, the selected row highlighted. A link the ledger lacks is faint.
-fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
-    let ids = gathered(&app.snapshot, &ticket.id);
-    if ids.is_empty() {
-        put(
-            frame,
-            main,
-            0,
-            0,
-            "This initiative gathers no note.",
-            pal.dim(),
-        );
-        return;
-    }
-    let ledger = &app.snapshot.ledger;
-    for (i, id) in ids.iter().enumerate() {
-        let Ok(y) = u16::try_from(i) else { break };
-        let on = i == ticket.sel;
-        if on {
-            put(
-                frame,
-                main,
-                0,
-                y,
-                &" ".repeat(usize::from(main.width)),
-                pal.sel(),
-            );
+/// The Decision tab: what is decided, what it gains and risks, its size and when it would
+/// be wrong, before the prose (DEC-0068).
+fn decision_lines(decision: &Decision, width: u16) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut section = |title: &str, text: &str| {
+        if !lines.is_empty() {
+            lines.push(Vec::new());
         }
-        let sel = |style: Style| if on { pal.sel() } else { style };
-        // (type word, status, title) of the record, from the ledger.
-        let found: Option<(String, String, String)> = ledger
-            .notes
-            .iter()
-            .find(|note| note.id == *id)
-            .map(|note| {
-                (
-                    note.word.to_owned(),
-                    note.status.to_owned(),
-                    note.title.clone(),
-                )
-            })
-            .or_else(|| {
-                ledger
-                    .questions
-                    .iter()
-                    .find(|question| question.id.to_string() == *id)
-                    .map(|question| {
-                        let state = if question.answer.is_none() {
-                            "open"
-                        } else {
-                            "answered"
-                        };
-                        (
-                            "question".to_owned(),
-                            state.to_owned(),
-                            question.first_line().to_owned(),
-                        )
-                    })
-            });
-        match found {
-            Some((word, status, title)) => {
-                put(frame, main, 1, y, id, sel(pal.fg()));
-                put(frame, main, 11, y, &word, sel(pal.dim()));
-                put(frame, main, 21, y, &status, sel(pal.faint()));
-                put(
-                    frame,
-                    main,
-                    32,
-                    y,
-                    &clip(&title, usize::from(main.width.saturating_sub(33))),
-                    sel(pal.fg()),
-                );
+        lines.push(heading(title));
+        lines.extend(wrapped(text, width, Tone::Fg));
+    };
+    if let Some(template) = &decision.template {
+        section("Decided", &template.decided);
+        section("Gain", &template.gain);
+        section("Risk", &template.risk);
+        let size = if template.size_means.is_empty() {
+            template.size.as_str().to_owned()
+        } else {
+            format!("{}  {}", template.size.as_str(), template.size_means)
+        };
+        section("Size", &size);
+        section("Review if", &template.review_if);
+        section("From", &template.from);
+    }
+    if let Some(record) = decision.authorizes {
+        section("Authorizes", &record.entity().to_string());
+    }
+    if let Some(reason) = &decision.returned {
+        section("Returned to draft", reason);
+    }
+    let body = decision.body.trim();
+    if body.is_empty() && decision.template.is_none() {
+        lines.push(text_line("No text.", Tone::Dim));
+    } else if !body.is_empty() {
+        section("Text", &decision.body);
+    }
+    lines
+}
+
+/// The Delta tab: the drafts of the decision grouped by the page of the Product they land
+/// on, each with its mark and the version it was written on.
+fn delta_lines(decision: &Decision, product: Option<&Product>, width: u16) -> Vec<Line> {
+    if decision.delta.is_empty() {
+        return vec![text_line("No delta.", Tone::Dim)];
+    }
+    let page_of = |id: EntryId| match id {
+        EntryId::Identity => 0,
+        EntryId::Term(_) => 1,
+        EntryId::Feature(_) => 2,
+    };
+    let name_of = |id: EntryId| match id {
+        EntryId::Identity => String::new(),
+        EntryId::Term(_) => product
+            .and_then(|product| product.term(id))
+            .map(|entry| entry.content.name.clone())
+            .unwrap_or_default(),
+        EntryId::Feature(_) => product
+            .and_then(|product| product.feature(id))
+            .map(|entry| entry.content.name.clone())
+            .unwrap_or_default(),
+    };
+    let mut lines = Vec::new();
+    for (page, title) in ["Identity", "Glossary", "Features"].into_iter().enumerate() {
+        let mut group = Vec::new();
+        for draft in &decision.delta {
+            let (mark, tone, id, name, on) = match draft {
+                Draft::Add { content, .. } => {
+                    let id = content.id();
+                    let name = match content {
+                        Content::Identity(_) => String::new(),
+                        Content::Term(term) => term.name.clone(),
+                        Content::Feature(feature) => feature.name.clone(),
+                    };
+                    ("+", Tone::Green, id, name, None)
+                }
+                Draft::Change {
+                    id,
+                    based_on,
+                    content,
+                    ..
+                } => {
+                    let name = match content {
+                        Content::Identity(_) => String::new(),
+                        Content::Term(term) => term.name.clone(),
+                        Content::Feature(feature) => feature.name.clone(),
+                    };
+                    ("~", Tone::Accent, *id, name, Some(*based_on))
+                }
+                Draft::End { id, based_on } => ("-", Tone::Red, *id, name_of(*id), Some(*based_on)),
+            };
+            if page_of(id) != page {
+                continue;
             }
-            None => put(
-                frame,
-                main,
-                1,
-                y,
-                &format!("{id}  not in the store"),
-                sel(pal.faint()),
-            ),
+            let mut text = format!("{mark} {id}");
+            if !name.is_empty() {
+                text.push(' ');
+                text.push_str(&name);
+            }
+            if let Some(version) = on {
+                text.push_str(&format!("  (on v{version})"));
+            }
+            group.push(vec![(clip(&text, usize::from(width)), tone, false)]);
         }
+        if group.is_empty() {
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(Vec::new());
+        }
+        lines.push(heading(title));
+        lines.extend(group);
     }
+    lines
 }
 
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
@@ -1926,6 +2015,14 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                         pal,
                     );
                 }
+                "PR" => draw_lines(frame, main, &pr_lines(mission, body), ticket, pal),
+                "Checks" => draw_lines(
+                    frame,
+                    main,
+                    &check_lines(&app.snapshot, ticket, pal),
+                    ticket,
+                    pal,
+                ),
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
                 "Phases" => draw_phases(frame, main, app, ticket, body, pal),
@@ -1958,17 +2055,19 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 pal,
             );
         }
-        (_, Kind::Decision, _) => {
-            let text = snapshot
+        (_, Kind::Decision, tab) => {
+            let Some(decision) = snapshot
                 .ledger
                 .decisions
                 .iter()
                 .find(|decision| decision.id.to_string() == ticket.id)
-                .map_or("", |decision| decision.body.as_str());
-            let lines = if text.trim().is_empty() {
-                vec![text_line("No text.", Tone::Dim)]
+            else {
+                return;
+            };
+            let lines = if tab == "Delta" {
+                delta_lines(decision, snapshot.ledger.product.as_ref(), main.width)
             } else {
-                wrapped(text, main.width, Tone::Fg)
+                decision_lines(decision, main.width)
             };
             draw_lines(frame, main, &lines, ticket, pal);
         }
@@ -1994,12 +2093,11 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
         }
-        (_, Kind::Initiative, "Overview") => {
-            let lines = initiative_overview(snapshot, ticket, main.width, pal);
+        (_, Kind::Delivery, "Overview") => {
+            let lines = delivery_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
-        (_, Kind::Initiative, "Gathers") => draw_gathers(frame, main, app, ticket, pal),
-        (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
+        (_, Kind::Delivery, _) => draw_delivery_missions(frame, main, app, ticket, pal),
         // The other kinds have their tabs drawn by the drive and record tickets.
         (_, _, _) => {}
     }

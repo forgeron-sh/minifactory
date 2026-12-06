@@ -61,6 +61,13 @@ impl Http {
         &self.url
     }
 
+    /// The bearer token, for the WebSocket of the files link, which opens its own stream.
+    pub fn token(&self) -> &str {
+        self.authorization
+            .strip_prefix("Bearer ")
+            .unwrap_or(&self.authorization)
+    }
+
     /// One request: a GET without a body, a POST with one. The answer's bytes when the
     /// status is 2xx, else the server's refusal.
     pub fn bytes(&self, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>, ClientError> {

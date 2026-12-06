@@ -506,9 +506,7 @@ fn show_of_a_mission_prints_its_board_first() {
 /// MIS-0078 milestone 3: the six note types are kept in the store, so a note that is not
 /// there is missing like any entity, and `show` and `log` read the ones that are (their
 /// tests are in `notes.rs`).
-const NOTE_IDS: [&str; 6] = [
-    "DBT-0001", "DEF-0001", "RSK-0001", "NTE-0001", "TRP-0001", "ALR-0001",
-];
+const NOTE_IDS: [&str; 5] = ["DBT-0001", "DEF-0001", "RSK-0001", "TRP-0001", "ALR-0001"];
 
 #[test]
 fn show_and_log_of_a_note_that_does_not_exist_fail_naming_it() {
@@ -541,16 +539,17 @@ fn what_to_run_for_a_missing_note_is_notes_and_not_list() {
         ("DBT-0001", "debt"),
         ("DEF-0001", "defect"),
         ("RSK-0001", "risk"),
-        ("NTE-0001", "note"),
         ("TRP-0001", "trap"),
         ("ALR-0001", "alert"),
     ] {
         let line = repo.run(&["show", id]).assert_one_line_error().to_owned();
-        assert!(
-            line.contains(&format!("minifactory notes --type {kind}")),
-            "{line}"
-        );
-        assert!(!line.contains("minifactory list"), "{line}");
+        if kind == "trap" {
+            assert!(line.contains("minifactory architecture pitfalls"), "{line}");
+            assert!(!line.contains("minifactory list"), "{line}");
+        } else {
+            // A ticket of any type is listed as a ticket.
+            assert!(line.contains("minifactory list tickets"), "{line}");
+        }
     }
 }
 
@@ -602,30 +601,38 @@ fn show_of_a_session_written_through_the_store_without_a_drive_lists_none() {
 }
 
 /// The twelve words of the note types, each with the singular `notes --type` takes.
-pub const NOTE_WORDS: [(&str, &str); 12] = [
+pub const NOTE_WORDS: [(&str, &str); 10] = [
     ("debt", "debt"),
     ("debts", "debt"),
     ("defect", "defect"),
     ("defects", "defect"),
     ("risk", "risk"),
     ("risks", "risk"),
-    ("note", "note"),
-    ("notes", "note"),
     ("trap", "trap"),
     ("traps", "trap"),
     ("alert", "alert"),
     ("alerts", "alert"),
 ];
 
+/// The command that reads a retired note type now (DEC-0067): the tickets have `ticket
+/// list`, the trap its pitfalls.
+pub fn replacement(singular: &str) -> String {
+    match singular {
+        "trap" => "minifactory architecture pitfalls".to_owned(),
+        other => format!("minifactory ticket list --type {other}"),
+    }
+}
+
 #[test]
-fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_parsers_line() {
+fn list_of_a_note_type_is_a_usage_error_naming_what_replaced_notes_and_other_values_keep_the_parsers_line()
+ {
     let repo = seeded();
     for (word, singular) in NOTE_WORDS {
         let run = repo.run(&["list", word]);
         let line = run.assert_usage_error();
         assert!(line.contains(word), "{word}: {line}");
         assert!(
-            line.ends_with(&format!("; fix: minifactory notes --type {singular}")),
+            line.ends_with(&format!("; fix: {}", crate::read::replacement(singular))),
             "{word}: {line}"
         );
         assert_eq!(run.stdout, "", "{word}");
@@ -634,7 +641,7 @@ fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_p
     let line = run.assert_usage_error();
     assert!(line.contains("nothing"), "{line}");
     assert!(line.ends_with("; fix: minifactory --help"), "{line}");
-    assert!(!line.contains("notes --type"), "{line}");
+    assert!(!line.contains("ticket list --type"), "{line}");
 }
 
 // MIS-0115 milestone 5 (NB-0197): the human `show` of a mission has one row for each of
@@ -750,4 +757,43 @@ fn the_plain_and_json_show_of_a_mission_keep_their_lines_and_fields() {
     assert_eq!(json.get("lane"), None);
     assert_eq!(json["difficulty"], "medium");
     assert_eq!(json["model"], "sonnet");
+}
+
+/// MIS-0207: `notes` and each of its former forms fail naming where the notes went.
+#[test]
+fn notes_fails_naming_ticket_pitfalls_and_research_whatever_it_is_given() {
+    let repo = seeded();
+    for args in [
+        &["notes"][..],
+        &["notes", "--all"],
+        &["notes", "--type", "debt"],
+        &["notes", "--for", "MIS-0001"],
+        &["notes", "--help"],
+    ] {
+        let run = repo.run(args);
+        assert_eq!(run.stdout, "", "{args:?}");
+        let line = run.assert_usage_error();
+        for named in [
+            "minifactory ticket",
+            "minifactory architecture pitfalls",
+            "minifactory research",
+        ] {
+            assert!(line.contains(named), "{args:?}: {line}");
+        }
+    }
+}
+
+/// The note family has no identifier left: a former note is not found, and `note archive`
+/// is no command.
+#[test]
+fn a_former_note_identifier_and_note_archive_are_refused() {
+    let repo = seeded();
+    let run = repo.run(&["show", "NTE-0001"]);
+    run.assert_usage_error();
+    let run = repo.run(&["note", "archive", "NTE-0001"]);
+    run.assert_usage_error();
+    let run = repo.run(&[
+        "note", "write", "note", "--title", "T", "--scope", "project",
+    ]);
+    run.assert_usage_error();
 }

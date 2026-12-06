@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use minifactory_protocol::{Minted, Refusal, TokenKind};
+use minifactory_protocol::{Job, JobScope, Minted, Refusal, TokenKind};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -21,6 +21,8 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::issues_flow;
+use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
 use crate::writer::Caller;
@@ -28,6 +30,10 @@ use crate::writer::Caller;
 const DATABASE: &str = "server.sqlite";
 pub const CONFIG: &str = "server.toml";
 const PROJECTS: &str = "projects";
+
+/// How often a project's closed days are compacted: compaction does nothing while no day
+/// has closed, so an hourly tick costs a directory listing.
+const COMPACT_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// What `init` writes as `server.toml`.
 const DEFAULT_CONFIG: &str = r#"# Where `minifactory-server serve` listens. Plain HTTP is served only on a loopback
@@ -52,9 +58,7 @@ listen = "127.0.0.1:8080"
 # Seconds between reads of the checks, for a server GitHub cannot reach.
 # poll = 30
 
-# The jobs that gate a project's changes; without this section every job does.
-# [projects.<slug>]
-# gate = ["check"]
+# What a project's changes are gated on is a Setting of the project (`gating_workflow`).
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -64,11 +68,17 @@ pub struct Token {
     pub kind: TokenKind,
     /// The projects it reaches; every project for the owner.
     pub projects: Vec<String>,
+    /// What a job token is scoped to; none for any other kind.
+    pub scope: Option<JobScope>,
 }
 
 impl Token {
     pub fn caller(&self) -> Caller {
-        Caller::new(self.id.clone(), self.kind)
+        Caller {
+            token: self.id.clone(),
+            kind: self.kind,
+            scope: self.scope,
+        }
     }
 }
 
@@ -80,6 +90,8 @@ pub struct Server {
     /// The code host the server opens changes on, if the configuration names one.
     code: Option<Arc<dyn CodeBackend>>,
     checks: ChecksSettings,
+    /// The time between two sweeps of each project (MIS-0251).
+    sweep: Duration,
 }
 
 fn now() -> i64 {
@@ -134,6 +146,7 @@ fn kind_of(text: &str) -> Result<TokenKind, Refusal> {
         "owner" => Ok(TokenKind::Owner),
         "human" => Ok(TokenKind::Human),
         "runner" => Ok(TokenKind::Runner),
+        "job" => Ok(TokenKind::Job),
         other => Err(Refusal::internal(format!("unknown token kind {other:?}"))),
     }
 }
@@ -177,6 +190,7 @@ impl Server {
             projects: Mutex::new(HashMap::new()),
             code: None,
             checks: ChecksSettings::default(),
+            sweep: crate::sweep::DEFAULT_EVERY,
         })
     }
 
@@ -192,6 +206,31 @@ impl Server {
     }
 
     /// How the checks of changes are read, before the server is shared.
+    /// Sets the time between two sweeps of each project.
+    pub fn set_sweep(&mut self, every: Duration) {
+        self.sweep = every;
+    }
+
+    /// Opens every project, so that each one's sweep runs from the start and not from
+    /// the first request that reaches it.
+    pub fn open_projects(&self) -> Result<(), Refusal> {
+        let slugs: Vec<String> = {
+            let database = self.database()?;
+            let mut statement = database
+                .prepare("SELECT slug FROM projects ORDER BY slug")
+                .map_err(sql)?;
+            statement
+                .query_map([], |row| row.get(0))
+                .map_err(sql)?
+                .collect::<Result<_, _>>()
+                .map_err(sql)?
+        };
+        for slug in slugs {
+            self.project(&slug)?;
+        }
+        Ok(())
+    }
+
     pub fn set_checks(&mut self, checks: ChecksSettings) {
         self.checks = checks;
     }
@@ -284,6 +323,12 @@ impl Server {
         let reached: &[String] = match kind {
             TokenKind::Owner => &[],
             TokenKind::Human | TokenKind::Runner => projects,
+            // A job token is minted by a claim, for the claim's project only.
+            TokenKind::Job => {
+                return Err(Refusal::bad_request(
+                    "a job token is minted by a claim, not on request",
+                ));
+            }
         };
         for slug in reached {
             if !Self::project_exists(tx, slug)? {
@@ -304,6 +349,39 @@ impl Server {
             )
             .map_err(sql)?;
         }
+        Ok(Minted { id, token })
+    }
+
+    /// Mints the token of a job a claim handed out: it reaches the project the job is
+    /// in, scoped to the job's mission and session. A claim whose token cannot be minted
+    /// is left to its lease, which puts the job back.
+    pub fn mint_job(&self, slug: &str, job: &Job) -> Result<Minted, Refusal> {
+        let mut database = self.database()?;
+        let tx = database.transaction().map_err(sql)?;
+        let id = format!("tok_{}", hex(&random(8)?));
+        let token = format!("mf_{}", hex(&random(32)?));
+        tx.execute(
+            "INSERT INTO tokens (id, kind, name, hash, created_by, created) VALUES (?1, 'job', ?2, ?3, NULL, ?4)",
+            params![id, format!("job {} of {slug}", job.id), hash(&token), now()],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            "INSERT INTO token_projects (token, slug) VALUES (?1, ?2)",
+            params![id, slug],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            "INSERT INTO token_jobs (token, slug, job, mission, session) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id,
+                slug,
+                job.id,
+                job.mission.map(|mission| mission.to_string()).unwrap_or_default(),
+                job.session.to_string()
+            ],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
         Ok(Minted { id, token })
     }
 
@@ -369,7 +447,46 @@ impl Server {
                     .collect::<Result<Vec<String>, _>>()
             })
             .map_err(sql)?;
-        Ok(Token { id, kind, projects })
+        let scope = if kind == TokenKind::Job {
+            database
+                .prepare_cached("SELECT job, mission, session FROM token_jobs WHERE token = ?1")
+                .and_then(|mut statement| {
+                    statement
+                        .query_row([&id], |row| {
+                            Ok((
+                                row.get::<_, u64>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                            ))
+                        })
+                        .optional()
+                })
+                .map_err(sql)?
+                .map(|(job, mission, session)| {
+                    let corrupt = |err: minifactory_model::IdError| {
+                        Refusal::internal(format!("token {id}: {err}"))
+                    };
+                    Ok::<_, Refusal>(JobScope {
+                        job,
+                        // The triage job's token keeps no mission.
+                        mission: if mission.is_empty() {
+                            None
+                        } else {
+                            Some(mission.parse().map_err(corrupt)?)
+                        },
+                        session: session.parse().map_err(corrupt)?,
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        Ok(Token {
+            id,
+            kind,
+            projects,
+            scope,
+        })
     }
 
     /// The token, if it reaches project `slug`: the owner reaches every project, any
@@ -378,7 +495,9 @@ impl Server {
         let token = self.authenticate(authorization)?;
         let reaches = match token.kind {
             TokenKind::Owner => true,
-            TokenKind::Human | TokenKind::Runner => token.projects.iter().any(|p| p == slug),
+            TokenKind::Human | TokenKind::Runner | TokenKind::Job => {
+                token.projects.iter().any(|p| p == slug)
+            }
         };
         if !reaches {
             return Err(Refusal::forbidden(format!(
@@ -394,10 +513,12 @@ impl Server {
         let token = self.authenticate(authorization)?;
         match token.kind {
             TokenKind::Owner => Ok(token),
-            TokenKind::Human | TokenKind::Runner => Err(Refusal::forbidden(format!(
-                "token {} is not the owner's: only the owner creates projects and mints tokens",
-                token.id
-            ))),
+            TokenKind::Human | TokenKind::Runner | TokenKind::Job => {
+                Err(Refusal::forbidden(format!(
+                    "token {} is not the owner's: only the owner creates projects and mints tokens",
+                    token.id
+                )))
+            }
         }
     }
 
@@ -427,8 +548,14 @@ impl Server {
             Project::open(slug, &self.project_dir(slug))
                 .map_err(|err| Refusal::internal(err.to_string()))?,
         );
+        if tokio::runtime::Handle::try_current().is_ok() {
+            crate::warehouse::compact_every(Arc::clone(&project), COMPACT_EVERY);
+        }
         // Without a runtime there is nothing to run the flow on: a command line that
         // only reads the project does not need it.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            crate::sweep::tick(Arc::clone(&project), self.sweep);
+        }
         if let (Some(backend), Some(repository), Ok(_)) = (
             &self.code,
             repository,
@@ -439,11 +566,21 @@ impl Server {
                     Arc::clone(&project),
                     Arc::clone(backend),
                     repository.clone(),
-                    self.checks.gates.get(slug).cloned().unwrap_or_default(),
                     every,
                 );
             }
-            change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
+            merge_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+                self.checks.poll,
+            );
+            change_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+            );
+            issues_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));
         Ok(project)

@@ -8,11 +8,12 @@
 4. **Commands on the final commit.** Command, result, counts.
 5. **Tests run against the code before the change**, when required. Tests commit, new tests that fail there, new tests that pass there and why that is expected.
 6. **Commits that changed tests.** Per test: setup only or assertion, and why no assertion was weakened.
-7. **Dependencies.** One line per package `Cargo.lock` gains, named as it is there, with its reason and its licence; "None." when there is none. `minifactory check mission` reads this section by its heading.
-8. **Decisions where the mission left room.** Ruling, why, cost if wrong.
-9. **Assumptions that turned out false.** What the mission or you assumed, and what is true.
-10. **Not done, and why.**
-11. **Notebook candidates.** Things noticed outside the mission and not fixed, each with a file and a commit.
+7. **Tests removed.** One line per removed test, naming it and giving the reason; "None." when there is none. `minifactory check mission` reads this section by its heading.
+8. **Dependencies.** One line per package `Cargo.lock` gains, named as it is there, with its reason and its licence; "None." when there is none. `minifactory check mission` reads this section by its heading.
+9. **Decisions where the mission left room.** Ruling, why, cost if wrong.
+10. **Assumptions that turned out false.** What the mission or you assumed, and what is true.
+11. **Not done, and why.**
+12. **Notebook candidates.** Things noticed outside the mission and not fixed, each with a file and a commit.
 
 # Notes format (mission drive)
 

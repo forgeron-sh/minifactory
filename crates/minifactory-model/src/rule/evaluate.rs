@@ -97,7 +97,10 @@ fn selected(rule: &Rule, note: &NoteFacts, facts: &Facts) -> bool {
     // that selected it would answer its own answer (DEC-0053).
     note.rule.is_none()
         && rule.types.contains(&note.note_type)
-        && rule.status.iter().any(|status| status == note.status)
+        && rule.status.iter().any(|status| {
+            status == note.status
+                || (status == "open" && note.note_type.ticket_type().is_some() && note.open)
+        })
         && (rule.scope.is_empty() || rule.scope.contains(&ScopeKind::of(note.scope)))
         && holds(&rule.priority, note.priority)
         && holds(&rule.severity, note.severity)

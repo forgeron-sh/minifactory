@@ -1,20 +1,17 @@
 //! The snapshot a rule is evaluated over: every note and every mission, as plain facts.
 
-use crate::alert::{Alert, AlertStatus};
-use crate::debt::Debt;
-use crate::defect::Defect;
 use crate::flow::{MissionSnapshot, MissionState};
 use crate::id::{EntityId, MissionId};
 use crate::note::{
     Actor, Effort, Evidence, Level, NoteBase, NoteLink, NoteScope, Priority, Severity,
 };
-use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::{Question, QuestionState};
-use crate::risk::Risk;
+use crate::ticket::{Properties, Ticket, TicketStatus};
 use crate::trap::Trap;
 
 use super::{NoteType, RuleName};
+use crate::ticket::TicketType;
 
 /// What the rules need of every note and mission of the store.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -74,54 +71,66 @@ impl NoteFacts {
         }
     }
 
-    pub fn of_debt(debt: &Debt) -> Self {
-        Self {
-            priority: debt.priority,
-            effort: debt.effort,
-            ..Self::of_base(
-                debt.entity(),
-                NoteType::Debt,
-                debt.status.as_str(),
-                &debt.base,
-            )
+    /// A ticket, under the rule type of its own type. Its `open` is the one an alert had:
+    /// anything not yet `done` or `won't do`.
+    pub fn of_ticket(ticket: &Ticket) -> Self {
+        let note_type = match ticket.properties.ticket_type() {
+            TicketType::Bug => NoteType::Defect,
+            TicketType::Incident => NoteType::Alert,
+            TicketType::Risk => NoteType::Risk,
+            TicketType::Debt => NoteType::Debt,
+            TicketType::Task => NoteType::Task,
+            TicketType::Request => NoteType::Request,
+        };
+        let open = match ticket.status {
+            TicketStatus::Triage
+            | TicketStatus::Backlog
+            | TicketStatus::Shaping
+            | TicketStatus::Planned
+            | TicketStatus::InProgress => true,
+            TicketStatus::Done | TicketStatus::WontDo => false,
+        };
+        let base = Self::of_base(
+            ticket.entity(),
+            note_type,
+            ticket.status.as_str(),
+            &ticket.base,
+        );
+        let base = Self {
+            priority: Some(ticket.priority),
+            rule: ticket.rule.clone(),
+            links: entity_links(&ticket.base.links),
+            open,
+            ..base
+        };
+        match &ticket.properties {
+            Properties::Bug {
+                severity,
+                effort,
+                evidence,
+                actor,
+            } => Self {
+                severity: Some(*severity),
+                effort: Some(*effort),
+                evidence: Some(*evidence),
+                actor: Some(*actor),
+                ..base
+            },
+            Properties::Incident { level } => Self {
+                level: Some(*level),
+                ..base
+            },
+            Properties::Risk { severity, actor } => Self {
+                severity: Some(*severity),
+                actor: Some(*actor),
+                ..base
+            },
+            Properties::Debt { effort } | Properties::Task { effort } => Self {
+                effort: Some(*effort),
+                ..base
+            },
+            Properties::Request => base,
         }
-    }
-
-    pub fn of_defect(defect: &Defect) -> Self {
-        Self {
-            severity: defect.severity,
-            effort: defect.effort,
-            evidence: defect.evidence,
-            actor: defect.actor,
-            ..Self::of_base(
-                defect.entity(),
-                NoteType::Defect,
-                defect.status.as_str(),
-                &defect.base,
-            )
-        }
-    }
-
-    pub fn of_risk(risk: &Risk) -> Self {
-        Self {
-            severity: risk.severity,
-            actor: risk.actor,
-            ..Self::of_base(
-                risk.entity(),
-                NoteType::Risk,
-                risk.status.as_str(),
-                &risk.base,
-            )
-        }
-    }
-
-    pub fn of_note(note: &Note) -> Self {
-        Self::of_base(
-            note.entity(),
-            NoteType::Note,
-            note.status.as_str(),
-            &note.base,
-        )
     }
 
     pub fn of_trap(trap: &Trap) -> Self {
@@ -131,25 +140,6 @@ impl NoteFacts {
             trap.status.as_str(),
             &trap.base,
         )
-    }
-
-    pub fn of_alert(alert: &Alert) -> Self {
-        let open = match alert.status {
-            AlertStatus::Raised | AlertStatus::Acknowledged => true,
-            AlertStatus::Closed => false,
-        };
-        Self {
-            level: Some(alert.level),
-            rule: alert.rule.clone(),
-            links: entity_links(&alert.base.links),
-            open,
-            ..Self::of_base(
-                alert.entity(),
-                NoteType::Alert,
-                alert.status.as_str(),
-                &alert.base,
-            )
-        }
     }
 
     pub fn of_question(question: &Question) -> Self {

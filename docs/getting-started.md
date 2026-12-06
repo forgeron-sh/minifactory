@@ -15,7 +15,7 @@ minifactory --version        # minifactory 0.1.0
 
 Minifactory keeps its state on a server (DEC-0109): a Minifactory server holds every project's records, drives and logs, and the CLI reads and writes them with the token of the person or session that runs it. Git keeps only the code.
 
-This is the setup for one person on one machine. For a server your team shares, with TLS, backups and a release binary or image, follow [self-hosting.md](self-hosting.md).
+This is the setup for one person on one machine. For a server your team shares, with TLS, backups and a release binary or image, follow [self-hosting.md](self-hosting.md). For the first mission run step by step with a runner, see section 6 of that guide.
 
 Start a server on loopback, create a project and a human token, then connect the repository:
 
@@ -51,7 +51,7 @@ Since `.minifactory/` is excluded, add it with `git add -f .minifactory/checks.t
 
 `minifactory init` writes `.minifactory/rules.toml` when it is missing: three example rules (DEC-0050), every line commented out, so nothing runs until you take the `# ` off a rule and set its values. A file already there is never touched. A repository with no file, or with a file of comments, has no rules.
 
-Each rule is a `[[rule]]` table. `name` is unique. `types` lists the note types it counts (`debt`, `defect`, `risk`, `note`, `trap`, `alert`, `question`) and `status` their statuses. It narrows with `scope`, the properties of the type (`priority`, `severity`, `effort`, `evidence`, `actor`, `level`, `blocking`), `files` (globs over the notes' code links) and `missions_since` (missions done since the note was written). `group = "file"` counts the notes per file. `at_least` is the number of notes that fires it. Exactly one action table says what it writes, each of which waits on you:
+Each rule is a `[[rule]]` table. `name` is unique. `types` lists the note types it counts (`debt`, `defect`, `risk`, `trap`, `alert`, `question`) and `status` their statuses. It narrows with `scope`, the properties of the type (`priority`, `severity`, `effort`, `evidence`, `actor`, `level`, `blocking`), `files` (globs over the notes' code links) and `missions_since` (missions done since the note was written). `group = "file"` counts the notes per file. `at_least` is the number of notes that fires it. Exactly one action table says what it writes, each of which waits on you:
 
 - `[rule.propose]` (over debts and defects only): a `draft` mission, with `title`, `lane`, `difficulty` and `model`. It links its notes; when the reviewer finds it valid, they are set `fixed`.
 - `[rule.alert]`: a `raised` alert at the project scope, with `title` and `level`.
@@ -63,7 +63,7 @@ A `[steward]` table with `every = N` in the same file says when a steward sessio
 
 ### AGENTS.md
 
-`minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
+`minifactory agents file` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents file --check` writes nothing and exits 1 when the file is missing or stale.
 
 The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI. The method of each role for a project that runs on Minifactory is in the binary: `minifactory instructions <role>` prints it, and the agent's prompt below points to it.
 
@@ -92,7 +92,7 @@ A file left at `.minifactory/agent.toml` in the tree is never read; `run` warns 
 - `resume`: optional, in the same form as `command`: how to resume an agent session. See "Resuming the coder" below.
 - `prompt`: the text of the prompt.
 - `heartbeat_seconds`: how often a running session records that it is alive; 300 by default.
-- `[models]`: optional, see below.
+- `[models]`: no longer read. A file that holds one is refused: the model and the effort of a session come from its job, which `minifactory settings` sets.
 
 Placeholders, filled in `prompt` and in every argument of `command` after the program (never in the program itself, so a mission never chooses what runs):
 
@@ -102,14 +102,13 @@ Placeholders, filled in `prompt` and in every argument of `command` after the pr
 | `{role}` | `author`, `coder`, `reviewer` or `fixer` |
 | `{lane}` | the mission's lane, `light` or `full` |
 | `{difficulty}` | the mission's difficulty, `low`, `medium` or `high` |
-| `{model}` | the model of this role on this mission |
+| `{model}` | the model of the job: the one Settings gives the role, else the mission's, else the first model of the pool |
+| `{effort}` | the effort of the job, `low`, `medium`, `high` or `max`; empty when Settings names none |
 | `{agent_session}` | the agent session id: a random UUID `run` makes for each session, and in `resume` the id of the session to resume |
 
 Any other `{word}` is refused as a likely typo; other braces stay as they are.
 
-`{model}` is the mission's own model for the `coder` and for the `fixer` of rounds 1 and 2 (DEC-0029). For the `reviewer`, the `author` and the `fixer` of round 3, it comes from `[models]`, either one name for every difficulty or a table of `low`, `medium` and `high`. A `coder` entry is refused.
-
-The steward (`minifactory run --steward`) works on the project, not on a mission: its `{mission}` is `project`, its `{role}` is `steward`, and `{lane}` and `{difficulty}` are refused in its prompt. Its `{model}` comes from `[models] steward`, which takes one model name and no table, since the steward has no difficulty.
+`minifactory runner start` fills these placeholders from the job it claimed, and launches the agent of the pool that claimed it with `MINIFACTORY_TOKEN` set to the job's own token, never the one you logged in with, and `MINIFACTORY_ROLE` and `MINIFACTORY_SESSION` set to the job's role and session. The first interrupt stops claiming and lets the sessions end; the second ends them now and gives their jobs back.
 
 ### Example for the Claude Code CLI
 
@@ -133,11 +132,6 @@ resume = [
   "-p",
 ]
 prompt = "Run \"minifactory instructions {role}\" and follow it for {mission}."
-
-[models]
-author = "opus"
-reviewer = { low = "sonnet", medium = "sonnet", high = "opus" }
-fixer = "opus"
 ```
 
 a dry run of the former local `run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332; `--session-id` and `--resume` were read in that of 2.1.333, and a real resume was not run while writing this guide. Check them on your machine:
@@ -205,10 +199,10 @@ Other gates: `mission hold`, `mission release`, `mission abandon` (refused while
 | `minifactory logs SES-0001` | the last lines of a session's log, 10 by default (`-n 50`); a mission stands for its latest session. `-f` keeps printing what is appended until the session ends, and `--json` prints `session`, `source` (`file` or `store`), `path` (null for `store`) and `lines` (not with `-f`). It reads the local file, else the copy on the server; `-f` on a log that only the server has prints its last lines and returns. A session started before logs existed has none. |
 | `minifactory list sessions` | each session: mission, role, host, start, last heartbeat, how it ended. `--state <state>` and `--mission MIS-0001` keep some; with `--json`, one object per line |
 | `minifactory` | with no command (DEC-0110): in a repository that `minifactory project add` set up for a server, on a terminal, the view of the factory (pages Home, Inbox, Initiatives, Missions, Sessions, Drives, Notes, Decisions, Questions and Project, and Settings on `,`; `q` quits, `?` shows the keys, one key acts on the selected item once you confirm it); without a terminal, or with `--json`, what waits on you, oldest first, each with the command that settles it, then counts of what runs, is queued, waits and is done. Outside such a repository, one line per project listed in `projects.toml`, next to `agent.toml` (`[[projects]]` with `path = "/abs/path"` and an optional `name`), or the same screen on a terminal; a project that cannot be read says why. |
-| `minifactory notes` | the notes of the six types (debt, defect, risk, note, trap, alert) and the questions (`--type question`, statuses `open` and `answered`), the live ones by default (`open`, `active`, `raised`, `acknowledged`), oldest written first; `--all` every status, `--status <S>` one, `--type <TYPE>` one type, `--scope project\|MIS-0001\|INI-0001`, `--priority`, `--effort`, `--severity`, `--evidence`, `--actor`, `--level`, `--blocking true|false` by property (the notes whose type has it with that value; `--blocking` keeps questions only), `--for MIS-0001` only the notes with a code link a mission's touches match. `show`, `log` and `search` read notes like any entity. |
-| `minifactory note write <TYPE>` | writes a typed note: `debt`, `defect`, `risk`, `trap`, `note` or `alert`. `--title` (one line, at most 120 characters) and `--body` (at most 2048 bytes) are required, `--scope project\|MIS-0001\|INI-0001` names where it lives (an initiative must exist and be `active`), and `--link <LINK>` (repeatable) is an identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; a code link is how `notes --for` finds the note. Each type requires exactly its own properties and refuses another type's: debt `--priority <urgent\|high\|medium\|low>` and `--effort <XS\|S\|M\|L\|XL>`; defect `--severity <critical\|high\|medium\|low>`, `--effort`, `--evidence <reproduced\|read only>` and `--actor <normal use\|plausible misuse\|crafted>`; risk `--severity` and `--actor`; alert `--level <warning\|critical>`; trap and note none. A coder or a fixer writes at its own mission's scope and at the initiative its mission names, and no other; at `project` only a reviewer or a human writes; the human writes anywhere. |
+| `minifactory notes` | retired (DEC-0067): it fails, naming `minifactory ticket`, `minifactory architecture pitfalls` and `minifactory research`, where the notes went. `minifactory ticket list` takes the filters it had: `--all`, `--status`, `--type`, `--scope`, `--for MIS-0001` and the properties. `show`, `log` and `search` read tickets and traps like any entity. |
+| `minifactory note write <TYPE>` | writes a typed note: `debt`, `defect`, `risk`, `trap` or `alert`. `--title` (one line, at most 120 characters) and `--body` (at most 2048 bytes) are required, `--scope project\|MIS-0001\|INI-0001` names where it lives (an initiative must exist and be `active`), and `--link <LINK>` (repeatable) is an identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; a code link is how `ticket list --for` finds the note. Each type requires exactly its own properties and refuses another type's: debt `--priority <urgent\|high\|medium\|low>` and `--effort <XS\|S\|M\|L\|XL>`; defect `--severity <critical\|high\|medium\|low>`, `--effort`, `--evidence <reproduced\|read only>` and `--actor <normal use\|plausible misuse\|crafted>`; risk `--severity` and `--actor`; alert `--level <warning\|critical>`; a trap none. A coder or a fixer writes at its own mission's scope and at the initiative its mission names, and no other; at `project` only a reviewer or a human writes; the human writes anywhere. |
 | `minifactory note claim <ID> --link <LINK>` | a coder or a fixer says a change fixes a debt or a defect; the link is the code link or the milestone or fix item that fixes it. The note stays as it is until a reviewer sets it fixed. |
-| `minifactory note fix <ID>`, `note mitigate <ID>`, `note obsolete <ID> <REASON>`, `note archive <ID>`, `note move-to-project <ID>` | a reviewer's or a human's moves: `fix` sets a debt or a defect fixed (a claim names the fix), `mitigate` a risk mitigated, `obsolete` closes a debt, defect, risk or trap with its reason, `archive` closes a note, `move-to-project` moves a note of any of the six types from a mission's or an initiative's scope to the project's. A question has no move: the human answers it. |
+| `minifactory note fix <ID>`, `note mitigate <ID>`, `note obsolete <ID> <REASON>`, `note move-to-project <ID>` | a reviewer's or a human's moves: `fix` sets a debt or a defect fixed (a claim names the fix), `mitigate` a risk mitigated, `obsolete` closes a debt, defect, risk or trap with its reason, `move-to-project` moves a note of one of the five types from a mission's or an initiative's scope to the project's. A question has no move: the human answers it. |
 | `minifactory note accept <ID>`, `note acknowledge <ID>`, `note close <ID>` | human gates: `accept` a risk (the reviewer then does not block on it), `acknowledge` a raised alert, `close` an acknowledged alert. |
 
 Every command takes `--json` for one JSON value instead of text; `list` prints one object per line.
@@ -259,8 +253,8 @@ next minifactory log MIS-0002
 | `status` | for each item `waits <id> <state> <what-it-waits-for> <title>`, an optional `reason <text>` for a held mission, and `next <command>`; `waits none` when nothing waits; then `running <n>` and `queued <n>` |
 | `log [id]` | `event <id> <name> <time> <head> <actor>`; a verdict's findings as `finding <n> <title>` and `finding-body <n> <text>` |
 | `logs` | the session's lines, as they are |
-| `notes` | `<type> <id> <status> <scope> <author> <written> <property>... <title>` per note (a question's property is `blocking`, `true` or `false`; properties in the order of DEC-0046, `-` when empty, spaces as `_`), `none notes` when empty, then `stray <ref>: <reason>`; with `--for` on a mission without touches, `<MIS-ID> has no touches: every note is listed` first |
-| `note write`, `claim`, `fix`, `mitigate`, `obsolete`, `archive`, `move-to-project`, `accept`, `acknowledge`, `close` | one line: `<type> <id> <status> <scope> <title>` |
+| `ticket list` | `<type> <id> <status> <scope> <author> <written> <property>... <title>` per note (a question's property is `blocking`, `true` or `false`; properties in the order of DEC-0046, `-` when empty, spaces as `_`), `none notes` when empty, then `stray <ref>: <reason>`; with `--for` on a mission without touches, `<MIS-ID> has no touches: every note is listed` first |
+| `note write`, `claim`, `fix`, `mitigate`, `obsolete`, `move-to-project`, `accept`, `acknowledge`, `close` | one line: `<type> <id> <status> <scope> <title>` |
 | a human gate or a write | one line, `<kind> <id> <state> <title>` (`milestone <id> <step> <mission> <state>`, `review <mission> valid <state>`, `fix <id> <verb> <mission> <state>`), and `next <command>` where a command follows |
 | `drive create`, `save`, `restore`, `caps` | `drive create --scope project\|initiative\|mission\|session` (`shared` reads as `project`; `--initiative` and `--session` for the last two; the scope gives the lifetime). One line: `drive <id> created <scope> <lifetime> <layout> <writers> <readers> <name>`, `drive <id> saved\|unchanged <head> <files> <bytes>`, `drive <id> restored <head\|none> <files> read-only\|writable <folder>`, `drive <id> caps <bytes> <files>`; `note <text>` for a created drive's issues. A drive holds text and PNG, JPEG and WebP images, and nothing else: an image is recognised by its first bytes and its file name's extension, and a save or restore of any other binary is refused naming the file |
 | `drive status` | `drive <id> changed\|unchanged\|cleaned <time>`, `since <head>`, `ref moved\|unmoved`, `added\|modified\|removed <path>`, `next minifactory drive restore <id>` when the ref moved |
@@ -268,7 +262,7 @@ next minifactory log MIS-0002
 | `merge` | `merged <id> into <branch> at <commit>` (then `interrupted` if the interrupt came after the move), `check <name> <result> <seconds>s [<detail>]`, `worktree <id> removed\|kept\|none`; `already-merged <id>`; a failed check adds `output <log line>` per line and `log <path>` |
 | `checks` | `check <name> passed\|failed\|timed-out\|interrupted\|not-started\|lost <seconds>s [<detail>]` (`code <n>` for a failed one), and for one that did not pass `output <log line>` per line and `log <path>` |
 | `worktree` | `worktree <id> created\|exists\|removed\|none <path>`, `drive <id> restored\|kept <folder>` |
-| `agents` | `agents <path> wrote\|current <count>`, `stray <ref> <reason>`, `note <text>` when the file is not committed |
+| `agents file` | `agents <path> wrote\|current <count>`, `stray <ref> <reason>`, `note <text>` when the file is not committed |
 | `init` | `init <git-dir>`, then `drive <id> created <scope> <lifetime> <layout> <writers> <readers> <name>` or `drive <id> kept <scope> <name>` for the project drive, `note <text>` (the project drive not created included) |
 | `diff` | `diff <id> <from> <to>` or `diff <id> never-saved`, `unchanged` when equal, then for each file `file added\|removed\|modified\|binary <path>` and its hunks as unified-diff lines (`@@ …`, ` `, `+`, `-`), which are the diff's own format and have no keyword |
 | `search` | the matching rows as `list` prints them, each followed by `hit <id> <field> <line> <text>`; `matches 0 <query>` when nothing matches; `stray <ref> <reason>` |
@@ -305,7 +299,7 @@ These commands are not in `minifactory --help`; each answers `--help` by name.
 - `minifactory worktree MIS-0001` creates or finds the mission's branch and worktree and prints its path; `--remove` removes the worktree and keeps the branch.
 - `minifactory checks` runs `.minifactory/checks.toml` in the current directory.
 - `minifactory rules check` lists what each rule of `.minifactory/rules.toml` would do, and writes nothing.
-- `minifactory agents` writes `AGENTS.md` again, or `agents --check` says whether it is current.
+- `minifactory agents file` writes `AGENTS.md` again, or `agents file --check` says whether it is current.
 - `minifactory drive create`, `drive caps` and `drive clean` make a drive, set its caps, and delete the content of the drives whose mission, initiative or session is over.
 
 ## 8. Claude over MCP
@@ -319,3 +313,7 @@ claude mcp add --transport http minifactory https://<server>/p/<slug>/mcp --head
 ## 9. Leaving a server
 
 `minifactory project export <dir>` writes the project as plain files: `events.jsonl` (every event in `syncId` order, with its actor, token and time), `snapshots.jsonl`, `saves.jsonl`, the files of each drive save under `drives/` and each session's log under `logs/`, and `manifest.json` last. `minifactory project import <dir>` restores such a folder into an empty project of any server of the same version, with an owner token (`MINIFACTORY_TOKEN`). The project refuses every other write until a final check finds each snapshot equal to the export's; an import that stopped starts over when you run it again.
+
+## 10. Setting up a machine
+
+`minifactory machine setup` asks for the machine's name, the projects it serves with a priority from 1 to 100 each, its accounts and its pools of runners, then writes `machine.toml` beside `agent.toml` in the configuration directory. `minifactory machine show` prints the file after checking it. A pool names an agent of `agent.toml`, written as the top-level keys (the agent `default`) or as `[agents.<name>]` tables. An `[[account]]` is one way of being allowed to use a provider: `name`, `provider`, `billing` (`subscription` or `metered`) and `slots`, the sessions at once it tolerates across all the pools on it (no `slots` means no limit; it holds no secret). A pool names its `account` and may set `isolation` (`worktree`, the default, or `container`) and `tags`, free words a job may require. A file with no `[[account]]` still works: each pool gets a `metered` account of its own, and `machine show` says so. `machine show` lists each account with its slots used and free, and warns about a model the shipped catalog `catalog/models.toml` does not know, which is accepted all the same. A new model is one row in that file. Only `kind = "local"` is accepted: `cloud` is refused for good after the spike in `work/spikes/2026-12/SPK-DEC-0103-cloud-runners.md`, and `container` is not built yet. The runner that claims jobs from this file comes with `runner start`.

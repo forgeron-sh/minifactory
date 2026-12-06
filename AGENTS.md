@@ -44,6 +44,7 @@ This repository does not run on Minifactory (DEC-0001): decisions and missions a
 
 ## Code rules
 
+- At the start of a session, run `scripts/install-duckdb.sh` and put its destination (`~/.local/bin`) on PATH: the warehouse, view and `doctor` tests call the `duckdb` binary and fail without it. The CI uses the same script.
 - `cargo check -p <crate>` after each edit; at the end, `cargo fmt` what you touched and `cargo clippy -p <crate> --all-targets -- -D warnings`.
 - No unwrap, panic, `let _ =` on a fallible result, or unchecked index outside tests.
 - Libraries use thiserror, the binary uses anyhow. `#[expect(lint, reason = "...")]`, never `#[allow]`.

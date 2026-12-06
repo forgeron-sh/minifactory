@@ -1,7 +1,7 @@
 +++
 id = "MIS-0220"
 title = "Bench: the workshop with the human and the proposed decision with its delta"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0075", "DEC-0068", "DEC-0071", "DEC-0072", "DEC-0092", "DEC-0010", "DEC-0083", "DEC-0084"]
@@ -30,6 +30,9 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/run-bench/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-model/src/stored.rs",
 ]
 drives = []
 +++

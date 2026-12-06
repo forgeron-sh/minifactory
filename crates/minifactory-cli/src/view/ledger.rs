@@ -1,11 +1,11 @@
 //! The records of the store the view lists and opens (DEC-0060): the rows of
-//! Initiatives, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
+//! Deliveries, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
 use crate::state::Store;
 use minifactory_model::{
-    Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
-    Timestamp,
+    Decision, DecisionStatus, Delivery, DeliveryStatus, Drive, MissionState, Question, Timestamp,
+    product::Product,
 };
 
 use super::icons::Icon;
@@ -17,11 +17,15 @@ use crate::read::{Listed, listed, missions_of};
 /// `list`, `show` and `notes` reads it, in identifier order.
 #[derive(Debug, Clone, Default)]
 pub struct Ledger {
-    pub initiatives: Vec<Initiative>,
+    pub deliveries: Vec<Delivery>,
     pub drives: Vec<DriveInfo>,
     pub notes: Vec<NoteInfo>,
+    /// The tickets of the six types, in identifier order, for the Tickets pages.
+    pub tickets: Vec<minifactory_model::Ticket>,
     pub decisions: Vec<Decision>,
     pub questions: Vec<Question>,
+    /// The Product of the project, none until a decision with a delta is accepted.
+    pub product: Option<Product>,
 }
 
 /// A drive and when it was last saved.
@@ -32,7 +36,7 @@ pub struct DriveInfo {
     pub last_save: Option<Timestamp>,
 }
 
-/// A note of one of the six types of DEC-0046, as `minifactory notes` reads it.
+/// A ticket or a pitfall, as the listing behind `ticket list` reads it.
 #[derive(Debug, Clone)]
 pub struct NoteInfo {
     pub id: String,
@@ -47,12 +51,12 @@ pub struct NoteInfo {
     pub level: Option<&'static str>,
 }
 
-/// A row of Initiatives.
+/// A row of Deliveries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InitiativeRow {
+pub struct DeliveryRow {
     pub id: String,
     pub title: String,
-    pub status: InitiativeStatus,
+    pub status: DeliveryStatus,
     pub glyph: Icon,
     pub done: usize,
     pub total: usize,
@@ -78,15 +82,20 @@ pub struct DecisionRow {
     pub id: String,
     pub status: DecisionStatus,
     pub title: String,
+    /// What the decision is about, when it has the template of DEC-0068.
+    pub kind: Option<&'static str>,
+    pub size: Option<&'static str>,
+    /// The delivery or strategic initiative a plan decision authorizes, else empty.
+    pub authorizes: String,
 }
 
 /// Reads the records of the five kinds, each as the command of its kind reads it. A ref
 /// that cannot be read is left to `list` and `notes`, which name it.
 pub fn read(store: &Store) -> Result<Ledger, Failure> {
     let Listed {
-        snapshots: initiatives,
+        snapshots: deliveries,
         ..
-    } = listed::<Initiative>(store)?;
+    } = listed::<Delivery>(store)?;
     let Listed {
         snapshots: drives, ..
     } = listed::<Drive>(store)?;
@@ -120,6 +129,9 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         })
         .collect();
     let Listed {
+        snapshots: tickets, ..
+    } = listed::<minifactory_model::Ticket>(store)?;
+    let Listed {
         snapshots: decisions,
         ..
     } = listed::<Decision>(store)?;
@@ -127,12 +139,19 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         snapshots: questions,
         ..
     } = listed::<Question>(store)?;
+    let Listed {
+        snapshots: products,
+        ..
+    } = listed::<Product>(store)?;
     Ok(Ledger {
-        initiatives,
+        deliveries,
         drives,
         notes,
+        tickets,
         decisions,
         questions,
+        // One Product per project.
+        product: products.into_iter().next(),
     })
 }
 
@@ -154,33 +173,34 @@ pub fn bar(done: usize, total: usize) -> String {
     format!("{}{}", "▮".repeat(filled), "▯".repeat(10 - filled))
 }
 
-/// The glyph of an initiative's status (DEC-0060): `draft` is the prototype's `planned`.
-pub const fn initiative_glyph(status: InitiativeStatus) -> Icon {
+/// The glyph of an delivery's status (DEC-0060): `draft` is the prototype's `planned`.
+pub const fn delivery_glyph(status: DeliveryStatus) -> Icon {
     match status {
-        InitiativeStatus::Draft => Icon::Ready,
-        InitiativeStatus::Active => Icon::Running,
-        InitiativeStatus::Done => Icon::Done,
-        InitiativeStatus::Abandoned => Icon::Abandoned,
+        DeliveryStatus::Draft | DeliveryStatus::Planned => Icon::Ready,
+        DeliveryStatus::Active => Icon::Running,
+        DeliveryStatus::Review => Icon::Review,
+        DeliveryStatus::Done => Icon::Done,
+        DeliveryStatus::Abandoned => Icon::Abandoned,
     }
 }
 
-/// Every initiative, newest first, with the missions `Done` over all its missions.
-pub fn initiatives(snapshot: &Snapshot) -> Vec<InitiativeRow> {
-    let mut rows: Vec<InitiativeRow> = snapshot
+/// Every delivery, newest first, with the missions `Done` over all its missions.
+pub fn deliveries(snapshot: &Snapshot) -> Vec<DeliveryRow> {
+    let mut rows: Vec<DeliveryRow> = snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
-        .map(|initiative| {
-            let missions = missions_of(snapshot.missions.values(), initiative.id);
+        .map(|delivery| {
+            let missions = missions_of(snapshot.missions.values(), delivery.id);
             let done = missions
                 .iter()
                 .filter(|mission| mission.state == MissionState::Done)
                 .count();
-            InitiativeRow {
-                id: initiative.id.to_string(),
-                title: initiative.title.clone(),
-                status: initiative.status,
-                glyph: initiative_glyph(initiative.status),
+            DeliveryRow {
+                id: delivery.id.to_string(),
+                title: delivery.title.clone(),
+                status: delivery.status,
+                glyph: delivery_glyph(delivery.status),
                 done,
                 total: missions.len(),
                 bar: bar(done, missions.len()),
@@ -227,8 +247,97 @@ pub fn decisions(snapshot: &Snapshot) -> Vec<DecisionRow> {
             id: decision.id.to_string(),
             status: decision.status,
             title: decision.title.clone(),
+            kind: decision
+                .template
+                .as_ref()
+                .map(|template| template.kind.as_str()),
+            size: decision
+                .template
+                .as_ref()
+                .map(|template| template.size.as_str()),
+            authorizes: decision
+                .authorizes
+                .map_or_else(String::new, |record| record.entity().to_string()),
         })
         .collect();
     rows.reverse();
     rows
+}
+
+/// The sections of the Product page, in the order Tab goes through them (DEC-0069). The
+/// page opens on the first.
+pub const PRODUCT_TABS: [&str; 3] = ["Features", "Glossary", "Identity"];
+
+/// A row of the Product page: an entry of the section shown, or a line of the Identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductRow {
+    pub id: String,
+    pub title: String,
+    /// A feature's status, which its row shows as a pill.
+    pub status: Option<&'static str>,
+}
+
+/// The entries that are not ended are listed: an end keeps the entry in the store and out
+/// of the page.
+pub fn product_rows(snapshot: &Snapshot, tab: usize) -> Vec<ProductRow> {
+    let Some(product) = &snapshot.ledger.product else {
+        return Vec::new();
+    };
+    match PRODUCT_TABS.get(tab).copied() {
+        Some("Features") => product
+            .features
+            .iter()
+            .filter(|entry| entry.is_current())
+            .map(|entry| ProductRow {
+                id: entry.content.id.to_string(),
+                title: entry.content.name.clone(),
+                status: Some(entry.content.status.as_str()),
+            })
+            .collect(),
+        Some("Glossary") => product
+            .terms
+            .iter()
+            .filter(|entry| entry.is_current())
+            .map(|entry| ProductRow {
+                id: entry.content.id.to_string(),
+                title: format!("{}: {}", entry.content.name, entry.content.meaning),
+                status: None,
+            })
+            .collect(),
+        Some("Identity") => product
+            .identity
+            .iter()
+            .filter(|entry| entry.is_current())
+            .flat_map(|entry| {
+                let identity = &entry.content;
+                let line = |label: &str, text: &str| ProductRow {
+                    id: label.to_owned(),
+                    title: text.to_owned(),
+                    status: None,
+                };
+                let mut rows = vec![
+                    line("Vision", &identity.vision),
+                    line("Audience", &identity.audience),
+                    line("Problem", &identity.problem),
+                ];
+                rows.extend(
+                    identity
+                        .principles
+                        .iter()
+                        .map(|text| line("Principle", text)),
+                );
+                rows.extend(identity.non_goals.iter().map(|text| line("Non-goal", text)));
+                rows
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How many current entries a section of the Product holds, for its tab.
+pub fn product_count(snapshot: &Snapshot, tab: usize) -> Option<usize> {
+    match PRODUCT_TABS.get(tab).copied() {
+        Some("Features" | "Glossary") => Some(product_rows(snapshot, tab).len()),
+        _ => None,
+    }
 }

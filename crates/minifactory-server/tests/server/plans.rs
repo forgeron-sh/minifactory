@@ -3,8 +3,7 @@
 
 use minifactory_model::{
     Authorizes, Decision, DecisionEvent, DecisionId, DecisionStatus, Delivery, DeliveryEvent,
-    DeliveryId, DeliveryStatus, EntityId, Origin, StrategicInitiative, StrategicInitiativeId,
-    StrategicStatus,
+    DeliveryId, DeliveryStatus, EntityId, Initiative, InitiativeId, InitiativeStatus, Origin,
 };
 use minifactory_protocol::{Definition, Entity, Event};
 use minifactory_server::Project;
@@ -16,8 +15,8 @@ fn dlv() -> DeliveryId {
     DeliveryId::new(1)
 }
 
-fn sin() -> StrategicInitiativeId {
-    StrategicInitiativeId::new(1)
+fn sin() -> InitiativeId {
+    InitiativeId::new(1)
 }
 
 fn dec() -> DecisionId {
@@ -25,12 +24,12 @@ fn dec() -> DecisionId {
 }
 
 fn delivery() -> Definition {
-    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Steward, None).unwrap())
+    Definition::Delivery(Delivery::new(dlv(), "Title", "Goal", Origin::Triage, None).unwrap())
 }
 
 fn initiative() -> Definition {
-    Definition::StrategicInitiative(
-        StrategicInitiative::new(sin(), "Title", "Why", "Minutes", 5, (t(1), t(2))).unwrap(),
+    Definition::Initiative(
+        Initiative::new(sin(), "Title", "Why", "Minutes", 5, (t(1), t(2))).unwrap(),
     )
 }
 
@@ -53,7 +52,7 @@ fn reject() -> Event {
 async fn status_of(project: &Project, id: EntityId) -> String {
     match project.entity(id).await.unwrap().unwrap().entity {
         Entity::Delivery(found) => found.status.to_string(),
-        Entity::StrategicInitiative(found) => found.status.to_string(),
+        Entity::Initiative(found) => found.status.to_string(),
         Entity::Decision(found) => found.status.to_string(),
         other => panic!("unexpected {other:?}"),
     }
@@ -97,19 +96,19 @@ async fn accepting_the_plan_moves_the_delivery_in_the_same_write() {
 }
 
 #[tokio::test]
-async fn accepting_the_plan_moves_the_strategic_initiative() {
+async fn accepting_the_plan_moves_the_initiative() {
     let opened = opened();
     let project = &opened.project;
     create(project, initiative()).await.unwrap();
-    create(project, plan(Authorizes::StrategicInitiative(sin())))
+    create(project, plan(Authorizes::Initiative(sin())))
         .await
         .unwrap();
     append(project, EntityId::Decision(dec()), 1, accept())
         .await
         .unwrap();
     assert_eq!(
-        status_of(project, EntityId::StrategicInitiative(sin())).await,
-        StrategicStatus::Planned.to_string()
+        status_of(project, EntityId::Initiative(sin())).await,
+        InitiativeStatus::Planned.to_string()
     );
 }
 

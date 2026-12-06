@@ -25,17 +25,35 @@ pub struct Config {
     /// Per project, by slug.
     #[serde(default)]
     pub projects: BTreeMap<String, ProjectSection>,
+    #[serde(default)]
+    pub sweep: SweepSection,
+}
+
+/// How often each project's server writes what has come due (MIS-0251).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SweepSection {
+    /// Seconds between two sweeps: at least 5.
+    #[serde(default = "default_every")]
+    pub every: u64,
+}
+
+impl Default for SweepSection {
+    fn default() -> Self {
+        Self {
+            every: default_every(),
+        }
+    }
+}
+
+fn default_every() -> u64 {
+    crate::sweep::DEFAULT_EVERY.as_secs()
 }
 
 /// What `server.toml` says of one project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProjectSection {
-    /// The jobs of the host's checks that gate the project's changes; without any, every
-    /// job does. It moves into Settings with MIS-0128.
-    #[serde(default)]
-    pub gate: Vec<String>,
-}
+pub struct ProjectSection {}
 
 /// The GitHub App the server acts as (DEC-0102, DEC-0107). Whoever controls the server
 /// can merge on the repository through it: the key is a file, never in this one.
@@ -80,6 +98,8 @@ pub enum ConfigError {
         "refusing plain HTTP on {0}: it is not a loopback address; set tls.cert and tls.key in {CONFIG}, or listen on 127.0.0.1 behind a reverse proxy"
     )]
     PlainOutsideLoopback(SocketAddr),
+    #[error("{CONFIG}: sweep.every is {0} seconds, and must be at least 5")]
+    SweepTooOften(u64),
 }
 
 impl Config {
@@ -96,7 +116,15 @@ impl Config {
         if self.tls.is_none() && !self.listen.ip().is_loopback() {
             return Err(ConfigError::PlainOutsideLoopback(self.listen));
         }
+        if self.sweep.every < crate::sweep::MIN_EVERY.as_secs() {
+            return Err(ConfigError::SweepTooOften(self.sweep.every));
+        }
         Ok(())
+    }
+
+    /// The time between two sweeps.
+    pub fn sweep_every(&self) -> Duration {
+        Duration::from_secs(self.sweep.every)
     }
 
     /// What the server needs to read checks.
@@ -112,11 +140,6 @@ impl Config {
                 .and_then(|github| github.poll)
                 .filter(|seconds| *seconds > 0)
                 .map(Duration::from_secs),
-            gates: self
-                .projects
-                .iter()
-                .map(|(slug, section)| (slug.clone(), section.gate.clone()))
-                .collect(),
         }
     }
 

@@ -185,31 +185,6 @@ impl Fixture {
         id
     }
 
-    /// A draft initiative gathering the records `links` name, in that order; the store need
-    /// not hold them.
-    pub fn initiative_gathering(
-        &self,
-        title: &str,
-        links: &[&str],
-    ) -> minifactory_model::InitiativeId {
-        use minifactory_model::{Initiative, InitiativeId};
-        let human = crate::drive::role_of(crate::actor::Actor::Human);
-        let id = self.store.allocate::<InitiativeId>(human).expect("id");
-        let definition = Initiative::new(id, title, "A goal.")
-            .expect("initiative")
-            .with_links(
-                links
-                    .iter()
-                    .map(|link| link.parse().expect("an entity id"))
-                    .collect(),
-            )
-            .expect("links");
-        self.store
-            .append::<Initiative>(id, None, &Record::Created(definition), human)
-            .expect("created");
-        id
-    }
-
     /// A question asked on `mission` by `session` that holds `links`, written by the rule
     /// `rule` when there is one.
     pub fn question_linked(
@@ -230,7 +205,7 @@ impl Fixture {
             },
             Some(minifactory_model::note::SessionPlace {
                 mission,
-                initiative: None,
+                delivery: None,
             }),
             minifactory_model::note::NoteScope::Mission(mission),
             false,
@@ -359,11 +334,11 @@ impl Fixture {
         id
     }
 
-    /// The steward's session, bound to the project, started at `started`, then `events`.
-    pub fn steward_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
+    /// The triage agent's session, bound to the project, started at `started`, then `events`.
+    pub fn triage_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
         let human = crate::drive::role_of(crate::actor::Actor::Human);
         let id = self.store.allocate::<SessionId>(human).expect("id");
-        let definition = Session::for_steward(id, "laptop", at(started), 300).expect("start");
+        let definition = Session::for_triage(id, "laptop", at(started), 300).expect("start");
         let mut head = self
             .store
             .append::<Session>(id, None, &Record::Created(definition), human)
@@ -377,28 +352,59 @@ impl Fixture {
         id
     }
 
-    /// An initiative, created draft, then moved by `events`.
-    pub fn initiative(
+    /// An delivery, created draft, then moved by `events`.
+    pub fn delivery(
         &self,
         title: &str,
-        events: Vec<minifactory_model::InitiativeEvent>,
-    ) -> minifactory_model::InitiativeId {
-        use minifactory_model::{Initiative, InitiativeId};
+        events: Vec<minifactory_model::DeliveryEvent>,
+    ) -> minifactory_model::DeliveryId {
+        use minifactory_model::{Delivery, DeliveryId};
         let human = crate::drive::role_of(crate::actor::Actor::Human);
-        let id = self.store.allocate::<InitiativeId>(human).expect("id");
+        let id = self.store.allocate::<DeliveryId>(human).expect("id");
         let mut head = self
             .store
-            .append::<Initiative>(
+            .append::<Delivery>(
                 id,
                 None,
-                &Record::Created(Initiative::new(id, title, "A goal.").expect("initiative")),
+                &Record::Created(
+                    Delivery::new(id, title, "A goal.", minifactory_model::Origin::Human, None)
+                        .expect("delivery"),
+                ),
                 human,
             )
             .expect("created");
         for event in events {
+            // A delivery starts once planned (DEC-0063): the plan decision is not read.
+            if matches!(event, minifactory_model::DeliveryEvent::Activated { .. }) {
+                head = self
+                    .store
+                    .append::<Delivery>(
+                        id,
+                        Some(head),
+                        &Record::Event(minifactory_model::DeliveryEvent::Planned {
+                            delivery: id,
+                            decision: minifactory_model::DecisionId::new(1),
+                        }),
+                        human,
+                    )
+                    .expect("planned");
+            }
+            if matches!(event, minifactory_model::DeliveryEvent::Done { .. }) {
+                head = self
+                    .store
+                    .append::<Delivery>(
+                        id,
+                        Some(head),
+                        &Record::Event(minifactory_model::DeliveryEvent::ReviewRequested {
+                            delivery: id,
+                        }),
+                        human,
+                    )
+                    .expect("review");
+            }
             head = self
                 .store
-                .append::<Initiative>(id, Some(head), &Record::Event(event), human)
+                .append::<Delivery>(id, Some(head), &Record::Event(event), human)
                 .expect("event");
         }
         id
@@ -465,7 +471,7 @@ impl Fixture {
             },
             Some(minifactory_model::note::SessionPlace {
                 mission,
-                initiative: None,
+                delivery: None,
             }),
             minifactory_model::note::NoteScope::Mission(mission),
             false,
@@ -1318,66 +1324,43 @@ fn the_view_lists_a_non_blocking_question_with_the_questions_before_what_is_newe
     );
 }
 
-/// MIS-0083 milestone 4: a draft initiative is a row of Needs you, counted once, and no
-/// other status of an initiative is.
+/// DEC-0063: no command moves a delivery yet, so none is a row of Needs you, whatever its
+/// status.
 #[test]
-fn a_draft_initiative_is_a_needs_you_row_counted_once() {
-    use minifactory_model::InitiativeEvent::{Abandoned, Activated, Done};
-    use minifactory_model::InitiativeId;
+fn a_delivery_is_no_needs_you_row_in_any_status() {
+    use minifactory_model::DeliveryEvent::{Abandoned, Activated, Done};
+    use minifactory_model::DeliveryId;
 
     let f = seeded();
     let before = count(&read_seeded(&f), Section::Waiting);
-    let draft = f.initiative("Typed notes", vec![]);
-    let snapshot = read_seeded(&f);
-    let rows = items(&snapshot, Section::Waiting, f.now);
-    let row = rows
-        .iter()
-        .find(|row| row.id == draft.to_string())
-        .expect("the draft initiative waits");
-    assert_eq!(row.state, "draft");
-    assert_eq!(row.title, "Typed notes");
-    assert!(row.text.contains("draft"), "{}", row.text);
-    assert_eq!(
-        rows.iter().filter(|row| row.id == "INI-0001").count(),
-        1,
-        "once in the rows"
-    );
-    assert_eq!(count(&snapshot, Section::Waiting), before + 1);
-
-    // An active, a done and an abandoned initiative wait on nobody.
-    let active = f.initiative(
+    f.delivery("Typed notes", vec![]);
+    f.delivery(
         "Active",
         vec![Activated {
-            initiative: InitiativeId::new(2),
+            delivery: DeliveryId::new(2),
         }],
     );
-    f.initiative(
+    f.delivery(
         "Done",
         vec![
             Activated {
-                initiative: InitiativeId::new(3),
+                delivery: DeliveryId::new(3),
             },
             Done {
-                initiative: InitiativeId::new(3),
+                delivery: DeliveryId::new(3),
             },
         ],
     );
-    f.initiative(
+    f.delivery(
         "Gone",
         vec![Abandoned {
-            initiative: InitiativeId::new(4),
+            delivery: DeliveryId::new(4),
         }],
     );
-    assert_eq!(active.to_string(), "INI-0002");
     let snapshot = read_seeded(&f);
     let rows = items(&snapshot, Section::Waiting, f.now);
-    let initiatives: Vec<&str> = rows
-        .iter()
-        .map(|row| row.id.as_str())
-        .filter(|id| id.starts_with("INI-"))
-        .collect();
-    assert_eq!(initiatives, ["INI-0001"]);
-    assert_eq!(count(&snapshot, Section::Waiting), before + 1);
+    assert!(rows.iter().all(|row| !row.id.starts_with("DLV-")));
+    assert_eq!(count(&snapshot, Section::Waiting), before);
 }
 
 /// The keys that open `page` from any page, the focus on its content: its digit, or Home
@@ -1416,3 +1399,6 @@ pub(crate) fn shell_keys(text: &str) -> Vec<crossterm::event::KeyEvent> {
         })
         .collect()
 }
+
+#[path = "live_tests.rs"]
+mod live_tests;

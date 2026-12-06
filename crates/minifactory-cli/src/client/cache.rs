@@ -7,18 +7,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
-use minifactory_model::plain_note::Note;
+use minifactory_model::Pitch;
+use minifactory_model::architecture::Architecture;
+use minifactory_model::bench::Bench;
 use minifactory_model::product::Product;
 use minifactory_model::research::Research;
-use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, EntityId, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionSnapshot, Question, Session, Snapshot, StrategicInitiative, Ticket,
+    MissionSnapshot, Question, Session, Snapshot, Ticket,
 };
 use minifactory_protocol::{
     ClientMessage, Command, Delta, Entity, Event, Numbering, Refusal, ServerMessage, SyncGroup,
@@ -226,6 +224,14 @@ impl Cache {
                     }
                 }
             },
+            // The files of a drive are the watcher's (DEC-0117), not the entity cache's.
+            ServerMessage::Files(_)
+            | ServerMessage::FilesDelta(_)
+            | ServerMessage::FilesPage(_)
+            | ServerMessage::FileChunk(_) => Applied::Updated {
+                sync_id: last.unwrap_or(0),
+                settled: None,
+            },
             ServerMessage::Refused { mutation, refusal } => {
                 if let Some(mutation) = &mutation {
                     tx.execute("DELETE FROM pending WHERE mutation = ?1", [mutation])?;
@@ -406,18 +412,15 @@ macro_rules! by_kind {
             Drive: Drive,
             Session: Session,
             Question: Question,
-            Debt: Debt,
-            Defect: Defect,
-            Risk: Risk,
-            Note: Note,
             Trap: Trap,
-            Alert: Alert,
-            Initiative: Initiative,
             Delivery: Delivery,
-            StrategicInitiative: StrategicInitiative,
+            Initiative: Initiative,
             Ticket: Ticket,
             Product: Product,
             Research: Research,
+            Bench: Bench,
+            Architecture: Architecture,
+            Pitch: Pitch,
         }
     };
 }

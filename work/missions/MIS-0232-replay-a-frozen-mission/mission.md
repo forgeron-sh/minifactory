@@ -1,7 +1,7 @@
 +++
 id = "MIS-0232"
 title = "Improvements: `minifactory replay` of a frozen mission under a given instructions version and model"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0088", "DEC-0073", "DEC-0091", "DEC-0074", "DEC-0011", "DEC-0089", "DEC-0079"]
@@ -13,30 +13,18 @@ context = [
   "crates/minifactory-cli/src/worktree.rs",
 ]
 touches = [
-  "crates/minifactory-model/src/improvement.rs",
-  "crates/minifactory-model/src/improvement/**",
   "crates/minifactory-model/src/replay.rs",
   "crates/minifactory-model/src/replay/**",
-  "crates/minifactory-model/src/cluster/**",
-  "crates/minifactory-model/src/id.rs",
   "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-protocol/**",
-  "crates/minifactory-server/**",
-  "crates/minifactory-events/views/**",
   "crates/minifactory-cli/src/replay.rs",
   "crates/minifactory-cli/src/replay/**",
-  "crates/minifactory-cli/src/improvement.rs",
-  "crates/minifactory-cli/src/improvement/**",
-  "crates/minifactory-cli/src/inspection.rs",
-  "crates/minifactory-cli/src/inspection/**",
-  "crates/minifactory-cli/src/worktree.rs",
-  "crates/minifactory-cli/src/run.rs",
-  "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/src/cli.rs",
-  "crates/minifactory-cli/src/view/**",
-  "crates/minifactory-cli/instructions/**",
-  "crates/minifactory-cli/tests/**",
-  ".minifactory/checks.toml",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-model/tests/replay.rs",
+  "crates/minifactory-cli/tests/cli/replay.rs",
+  "crates/minifactory-cli/tests/cli/main.rs",
+  "crates/minifactory-cli/tests/cli/help.rs",
 ]
 drives = []
 +++
@@ -67,11 +55,12 @@ The feature as a whole, of which this slice does only its own milestones:
 
 Each milestone is a commit, tests first.
 
-1. **Replay.** The frozen case format, `replay` in a worktree with no store write, scoring against the reference.
+1. **Replay.** The frozen case format, its score against the reference, and `replay` as a request that runs nothing here.
 
 ## Checklist
 
-- [ ] `replay` of a case with the fake agent leaves the store's refs unchanged and writes a score, shown by a test that compares refs before and after.
+- [ ] The frozen case parses and is validated, and a score compares an outcome with the reference, shown by the model tests.
+- [ ] `replay` of a valid case is a request the server cannot queue yet (DEC-0110), and the store's refs and objects are unchanged, shown by a CLI test that compares them before and after. Running the case in a worktree and writing its score wait for the queue and the runner (MIS-0166, MIS-0170).
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

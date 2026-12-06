@@ -296,9 +296,12 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
         [
             (Page::Home, None),
             (Page::Inbox, Some(records.len())),
-            (Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
+            (Page::Deliveries, Some(snapshot.ledger.deliveries.len())),
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            (Page::Tickets, Some(0)),
+            (Page::Product, None),
             (Page::Missions, Some(snapshot.missions.len())),
+            (Page::Checks, Some(0)),
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
             (Page::Settings, None),
@@ -310,7 +313,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
 #[test]
 fn the_inbox_lists_what_status_lists_in_its_order() {
     let f = seeded();
-    f.initiative("Typed notes", vec![]);
+    f.delivery("Typed notes", vec![]);
     let session = minifactory_model::SessionId::new(1);
     let free = f.ask_free(minifactory_model::MissionId::new(2), session, "Later?");
     let snapshot = read(&f.store, f.now).expect("reads");
@@ -324,16 +327,12 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
         from += at;
     }
     let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    for kind in ["INI-0001", &free.to_string()] {
-        assert!(ids.contains(&kind), "{kind} in {ids:?}");
-    }
+    let free = free.to_string();
+    assert!(ids.contains(&free.as_str()), "{free} in {ids:?}");
     // A question that blocks nothing is still a question to the human: it comes with the
     // questions, after those a mission is blocked on, and before every other kind
     // (DEC-0083).
-    let free_at = ids
-        .iter()
-        .position(|id| *id == free.to_string())
-        .expect("listed");
+    let free_at = ids.iter().position(|id| *id == free).expect("listed");
     assert!(
         ids[..free_at].iter().all(|id| id.starts_with("QST-")),
         "{ids:?}"
@@ -368,10 +367,10 @@ fn running_counts(f: &Fixture) -> (usize, usize, usize, usize, String) {
 }
 
 #[test]
-fn a_running_steward_with_no_running_mission_counts_one_and_status_still_counts_none() {
+fn a_running_triage_with_no_running_mission_counts_one_and_status_still_counts_none() {
     let f = Fixture::empty();
     let now = f.now.as_unix_seconds();
-    f.steward_session(now - 60, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
+    f.triage_session(now - 60, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
     let (side, home, rows, missions, status) = running_counts(&f);
     assert_eq!((side, home, rows), (1, 1, 1));
     // The mission-placed count keeps its meaning for `status` and `view --all`.

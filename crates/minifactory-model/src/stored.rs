@@ -2,24 +2,22 @@
 //! checks every writer runs before writing one. They do no I/O, so the git store and
 //! the server call the same ones (DEC-0104).
 
-use crate::alert::{Alert, AlertEvent, AlertStatus};
-use crate::debt::{Debt, DebtEvent, DebtStatus};
-use crate::defect::{Defect, DefectEvent, DefectStatus};
-use crate::plain_note::{Note, NoteEvent, NoteStatus};
+use crate::architecture::Architecture;
+use crate::pitch::{Pitch, PitchEvent, PitchStatus};
 use crate::product::Product;
 use crate::research::Research;
-use crate::risk::{Risk, RiskEvent, RiskStatus};
+use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId,
-    ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId,
-    StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
+    ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
+    InitiativeEvent, InitiativeId, InitiativeStatus, PitchId, ProductId, ResearchId, Ticket,
+    TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
-    FixSnapshot, Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Milestone,
-    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
-    Question, QuestionEvent, QuestionId, Role, Session, SessionId, Snapshot,
+    FixSnapshot, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId,
+    MissionSnapshot, NumberedId, Question, QuestionEvent, QuestionId, Role, Session, SessionId,
+    Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -134,18 +132,15 @@ mod sealed {
     impl Sealed for crate::Drive {}
     impl Sealed for crate::Session {}
     impl Sealed for crate::Question {}
-    impl Sealed for crate::debt::Debt {}
-    impl Sealed for crate::defect::Defect {}
-    impl Sealed for crate::risk::Risk {}
-    impl Sealed for crate::plain_note::Note {}
     impl Sealed for crate::trap::Trap {}
-    impl Sealed for crate::alert::Alert {}
-    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Delivery {}
-    impl Sealed for crate::StrategicInitiative {}
+    impl Sealed for crate::Initiative {}
     impl Sealed for crate::Ticket {}
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
+    impl Sealed for crate::bench::Bench {}
+    impl Sealed for crate::pitch::Pitch {}
+    impl Sealed for crate::architecture::Architecture {}
 }
 
 impl Stored for MissionSnapshot {
@@ -195,12 +190,25 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::ChecksRecorded { .. }
                 | MissionEvent::ChecksPassed { .. }
                 | MissionEvent::ChecksFailed { .. }
+                | MissionEvent::Merged { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Conflicted { .. } => false,
             },
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of a gate stands in for the human on the two passages Settings may
+        // loosen (DEC-0074), and the server holds a mission whose jobs keep failing
+        // (MIS-0287); every other gate of a mission stays the human's.
+        let by_policy = actor == Role::Policy
+            && matches!(
+                record,
+                Record::Event(
+                    MissionEvent::Validated { .. }
+                        | MissionEvent::HumanApproved { .. }
+                        | MissionEvent::Held { .. }
+                )
+            );
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
@@ -288,6 +296,7 @@ impl Stored for Decision {
             authorizes: definition.authorizes,
             template: definition.template,
             delta: definition.delta,
+            architecture_delta: definition.architecture_delta,
             ..Decision::new(definition.id, definition.title).with_body(definition.body)
         }
     }
@@ -329,60 +338,6 @@ impl Stored for Decision {
     }
 }
 
-impl Stored for Initiative {
-    type Id = InitiativeId;
-    type Definition = Initiative;
-
-    fn id(&self) -> InitiativeId {
-        self.id
-    }
-
-    fn definition_id(definition: &Initiative) -> InitiativeId {
-        definition.id
-    }
-
-    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
-        Initiative { id, ..definition }
-    }
-
-    /// An initiative is created draft whatever its definition says: only an event, which
-    /// the CLI lets a human alone send, moves it.
-    fn create(definition: Initiative) -> Self {
-        Initiative {
-            status: InitiativeStatus::Draft,
-            ..definition
-        }
-    }
-
-    /// An initiative belongs to no board.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-
-    /// The three events are an initiative's human gates (DEC-0010): the model's `apply`
-    /// has no actor, so the store holds them. Creating one is open to every role, a draft
-    /// waits on the human.
-    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        match record {
-            Record::Created(_) => None,
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) if !actor.is_human() => Some(
-                "an initiative is activated, finished or abandoned by the human alone (DEC-0010)",
-            ),
-            Record::Event(
-                InitiativeEvent::Activated { .. }
-                | InitiativeEvent::Done { .. }
-                | InitiativeEvent::Abandoned { .. },
-            ) => None,
-        }
-    }
-}
-
 impl Stored for Delivery {
     type Id = DeliveryId;
     type Definition = Delivery;
@@ -416,8 +371,18 @@ impl Stored for Delivery {
         }
     }
 
+    /// A pitch is added by accepting the bet on it, never by a command.
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Event(DeliveryEvent::PitchAdded { .. }) => {
+                Some("a pitch is added to a delivery by accepting the bet on it, not by a command")
+            }
+            Record::Created(_) | Record::Event(_) => None,
+        }
+    }
+
     /// Every move of a delivery is the human's (DEC-0010); creating a draft is open to
-    /// every role, the steward included.
+    /// every role, the triage agent included.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         let gate = match record {
             Record::Created(_) => false,
@@ -428,33 +393,37 @@ impl Stored for Delivery {
                 | DeliveryEvent::Done { .. }
                 | DeliveryEvent::Abandoned { .. },
             ) => true,
+            Record::Event(DeliveryEvent::PitchAdded { .. }) => false,
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of the gate that starts a delivery (DEC-0074) stands in for the human.
+        let by_policy = actor == Role::Policy
+            && matches!(record, Record::Event(DeliveryEvent::Activated { .. }));
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a delivery is moved on by the human alone, once the draft exists (DEC-0010)",
         )
     }
 }
 
-impl Stored for StrategicInitiative {
-    type Id = StrategicInitiativeId;
-    type Definition = StrategicInitiative;
+impl Stored for Initiative {
+    type Id = InitiativeId;
+    type Definition = Initiative;
 
-    fn id(&self) -> StrategicInitiativeId {
+    fn id(&self) -> InitiativeId {
         self.id
     }
 
-    fn definition_id(definition: &StrategicInitiative) -> StrategicInitiativeId {
+    fn definition_id(definition: &Initiative) -> InitiativeId {
         definition.id
     }
 
-    fn numbered(definition: StrategicInitiative, id: StrategicInitiativeId) -> StrategicInitiative {
-        StrategicInitiative { id, ..definition }
+    fn numbered(definition: Initiative, id: InitiativeId) -> Initiative {
+        Initiative { id, ..definition }
     }
 
     /// Created draft, with no reading and no plan, whatever its definition says.
-    fn create(definition: StrategicInitiative) -> Self {
-        StrategicInitiative {
-            status: StrategicStatus::Draft,
+    fn create(definition: Initiative) -> Self {
+        Initiative {
+            status: InitiativeStatus::Draft,
             history: Vec::new(),
             plan: None,
             ..definition
@@ -471,21 +440,21 @@ impl Stored for StrategicInitiative {
     /// Every move is the human's (DEC-0010); only a reading of the measure is open to an
     /// agent.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        // The steward proposes draft deliveries and no initiative (DEC-0063).
-        if matches!(record, Record::Created(_)) && actor == Role::Steward {
+        // The triage agent proposes draft deliveries and no initiative (DEC-0063).
+        if matches!(record, Record::Created(_)) && actor == Role::Triage {
             return Some(
-                "the steward proposes deliveries, never a strategic initiative (DEC-0063)",
+                "the triage agent proposes deliveries, never a strategic initiative (DEC-0063)",
             );
         }
         let gate = match record {
-            Record::Created(_) | Record::Event(StrategicEvent::Measured { .. }) => false,
+            Record::Created(_) | Record::Event(InitiativeEvent::Measured { .. }) => false,
             Record::Event(
-                StrategicEvent::Planned { .. }
-                | StrategicEvent::Retargeted { .. }
-                | StrategicEvent::Activated { .. }
-                | StrategicEvent::ReviewRequested { .. }
-                | StrategicEvent::Achieved { .. }
-                | StrategicEvent::Dropped { .. },
+                InitiativeEvent::Planned { .. }
+                | InitiativeEvent::Retargeted { .. }
+                | InitiativeEvent::Activated { .. }
+                | InitiativeEvent::ReviewRequested { .. }
+                | InitiativeEvent::Achieved { .. }
+                | InitiativeEvent::Dropped { .. },
             ) => true,
         };
         (gate && !actor.is_human()).then_some(
@@ -565,6 +534,87 @@ impl Stored for Research {
     }
 }
 
+impl Stored for crate::bench::Bench {
+    type Id = crate::BenchId;
+    type Definition = crate::bench::Bench;
+
+    fn id(&self) -> crate::BenchId {
+        self.id
+    }
+
+    fn definition_id(definition: &crate::bench::Bench) -> crate::BenchId {
+        definition.id
+    }
+
+    fn numbered(definition: crate::bench::Bench, id: crate::BenchId) -> crate::bench::Bench {
+        crate::bench::Bench { id, ..definition }
+    }
+
+    /// A bench is always asked: what its stages produce comes only from their events.
+    fn create(definition: crate::bench::Bench) -> Self {
+        crate::bench::Bench {
+            constraints: Vec::new(),
+            criteria: Vec::new(),
+            script: None,
+            state: crate::bench::BenchState::Asked,
+            options: Vec::new(),
+            research: Vec::new(),
+            rounds: Vec::new(),
+            presented_rounds: 0,
+            recommendation: None,
+            chosen: None,
+            dropped: None,
+            ..definition
+        }
+    }
+
+    /// A bench belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Architecture {
+    type Id = ArchitectureId;
+    type Definition = Architecture;
+
+    fn id(&self) -> ArchitectureId {
+        self.id
+    }
+
+    fn definition_id(definition: &Architecture) -> ArchitectureId {
+        definition.id
+    }
+
+    fn numbered(definition: Architecture, id: ArchitectureId) -> Architecture {
+        Architecture { id, ..definition }
+    }
+
+    /// A Architecture starts empty whatever its definition says: entries come from deltas.
+    fn create(definition: Architecture) -> Self {
+        Architecture::empty(definition.id)
+    }
+
+    /// The Architecture belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// No command writes the Architecture: the delta of a decision is applied when the decision
+    /// is accepted, in the same write (DEC-0068).
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Created(_) | Record::Event(_) => Some(
+                "the Architecture is written by accepting a decision that carries a delta (DEC-0068)",
+            ),
+        }
+    }
+}
+
 impl Stored for Ticket {
     type Id = TicketId;
     type Definition = Ticket;
@@ -577,7 +627,9 @@ impl Stored for Ticket {
         definition.id
     }
 
+    /// The number goes under the definition's own type: each type has its own counter.
     fn numbered(definition: Ticket, id: TicketId) -> Ticket {
+        let id = TicketId::new(definition.properties.ticket_type(), id.number());
         Ticket { id, ..definition }
     }
 
@@ -589,6 +641,9 @@ impl Stored for Ticket {
             status,
             dismissal: None,
             followed: None,
+            recommendation: None,
+            refused: Vec::new(),
+            duplicate_of: None,
             ..definition
         }
     }
@@ -609,9 +664,27 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
-            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => (!actor
-                .is_human())
-            .then_some("a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)"),
+            Record::Event(
+                TicketEvent::Shaping { .. }
+                | TicketEvent::Unshaped { .. }
+                | TicketEvent::Bet { .. },
+            ) => Some(
+                "shaping and the bet's planned follow the pitch that answers the ticket, never set by hand (DEC-0072)",
+            ),
+            // The triage agent and the policy pass it only when the gate's policy says so, which
+            // the server reads before it writes (DEC-0074).
+            Record::Event(TicketEvent::Recommended { .. }) => (actor != Role::Triage)
+                .then_some("only the triage agent recommends on a ticket (DEC-0114)"),
+            Record::Event(TicketEvent::Refused { .. }) => {
+                (!actor.is_human()).then_some("only the human refuses a recommendation (DEC-0074)")
+            }
+            Record::Event(
+                TicketEvent::Accepted { .. }
+                | TicketEvent::WontDo { .. }
+                | TicketEvent::Duplicated { .. },
+            ) => (!may_pass_triage(actor)).then_some(
+                "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
+            ),
         }
     }
 }
@@ -738,8 +811,9 @@ impl Stored for Question {
 
     /// The answer is the human's (DEC-0017), and a question asked as the human is the
     /// human's to write. The author answers from the record or declines what is routed to
-    /// it (DEC-0066). `Assumed` is derived from the delay and written by the orchestrator
-    /// for the human; a contradiction is the human's.
+    /// it (DEC-0066). `Assumed` is derived from the delay and written by the policy, from the
+    /// server's sweep (DEC-0074), never by a person or an agent; a contradiction is the
+    /// human's.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         match record {
             Record::Created(question) if !question.role.is_human() => None,
@@ -753,8 +827,8 @@ impl Stored for Question {
             ) => (actor != Role::Author).then_some(
                 "a routed question is answered from the record, or declined, by the author alone (DEC-0066)",
             ),
-            Record::Event(QuestionEvent::Assumed { .. }) => (!actor.is_human()).then_some(
-                "a question becomes assumed when its delay passes, written by the human alone: the orchestrator acts for them (DEC-0066)",
+            Record::Event(QuestionEvent::Assumed { .. }) => (actor != Role::Policy).then_some(
+                "a question becomes assumed when its delay passes, written by the policy alone, as the server's sweep (DEC-0066, DEC-0074)",
             ),
             Record::Event(QuestionEvent::Contradicted { .. }) => (!actor.is_human()).then_some(
                 "an assumption is contradicted by the human alone (DEC-0066)",
@@ -815,32 +889,9 @@ macro_rules! stored_note {
     };
 }
 
-stored_note!(Debt, DebtId, {
-    status: DebtStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Defect, DefectId, {
-    status: DefectStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Risk, RiskId, {
-    status: RiskStatus::Open,
-    record: None,
-});
-stored_note!(Note, NoteId, {
-    status: NoteStatus::Open,
-    record: None,
-});
 stored_note!(Trap, TrapId, {
     status: TrapStatus::Active,
     record: None,
-});
-stored_note!(Alert, AlertId, {
-    status: AlertStatus::Raised,
-    acknowledged: None,
-    closed: None,
 });
 
 /// The role a note's event names as the one that took its step.
@@ -852,61 +903,10 @@ fn event_by(event: &impl NamedBy) -> Role {
     event.by()
 }
 
-impl NamedBy for DebtEvent {
-    fn by(&self) -> Role {
-        match self {
-            DebtEvent::FixClaimed { by, .. }
-            | DebtEvent::Fixed { by, .. }
-            | DebtEvent::Obsoleted { by, .. }
-            | DebtEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for DefectEvent {
-    fn by(&self) -> Role {
-        match self {
-            DefectEvent::FixClaimed { by, .. }
-            | DefectEvent::Fixed { by, .. }
-            | DefectEvent::Obsoleted { by, .. }
-            | DefectEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for RiskEvent {
-    fn by(&self) -> Role {
-        match self {
-            RiskEvent::Mitigated { by, .. }
-            | RiskEvent::Accepted { by, .. }
-            | RiskEvent::Obsoleted { by, .. }
-            | RiskEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for NoteEvent {
-    fn by(&self) -> Role {
-        match self {
-            NoteEvent::Archived { by, .. } | NoteEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
 impl NamedBy for TrapEvent {
     fn by(&self) -> Role {
         match self {
             TrapEvent::Obsoleted { by, .. } | TrapEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for AlertEvent {
-    fn by(&self) -> Role {
-        match self {
-            AlertEvent::Acknowledged { by, .. }
-            | AlertEvent::Closed { by, .. }
-            | AlertEvent::MovedToProject { by, .. } => *by,
         }
     }
 }
@@ -923,5 +923,55 @@ pub fn change_refused_for(change: &Change, actor: Role) -> Option<&'static str> 
         }
         Change::Fix(event) => FixSnapshot::refused_for(&Record::Event(event.clone()), actor),
         Change::NewFix(item) => FixSnapshot::refused_for(&Record::Created(item.clone()), actor),
+    }
+}
+
+impl Stored for Pitch {
+    type Id = PitchId;
+    type Definition = Pitch;
+
+    fn id(&self) -> PitchId {
+        self.id
+    }
+
+    fn definition_id(definition: &Pitch) -> PitchId {
+        definition.id
+    }
+
+    fn numbered(definition: Pitch, id: PitchId) -> Pitch {
+        Pitch { id, ..definition }
+    }
+
+    /// A pitch is created an idea, whatever its definition says: only events move it.
+    fn create(definition: Pitch) -> Self {
+        Pitch {
+            status: PitchStatus::Idea,
+            appetite: String::new(),
+            solution: String::new(),
+            rabbit_holes: String::new(),
+            no_gos: String::new(),
+            delta: String::new(),
+            bet: None,
+            delivery: None,
+            dropped: None,
+            ..definition
+        }
+    }
+
+    /// A pitch belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// Only accepting the bet decision bets on a pitch.
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Event(PitchEvent::Bet { .. }) => {
+                Some("a pitch is bet by accepting its bet decision, not by a command (DEC-0072)")
+            }
+            Record::Created(_) | Record::Event(_) => None,
+        }
     }
 }

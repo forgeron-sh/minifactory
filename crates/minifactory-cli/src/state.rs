@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::stored::{RecordOf, Stored};
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveId, FixSnapshot, Group, Initiative, InitiativeId, Mission,
+    BoundState, Delivery, DeliveryId, Drive, DriveEntry, DriveId, FixSnapshot, Group, Mission,
     MissionId, MissionSnapshot, NumberedId, Role, Scope, Session, SessionEvent, SessionId,
     Timestamp,
 };
@@ -23,9 +23,7 @@ pub use crate::client::{BoardRead, Entry, Head, Logged};
 use crate::client::{Client, ClientError, Outcome, Sync};
 use crate::connection::{self, ProjectUrl, SERVER_KEY};
 
-pub use minifactory_store::{
-    MissionWorktree, Prepared, PreparedMerge, Removal, StoreError, fit_folder,
-};
+pub use minifactory_store::{MissionWorktree, Removal, StoreError, fit_folder};
 
 impl From<ClientError> for StoreError {
     fn from(err: ClientError) -> Self {
@@ -129,6 +127,9 @@ pub struct Store {
     /// cache as pending and wait for the server's answer. A short command has none, since
     /// a connection and a bootstrap would cost more than the one request it replaces.
     sync: Option<Sync>,
+    /// A long-lived view: reads come from the sync cache, and a write returns once it is
+    /// pending there, its answer told by the sync thread.
+    live: bool,
 }
 
 impl Deref for Store {
@@ -162,6 +163,7 @@ impl Store {
             code,
             client,
             sync: None,
+            live: false,
         })
     }
 
@@ -173,6 +175,7 @@ impl Store {
             code,
             client,
             sync: None,
+            live: false,
         })
     }
 
@@ -183,6 +186,7 @@ impl Store {
             code,
             client: Ok(client),
             sync: None,
+            live: false,
         }
     }
 
@@ -198,6 +202,45 @@ impl Store {
     pub fn with_sync(mut self, sync: Sync) -> Self {
         self.sync = Some(sync);
         self
+    }
+
+    /// The same repository for a view that stays open: reads of entities are answered by
+    /// the cache of `sync` and writes are not waited for, so the screen shows them pending
+    /// until their delta (DEC-0105). What the cache does not hold (drives, logs, settings)
+    /// is still asked of the server.
+    #[must_use]
+    pub fn live(mut self, sync: Sync) -> Self {
+        self.sync = Some(sync);
+        self.live = true;
+        self
+    }
+
+    /// Whether this store reads the cache of a view that stays open.
+    pub fn is_live(&self) -> bool {
+        self.live && self.sync.is_some()
+    }
+
+    /// The same repository on a sync thread of its own, its cache under `data`, for the
+    /// groups `groups`.
+    pub fn synced(
+        self,
+        data: &Path,
+        groups: Vec<minifactory_protocol::SyncGroup>,
+    ) -> Result<Self, StoreError> {
+        let recorded = self
+            .code
+            .config_value(SERVER_KEY)?
+            .ok_or_else(|| StoreError::Server {
+                message: "this repository is not a project of a server".to_owned(),
+            })?;
+        let server = |message: String| StoreError::Server { message };
+        let url = ProjectUrl::parse(&recorded).map_err(|err| server(err.to_string()))?;
+        let token = connection::token_for(&url.server).map_err(|err| server(err.to_string()))?;
+        let cache = crate::client::cache_path(data, &url.server, &url.project);
+        let config =
+            crate::client::SyncConfig::new(&url.server, &url.project, &token, cache, groups);
+        let sync = Sync::start(config).map_err(|err| server(err.to_string()))?;
+        Ok(self.live(sync))
     }
 
     /// The sync thread, if this process runs one.
@@ -217,11 +260,42 @@ impl Store {
         Ok(self.client()?.allocate::<I>()?)
     }
 
+    /// Hands out the next number of a ticket type.
+    pub fn allocate_ticket(
+        &self,
+        _actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        Ok(self.client()?.allocate_ticket(ticket_type)?)
+    }
+
+    /// The sync thread when reads are the cache's.
+    fn cache(&self) -> Option<&Sync> {
+        self.sync.as_ref().filter(|_| self.live)
+    }
+
     pub fn read<S: Stored>(&self, id: S::Id) -> Result<Option<Entry<S>>, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached::<S>(sync, id)?);
+        }
         Ok(self.client()?.read::<S>(id)?)
     }
 
     pub fn head<I: NumberedId>(&self, id: I) -> Result<Option<Head>, StoreError> {
+        if let Some(sync) = self.cache() {
+            let found = sync
+                .read(
+                    id.to_string()
+                        .parse()
+                        .map_err(|err: minifactory_model::IdError| StoreError::Server {
+                            message: err.to_string(),
+                        })?,
+                )
+                .map_err(|err| StoreError::Server {
+                    message: err.to_string(),
+                })?;
+            return Ok(found.map(|held| Head::new(held.versioned.sequence)));
+        }
         Ok(self.client()?.head(id)?)
     }
 
@@ -245,6 +319,23 @@ impl Store {
     }
 
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
+        if let Some(sync) = self.cache() {
+            let all = sync.entities().map_err(|err| StoreError::Server {
+                message: err.to_string(),
+            })?;
+            let mut ids = Vec::new();
+            for held in all
+                .iter()
+                .filter(|held| held.versioned.entity.id().kind() == I::KIND)
+            {
+                ids.push(held.versioned.entity.id().to_string().parse().map_err(
+                    |err: minifactory_model::IdError| StoreError::Server {
+                        message: err.to_string(),
+                    },
+                )?);
+            }
+            return Ok(Listing { ids });
+        }
         Ok(Listing {
             ids: self.client()?.list::<I>()?,
         })
@@ -252,6 +343,9 @@ impl Store {
 
     /// Every entity of `S`'s kind, in one request.
     pub fn read_all<S: Stored>(&self) -> Result<Vec<Entry<S>>, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached_all::<S>(sync)?);
+        }
         Ok(self.client()?.read_all::<S>()?)
     }
 
@@ -261,6 +355,9 @@ impl Store {
     }
 
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
+        if let Some(sync) = self.cache() {
+            return Ok(crate::client::cached_board(sync, mission)?);
+        }
         Ok(self.client()?.read_board(mission)?)
     }
 
@@ -289,6 +386,10 @@ impl Store {
         let write = sync.write(command).map_err(|err| StoreError::Server {
             message: err.to_string(),
         })?;
+        if self.live {
+            // The screen shows the write pending and learns its fate from the sync thread.
+            return Ok(Head::new(written));
+        }
         match write.wait(CONFIRMATION) {
             Outcome::Confirmed => Ok(Head::new(written)),
             Outcome::Refused(refusal) => Err(ClientError::Refused(refusal).into()),
@@ -335,15 +436,15 @@ impl Store {
             .create_with_drive(Definition::Session(session.clone()), drive, actor)?)
     }
 
-    /// Activates initiative `id` read at `head` and, with `drive`, creates its drive.
-    pub fn activate_initiative(
+    /// Activates delivery `id` read at `head` and, with `drive`, creates its drive.
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        Ok(self.client()?.activate_initiative(id, head, drive, actor)?)
+        Ok(self.client()?.activate_delivery(id, head, drive, actor)?)
     }
 
     /// Records the end `event` of session `id`, which must follow `head`, and keeps the
@@ -402,13 +503,13 @@ impl Store {
             })
     }
 
-    /// The drive of scope `initiative` that names `id`: the lowest identifier when
+    /// The drive of scope `delivery` that names `id`: the lowest identifier when
     /// several do, a cleaned one included.
-    pub fn initiative_drive(&self, id: InitiativeId) -> Result<Option<DriveId>, StoreError> {
+    pub fn delivery_drive(&self, id: DeliveryId) -> Result<Option<DriveId>, StoreError> {
         Ok(self
             .read_all::<Drive>()?
             .into_iter()
-            .filter(|entry| entry.snapshot.initiative == Some(id))
+            .filter(|entry| entry.snapshot.delivery == Some(id))
             .map(|entry| entry.snapshot.id)
             .min())
     }
@@ -782,7 +883,7 @@ impl Store {
         let drive = self.drive(id)?;
         let bound = self.bound_of(&drive)?;
         // A session drive is cleaned only while its session exists; the model cannot tell
-        // a steward's drive from one whose session is gone, so the store says so.
+        // a triage's drive from one whose session is gone, so the store says so.
         if drive.scope == Scope::Session {
             let exists = match drive.session {
                 Some(session) => self.read::<Session>(session)?.is_some(),
@@ -801,19 +902,19 @@ impl Store {
         Ok(saved)
     }
 
-    /// What the initiative or session a drive names is in.
+    /// What the delivery or session a drive names is in.
     fn bound_of(&self, drive: &Drive) -> Result<BoundState, StoreError> {
-        match (drive.scope, drive.initiative, drive.session) {
-            (Scope::Initiative, Some(initiative), _) => Ok(self
-                .read::<Initiative>(initiative)?
+        match (drive.scope, drive.delivery, drive.session) {
+            (Scope::Delivery, Some(delivery), _) => Ok(self
+                .read::<Delivery>(delivery)?
                 .map_or(BoundState::None, |entry| {
-                    BoundState::Initiative(entry.snapshot.status)
+                    BoundState::Delivery(entry.snapshot.status)
                 })),
             (Scope::Session, _, Some(session)) => {
                 let Some(entry) = self.read::<Session>(session)? else {
                     return Ok(BoundState::None);
                 };
-                // The steward's session is bound to the project, not to a mission: its
+                // The triage agent's session is bound to the project, not to a mission: its
                 // drive reads as bound to nothing, and the clean of it is the human's
                 // (DEC-0052).
                 let Some(mission) = entry.snapshot.mission else {
@@ -825,7 +926,7 @@ impl Store {
                         BoundState::Session(mission, entry.snapshot.state)
                     }))
             }
-            (Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session, _, _) => {
+            (Scope::Project | Scope::Delivery | Scope::Mission | Scope::Session, _, _) => {
                 Ok(BoundState::None)
             }
         }
@@ -890,6 +991,14 @@ impl Writer<'_> {
         self.store.allocate::<I>(actor)
     }
 
+    pub fn allocate_ticket(
+        &self,
+        actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        self.store.allocate_ticket(actor, ticket_type)
+    }
+
     pub fn append<S: Stored>(
         &self,
         id: S::Id,
@@ -927,14 +1036,14 @@ impl Writer<'_> {
         self.store.create_session_with_drive(session, drive, actor)
     }
 
-    pub fn activate_initiative(
+    pub fn activate_delivery(
         &self,
-        id: InitiativeId,
+        id: DeliveryId,
         head: Head,
         drive: Option<&Drive>,
         actor: Role,
     ) -> Result<(Head, Option<Head>), StoreError> {
-        self.store.activate_initiative(id, head, drive, actor)
+        self.store.activate_delivery(id, head, drive, actor)
     }
 
     pub fn save_drive(

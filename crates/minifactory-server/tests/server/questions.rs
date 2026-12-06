@@ -34,6 +34,7 @@ fn from_record() -> Event {
         at: at(5),
         text: "keep it".to_owned(),
         reference: "DEC-0017".to_owned(),
+        destination: minifactory_model::Destination::Local,
     })
 }
 
@@ -51,7 +52,7 @@ fn only_the_author_answers_from_the_record_or_declines() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
         HUMAN,
     ] {
         for event in [from_record(), declined()] {
@@ -79,6 +80,7 @@ fn a_declined_question_is_the_humans_and_the_author_cannot_answer_it_again() {
     let human = Event::Question(QuestionEvent::Answered {
         at: at(6),
         text: "yes".to_owned(),
+        destination: minifactory_model::Destination::Local,
     });
     let Entity::Question(answered) = judge::append(&declined_entity, &human, HUMAN).unwrap() else {
         panic!("not a question");
@@ -110,13 +112,20 @@ fn non_blocking() -> Entity {
 fn no_role_assumes_a_question_by_hand() {
     let entity = non_blocking();
     let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
-    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Triage,
+        HUMAN,
+    ] {
         let error = judge::append(&entity, &event, role)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("human alone"), "{role}: {error}");
+        assert!(error.contains("policy alone"), "{role}: {error}");
     }
-    let Entity::Question(assumed) = judge::append(&entity, &event, HUMAN).unwrap() else {
+    let Entity::Question(assumed) = judge::append(&entity, &event, Role::Policy).unwrap() else {
         panic!("not a question");
     };
     assert_eq!(assumed.state(), QuestionState::Assumed);
@@ -126,7 +135,7 @@ fn no_role_assumes_a_question_by_hand() {
 #[test]
 fn a_blocking_question_cannot_be_assumed() {
     let event = Event::Question(QuestionEvent::Assumed { at: at(9) });
-    assert!(judge::append(&open(), &event, HUMAN).is_err());
+    assert!(judge::append(&open(), &event, Role::Policy).is_err());
 }
 
 #[test]
@@ -134,14 +143,14 @@ fn only_the_human_contradicts_and_only_an_assumption() {
     let assumed = judge::append(
         &non_blocking(),
         &Event::Question(QuestionEvent::Assumed { at: at(9) }),
-        HUMAN,
+        Role::Policy,
     )
     .unwrap();
     let event = Event::Question(QuestionEvent::Contradicted {
         at: at(20),
         text: "drop it".to_owned(),
     });
-    for role in [Role::Author, Role::Coder, Role::Steward] {
+    for role in [Role::Author, Role::Coder, Role::Triage] {
         assert!(judge::append(&assumed, &event, role).is_err(), "{role}");
     }
     let Entity::Question(contradicted) = judge::append(&assumed, &event, HUMAN).unwrap() else {
@@ -155,6 +164,7 @@ fn only_the_human_contradicts_and_only_an_assumption() {
         &Event::Question(QuestionEvent::Answered {
             at: at(5),
             text: "yes".to_owned(),
+            destination: minifactory_model::Destination::Local,
         }),
         HUMAN,
     )

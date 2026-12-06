@@ -1,7 +1,7 @@
 +++
 id = "MIS-0167"
 title = "Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request to the server"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0110", "DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]
@@ -19,6 +19,12 @@ touches = [
   "crates/minifactory-model/src/schedule.rs",
   "crates/minifactory-model/src/schedule/**",
   "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/settings.rs",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-cli/src/view/factory.rs",
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/tests/**",
@@ -53,13 +59,13 @@ The feature as a whole, of which this slice does only its own milestones:
 
 ## Milestones
 
-1. **The server dispatches, `run` asks.** The answer "queue not available yet" that MIS-0147 gave `run` is replaced by the request below. After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --steward` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
+1. **The server dispatches, `run` asks.** The answer "queue not available yet" that MIS-0147 gave `run` is replaced by the request below. After each write the server hands each job to a free runner that meets its needs, with no command; the factory setting `dispatch` is `auto` or `manual`, and under `manual` jobs wait `held`. `minifactory run <MIS-ID>...` and `run --triage` only ask the server to release a job and print where it waits; they start nothing locally. A test drives one mission from `ready` to merged with a fake runner and the recorded GitHub of MIS-0127.
 
 ## Checklist
 
-- [ ] Two fake runners never get the same job, one mission runs from `ready` to merged under `auto`, `manual` holds jobs until `run` releases them, and `run` launches no process, shown by tests against an in-process server.
+- [x] Two fake runners never get the same job, one mission runs from `ready` to merged under `auto`, `manual` holds jobs until `run` releases them, and `run` launches no process, shown by tests against an in-process server.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [x] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 

@@ -19,12 +19,12 @@ const AGENTS: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
-fn tkt() -> TicketId {
-    TicketId::new(1)
+fn tkt(ticket_type: TicketType) -> TicketId {
+    TicketId::new(ticket_type, 1)
 }
 
 fn at(seconds: u64) -> Timestamp {
@@ -75,7 +75,7 @@ fn ticket(ticket_type: TicketType, human: bool) -> Definition {
     };
     Definition::Ticket(
         Ticket::write(
-            tkt(),
+            tkt(ticket_type),
             "Title",
             "Body",
             NoteScope::Project,
@@ -175,7 +175,9 @@ fn any_role_writes_a_ticket_and_it_starts_where_its_author_puts_it() {
 fn leaving_triage_and_wont_do_are_the_humans() {
     for ticket_type in TicketType::ALL {
         let entity = judge::create(&ticket(ticket_type, false), HUMAN).unwrap();
-        for role in AGENTS {
+        // The triage agent passes it under the policy of the gate, which the writer reads and
+        // the judge does not: see ticket_follow.rs.
+        for role in AGENTS.into_iter().filter(|role| *role != Role::Triage) {
             for event in [accepted(role), wont_do(role)] {
                 let error = judge::append(&entity, &event, role)
                     .unwrap_err()
@@ -197,19 +199,51 @@ fn leaving_triage_and_wont_do_are_the_humans() {
 }
 
 #[tokio::test]
-async fn the_writer_numbers_tickets_and_reads_them_back() {
+async fn each_type_numbers_from_its_own_counter_under_its_own_prefix() {
     let opened = opened();
-    let first = create(&opened.project, ticket(TicketType::Bug, true))
-        .await
-        .unwrap();
-    let second = create(&opened.project, ticket(TicketType::Request, true))
-        .await
-        .unwrap();
     let id = |written: &minifactory_protocol::Written| {
         written.entities.first().unwrap().entity.id().to_string()
     };
-    assert_eq!(id(&first), "TKT-0001");
-    assert_eq!(id(&second), "TKT-0002");
+    let mut seen = Vec::new();
+    for ticket_type in [
+        TicketType::Bug,
+        TicketType::Request,
+        TicketType::Bug,
+        TicketType::Debt,
+        TicketType::Incident,
+        TicketType::Risk,
+        TicketType::Task,
+        TicketType::Task,
+    ] {
+        let written = create(&opened.project, ticket(ticket_type, true))
+            .await
+            .unwrap();
+        seen.push(id(&written));
+    }
+    assert_eq!(
+        seen,
+        [
+            "DEF-0001", "REQ-0001", "DEF-0002", "DBT-0001", "ALR-0001", "RSK-0001", "TSK-0001",
+            "TSK-0002"
+        ]
+    );
     let listed = opened.project.entities(Kind::Ticket).await.unwrap();
-    assert_eq!(listed.len(), 2);
+    assert_eq!(listed.len(), 8);
+}
+
+/// DEC-0109: the four note kinds were not migrated into tickets, so a project written
+/// before them is refused with the schema message and no row of those kinds is ever read.
+#[test]
+fn a_project_of_the_schema_before_the_ticket_types_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo");
+    minifactory_server::Project::create(&path).unwrap();
+    let state = rusqlite::Connection::open(path.join("state.sqlite")).unwrap();
+    state.pragma_update(None, "user_version", 5).unwrap();
+    drop(state);
+    let refused = minifactory_server::Project::open("demo", &path)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(refused.contains("schema version 5"), "{refused}");
 }

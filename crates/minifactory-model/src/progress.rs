@@ -15,10 +15,9 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
-    QuestionId, ResearchId, SessionId, WorkItemId,
+    DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, ResearchId,
+    SessionId, WorkItemId,
 };
-use crate::initiative::InitiativeStatus;
 use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
 use crate::research::ResearchError;
@@ -296,6 +295,8 @@ pub enum Refusal {
     },
     #[error("the Product refuses the delta: {0}")]
     Product(#[from] crate::product::ProductRefusal),
+    #[error("the Architecture refuses the delta: {0}")]
+    Architecture(#[from] crate::architecture::ArchitectureRefusal),
     #[error("{decision} cannot be superseded by itself")]
     SupersededByItself { decision: DecisionId },
     #[error("{by} is {status}: only an accepted decision supersedes another")]
@@ -308,18 +309,7 @@ pub enum Refusal {
         expected: DecisionId,
         got: DecisionId,
     },
-    #[error("{initiative} is {status}: it cannot become {got}")]
-    InitiativeOutOfOrder {
-        initiative: InitiativeId,
-        status: InitiativeStatus,
-        got: InitiativeStatus,
-    },
-    #[error("an event of {got} cannot apply to {expected}")]
-    OtherInitiative {
-        expected: InitiativeId,
-        got: InitiativeId,
-    },
-    /// A move of a delivery or a strategic initiative that its life cycle does not allow.
+    /// A move of a delivery or a strategic delivery that its life cycle does not allow.
     #[error("{entity} is {status}: it cannot become {got}")]
     MoveOutOfOrder {
         entity: EntityId,
@@ -424,6 +414,11 @@ pub enum Refusal {
         at: Timestamp,
         written: Timestamp,
     },
+    #[error("{bench}: {error}")]
+    BenchRefused {
+        bench: crate::id::BenchId,
+        error: crate::bench::BenchError,
+    },
     #[error("{research}: {error}")]
     ResearchRefused {
         research: ResearchId,
@@ -437,6 +432,8 @@ pub enum Refusal {
     NoteLinkRefused { note: EntityId, error: NoteError },
     #[error("{note}: the reason is refused: {error}")]
     NoteReason { note: EntityId, error: NoteError },
+    #[error("{note}: the recommendation is refused: {why}")]
+    TicketAdvice { note: EntityId, why: &'static str },
     #[error("{session} still runs at {} (Unix seconds): it cannot be recorded as lost", .at.as_unix_seconds())]
     SessionRunning { session: SessionId, at: Timestamp },
 }
@@ -468,8 +465,15 @@ pub enum SnapshotIssue {
     },
     #[error("{decision} carries a delta and no template")]
     DeltaWithoutTemplate { decision: DecisionId },
+    #[error("{bench}: {error}")]
+    Bench {
+        bench: crate::id::BenchId,
+        error: crate::bench::BenchError,
+    },
     #[error("the Product holds {entry} twice")]
     EntryTwice { entry: crate::product::EntryId },
+    #[error("the Architecture holds {entry} twice")]
+    ArchitectureEntryTwice { entry: crate::architecture::EntryId },
     #[error("{mission} is at round {round}, past the last round {max}", max = MAX_FIX_ROUNDS)]
     RoundOutOfRange { mission: MissionId, round: u8 },
     #[error("{milestone} is past tests written without a test hash")]
@@ -505,15 +509,12 @@ pub enum SnapshotIssue {
     DuplicateFix { item: FixId },
     #[error("{session} is run by {role}: a session runs an agent role")]
     SessionNotAnAgent { session: SessionId, role: Role },
-    #[error("{session} is run by the steward, which is bound to the project and has no mission")]
-    SessionStewardWithMission { session: SessionId },
-    #[error("{session} is run by {role} and names no mission: only the steward has none")]
+    #[error(
+        "{session} is run by the triage agent, which is bound to the project and has no mission"
+    )]
+    SessionTriageWithMission { session: SessionId },
+    #[error("{session} is run by {role} and names no mission: only the triage agent has none")]
     SessionWithoutMission { session: SessionId, role: Role },
-    #[error("{initiative}: {error}")]
-    InitiativeLinks {
-        initiative: InitiativeId,
-        error: crate::initiative::InitiativeError,
-    },
     #[error("{session} has a heartbeat interval of 0 seconds")]
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]
@@ -527,12 +528,12 @@ pub enum SnapshotIssue {
     /// `cap` is `bytes` or `files`, as [`Refusal::ZeroCap`] names it.
     #[error("{drive} is stored with a cap of zero {cap}, since a drive's caps are positive")]
     DriveZeroCap { drive: DriveId, cap: &'static str },
-    #[error("{drive} is of scope initiative and names no initiative")]
-    DriveWithoutInitiative { drive: DriveId },
+    #[error("{drive} is of scope delivery and names no delivery")]
+    DriveWithoutDelivery { drive: DriveId },
     #[error("{drive} is of scope session and names no session")]
     DriveWithoutSession { drive: DriveId },
-    #[error("{drive} names an initiative, which only a drive of scope initiative takes")]
-    DriveForeignInitiative { drive: DriveId },
+    #[error("{drive} names an delivery, which only a drive of scope delivery takes")]
+    DriveForeignDelivery { drive: DriveId },
     #[error("{drive} names a session, which only a drive of scope session takes")]
     DriveForeignSession { drive: DriveId },
     #[error("{mission}: its held state and its hold disagree")]

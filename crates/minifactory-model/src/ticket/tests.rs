@@ -9,21 +9,17 @@ use crate::role::HumanForm;
 use crate::stored::{Record, Stored};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
-const AGENTS: [Role; 5] = [
-    Role::Author,
-    Role::Coder,
-    Role::Reviewer,
-    Role::Fixer,
-    Role::Steward,
-];
+/// The roles the gate refuses whatever the policy says: the triage agent and the policy may
+/// pass it once the policy of the gate lets them (DEC-0074), and the server checks that.
+const REFUSED: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];
 const WRITTEN: u64 = 1_000;
 
 fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
-fn tkt() -> TicketId {
-    TicketId::new(1)
+fn tkt(ticket_type: TicketType) -> TicketId {
+    TicketId::new(ticket_type, 1)
 }
 
 fn mis(n: u32) -> MissionId {
@@ -71,7 +67,7 @@ fn links() -> Vec<NoteLink> {
 
 fn written_by(ticket_type: TicketType, author: NoteAuthor, source: Source) -> Ticket {
     Ticket::write(
-        tkt(),
+        tkt(ticket_type),
         "Title",
         "Body",
         NoteScope::Project,
@@ -136,11 +132,31 @@ fn the_six_types_have_their_properties_and_the_ids_prefix() {
         assert_eq!(ticket.ticket_type(), ticket_type);
         assert_eq!(ticket.properties.ticket_type(), ticket_type);
     }
-    assert_eq!(EntityKind::Ticket.prefix(), "TKT");
-    assert_eq!(
-        "TKT-0001".parse::<EntityId>().unwrap(),
-        EntityId::Ticket(tkt())
+    for ticket_type in TicketType::ALL {
+        let text = format!("{}-0001", ticket_type.prefix());
+        assert_eq!(
+            text.parse::<EntityId>().unwrap(),
+            EntityId::Ticket(tkt(ticket_type))
+        );
+    }
+}
+
+#[test]
+fn an_identifier_of_another_type_than_the_properties_is_refused() {
+    let wrong = Ticket::write(
+        TicketId::new(TicketType::Debt, 1),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        human(),
+        None,
+        links(),
+        Priority::Low,
+        Source::Human,
+        properties(TicketType::Task),
+        at(WRITTEN),
     );
+    assert!(matches!(wrong, Err(TicketError::IdType)));
 }
 
 #[test]
@@ -158,7 +174,7 @@ fn a_ticket_the_human_writes_starts_in_the_backlog_and_any_other_in_triage() {
 #[test]
 fn a_source_must_agree_with_its_author() {
     let mismatch = Ticket::write(
-        tkt(),
+        tkt(TicketType::Task),
         "Title",
         "Body",
         NoteScope::Project,
@@ -172,7 +188,7 @@ fn a_source_must_agree_with_its_author() {
     );
     assert!(matches!(mismatch, Err(TicketError::SourceNotAuthor)));
     let zero = Ticket::write(
-        tkt(),
+        tkt(TicketType::Task),
         "Title",
         "Body",
         NoteScope::Project,
@@ -190,7 +206,7 @@ fn a_source_must_agree_with_its_author() {
 #[test]
 fn an_incident_points_at_an_entity() {
     let blank = Ticket::write(
-        tkt(),
+        tkt(TicketType::Incident),
         "Title",
         "Body",
         NoteScope::Project,
@@ -212,7 +228,7 @@ fn an_incident_points_at_an_entity() {
 fn accepting_leaves_triage_and_is_the_humans() {
     for ticket_type in TicketType::ALL {
         let ticket = in_triage(ticket_type);
-        for role in AGENTS {
+        for role in REFUSED {
             assert!(
                 matches!(ticket.apply(&accept(role)), Err(Refusal::NoteRole { .. })),
                 "{ticket_type} {role}"
@@ -234,7 +250,7 @@ fn wont_do_keeps_its_reason_and_leaves_triage_or_backlog_only() {
             let ticket = with_status(ticket_type, from);
             let refused = ticket.apply(&wont_do(HUMAN, "  "));
             assert!(matches!(refused, Err(Refusal::NoteReason { .. })));
-            for role in AGENTS {
+            for role in REFUSED {
                 let refused = ticket.apply(&wont_do(role, "why"));
                 assert!(matches!(refused, Err(Refusal::NoteRole { .. })));
             }
@@ -396,6 +412,336 @@ fn a_stored_ticket_that_contradicts_itself_is_refused() {
     });
     assert!(open.validate().is_err());
     let mut linked = by_human(TicketType::Task);
-    linked.base.links = vec![NoteLink::Entity(EntityId::Ticket(tkt()))];
+    linked.base.links = vec![NoteLink::Entity(EntityId::Ticket(tkt(TicketType::Task)))];
     assert!(linked.validate().is_err());
+}
+
+#[test]
+fn the_triage_and_the_policy_may_pass_the_gate_the_human_passes() {
+    for ticket_type in TicketType::ALL {
+        for role in [Role::Triage, Role::Policy] {
+            let accepted = in_triage(ticket_type).apply(&accept(role)).unwrap();
+            assert_eq!(accepted.status, TicketStatus::Backlog, "{role}");
+            assert_eq!(accepted.validate(), Ok(()));
+            let dismissed = in_triage(ticket_type)
+                .apply(&wont_do(role, "duplicate"))
+                .unwrap();
+            assert_eq!(dismissed.status, TicketStatus::WontDo, "{role}");
+            assert_eq!(dismissed.validate(), Ok(()));
+        }
+    }
+}
+
+#[test]
+fn a_stored_ticket_dismissed_by_the_triage_or_the_policy_reads_back() {
+    let ticket = in_triage(TicketType::Debt)
+        .apply(&wont_do(Role::Triage, "duplicate"))
+        .unwrap();
+    let text = serde_json::to_string(&ticket).unwrap();
+    let back: Ticket = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, ticket);
+}
+
+#[test]
+fn only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate() {
+    for ticket_type in TicketType::ALL {
+        for role in REFUSED {
+            let record = Record::Event(accept(role));
+            assert!(
+                <Ticket as Stored>::refused_for(&record, role).is_some(),
+                "{role}"
+            );
+        }
+        for role in [HUMAN, Role::Triage, Role::Policy] {
+            let record = Record::Event(accept(role));
+            assert!(
+                <Ticket as Stored>::refused_for(&record, role).is_none(),
+                "{ticket_type} {role}"
+            );
+        }
+    }
+}
+
+fn recommend(by: Role, advice: Advice) -> TicketEvent {
+    TicketEvent::Recommended {
+        by,
+        at: at(1_500),
+        advice,
+    }
+}
+
+fn accept_as(priority: Priority) -> Advice {
+    Advice::Accept { priority }
+}
+
+#[test]
+fn the_triage_recommends_on_a_ticket_in_triage_and_the_latest_one_stands() {
+    for ticket_type in TicketType::ALL {
+        let ticket = in_triage(ticket_type);
+        let first = ticket
+            .apply(&recommend(Role::Triage, accept_as(Priority::Low)))
+            .unwrap();
+        let again = first
+            .apply(&recommend(
+                Role::Triage,
+                Advice::WontDo {
+                    reason: "out of scope".to_owned(),
+                },
+            ))
+            .unwrap();
+        let held = again.recommendation.as_ref().unwrap();
+        assert_eq!(held.by, Role::Triage);
+        assert_eq!(held.at, at(1_500));
+        assert!(
+            matches!(held.advice, Advice::WontDo { .. }),
+            "{ticket_type}"
+        );
+        // Recommending changes nothing else.
+        assert_eq!(again.status, TicketStatus::Triage);
+        assert_eq!(again.priority, ticket.priority);
+    }
+}
+
+#[test]
+fn only_the_triage_recommends_and_only_from_triage() {
+    let ticket = in_triage(TicketType::Bug);
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Policy,
+        HUMAN,
+    ] {
+        let refused = ticket.apply(&recommend(role, accept_as(Priority::Low)));
+        assert!(matches!(refused, Err(Refusal::NoteRole { .. })), "{role}");
+    }
+    for status in [
+        TicketStatus::Backlog,
+        TicketStatus::WontDo,
+        TicketStatus::Done,
+    ] {
+        let refused = with_status(TicketType::Bug, status)
+            .apply(&recommend(Role::Triage, accept_as(Priority::Low)));
+        assert!(
+            matches!(refused, Err(Refusal::NoteNotIn { .. })),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn a_recommendation_is_well_formed() {
+    let ticket = in_triage(TicketType::Bug);
+    let blank = ticket.apply(&recommend(
+        Role::Triage,
+        Advice::WontDo {
+            reason: "  ".to_owned(),
+        },
+    ));
+    assert!(matches!(blank, Err(Refusal::NoteReason { .. })));
+    let itself = ticket.apply(&recommend(
+        Role::Triage,
+        Advice::Duplicate {
+            of: tkt(TicketType::Bug),
+        },
+    ));
+    assert!(matches!(itself, Err(Refusal::TicketAdvice { .. })));
+    // A duplicate is of a ticket of the same type, nothing else is merged (DEC-0114).
+    let other_type = ticket.apply(&recommend(
+        Role::Triage,
+        Advice::Duplicate {
+            of: TicketId::new(TicketType::Debt, 2),
+        },
+    ));
+    assert!(matches!(other_type, Err(Refusal::TicketAdvice { .. })));
+}
+
+#[test]
+fn passing_an_accept_recommendation_sets_its_priority_and_clears_it() {
+    let recommended = in_triage(TicketType::Task)
+        .apply(&recommend(Role::Triage, accept_as(Priority::Low)))
+        .unwrap();
+    let passed = recommended.apply(&accept(Role::Policy)).unwrap();
+    assert_eq!(passed.status, TicketStatus::Backlog);
+    assert_eq!(passed.priority, Priority::Low);
+    assert_eq!(passed.recommendation, None);
+    // The human's own accept keeps the priority the ticket has.
+    let by_human = recommended.apply(&accept(HUMAN)).unwrap();
+    assert_eq!(by_human.priority, Priority::High);
+    assert_eq!(by_human.recommendation, None);
+}
+
+#[test]
+fn a_duplicate_passes_to_wont_do_linked_to_the_other_ticket() {
+    let of = TicketId::new(TicketType::Bug, 2);
+    let recommended = in_triage(TicketType::Bug)
+        .apply(&recommend(Role::Triage, Advice::Duplicate { of }))
+        .unwrap();
+    let event = TicketEvent::Duplicated {
+        by: Role::Policy,
+        at: at(2_000),
+        of,
+    };
+    for role in REFUSED {
+        let refused = recommended.apply(&TicketEvent::Duplicated {
+            by: role,
+            at: at(2_000),
+            of,
+        });
+        assert!(matches!(refused, Err(Refusal::NoteRole { .. })), "{role}");
+    }
+    let passed = recommended.apply(&event).unwrap();
+    assert_eq!(passed.status, TicketStatus::WontDo);
+    assert_eq!(passed.duplicate_of, Some(of));
+    assert_eq!(passed.recommendation, None);
+    let dismissal = passed.dismissal.as_ref().unwrap();
+    assert_eq!(dismissal.by, Role::Policy);
+    assert!(dismissal.reason.contains(&of.to_string()), "{dismissal:?}");
+    assert!(passed.validate().is_ok());
+}
+
+#[test]
+fn a_stored_ticket_with_the_new_fields_round_trips_and_an_old_one_reads_back() {
+    let recommended = in_triage(TicketType::Debt)
+        .apply(&recommend(Role::Triage, accept_as(Priority::Medium)))
+        .unwrap();
+    let text = serde_json::to_string(&recommended).unwrap();
+    assert_eq!(serde_json::from_str::<Ticket>(&text).unwrap(), recommended);
+    let plain = serde_json::to_value(in_triage(TicketType::Debt)).unwrap();
+    let mut old = plain.clone();
+    for key in ["recommendation", "refused", "duplicate_of"] {
+        old.as_object_mut().unwrap().remove(key);
+    }
+    assert_eq!(
+        serde_json::from_value::<Ticket>(old).unwrap(),
+        in_triage(TicketType::Debt)
+    );
+}
+
+#[test]
+fn the_stored_rules_refuse_the_new_events_to_the_wrong_roles() {
+    let advice = accept_as(Priority::Low);
+    let recommend_record = Record::Event(recommend(Role::Triage, advice));
+    assert!(Ticket::refused_for(&recommend_record, Role::Triage).is_none());
+    for role in [Role::Coder, Role::Policy, HUMAN] {
+        assert!(
+            Ticket::refused_for(&recommend_record, role).is_some(),
+            "{role}"
+        );
+    }
+    let refuse = Record::Event(TicketEvent::Refused {
+        by: HUMAN,
+        at: at(2_000),
+    });
+    assert!(Ticket::refused_for(&refuse, HUMAN).is_none());
+    assert!(Ticket::refused_for(&refuse, Role::Triage).is_some());
+    let duplicate = Record::Event(TicketEvent::Duplicated {
+        by: Role::Policy,
+        at: at(2_000),
+        of: TicketId::new(TicketType::Bug, 2),
+    });
+    assert!(Ticket::refused_for(&duplicate, Role::Policy).is_none());
+    assert!(Ticket::refused_for(&duplicate, Role::Coder).is_some());
+}
+
+#[test]
+fn the_human_refuses_a_recommendation_and_it_is_not_made_again() {
+    let advice = accept_as(Priority::Urgent);
+    let recommended = in_triage(TicketType::Task)
+        .apply(&recommend(Role::Triage, advice.clone()))
+        .unwrap();
+    for role in [Role::Triage, Role::Policy, Role::Coder] {
+        let refused = recommended.apply(&TicketEvent::Refused {
+            by: role,
+            at: at(1_600),
+        });
+        assert!(matches!(refused, Err(Refusal::NoteRole { .. })), "{role}");
+    }
+    let refused = recommended
+        .apply(&TicketEvent::Refused {
+            by: HUMAN,
+            at: at(1_600),
+        })
+        .unwrap();
+    assert_eq!(refused.recommendation, None);
+    assert_eq!(refused.refused, std::slice::from_ref(&advice));
+    assert_eq!(refused.status, TicketStatus::Triage);
+    let again = refused.apply(&recommend(Role::Triage, advice));
+    assert!(matches!(again, Err(Refusal::TicketAdvice { .. })));
+    // Another action, or the same kind with another priority, is a new recommendation.
+    assert!(
+        refused
+            .apply(&recommend(Role::Triage, accept_as(Priority::Low)))
+            .is_ok()
+    );
+    // There is nothing to refuse without one.
+    let none = refused.apply(&TicketEvent::Refused {
+        by: HUMAN,
+        at: at(1_700),
+    });
+    assert!(matches!(none, Err(Refusal::TicketAdvice { .. })));
+}
+
+// MIS-0209: a request a pitch answers goes to shaping, and to planned once the pitch is bet.
+
+fn shaping_event() -> TicketEvent {
+    TicketEvent::Shaping {
+        pitch: crate::id::PitchId::new(1),
+        at: at(2_500),
+    }
+}
+
+fn bet_event() -> TicketEvent {
+    TicketEvent::Bet {
+        pitch: crate::id::PitchId::new(1),
+        delivery: crate::id::DeliveryId::new(2),
+        at: at(3_500),
+    }
+}
+
+#[test]
+fn a_backlog_ticket_goes_to_shaping_and_a_shaping_one_to_planned() {
+    let ticket = with_status(TicketType::Request, TicketStatus::Backlog);
+    let shaping = ticket.apply(&shaping_event()).unwrap();
+    assert_eq!(shaping.status, TicketStatus::Shaping);
+    let planned = shaping.apply(&bet_event()).unwrap();
+    assert_eq!(planned.status, TicketStatus::Planned);
+}
+
+#[test]
+fn only_the_expected_status_takes_these_moves() {
+    for status in TicketStatus::ALL {
+        let into = with_status(TicketType::Request, status).apply(&shaping_event());
+        assert_eq!(into.is_ok(), status == TicketStatus::Backlog, "{status}");
+        let out = with_status(TicketType::Request, status).apply(&bet_event());
+        assert_eq!(out.is_ok(), status == TicketStatus::Shaping, "{status}");
+    }
+}
+
+#[test]
+fn a_pitch_move_is_never_written_by_hand() {
+    for role in Role::ALL {
+        for event in [shaping_event(), bet_event()] {
+            assert!(
+                <Ticket as Stored>::refused_for(&Record::Event(event), role).is_some(),
+                "{role}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shaping_ticket_goes_back_to_the_backlog_when_its_pitch_is_dropped() {
+    let event = TicketEvent::Unshaped {
+        pitch: crate::id::PitchId::new(1),
+        at: at(2_600),
+    };
+    for status in TicketStatus::ALL {
+        let moved = with_status(TicketType::Request, status).apply(&event);
+        assert_eq!(moved.is_ok(), status == TicketStatus::Shaping, "{status}");
+    }
+    for role in Role::ALL {
+        assert!(<Ticket as Stored>::refused_for(&Record::Event(event.clone()), role).is_some());
+    }
 }

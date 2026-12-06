@@ -17,6 +17,8 @@ pub enum EventsError {
     Json(#[from] serde_json::Error),
     #[error("the query failed: {0}")]
     Query(String),
+    #[error("the query ran past its limit of {0:?} and was stopped")]
+    Timeout(std::time::Duration),
     #[error("{}: {cause}", path.display())]
     Config { path: PathBuf, cause: String },
     #[error("no view `{name}` in {}", dir.display())]

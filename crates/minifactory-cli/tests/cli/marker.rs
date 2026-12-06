@@ -7,18 +7,14 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 43] = [
+pub(crate) const WRITING: [&[&str]; 32] = [
     &["init"],
-    &["agents"],
+    &["agents", "file"],
     &["checks"],
     &["decision", "propose", "--title", "T", "--body", BODY],
     &["decision", "accept", "DEC-0001"],
     &["decision", "reject", "DEC-0001"],
     &["decision", "supersede", "DEC-0002", "--by", "DEC-0003"],
-    &["initiative", "new", "--title", "T", "--goal", "G"],
-    &["initiative", "activate", "INI-0001"],
-    &["initiative", "done", "INI-0001"],
-    &["initiative", "abandon", "INI-0001"],
     &["mission", "new", "--from", "plan.toml"],
     &["mission", "ready", "MIS-0001"],
     &["mission", "resolve", "MIS-0001", "done"],
@@ -41,17 +37,10 @@ pub(crate) const WRITING: [&[&str]; 43] = [
     &["question", "ask", "why"],
     &["answer", "QST-0001", "yes"],
     &[
-        "note", "write", "note", "--title", "T", "--scope", "project",
+        "note", "write", "trap", "--title", "T", "--scope", "project",
     ],
-    &["note", "claim", "DBT-0001", "--link", "MIL-0001"],
-    &["note", "fix", "DBT-0001"],
-    &["note", "mitigate", "RSK-0001"],
     &["note", "obsolete", "DBT-0001", "gone"],
-    &["note", "archive", "NTE-0001"],
     &["note", "move-to-project", "DBT-0001"],
-    &["note", "accept", "RSK-0001"],
-    &["note", "acknowledge", "ALR-0001"],
-    &["note", "close", "ALR-0001"],
     &[
         "drive", "create", "--name", "other", "--scope", "shared", "--layout", "free",
     ],
@@ -197,13 +186,13 @@ fn a_read_command_ignores_a_malformed_marker() {
     // The read commands that derive no actor (DEC-0035).
     let reads: [&[&str]; 8] = [
         &["list", "missions"],
-        &["notes", "--all"],
+        &["ticket", "list", "--all"],
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],
         &["show", "MIS-0001"],
         &[],
-        &["agents", "--check"],
+        &["agents", "file", "--check"],
     ];
     for args in reads {
         let unset = run_marked(&repo.path, &home, None, args);
@@ -238,7 +227,7 @@ fn init_and_agents_pass_with_an_exact_role_and_with_no_marker() {
     assert_eq!(init_with(Some("coder")), init_with(None));
     let agents_with = |marker: Option<&str>| {
         let repo = repository();
-        let run = run_marked(&repo.path, &repo.outside(), marker, &["agents"]);
+        let run = run_marked(&repo.path, &repo.outside(), marker, &["agents", "file"]);
         assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
         assert!(repo.path.join("AGENTS.md").is_file(), "{marker:?}");
         run.stdout.replace(repo.path.to_str().unwrap(), "<repo>")

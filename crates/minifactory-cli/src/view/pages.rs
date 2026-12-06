@@ -3,11 +3,12 @@
 //! functions of a [`Snapshot`], so they are tested without a terminal.
 
 use minifactory_model::{
-    Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, Timestamp,
+    Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, TicketType, Timestamp,
 };
 
 use super::icons::Icon;
 use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
+use super::tickets::{Scope, open_count};
 
 /// The pages that are built, in the order of the sidebar (DEC-0076). A page of DEC-0076
 /// whose records do not exist yet has no variant: its slot in [`SLOTS`] says so, and the
@@ -16,9 +17,18 @@ use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 pub enum Page {
     Home,
     Inbox,
-    Initiatives,
+    Deliveries,
     Decisions,
+    Tickets,
+    Bugs,
+    Incidents,
+    Risks,
+    Debt,
+    Tasks,
+    Requests,
+    Product,
     Missions,
+    Checks,
     Sessions,
     Drives,
     Settings,
@@ -26,17 +36,50 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 18] = [
         Self::Home,
         Self::Inbox,
-        Self::Initiatives,
+        Self::Deliveries,
         Self::Decisions,
+        Self::Tickets,
+        Self::Bugs,
+        Self::Incidents,
+        Self::Risks,
+        Self::Debt,
+        Self::Tasks,
+        Self::Requests,
+        Self::Product,
         Self::Missions,
+        Self::Checks,
         Self::Sessions,
         Self::Drives,
         Self::Settings,
         Self::Preferences,
     ];
+
+    /// What a Tickets page lists, none for the other pages.
+    pub const fn ticket_scope(self) -> Option<Scope> {
+        match self {
+            Self::Tickets => Some(Scope::All),
+            Self::Bugs => Some(Scope::Type(TicketType::Bug)),
+            Self::Incidents => Some(Scope::Type(TicketType::Incident)),
+            Self::Risks => Some(Scope::Type(TicketType::Risk)),
+            Self::Debt => Some(Scope::Type(TicketType::Debt)),
+            Self::Tasks => Some(Scope::Type(TicketType::Task)),
+            Self::Requests => Some(Scope::Type(TicketType::Request)),
+            Self::Home
+            | Self::Inbox
+            | Self::Deliveries
+            | Self::Decisions
+            | Self::Product
+            | Self::Missions
+            | Self::Checks
+            | Self::Sessions
+            | Self::Drives
+            | Self::Settings
+            | Self::Preferences => None,
+        }
+    }
 
     /// The slot that declares the page.
     pub fn slot(self) -> Option<&'static Slot> {
@@ -52,9 +95,18 @@ impl Page {
         match self {
             Self::Home => Icon::Home,
             Self::Inbox => Icon::Needs,
-            Self::Initiatives => Icon::Initiative,
+            Self::Deliveries => Icon::Delivery,
             Self::Decisions => Icon::Decision,
+            Self::Tickets
+            | Self::Bugs
+            | Self::Incidents
+            | Self::Risks
+            | Self::Debt
+            | Self::Tasks
+            | Self::Requests => Icon::Note,
+            Self::Product => Icon::File,
             Self::Missions => Icon::Running,
+            Self::Checks => Icon::Check,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
             Self::Settings | Self::Preferences => Icon::Preferences,
@@ -64,11 +116,21 @@ impl Page {
     /// Whether the page can be a board and a list (`t`, DEC-0081).
     pub const fn has_layouts(self) -> bool {
         match self {
-            Self::Missions | Self::Sessions => true,
+            Self::Missions
+            | Self::Sessions
+            | Self::Tickets
+            | Self::Bugs
+            | Self::Incidents
+            | Self::Risks
+            | Self::Debt
+            | Self::Tasks
+            | Self::Requests => true,
             Self::Home
             | Self::Inbox
-            | Self::Initiatives
+            | Self::Deliveries
             | Self::Decisions
+            | Self::Product
+            | Self::Checks
             | Self::Drives
             | Self::Settings
             | Self::Preferences => false,
@@ -80,9 +142,22 @@ impl Page {
         match self {
             Self::Home | Self::Settings | Self::Preferences => None,
             Self::Inbox => Some(inbox_count(snapshot)),
-            Self::Initiatives => Some(snapshot.ledger.initiatives.len()),
+            Self::Deliveries => Some(snapshot.ledger.deliveries.len()),
             Self::Decisions => Some(snapshot.ledger.decisions.len()),
+            Self::Product => snapshot
+                .ledger
+                .product
+                .as_ref()
+                .map(|product| product.features.len()),
+            Self::Tickets => Some(open_count(snapshot, Scope::All)),
+            Self::Bugs => Some(open_count(snapshot, Scope::Type(TicketType::Bug))),
+            Self::Incidents => Some(open_count(snapshot, Scope::Type(TicketType::Incident))),
+            Self::Risks => Some(open_count(snapshot, Scope::Type(TicketType::Risk))),
+            Self::Debt => Some(open_count(snapshot, Scope::Type(TicketType::Debt))),
+            Self::Tasks => Some(open_count(snapshot, Scope::Type(TicketType::Task))),
+            Self::Requests => Some(open_count(snapshot, Scope::Type(TicketType::Request))),
             Self::Missions => Some(snapshot.missions.len()),
+            Self::Checks => Some(super::checks::count(snapshot)),
             Self::Sessions => Some(snapshot.sessions.len()),
             Self::Drives => Some(snapshot.ledger.drives.len()),
         }
@@ -94,7 +169,7 @@ impl Page {
 pub enum Group {
     /// Home and Inbox.
     Top,
-    /// Initiatives, Decisions and Tickets, after a blank row.
+    /// Deliveries, Decisions and Tickets, after a blank row.
     Steer,
     Knowledge,
     Discovery,
@@ -139,7 +214,8 @@ const fn slot(name: &'static str, group: Group, key: Option<char>, page: Option<
     }
 }
 
-const fn ticket_type(name: &'static str) -> Slot {
+/// A ticket type whose records have no page yet.
+const fn ticket_type_unbuilt(name: &'static str) -> Slot {
     Slot {
         name,
         group: Group::Steer,
@@ -149,28 +225,38 @@ const fn ticket_type(name: &'static str) -> Slot {
     }
 }
 
+const fn ticket_type(name: &'static str, page: Page) -> Slot {
+    Slot {
+        name,
+        group: Group::Steer,
+        key: None,
+        page: Some(page),
+        ticket_type: true,
+    }
+}
+
 /// Every page of DEC-0076, in the sidebar's order, with its digit and whether it is built.
 pub const SLOTS: [Slot; 29] = [
     slot("Home", Group::Top, Some('1'), Some(Page::Home)),
     slot("Inbox", Group::Top, Some('2'), Some(Page::Inbox)),
-    // The page of DEC-0048's initiatives, until MIS-0126 splits them into deliveries and
-    // the strategic initiatives of DEC-0063.
+    // The page of DEC-0048's deliveries, until MIS-0126 splits them into deliveries and
+    // the strategic deliveries of DEC-0063.
     slot(
-        "Initiatives",
+        "Deliveries",
         Group::Steer,
         Some('3'),
-        Some(Page::Initiatives),
+        Some(Page::Deliveries),
     ),
     slot("Decisions", Group::Steer, None, Some(Page::Decisions)),
-    slot("Tickets", Group::Steer, Some('4'), None),
-    ticket_type("Questions"),
-    ticket_type("Bugs"),
-    ticket_type("Incidents"),
-    ticket_type("Risks"),
-    ticket_type("Debt"),
-    ticket_type("Tasks"),
-    ticket_type("Requests"),
-    slot("Product", Group::Knowledge, Some('5'), None),
+    slot("Tickets", Group::Steer, Some('4'), Some(Page::Tickets)),
+    ticket_type_unbuilt("Questions"),
+    ticket_type("Bugs", Page::Bugs),
+    ticket_type("Incidents", Page::Incidents),
+    ticket_type("Risks", Page::Risks),
+    ticket_type("Debt", Page::Debt),
+    ticket_type("Tasks", Page::Tasks),
+    ticket_type("Requests", Page::Requests),
+    slot("Product", Group::Knowledge, Some('5'), Some(Page::Product)),
     slot("Architecture", Group::Knowledge, None, None),
     slot("Shaping", Group::Discovery, Some('6'), None),
     slot("Research", Group::Discovery, None, None),
@@ -178,7 +264,7 @@ pub const SLOTS: [Slot; 29] = [
     slot("Bench", Group::Discovery, None, None),
     slot("Deliveries", Group::Build, None, None),
     slot("Missions", Group::Build, Some('7'), Some(Page::Missions)),
-    slot("Checks", Group::Build, None, None),
+    slot("Checks", Group::Build, None, Some(Page::Checks)),
     slot("Releases", Group::Build, None, None),
     slot("Production", Group::Factory, Some('8'), None),
     slot("Health", Group::Factory, Some('9'), None),
@@ -376,7 +462,7 @@ pub fn kind_icon(id: &str) -> Icon {
         "mission" => Icon::Mission,
         "question" => Icon::Question,
         "alert" => Icon::Alert,
-        "initiative" => Icon::Initiative,
+        "delivery" => Icon::Delivery,
         "decision" => Icon::Decision,
         // What waits on the human and has no glyph of its own.
         _ => Icon::Needs,
@@ -395,14 +481,29 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
             "question" => item
                 .mission
                 .map_or_else(|| "question".to_owned(), |mission| mission.to_string()),
-            "decision" => "proposed".to_owned(),
+            "decision" => snapshot
+                .ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id.to_string() == item.row.id)
+                .and_then(|decision| decision.template.as_ref())
+                .map_or_else(
+                    || "proposed".to_owned(),
+                    |template| {
+                        format!(
+                            "proposed {} {}",
+                            template.kind.as_str(),
+                            template.size.as_str()
+                        )
+                    },
+                ),
             "mission" => match (state, &item.held) {
                 ("draft", _) => "draft to validate".to_owned(),
                 (_, Some(hold)) => format!("held: {}", hold.reason),
                 ("problem", _) => "needs a decision".to_owned(),
                 _ => state.to_owned(),
             },
-            "initiative" => "draft initiative".to_owned(),
+            "delivery" => "draft delivery".to_owned(),
             // A raised alert: its level says how soon.
             "alert" => snapshot
                 .ledger
@@ -411,7 +512,23 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
                 .find(|note| note.id == item.row.id)
                 .and_then(|note| note.level)
                 .map_or_else(|| state.to_owned(), |level| format!("{state} {level}")),
-            _ => state.to_owned(),
+            // A ticket the triage agent recommended on says what and by whom.
+            _ => snapshot
+                .ledger
+                .tickets
+                .iter()
+                .find(|ticket| ticket.id.to_string() == item.row.id)
+                .and_then(|ticket| ticket.recommendation.as_ref())
+                .map_or_else(
+                    || state.to_owned(),
+                    |recommendation| {
+                        format!(
+                            "recommended {} by {}",
+                            crate::ticket::advice_words(&recommendation.advice),
+                            recommendation.by.as_str()
+                        )
+                    },
+                ),
         };
         InboxRow {
             id: item.row.id.clone(),
@@ -437,7 +554,29 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
         age: String::new(),
         mission: Some(mission.mission.id.to_string()),
     });
-    waiting.chain(orphans).collect()
+    let mut rows: Vec<InboxRow> = waiting.chain(orphans).collect();
+    // A failed run that did not go back to a coder is the human's to look at (DEC-0078). A
+    // mission already listed says so on its own row, so it is not listed twice.
+    for record in snapshot.runs.iter().filter(|run| run.needs_the_human()) {
+        let id = record.mission.to_string();
+        let said = format!("run #{} failed and nothing went back", record.run.run);
+        match rows.iter_mut().find(|row| row.id == id) {
+            Some(row) => row.reason = format!("{} · {said}", row.reason),
+            None => rows.push(InboxRow {
+                id: id.clone(),
+                title: snapshot
+                    .missions
+                    .get(&id)
+                    .map(|mission| mission.mission.title.clone())
+                    .unwrap_or_default(),
+                reason: said,
+                short: format!("run #{} failed", record.run.run),
+                age: span(at.saturating_sub(record.at.as_unix_seconds())),
+                mission: Some(id),
+            }),
+        }
+    }
+    rows
 }
 
 /// The glyph of a mission's own state, in every column, row, card and ticket (DEC-0060).

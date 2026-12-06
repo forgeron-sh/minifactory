@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use minifactory_model::DriveId;
 use minifactory_protocol::{ClientMessage, Delta, Refusal, ServerMessage, SyncGroup, Versioned};
 use tokio::sync::broadcast::{
     self,
@@ -18,6 +19,9 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::project::Project;
 use crate::writer::{Announced, Caller, Done, Work};
+
+mod staged;
+use staged::Staging;
 
 /// The close code of a client that fell behind: "try again later".
 const TRY_AGAIN: u16 = 1013;
@@ -54,6 +58,13 @@ struct Client {
     floor: Option<u64>,
     /// Mutations sent and not yet confirmed: their `delta` goes whole, whatever the groups.
     pending: HashSet<String>,
+    /// The drives it sent a batch to: it hears the changes of the others to them.
+    drives: HashSet<DriveId>,
+    /// Batches of file changes sent and not yet answered: their announcement is not sent
+    /// back to this connection, whose answer holds it.
+    files_pending: HashSet<String>,
+    /// The chunks of large files sent ahead of the batch that names them.
+    staging: Staging,
 }
 
 impl Client {
@@ -165,6 +176,19 @@ async fn forward(
     client: &mut Client,
     announced: &Announced,
 ) -> bool {
+    if let Some(files) = &announced.files {
+        let own = announced.token == caller.token
+            && announced
+                .mutation
+                .as_ref()
+                .is_some_and(|batch| client.files_pending.remove(batch));
+        if !own
+            && client.drives.contains(&files.drive)
+            && !send(socket, limits, &ServerMessage::FilesDelta(files.clone())).await
+        {
+            return false;
+        }
+    }
     let Some(floor) = client.floor else {
         return true;
     };
@@ -241,6 +265,57 @@ async fn handle(
             };
             send(socket, limits, &answer).await
         }
+        ClientMessage::FileUpload(chunk) => {
+            let id = chunk.batch.clone();
+            match client.staging.add(chunk) {
+                Ok(()) => true,
+                Err(refusal) => send(socket, limits, &refused(Some(id), refusal)).await,
+            }
+        }
+        ClientMessage::Files(mut batch) => {
+            let id = batch.batch.clone();
+            let drive = batch.drive;
+            match client.staging.take(&id) {
+                Ok(staged) => batch.changes.extend(staged),
+                Err(refusal) => {
+                    return send(socket, limits, &refused(Some(id), refusal)).await;
+                }
+            }
+            client.files_pending.insert(id.clone());
+            match project.write(caller.clone(), Work::Files(batch)).await {
+                Ok(Done::Files(done)) => {
+                    client.drives.insert(drive);
+                    // A batch that wrote nothing is announced to no one.
+                    if !done.written {
+                        client.files_pending.remove(&id);
+                    }
+                    send(socket, limits, &ServerMessage::Files(done.answer)).await
+                }
+                Ok(_) => {
+                    client.files_pending.remove(&id);
+                    let refusal = Refusal::internal("a batch of files wrote something else");
+                    send(socket, limits, &refused(Some(id), refusal)).await
+                }
+                Err(refusal) => {
+                    client.files_pending.remove(&id);
+                    send(socket, limits, &refused(Some(id), refusal)).await
+                }
+            }
+        }
+        ClientMessage::FilesPage(request) => {
+            let answer = match project.files_page(caller, request).await {
+                Ok(page) => ServerMessage::FilesPage(page),
+                Err(refusal) => refused(None, refusal),
+            };
+            send(socket, limits, &answer).await
+        }
+        ClientMessage::FileChunk(request) => {
+            let answer = match project.file_chunk(caller, request).await {
+                Ok(chunk) => ServerMessage::FileChunk(chunk),
+                Err(refusal) => refused(None, refusal),
+            };
+            send(socket, limits, &answer).await
+        }
         ClientMessage::Mutate { mutation, command } => {
             if client.floor.is_none() {
                 let refusal = Refusal::bad_request("bootstrap before mutating");
@@ -266,8 +341,13 @@ async fn handle(
                 Ok(
                     Done::Allocated(_)
                     | Done::Saved(_)
+                    | Done::Files(_)
                     | Done::Logged { .. }
-                    | Done::Imported { .. },
+                    | Done::Imported { .. }
+                    | Done::Claimed { .. }
+                    | Done::Leased { .. }
+                    | Done::Expired(_)
+                    | Done::Released(_),
                 ) => {
                     client.pending.remove(&mutation);
                     let refusal = Refusal::internal("a mutation wrote something else");

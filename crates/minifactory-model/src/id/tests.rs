@@ -1,4 +1,5 @@
 use super::*;
+use crate::ticket::TicketType;
 
 #[test]
 fn mission_id_round_trips() {
@@ -33,6 +34,7 @@ fn every_global_identifier_round_trips_through_text() {
     round_trips::<FixId>(&["FIX-0001", "FIX-0099"]);
     round_trips::<DecisionId>(&["DEC-0001", "DEC-0009"]);
     round_trips::<DriveId>(&["DRV-0001", "DRV-0002"]);
+    round_trips::<PitchId>(&["PIT-0001", "PIT-0012"]);
     round_trips::<EntityId>(&["MIS-0001", "MIL-0002", "FIX-0003", "DEC-0004", "DRV-0005"]);
     round_trips::<WorkItemId>(&["MIL-0002", "FIX-0003"]);
 }
@@ -279,66 +281,6 @@ fn next_refuses_to_wrap_around() {
 }
 
 #[test]
-fn a_debt_identifier_is_an_entity_kind_of_its_own() {
-    assert_eq!(EntityKind::Debt.prefix(), "DBT");
-    assert_eq!(EntityKind::Debt.as_str(), "debt");
-    assert_eq!(EntityKind::Debt.to_string(), "debt");
-    assert!(EntityKind::ALL.contains(&EntityKind::Debt));
-    assert_eq!(EntityKind::ALL.len(), 19);
-    assert_eq!(<DebtId as NumberedId>::KIND, EntityKind::Debt);
-}
-
-#[test]
-fn a_debt_identifier_parses_and_prints_back() {
-    round_trips::<DebtId>(&["DBT-0001", "DBT-0042", "DBT-12345"]);
-    round_trips::<EntityId>(&["DBT-0042"]);
-    assert_eq!(
-        "DBT-0042".parse::<EntityId>().unwrap(),
-        EntityId::Debt(DebtId::new(42))
-    );
-    assert_eq!(
-        "DBT-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Debt
-    );
-    assert_eq!(EntityId::Debt(DebtId::new(42)).to_string(), "DBT-0042");
-    for bad in [
-        "DBT-0000",
-        "DBT-042",
-        "DBT-00042",
-        "dbt-0001",
-        "DBT0001",
-        "QST-0001",
-    ] {
-        assert!(bad.parse::<DebtId>().is_err(), "{bad}");
-    }
-    assert!("DBT-0001".parse::<QuestionId>().is_err());
-    assert!("DBT-0001".parse::<MissionId>().is_err());
-}
-
-#[test]
-fn a_debt_has_its_own_counter() {
-    assert_eq!(next::<DebtId>(None).unwrap(), DebtId::new(1));
-    assert_eq!(next(Some(DebtId::new(9))).unwrap(), DebtId::new(10));
-    assert_eq!(DebtId::new(7).number(), 7);
-}
-
-#[test]
-fn a_debt_is_no_work_item() {
-    assert!("DBT-0001".parse::<WorkItemId>().is_err());
-}
-
-#[test]
-fn a_debt_identifier_is_written_as_its_text() {
-    let json = serde_json::to_string(&DebtId::new(3)).unwrap();
-    assert_eq!(json, "\"DBT-0003\"");
-    assert_eq!(
-        serde_json::from_str::<DebtId>(&json).unwrap(),
-        DebtId::new(3)
-    );
-    assert!(serde_json::from_str::<DebtId>("\"DEC-0001\"").is_err());
-}
-
-#[test]
 fn an_entity_identifier_is_written_as_its_text() {
     for text in ["MIS-0001", "DRV-0002", "QST-0003", "DBT-0004"] {
         let id: EntityId = text.parse().unwrap();
@@ -351,252 +293,66 @@ fn an_entity_identifier_is_written_as_its_text() {
 }
 
 #[test]
-fn a_defect_and_a_risk_are_entity_kinds_of_their_own() {
-    assert_eq!(EntityKind::Defect.prefix(), "DEF");
-    assert_eq!(EntityKind::Defect.as_str(), "defect");
-    assert_eq!(EntityKind::Defect.to_string(), "defect");
-    assert_eq!(EntityKind::Risk.prefix(), "RSK");
-    assert_eq!(EntityKind::Risk.as_str(), "risk");
-    assert_eq!(EntityKind::Risk.to_string(), "risk");
-    let position = |kind| EntityKind::ALL.iter().position(|k| *k == kind);
-    assert_eq!(
-        position(EntityKind::Defect),
-        position(EntityKind::Debt).map(|n| n + 1)
-    );
-    assert_eq!(
-        position(EntityKind::Risk),
-        position(EntityKind::Debt).map(|n| n + 2)
-    );
-    assert_eq!(EntityKind::ALL.len(), 19);
-    assert_eq!(<DefectId as NumberedId>::KIND, EntityKind::Defect);
-    assert_eq!(<RiskId as NumberedId>::KIND, EntityKind::Risk);
-}
-
-#[test]
-fn a_defect_and_a_risk_identifier_parse_and_print_back() {
-    round_trips::<DefectId>(&["DEF-0001", "DEF-0042", "DEF-12345"]);
-    round_trips::<RiskId>(&["RSK-0001", "RSK-0042", "RSK-12345"]);
-    round_trips::<EntityId>(&["DEF-0042", "RSK-0042"]);
-    assert_eq!(
-        "DEF-0042".parse::<EntityId>().unwrap(),
-        EntityId::Defect(DefectId::new(42))
-    );
-    assert_eq!(
-        "RSK-0042".parse::<EntityId>().unwrap(),
-        EntityId::Risk(RiskId::new(42))
-    );
-    assert_eq!(
-        "DEF-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Defect
-    );
-    assert_eq!(
-        "RSK-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Risk
-    );
-    assert_eq!(EntityId::Defect(DefectId::new(42)).to_string(), "DEF-0042");
-    assert_eq!(EntityId::Risk(RiskId::new(42)).to_string(), "RSK-0042");
-    for bad in [
-        "DEF-0000",
-        "DEF-042",
-        "DEF-00042",
-        "def-0001",
-        "DEF0001",
-        "RSK-0001",
-    ] {
-        assert!(bad.parse::<DefectId>().is_err(), "{bad}");
-    }
-    for bad in [
-        "RSK-0000",
-        "RSK-042",
-        "RSK-00042",
-        "rsk-0001",
-        "RSK0001",
-        "DEF-0001",
-    ] {
-        assert!(bad.parse::<RiskId>().is_err(), "{bad}");
-    }
-    assert!("DEF-0001".parse::<DebtId>().is_err());
-    assert!("RSK-0001".parse::<MissionId>().is_err());
-}
-
-#[test]
-fn a_defect_and_a_risk_have_a_counter_each() {
-    assert_eq!(next::<DefectId>(None).unwrap(), DefectId::new(1));
-    assert_eq!(next(Some(DefectId::new(9))).unwrap(), DefectId::new(10));
-    assert_eq!(next::<RiskId>(None).unwrap(), RiskId::new(1));
-    assert_eq!(next(Some(RiskId::new(9))).unwrap(), RiskId::new(10));
-    assert_eq!(DefectId::new(7).number(), 7);
-    assert_eq!(RiskId::new(7).number(), 7);
-}
-
-#[test]
-fn a_defect_and_a_risk_are_no_work_item() {
-    assert!("DEF-0001".parse::<WorkItemId>().is_err());
-    assert!("RSK-0001".parse::<WorkItemId>().is_err());
-}
-
-#[test]
-fn a_defect_and_a_risk_identifier_are_written_as_their_text() {
-    let json = serde_json::to_string(&DefectId::new(3)).unwrap();
-    assert_eq!(json, "\"DEF-0003\"");
-    assert_eq!(
-        serde_json::from_str::<DefectId>(&json).unwrap(),
-        DefectId::new(3)
-    );
-    assert!(serde_json::from_str::<DefectId>("\"RSK-0001\"").is_err());
-    let json = serde_json::to_string(&RiskId::new(3)).unwrap();
-    assert_eq!(json, "\"RSK-0003\"");
-    assert_eq!(
-        serde_json::from_str::<RiskId>(&json).unwrap(),
-        RiskId::new(3)
-    );
-    assert!(serde_json::from_str::<RiskId>("\"DEF-0001\"").is_err());
-    for text in ["DEF-0004", "RSK-0005"] {
-        let id: EntityId = text.parse().unwrap();
-        let json = serde_json::to_string(&id).unwrap();
-        assert_eq!(json, format!("\"{text}\""));
-        assert_eq!(serde_json::from_str::<EntityId>(&json).unwrap(), id);
-    }
-}
-
-#[test]
-fn a_note_a_trap_and_an_alert_are_entity_kinds_of_their_own() {
-    for (kind, prefix, name) in [
-        (EntityKind::Note, "NTE", "note"),
-        (EntityKind::Trap, "TRP", "trap"),
-        (EntityKind::Alert, "ALR", "alert"),
-    ] {
-        assert_eq!(kind.prefix(), prefix);
-        assert_eq!(kind.as_str(), name);
-        assert_eq!(kind.to_string(), name);
-    }
-    let position = |kind| EntityKind::ALL.iter().position(|k| *k == kind);
-    assert_eq!(
-        position(EntityKind::Note),
-        position(EntityKind::Risk).map(|n| n + 1)
-    );
-    assert_eq!(
-        position(EntityKind::Trap),
-        position(EntityKind::Risk).map(|n| n + 2)
-    );
-    assert_eq!(
-        position(EntityKind::Alert),
-        position(EntityKind::Risk).map(|n| n + 3)
-    );
-    assert_eq!(EntityKind::ALL.len(), 19);
-    assert_eq!(<NoteId as NumberedId>::KIND, EntityKind::Note);
+fn a_trap_is_an_entity_kind_of_its_own_and_a_note_is_none() {
+    let kind = EntityKind::Trap;
+    assert_eq!(kind.prefix(), "TRP");
+    assert_eq!(kind.as_str(), "trap");
+    assert_eq!(kind.to_string(), "trap");
+    assert_eq!(EntityKind::ALL.len(), 16);
     assert_eq!(<TrapId as NumberedId>::KIND, EntityKind::Trap);
-    assert_eq!(<AlertId as NumberedId>::KIND, EntityKind::Alert);
+    // DEC-0067: no note family is left, so its prefix names nothing.
+    assert!("NTE-0001".parse::<EntityId>().is_err());
 }
 
 #[test]
-fn a_note_a_trap_and_an_alert_identifier_parse_and_print_back() {
-    round_trips::<NoteId>(&["NTE-0001", "NTE-0042", "NTE-12345"]);
+fn a_trap_identifier_parses_and_prints_back() {
     round_trips::<TrapId>(&["TRP-0001", "TRP-0042", "TRP-12345"]);
-    round_trips::<AlertId>(&["ALR-0001", "ALR-0042", "ALR-12345"]);
-    round_trips::<EntityId>(&["NTE-0042", "TRP-0042", "ALR-0042"]);
-    assert_eq!(
-        "NTE-0042".parse::<EntityId>().unwrap(),
-        EntityId::Note(NoteId::new(42))
-    );
     assert_eq!(
         "TRP-0042".parse::<EntityId>().unwrap(),
         EntityId::Trap(TrapId::new(42))
     );
     assert_eq!(
-        "ALR-0042".parse::<EntityId>().unwrap(),
-        EntityId::Alert(AlertId::new(42))
-    );
-    assert_eq!(
-        "NTE-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Note
-    );
-    assert_eq!(
         "TRP-0042".parse::<EntityId>().unwrap().kind(),
         EntityKind::Trap
     );
-    assert_eq!(
-        "ALR-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Alert
-    );
-    for bad in [
-        "NTE-0000",
-        "NTE-042",
-        "NTE-00042",
-        "nte-0001",
-        "NTE0001",
-        "TRP-0001",
-    ] {
-        assert!(bad.parse::<NoteId>().is_err(), "{bad}");
-    }
     for bad in [
         "TRP-0000",
         "TRP-042",
         "TRP-00042",
         "trp-0001",
         "TRP0001",
-        "ALR-0001",
+        "NTE-0001",
     ] {
         assert!(bad.parse::<TrapId>().is_err(), "{bad}");
     }
-    for bad in [
-        "ALR-0000",
-        "ALR-042",
-        "ALR-00042",
-        "alr-0001",
-        "ALR0001",
-        "NTE-0001",
-    ] {
-        assert!(bad.parse::<AlertId>().is_err(), "{bad}");
-    }
-    assert!("NTE-0001".parse::<DebtId>().is_err());
-    assert!("ALR-0001".parse::<MissionId>().is_err());
+    assert!("NTE-0001".parse::<TicketId>().is_err());
+    assert!("DBT-0001".parse::<MissionId>().is_err());
 }
 
 #[test]
-fn a_note_a_trap_and_an_alert_have_a_counter_each() {
-    assert_eq!(next::<NoteId>(None).unwrap(), NoteId::new(1));
-    assert_eq!(next(Some(NoteId::new(9))).unwrap(), NoteId::new(10));
+fn a_trap_has_a_counter() {
     assert_eq!(next::<TrapId>(None).unwrap(), TrapId::new(1));
     assert_eq!(next(Some(TrapId::new(9))).unwrap(), TrapId::new(10));
-    assert_eq!(next::<AlertId>(None).unwrap(), AlertId::new(1));
-    assert_eq!(next(Some(AlertId::new(9))).unwrap(), AlertId::new(10));
-    assert_eq!(NoteId::new(7).number(), 7);
     assert_eq!(TrapId::new(7).number(), 7);
-    assert_eq!(AlertId::new(7).number(), 7);
 }
 
 #[test]
-fn a_note_a_trap_and_an_alert_are_no_work_item() {
-    for text in ["NTE-0001", "TRP-0001", "ALR-0001"] {
+fn a_trap_is_no_work_item() {
+    for text in ["TRP-0001", "DEF-0001"] {
         assert!(text.parse::<WorkItemId>().is_err(), "{text}");
     }
 }
 
 #[test]
-fn a_note_a_trap_and_an_alert_identifier_are_written_as_their_text() {
-    let json = serde_json::to_string(&NoteId::new(3)).unwrap();
-    assert_eq!(json, "\"NTE-0003\"");
-    assert_eq!(
-        serde_json::from_str::<NoteId>(&json).unwrap(),
-        NoteId::new(3)
-    );
-    assert!(serde_json::from_str::<NoteId>("\"TRP-0001\"").is_err());
+fn a_trap_identifier_is_written_as_its_text() {
     let json = serde_json::to_string(&TrapId::new(3)).unwrap();
     assert_eq!(json, "\"TRP-0003\"");
     assert_eq!(
         serde_json::from_str::<TrapId>(&json).unwrap(),
         TrapId::new(3)
     );
-    assert!(serde_json::from_str::<TrapId>("\"ALR-0001\"").is_err());
-    let json = serde_json::to_string(&AlertId::new(3)).unwrap();
-    assert_eq!(json, "\"ALR-0003\"");
-    assert_eq!(
-        serde_json::from_str::<AlertId>(&json).unwrap(),
-        AlertId::new(3)
-    );
-    assert!(serde_json::from_str::<AlertId>("\"NTE-0001\"").is_err());
-    for text in ["NTE-0004", "TRP-0005", "ALR-0006"] {
+    assert!(serde_json::from_str::<TrapId>("\"NTE-0001\"").is_err());
+    for text in ["TRP-0005", "REQ-0006"] {
         let id: EntityId = text.parse().unwrap();
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(json, format!("\"{text}\""));
@@ -605,29 +361,69 @@ fn a_note_a_trap_and_an_alert_identifier_are_written_as_their_text() {
 }
 
 #[test]
-fn an_initiative_identifier_is_an_entity_kind_of_its_own() {
-    let id: EntityId = "INI-0001".parse().unwrap();
-    assert_eq!(id, EntityId::Initiative(InitiativeId::new(1)));
-    assert_eq!(id.to_string(), "INI-0001");
-    assert_eq!(id.kind(), EntityKind::Initiative);
-    assert_eq!("INI-12345".parse::<InitiativeId>().unwrap().number(), 12345);
-    assert!("INI-1".parse::<EntityId>().is_err());
-    assert!("INI-1".parse::<InitiativeId>().is_err());
-    assert!("MIS-0001".parse::<InitiativeId>().is_err());
-    assert!("INI-0001".parse::<MissionId>().is_err());
-    assert_eq!(EntityKind::Initiative.prefix(), "INI");
-    assert_eq!(EntityKind::Initiative.as_str(), "initiative");
-    assert_eq!(EntityKind::Initiative.to_string(), "initiative");
-    assert_eq!(<InitiativeId as NumberedId>::KIND, EntityKind::Initiative);
-    assert!(EntityKind::ALL.contains(&EntityKind::Initiative));
-    assert!(WorkItemId::from_str("INI-0001").is_err());
+fn a_delivery_identifier_is_an_entity_kind_of_its_own() {
+    let id: EntityId = "DLV-0001".parse().unwrap();
+    assert_eq!(id, EntityId::Delivery(DeliveryId::new(1)));
+    assert_eq!(id.to_string(), "DLV-0001");
+    assert_eq!(id.kind(), EntityKind::Delivery);
+    assert_eq!("DLV-12345".parse::<DeliveryId>().unwrap().number(), 12345);
+    assert!("DLV-1".parse::<EntityId>().is_err());
+    assert!("DLV-1".parse::<DeliveryId>().is_err());
+    assert!("MIS-0001".parse::<DeliveryId>().is_err());
+    assert!("DLV-0001".parse::<MissionId>().is_err());
+    assert_eq!(EntityKind::Delivery.prefix(), "DLV");
+    assert_eq!(EntityKind::Delivery.as_str(), "delivery");
+    assert_eq!(EntityKind::Delivery.to_string(), "delivery");
+    assert_eq!(<DeliveryId as NumberedId>::KIND, EntityKind::Delivery);
+    assert!(EntityKind::ALL.contains(&EntityKind::Delivery));
+    assert!(WorkItemId::from_str("DLV-0001").is_err());
     // The other kinds keep their prefix and word.
     for (kind, prefix, word) in [
         (EntityKind::Mission, "MIS", "mission"),
         (EntityKind::Decision, "DEC", "decision"),
         (EntityKind::Question, "QST", "question"),
-        (EntityKind::Alert, "ALR", "alert"),
     ] {
         assert_eq!((kind.prefix(), kind.as_str()), (prefix, word));
     }
+}
+
+/// DEC-0065: each ticket type has its own prefix; the provisional `TKT` is gone.
+#[test]
+fn a_ticket_identifier_prints_the_prefix_of_its_type() {
+    for (ticket_type, prefix) in [
+        (TicketType::Bug, "DEF"),
+        (TicketType::Incident, "ALR"),
+        (TicketType::Risk, "RSK"),
+        (TicketType::Debt, "DBT"),
+        (TicketType::Task, "TSK"),
+        (TicketType::Request, "REQ"),
+    ] {
+        let id = TicketId::new(ticket_type, 7);
+        assert_eq!(id.to_string(), format!("{prefix}-0007"));
+        assert_eq!(id.ticket_type(), ticket_type);
+        assert_eq!(id.number(), 7);
+        assert_eq!(id.to_string().parse::<TicketId>(), Ok(id));
+        assert_eq!(id.to_string().parse::<EntityId>(), Ok(EntityId::Ticket(id)));
+        assert_eq!(EntityId::Ticket(id).kind(), EntityKind::Ticket);
+    }
+    assert!("TKT-0001".parse::<TicketId>().is_err());
+    assert!("TKT-0001".parse::<EntityId>().is_err());
+    assert!("DEF-0000".parse::<TicketId>().is_err());
+    assert!("DEF-1".parse::<TicketId>().is_err());
+    assert!("MIS-0001".parse::<TicketId>().is_err());
+}
+
+#[test]
+fn tickets_of_two_types_with_one_number_are_two_identifiers() {
+    assert_ne!(
+        TicketId::new(TicketType::Bug, 1),
+        TicketId::new(TicketType::Debt, 1)
+    );
+}
+
+#[test]
+fn a_pitch_identifier_is_read_as_an_entity() {
+    let id: EntityId = "PIT-0003".parse().unwrap();
+    assert_eq!(id, EntityId::Pitch(PitchId::new(3)));
+    assert_eq!(id.kind(), EntityKind::Pitch);
 }

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0166"
 title = "Queue: jobs created by the server's writer, claimed on a lease with a job token, matched by needs, priority and budget"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0110", "DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]

@@ -1,24 +1,17 @@
 //! `minifactory rules` and the run of the rules of DEC-0050 after a note or a verdict.
-//! A rule only proposes: what it writes is a draft mission, a raised alert or an open
+//! A rule only proposes: what it writes is a draft mission, an incident ticket or an open
 //! question that blocks nothing, each of which waits on a human.
 
 use std::path::Path;
 
 use crate::state::{Store, Writer};
 use anyhow::Result;
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-use minifactory_model::defect::Defect;
 use minifactory_model::note::NoteAuthor;
-use minifactory_model::plain_note::Note;
-use minifactory_model::risk::Risk;
-use minifactory_model::rule::{
-    self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
-};
+use minifactory_model::rule::{self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
-    Snapshot, Timestamp,
+    MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId, Snapshot,
+    Ticket, Timestamp,
 };
 use minifactory_store::Record;
 use serde_json::{Value, json};
@@ -63,44 +56,20 @@ pub(crate) fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
     })
 }
 
-/// The notes of the seven types and the missions, as the rules count them.
+/// The tickets, the pitfalls, the questions and the missions, as the rules count them.
 fn facts(store: &Store) -> Result<Facts, Failure> {
     let mut notes = Vec::new();
     notes.extend(
-        read::listed::<Debt>(store)?
+        read::listed::<Ticket>(store)?
             .snapshots
             .iter()
-            .map(NoteFacts::of_debt),
-    );
-    notes.extend(
-        read::listed::<Defect>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_defect),
-    );
-    notes.extend(
-        read::listed::<Risk>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_risk),
-    );
-    notes.extend(
-        read::listed::<Note>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_note),
+            .map(NoteFacts::of_ticket),
     );
     notes.extend(
         read::listed::<Trap>(store)?
             .snapshots
             .iter()
             .map(NoteFacts::of_trap),
-    );
-    notes.extend(
-        read::listed::<Alert>(store)?
-            .snapshots
-            .iter()
-            .map(NoteFacts::of_alert),
     );
     notes.extend(
         read::listed::<Question>(store)?
@@ -199,13 +168,11 @@ fn would(action: &Action, ids: &[String]) -> String {
     format!("would {what} from {}", ids.join(" "))
 }
 
-/// What the rules of `set` would do now and where the steward's schedule stands, for the
-/// view's Project page: the same facts, the same evaluation and the same due count as
-/// `rules check`.
+/// What the rules of `set` would do now, for the view's Project page: the same facts and the
+/// same evaluation as `rules check`.
 pub(crate) struct Judged {
     /// For each rule, its name and a sentence for each proposal, none when it has no say.
     pub rules: Vec<(String, Vec<String>)>,
-    pub steward: Option<(Steward, StewardDue)>,
 }
 
 pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
@@ -224,11 +191,7 @@ pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
             (outcome.rule.name().to_string(), says)
         })
         .collect();
-    let steward = match set.steward() {
-        Some(steward) => Some((steward, steward_due_now(store, steward)?)),
-        None => None,
-    };
-    Ok(Judged { rules, steward })
+    Ok(Judged { rules })
 }
 
 /// `minifactory rules check`: what each rule would do, one line for each proposal.
@@ -293,46 +256,7 @@ fn check_rules(store: &Store, root: &Path) -> Result<Output> {
     if text.is_empty() {
         text.push("rules none".to_owned());
     }
-    let mut value = json!({ "rules": rules });
-    if let Some(steward) = set.steward() {
-        let due = steward_due_now(store, steward)?;
-        text.push(steward_line(steward, &due));
-        if let Value::Object(map) = &mut value {
-            map.insert(
-                "steward".to_owned(),
-                json!({
-                    "every": steward.every.get(),
-                    "done": due.done,
-                    "launch": due.launch,
-                    "running": due.running.map(|id| id.to_string()),
-                }),
-            );
-        }
-    }
-    Ok(Output::new(text, value))
-}
-
-/// Whether a steward is due now, over every mission and session of the store: the answer
-/// of `rules check` and of `orchestrate` between two missions.
-pub(crate) fn steward_due_now(store: &Store, steward: Steward) -> Result<StewardDue, Failure> {
-    let missions = facts(store)?.missions;
-    let sessions = crate::run::sessions(store)
-        .map_err(|err| Failure::store("cannot read the steward sessions", &err))?;
-    Ok(rule::steward_due(&steward, &missions, &sessions, now()))
-}
-
-/// The `steward` line of `rules check`.
-fn steward_line(steward: Steward, due: &StewardDue) -> String {
-    let mut line = format!(
-        "steward every {} done {} launch {}",
-        steward.every,
-        due.done,
-        if due.launch { "yes" } else { "no" }
-    );
-    if let Some(running) = due.running {
-        line.push_str(&format!(" running {running}"));
-    }
-    line
+    Ok(Output::new(text, json!({ "rules": rules })))
 }
 
 /// What one run of the rules wrote, or why it stopped.
@@ -511,12 +435,12 @@ fn write_one(
             ("mission", created.id().to_string())
         }
         Action::Alert { .. } => {
-            let what = "cannot write the alert the rule proposed";
+            let what = "cannot write the incident the rule proposed";
             let alert = retried(what, "minifactory", || {
-                let id = writer.allocate::<AlertId>(role)?;
-                let alert = Alert::raise_by_rule(id, proposal, author, now())
+                let id = writer.allocate_ticket(role, minifactory_model::TicketType::Incident)?;
+                let alert = Ticket::raise_by_rule(id, proposal, author, now())
                     .map_err(|err| Failure::new(what, err, None))?;
-                writer.append::<Alert>(id, None, &Record::Created(alert.clone()), role)?;
+                writer.append::<Ticket>(id, None, &Record::Created(alert.clone()), role)?;
                 Ok(alert)
             })?;
             ("alert", alert.id.to_string())

@@ -298,9 +298,9 @@ fn drive_create_caps_and_clean_name_the_human() {
     assert!(found.iter().all(|actor| actor == "human"), "{found:?}");
 }
 
-// MIS-0085 milestone 3: `drive clean` judges initiative and session drives (DEC-0047).
+// MIS-0085 milestone 3: `drive clean` judges delivery and session drives (DEC-0047).
 
-use crate::drive::{agent, bare_initiative};
+use crate::drive::{agent, bare_delivery, delivery_in, finish_delivery};
 use crate::questions::session;
 use minifactory_model::Role;
 
@@ -316,38 +316,38 @@ fn created(dir: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn clean_judges_project_initiative_and_session_drives() {
+fn clean_judges_project_delivery_and_session_drives() {
     let repo = Repo::new();
     let dir = &repo.path;
     // A project drive, kept.
     let project = created(dir, &["--name", "refs", "--scope", "project"]);
-    // An initiative drive of an initiative that stays active, kept.
-    let active = bare_initiative(&repo);
+    // An delivery drive of an delivery that stays active, kept.
+    let active = bare_delivery(&repo);
     let open = created(
         dir,
         &[
             "--name",
             "open",
             "--scope",
-            "initiative",
-            "--initiative",
+            "delivery",
+            "--delivery",
             &active,
         ],
     );
-    // An initiative drive of a done initiative, cleaned.
-    let finished = bare_initiative(&repo);
+    // An delivery drive of a done delivery, cleaned.
+    let finished = delivery_in(&repo, "active");
     let over = created(
         dir,
         &[
             "--name",
             "over",
             "--scope",
-            "initiative",
-            "--initiative",
+            "delivery",
+            "--delivery",
             &finished,
         ],
     );
-    step(dir, &["initiative", "done", &finished]);
+    finish_delivery(&repo, &finished);
     // A session drive of a running mission, kept; of a done mission, cleaned.
     let store = repo.store();
     let milestones = mission_with_drive(dir, 1);
@@ -419,17 +419,17 @@ fn clean_judges_project_initiative_and_session_drives() {
 }
 
 #[test]
-fn cleaning_the_drive_of_an_active_initiative_names_its_initiative() {
+fn cleaning_the_drive_of_an_active_delivery_names_its_delivery() {
     let repo = Repo::new();
-    let active = bare_initiative(&repo);
+    let active = bare_delivery(&repo);
     let drive = created(
         &repo.path,
         &[
             "--name",
             "open",
             "--scope",
-            "initiative",
-            "--initiative",
+            "delivery",
+            "--delivery",
             &active,
         ],
     );

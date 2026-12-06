@@ -33,6 +33,8 @@ touches = [
   "crates/minifactory-cli/src/orchestrate/**",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-model/src/sweep/tests.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/write-mission/**",

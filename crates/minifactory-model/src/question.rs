@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flow::MissionSnapshot;
-use crate::id::{DecisionId, EntityId, InitiativeId, MissionId, QuestionId, SessionId, TicketId};
+use crate::id::{DecisionId, DeliveryId, EntityId, MissionId, QuestionId, SessionId, TicketId};
 use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -98,7 +98,7 @@ pub enum Route {
 const fn routed_role(scope: &NoteScope) -> Option<Role> {
     match scope {
         NoteScope::Mission(_) => Some(Role::Author),
-        NoteScope::Initiative(_) | NoteScope::Project => None,
+        NoteScope::Delivery(_) | NoteScope::Project => None,
     }
 }
 
@@ -106,13 +106,13 @@ const fn routed_role(scope: &NoteScope) -> Option<Role> {
 pub struct Question {
     pub id: QuestionId,
     /// Its scope when it is a mission's. A question stored before DEC-0049 always has one;
-    /// none with no initiative either is the project.
+    /// none with no delivery either is the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<MissionId>,
-    /// Its scope when it is an initiative's (DEC-0048): never beside a mission. Questions
+    /// Its scope when it is an delivery's (DEC-0048): never beside a mission. Questions
     /// stored before this field read back with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub delivery: Option<DeliveryId>,
     /// The session that asked; none for the human.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -170,15 +170,17 @@ pub enum QuestionError {
     #[error(transparent)]
     Note(#[from] NoteError),
     #[error(
-        "only an agent's question at its own mission can block: a human, the project scope or an initiative has no role to stop"
+        "only an agent's question at its own mission can block: a human, the project scope or an delivery has no role to stop"
     )]
     CannotBlock,
-    #[error("the steward asks only at the project scope, not blocking, not at {scope} (DEC-0051)")]
-    StewardScope { scope: String },
-    #[error("a question holds both {mission} and {initiative}: it has one scope")]
+    #[error(
+        "the triage agent asks only at the project scope, not blocking, not at {scope} (DEC-0114)"
+    )]
+    TriageScope { scope: String },
+    #[error("a question holds both {mission} and {delivery}: it has one scope")]
     TwoScopes {
         mission: MissionId,
-        initiative: InitiativeId,
+        delivery: DeliveryId,
     },
     #[error("only a question that does not block states an assumption: a blocking one waits")]
     BlockingAssumption,
@@ -259,11 +261,8 @@ impl Question {
         Self::check_content(&self.text, &self.options)?;
         self.author().check()?;
         note::check_links(&self.links)?;
-        if let (Some(mission), Some(initiative)) = (self.mission, self.initiative) {
-            return Err(QuestionError::TwoScopes {
-                mission,
-                initiative,
-            });
+        if let (Some(mission), Some(delivery)) = (self.mission, self.delivery) {
+            return Err(QuestionError::TwoScopes { mission, delivery });
         }
         if self.blocking && (self.role.is_human() || self.mission.is_none()) {
             return Err(QuestionError::CannotBlock);
@@ -345,7 +344,7 @@ impl Question {
         Ok(Self {
             id,
             mission: Some(mission),
-            initiative: None,
+            delivery: None,
             session: Some(session),
             role,
             text,
@@ -363,7 +362,7 @@ impl Question {
     }
 
     /// Any question, as `author` asks it at `scope`, after every check of asking.
-    /// `place` is the mission of the author's session and its initiative, which only an
+    /// `place` is the mission of the author's session and its delivery, which only an
     /// agent has. Only an agent at a mission can block: DEC-0017 stops "the role on its mission".
     #[expect(
         clippy::too_many_arguments,
@@ -383,19 +382,19 @@ impl Question {
         let text = text.into();
         Self::check_content(&text, &options)?;
         author.check()?;
-        // The steward has no session mission to match, so the scope rule would name the
+        // The triage agent has no session mission to match, so the scope rule would name the
         // wrong cause: the question's own rule says where it may ask.
-        if author.role == Role::Steward {
+        if author.role == Role::Triage {
             match scope {
                 NoteScope::Project => {}
                 NoteScope::Mission(mission) => {
-                    return Err(QuestionError::StewardScope {
+                    return Err(QuestionError::TriageScope {
                         scope: mission.to_string(),
                     });
                 }
-                NoteScope::Initiative(initiative) => {
-                    return Err(QuestionError::StewardScope {
-                        scope: initiative.to_string(),
+                NoteScope::Delivery(delivery) => {
+                    return Err(QuestionError::TriageScope {
+                        scope: delivery.to_string(),
                     });
                 }
             }
@@ -403,9 +402,9 @@ impl Question {
             note::check_scope(&author, place, &scope)?;
         }
         note::check_links(&links)?;
-        let (mission, initiative) = match scope {
+        let (mission, delivery) = match scope {
             NoteScope::Mission(mission) => (Some(mission), None),
-            NoteScope::Initiative(initiative) => (None, Some(initiative)),
+            NoteScope::Delivery(delivery) => (None, Some(delivery)),
             NoteScope::Project => (None, None),
         };
         if blocking && (author.role.is_human() || mission.is_none()) {
@@ -414,7 +413,7 @@ impl Question {
         Ok(Self {
             id,
             mission,
-            initiative,
+            delivery,
             session: author.session,
             role: author.role,
             text,
@@ -453,7 +452,7 @@ impl Question {
         Ok(Self {
             id,
             mission: None,
-            initiative: None,
+            delivery: None,
             session: author.session,
             role: author.role,
             text,
@@ -470,11 +469,11 @@ impl Question {
         })
     }
 
-    /// Where it was asked: its mission, its initiative, or the project.
+    /// Where it was asked: its mission, its delivery, or the project.
     pub fn scope(&self) -> NoteScope {
-        match (self.mission, self.initiative) {
+        match (self.mission, self.delivery) {
             (Some(mission), _) => NoteScope::Mission(mission),
-            (None, Some(initiative)) => NoteScope::Initiative(initiative),
+            (None, Some(delivery)) => NoteScope::Delivery(delivery),
             (None, None) => NoteScope::Project,
         }
     }
@@ -517,13 +516,18 @@ fn check_assumption(assumption: &str, blocking: bool) -> Result<(), QuestionErro
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuestionEvent {
-    /// The human's answer.
-    Answered { at: Timestamp, text: String },
+    /// The human's answer, closing the question where `destination` says (DEC-0066).
+    Answered {
+        at: Timestamp,
+        text: String,
+        destination: Destination,
+    },
     /// The routed agent's answer, with the reference it read.
     AnsweredFromRecord {
         at: Timestamp,
         text: String,
         reference: String,
+        destination: Destination,
     },
     /// The routed agent cannot answer from the record, and says why.
     Declined { at: Timestamp, reason: String },
@@ -600,7 +604,11 @@ impl Snapshot for Question {
         };
         let mut next = self.clone();
         match event {
-            QuestionEvent::Answered { at, text } => {
+            QuestionEvent::Answered {
+                at,
+                text,
+                destination,
+            } => {
                 blank(text)?;
                 check_time(*at)?;
                 next.answer = Some(Answer {
@@ -609,11 +617,13 @@ impl Snapshot for Question {
                     by: Answerer::Human,
                     reference: None,
                 });
+                next.destination = Some(*destination);
             }
             QuestionEvent::AnsweredFromRecord {
                 at,
                 text,
                 reference,
+                destination,
             } => {
                 if !matches!(self.route(), Some(Route::Agent(_))) {
                     return Err(Refusal::QuestionNotRouted { question });
@@ -629,6 +639,7 @@ impl Snapshot for Question {
                     by: Answerer::Agent,
                     reference: Some(reference.clone()),
                 });
+                next.destination = Some(*destination);
             }
             QuestionEvent::Declined { at, reason } => {
                 let Some(Route::Agent(role)) = self.route() else {
@@ -659,6 +670,8 @@ impl Snapshot for Question {
                     by: Answerer::Nobody,
                     reference: None,
                 });
+                // An assumption holds for the mission that relied on it, not beyond.
+                next.destination = Some(Destination::Local);
             }
         }
         Ok(next)

@@ -1,8 +1,8 @@
 //! Commands, queries and their answers.
 
 use minifactory_model::{
-    Drive, DriveId, EntityId, Group, InitiativeId, MissionId, Role, SessionEvent, SessionId,
-    Setting, Settings, Timestamp,
+    DeliveryId, Drive, DriveId, EntityId, Group, MissionId, Role, SessionEvent, SessionId, Setting,
+    Settings, TicketType, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +61,10 @@ pub struct GroupWrite {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Allocate {
     pub kind: Kind,
+    /// The type of a ticket, whose prefix and counter are its own (DEC-0065); none for any
+    /// other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_type: Option<TicketType>,
 }
 
 /// Creates a mission or a session together with the drive it owns, both or neither. Both
@@ -75,12 +79,12 @@ pub struct CreateWithDrive {
     pub drive: Drive,
 }
 
-/// Activates an initiative read at `sequence` and, with `drive`, creates the drive it
-/// owns, both or neither. The drive is `Drive::for_initiative`.
+/// Activates a delivery read at `sequence` and, with `drive`, creates the drive it
+/// owns, both or neither. The drive is `Drive::for_delivery`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Activate {
     pub actor: Role,
-    pub id: InitiativeId,
+    pub id: DeliveryId,
     pub sequence: u64,
     #[serde(default)]
     pub drive: Option<Drive>,
@@ -132,13 +136,16 @@ pub enum Command {
     CleanDrive(CleanDrive),
 }
 
-/// Who holds a token (DEC-0104). Jobs come with MIS-0151.
+/// Who holds a token (DEC-0104).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TokenKind {
     Owner,
     Human,
     Runner,
+    /// Minted by a claim for one job (DEC-0102): it writes for that job's mission and
+    /// session and nothing else.
+    Job,
 }
 
 impl TokenKind {
@@ -147,6 +154,7 @@ impl TokenKind {
             TokenKind::Owner => "owner",
             TokenKind::Human => "human",
             TokenKind::Runner => "runner",
+            TokenKind::Job => "job",
         }
     }
 
@@ -154,7 +162,7 @@ impl TokenKind {
     pub const fn may_act_as_human(self) -> bool {
         match self {
             TokenKind::Owner | TokenKind::Human => true,
-            TokenKind::Runner => false,
+            TokenKind::Runner | TokenKind::Job => false,
         }
     }
 }
@@ -303,4 +311,52 @@ pub struct EventsAck {
     pub duplicates: u64,
     /// One line per event the envelope's validation refused.
     pub refused: Vec<String>,
+}
+
+/// A query over the project's warehouse (DEC-0106): SQL that reads the view `events`. The
+/// server runs it on a read-only connection with a time limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventsQuery {
+    pub sql: String,
+}
+
+/// The rows a query returned: its columns in order and each row as JSON values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventsTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+}
+
+/// Asks the server to rerun the failed jobs of a run of a mission's change (DEC-0078). It
+/// is no `Command`: it writes no record, and the client's queue resends every command
+/// after a lost connection, while a rerun must be asked once, by a human, at the time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rerun {
+    pub actor: Role,
+    pub mission: MissionId,
+    pub run: u64,
+}
+
+/// The workflow file of a run as it was at the run's head, read through the code host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunWorkflow {
+    pub path: String,
+    pub text: String,
+}
+
+/// One file of a session's workspace (DEC-0115).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFile {
+    /// With `/` between segments, relative to `.minifactory/`.
+    pub path: String,
+    pub content: String,
+    pub read_only: bool,
+}
+
+/// The pack of files a session reads, composed from one read of the project: every file
+/// is as of `sync_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    pub sync_id: u64,
+    pub files: Vec<WorkspaceFile>,
 }

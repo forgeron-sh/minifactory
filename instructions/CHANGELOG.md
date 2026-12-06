@@ -1,5 +1,103 @@
 # Changelog
 
+## 4.7.0 (2026-12-06)
+
+The `triage` agent writes its recommendation with `ticket recommend` (DEC-0114, MIS-0286) in place of a project question that begins "Recommend".
+
+Changed:
+- `triage`: where the gate refuses a move, the agent runs `minifactory ticket recommend <ID> accept --priority P`, `wontdo --reason R` or `duplicate <OTHER-ID>`. Five ways to write instead of four.
+
+Expected effect: a recommendation is one row of the Inbox with the action and its author, and the sweep of `veto` or `auto` can pass it, which a question never allowed.
+
+Measure: recommendations written, and how many the human refuses.
+
+## 4.6.0 (2026-12-06)
+
+The `triage` agent gets its procedure (DEC-0114, MIS-0265), replacing the placeholder.
+
+Changed:
+- `triage`: reads the decisions, the open missions and deliveries and the other tickets, then does one thing per ticket: accept, won't do, duplicate, group into a draft delivery (never an initiative), ask, or leave for shaping. Its move out of `triage` is the gate `gate.triage-ticket`: where the server refuses it, the agent writes its choice as a non-blocking project question instead. A risk is only ever recommended.
+
+Expected effect: tickets in `triage` leave it, or carry a stated recommendation, without the human reading each one first.
+
+Measure: tickets accepted or set to won't do by a triage session, and how many of them the human then reverses.
+
+## 4.5.0 (2026-12-06)
+
+The steward is retired and the `triage` agent takes its place (DEC-0114). Its text is a short placeholder until MIS-0265 writes the procedure.
+
+Removed:
+- `steward`: the whole text, with its grouping of notes into draft deliveries and the interval that started it.
+
+Added:
+- `triage`: a placeholder text for the agent bound to the project that treats the tickets in `triage`. It reads, asks non-blocking questions at the project scope, and changes nothing.
+
+Expected effect: no session runs under the old name; the `triage` agent exists and waits for its procedure.
+
+Measure: sessions of the `triage` role started before MIS-0265 merges, expected none.
+
+## 4.4.0 (2026-12-06)
+
+The role texts become skills that `minifactory start` loads into the worktree (DEC-0116), and read the workspace of `.minifactory/` instead of asking the CLI for it (DEC-0115).
+
+Changed:
+- The author, coder, reviewer and fixer read the mission, its milestones, its decisions and the review from `.minifactory/` and use `minifactory show` and `minifactory log` only for what the folder does not hold.
+- `minifactory start` writes the role's skill as `minifactory-write-mission`, `minifactory-implement-mission`, `minifactory-review-mission` or `minifactory-apply-fixes` in the skills folder of the agent tool, excluded from commits. A tool with no skills folder gets `.minifactory/INSTRUCTIONS.md`, which the README names.
+
+Expected effect: no turn spent on fetching a brief, and a method the tool applies by itself.
+
+Measure: tool calls before the first edit of a coder session.
+
+## 4.3.0 (2026-12-06)
+
+The note family is removed (DEC-0067), so the roles read tickets with `minifactory ticket list` and write no plain note.
+
+Changed:
+- `minifactory notes --for` and `--scope` become `minifactory ticket list --for` and `--scope` in the coder, fixer, reviewer, author and steward texts.
+- The "Writing a note" sections lose the plain note, and the reviewer no longer archives one: only a trap is set obsolete or moved to the project.
+
+Expected effect: no agent runs the retired `notes` command.
+
+Measure: sessions whose log holds a refused `minifactory notes`.
+
+## 4.2.0 (2026-12-06)
+
+The review gains its finder and verifier skills and the rules of a re-review (DEC-0086).
+
+Added:
+- `review-contract`, `review-defects` and `verify-finding`: the contract finder, the defect finder and the verifier of one finding, each with the do-not-flag list.
+- `review-mission`: the lead's part, and the shape of `review.md` (verdict, blocks with trigger and proof, chores, coverage).
+- Re-review rules in the model: a new finding outside the fix diff is a ticket, and a finding asking to undo an earlier round is dropped unless marked security.
+
+Expected effect: fewer blocks that did not deserve a round.
+
+Measure: blocks overturned by a human, and tickets from reviews that were declined.
+
+## 4.1.0 (2026-12-05)
+
+A removed test is accepted by `minifactory check mission` when the report lists it under "Tests removed" with a reason, and the report format names that section.
+
+Added:
+- `implement-mission`: the "Tests removed" item in `references/report-format.md`, before Dependencies: one line per removed test, naming it and giving the reason. `minifactory check mission` reads the section by its heading.
+
+Expected effect: fewer branches that dodge the check by their name.
+
+Measure: missions whose report holds a "Tests removed" section against missions where `check mission` failed on a removed test.
+
+## 4.0.0 (2026-12-05)
+
+The reviewer starts only when the host's checks passed at the head, and runs nothing (DEC-0064, DEC-0085). What counts as evidence for a block changes, so the version is major.
+
+Removed:
+- `reviewer`: running `minifactory checks` at the start of a review, of a fix round and of a merge round, and the failing test the reviewer ran itself as evidence.
+
+Added:
+- `reviewer`: a rule that it is started only on a mission in `in review` and runs no build or test.
+
+Expected effect: a review spends no session on what the host's checks already decided.
+
+Measure: reviewer sessions per mission and their cost, compared with 3.1.0.
+
 ## 3.1.1 (2026-12-05)
 
 The binary's instructions no longer name `minifactory merge` and `minifactory orchestrate`, which DEC-0110 retires with the local run machinery.

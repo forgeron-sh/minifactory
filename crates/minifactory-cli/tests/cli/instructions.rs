@@ -6,14 +6,14 @@ const AUTHOR: &str = include_str!("../../instructions/author.md");
 const CODER: &str = include_str!("../../instructions/coder.md");
 const REVIEWER: &str = include_str!("../../instructions/reviewer.md");
 const FIXER: &str = include_str!("../../instructions/fixer.md");
-const STEWARD: &str = include_str!("../../instructions/steward.md");
+const TRIAGE: &str = include_str!("../../instructions/triage.md");
 
 const ROLES: [(&str, &str); 5] = [
     ("author", AUTHOR),
     ("coder", CODER),
     ("reviewer", REVIEWER),
     ("fixer", FIXER),
-    ("steward", STEWARD),
+    ("triage", TRIAGE),
 ];
 
 /// A directory that is not a git repository.
@@ -54,7 +54,7 @@ fn human_is_not_an_agent_role() {
     let line = result.assert_one_line_error();
     assert!(line.contains("human"), "{line}");
     assert!(line.contains("not an agent role"), "{line}");
-    for role in ["author", "coder", "reviewer", "fixer", "steward"] {
+    for role in ["author", "coder", "reviewer", "fixer", "triage"] {
         assert!(line.contains(role), "{line}");
     }
     assert_eq!(result.stdout, "");
@@ -131,4 +131,75 @@ fn the_coder_asks_and_the_reviewer_blocks_a_merge_round_that_drops_a_side() {
     );
     assert!(after.contains("blocking finding"), "{after}");
     assert!(after.contains("greet"), "{after}");
+}
+
+/// MIS-0250: the coder and the reviewer, and the skills they mirror, name the report
+/// section that explains a test removed on purpose.
+#[test]
+fn the_coder_and_the_reviewer_name_the_tests_removed_section() {
+    let skill = |name: &str| {
+        let path = format!("{}/../../.claude/skills/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+    };
+    for (name, text) in [
+        ("coder", CODER.to_owned()),
+        ("reviewer", REVIEWER.to_owned()),
+        ("implement-mission", skill("implement-mission/SKILL.md")),
+        ("write-mission", skill("write-mission/SKILL.md")),
+    ] {
+        assert!(text.contains("Tests removed"), "{name}");
+    }
+}
+
+/// MIS-0241: the coder's last step pushes the branch, and nothing is merged or checked
+/// locally any more.
+#[test]
+fn the_coder_ends_with_the_push_of_its_last_done_and_merges_nothing() {
+    assert!(
+        CODER.contains("the last `minifactory milestone done` pushes"),
+        "push"
+    );
+    assert!(CODER.contains("no local merge"), "no merge");
+    assert!(!CODER.contains("You never push"), "old rule");
+}
+
+#[test]
+fn the_author_is_told_to_answer_a_routed_question_from_the_record_or_say_why_not() {
+    for needle in [
+        "minifactory question answer",
+        "--from-record",
+        "--to",
+        "minifactory question decline",
+    ] {
+        assert!(
+            AUTHOR.contains(needle),
+            "the author's instructions lack {needle}"
+        );
+    }
+    for (role, text) in ROLES {
+        if role != "author" {
+            assert!(
+                !text.contains("minifactory question decline"),
+                "{role} is not routed questions"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_triage_recommends_with_a_command_and_asks_no_question_for_it() {
+    assert!(
+        TRIAGE.contains("minifactory ticket recommend"),
+        "no command"
+    );
+    for old in ["Recommend accept for", "Recommend won't do for"] {
+        assert!(!TRIAGE.contains(old), "the text still asks: {old}");
+    }
+    // Five ways to write now: the three of a ticket and the two that stay.
+    for way in ["accept", "wontdo", "duplicate"] {
+        assert!(
+            TRIAGE.contains(&format!("minifactory ticket recommend <ID> {way}")),
+            "{way}"
+        );
+    }
 }

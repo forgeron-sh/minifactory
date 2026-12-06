@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
+use crate::gate::ReviewRoute;
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
@@ -3102,48 +3103,6 @@ fn an_unfinished_merge_item_after_the_review_is_not_a_board_whole_groups_make() 
 }
 
 #[test]
-fn a_debt_has_the_states_open_fixed_and_obsolete() {
-    assert_eq!(state_names(EntityKind::Debt), ["open", "fixed", "obsolete"]);
-    for name in ["open", "fixed", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Debt, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Debt, "answered").is_err());
-}
-
-#[test]
-fn a_defect_has_the_states_open_fixed_and_obsolete() {
-    assert_eq!(
-        state_names(EntityKind::Defect),
-        ["open", "fixed", "obsolete"]
-    );
-    for name in ["open", "fixed", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Defect, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Defect, "mitigated").is_err());
-}
-
-#[test]
-fn a_risk_has_the_states_open_mitigated_accepted_and_obsolete() {
-    assert_eq!(
-        state_names(EntityKind::Risk),
-        ["open", "mitigated", "accepted", "obsolete"]
-    );
-    for name in ["open", "mitigated", "accepted", "obsolete"] {
-        assert_eq!(parse_state(EntityKind::Risk, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Risk, "fixed").is_err());
-}
-
-#[test]
-fn a_note_has_the_states_open_and_archived() {
-    assert_eq!(state_names(EntityKind::Note), ["open", "archived"]);
-    for name in ["open", "archived"] {
-        assert_eq!(parse_state(EntityKind::Note, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Note, "fixed").is_err());
-}
-
-#[test]
 fn a_trap_has_the_states_active_and_obsolete() {
     assert_eq!(state_names(EntityKind::Trap), ["active", "obsolete"]);
     for name in ["active", "obsolete"] {
@@ -3153,30 +3112,41 @@ fn a_trap_has_the_states_active_and_obsolete() {
 }
 
 #[test]
-fn an_alert_has_the_states_raised_acknowledged_and_closed() {
-    assert_eq!(
-        state_names(EntityKind::Alert),
-        ["raised", "acknowledged", "closed"]
-    );
-    for name in ["raised", "acknowledged", "closed"] {
-        assert_eq!(parse_state(EntityKind::Alert, name), Ok(name));
+fn a_ticket_has_the_states_of_its_one_status_line() {
+    let names = [
+        "triage",
+        "backlog",
+        "shaping",
+        "planned",
+        "in_progress",
+        "done",
+        "wont_do",
+    ];
+    assert_eq!(state_names(EntityKind::Ticket), names);
+    for name in names {
+        assert_eq!(parse_state(EntityKind::Ticket, name), Ok(name));
     }
-    assert!(parse_state(EntityKind::Alert, "open").is_err());
+    assert!(parse_state(EntityKind::Ticket, "open").is_err());
 }
 
 #[test]
-fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
-    assert_eq!(
-        state_names(EntityKind::Initiative),
-        ["draft", "active", "done", "abandoned"]
-    );
-    for name in ["draft", "active", "done", "abandoned"] {
+fn a_delivery_and_an_initiative_have_the_states_of_dec_0063() {
+    let delivery = ["draft", "planned", "active", "review", "done", "abandoned"];
+    assert_eq!(state_names(EntityKind::Delivery), delivery);
+    for name in delivery {
+        assert_eq!(parse_state(EntityKind::Delivery, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Delivery, "open").is_err());
+    let initiative = [
+        "draft", "planned", "active", "review", "achieved", "dropped",
+    ];
+    assert_eq!(state_names(EntityKind::Initiative), initiative);
+    for name in initiative {
         assert_eq!(parse_state(EntityKind::Initiative, name), Ok(name));
     }
-    assert!(parse_state(EntityKind::Initiative, "open").is_err());
     // Every other kind keeps its names.
     assert_eq!(state_names(EntityKind::Decision).len(), 5);
-    assert_eq!(state_names(EntityKind::Alert).len(), 3);
+    assert_eq!(state_names(EntityKind::Ticket).len(), 7);
 }
 
 fn snapshot_after(events: &[MissionEvent]) -> Result<MissionSnapshot, Refusal> {
@@ -3208,7 +3178,10 @@ fn an_opened_change_puts_the_mission_in_checks_and_passing_checks_in_review() {
         change: change_id(),
     });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Checks);
-    events.push(MissionEvent::ChecksPassed { mission: id });
+    events.push(MissionEvent::ChecksPassed {
+        mission: id,
+        route: None,
+    });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Review);
 }
 
@@ -3281,7 +3254,13 @@ fn checks_and_human_accept_neither_a_verdict_nor_each_others_events() {
         (&checks, verdict.clone()),
         (&checks, MissionEvent::HumanApproved { mission: id }),
         (&human, verdict),
-        (&human, MissionEvent::ChecksPassed { mission: id }),
+        (
+            &human,
+            MissionEvent::ChecksPassed {
+                mission: id,
+                route: None,
+            },
+        ),
     ] {
         let mut events = path.clone();
         events.push(refused);
@@ -3478,6 +3457,7 @@ fn a_fixed_round_of_a_mission_with_a_change_is_checked_again_after_a_review_roun
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
@@ -3590,4 +3570,174 @@ fn a_contradiction_event_has_a_name_and_round_trips() {
     };
     let text = serde_json::to_string(&event).unwrap();
     assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+}
+
+// MIS-0158: the human gate after a valid review, and the merge that closes a done mission.
+
+/// The mission of every test, but one that asks for a human, with its checks passed.
+fn gated_in_review() -> Board {
+    let mut gated = Mission::new(mission(), "Model");
+    gated.human_gate = true;
+    gated.milestones = vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")];
+    let board = Board::new(
+        gated,
+        vec![
+            definition("MIL-0001"),
+            definition("MIL-0002"),
+            definition("MIL-0003"),
+        ],
+    )
+    .unwrap();
+    let board = [Declaration::Validate]
+        .into_iter()
+        .chain(after_milestones())
+        .fold(board, |board, step| board.declare(&step).unwrap().1);
+    apply_raw(
+        &board,
+        vec![
+            change_opened(),
+            Change::Mission(MissionEvent::ChecksPassed {
+                mission: mission(),
+                route: None,
+            }),
+        ],
+    )
+    .unwrap()
+}
+
+fn merged() -> Change {
+    Change::Mission(MissionEvent::Merged { mission: mission() })
+}
+
+#[test]
+fn a_valid_review_of_a_mission_that_asks_for_a_human_waits_at_human() {
+    let board = gated_in_review();
+    assert_eq!(state(&board), MissionState::Review);
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Human);
+    // The gate is passed by the human's approval, not by a second verdict.
+    assert!(
+        board
+            .decide(&Declaration::Valid)
+            .is_err_and(|refused| matches!(refused, Refusal::MissionOutOfOrder { .. }))
+    );
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::HumanApproved {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_request_for_changes_at_the_human_gate_opens_the_next_round() {
+    let board = gated_in_review().declare(&Declaration::Valid).unwrap().1;
+    let board = board.declare(&not_valid(1, &["FIX-0001"])).unwrap().1;
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 1);
+}
+
+#[test]
+fn a_mission_with_no_human_gate_goes_from_a_valid_review_to_done() {
+    let board = apply_raw(&run(after_milestones()), vec![change_opened()]).unwrap();
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::ChecksPassed {
+            mission: mission(),
+            route: None,
+        })],
+    )
+    .unwrap();
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_merge_is_only_of_a_done_mission_and_leaves_it_done() {
+    let board = apply_raw(&run(after_milestones()), vec![change_opened()]).unwrap();
+    assert!(matches!(
+        apply_raw(&board, vec![merged()]).unwrap_err(),
+        Refusal::MissionOutOfOrder { .. }
+    ));
+    let board = apply_raw(
+        &board,
+        vec![Change::Mission(MissionEvent::ChecksPassed {
+            mission: mission(),
+            route: None,
+        })],
+    )
+    .unwrap();
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    let board = apply_raw(&board, vec![merged()]).unwrap();
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+fn reviewed_under(human_gate: bool, route: Option<ReviewRoute>) -> Board {
+    let mut of = Mission::new(mission(), "Model");
+    of.human_gate = human_gate;
+    of.milestones = vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")];
+    let board = Board::new(
+        of,
+        vec![
+            definition("MIL-0001"),
+            definition("MIL-0002"),
+            definition("MIL-0003"),
+        ],
+    )
+    .unwrap();
+    let board = [Declaration::Validate]
+        .into_iter()
+        .chain(after_milestones())
+        .fold(board, |board, step| board.declare(&step).unwrap().1);
+    let board = apply_raw(
+        &board,
+        vec![
+            change_opened(),
+            Change::Mission(MissionEvent::ChecksPassed {
+                mission: mission(),
+                route,
+            }),
+        ],
+    )
+    .unwrap();
+    board.declare(&Declaration::Valid).unwrap().1
+}
+
+#[test]
+fn the_route_settled_with_the_checks_decides_where_a_valid_review_goes() {
+    use crate::Gate;
+    assert_eq!(
+        state(&reviewed_under(false, Some(ReviewRoute::Merge))),
+        MissionState::Done
+    );
+    assert_eq!(
+        state(&reviewed_under(
+            false,
+            Some(ReviewRoute::Human(Gate::MergeOnValidReview))
+        )),
+        MissionState::Human
+    );
+    // A route that lets a mission through wins over its own request for a human.
+    assert_eq!(
+        state(&reviewed_under(true, Some(ReviewRoute::Merge))),
+        MissionState::Done
+    );
+    // With no route the mission's own request decides, as before routes existed.
+    assert_eq!(state(&reviewed_under(true, None)), MissionState::Human);
+    assert_eq!(state(&reviewed_under(false, None)), MissionState::Done);
+}
+
+#[test]
+fn a_round_that_asks_for_a_review_again_forgets_the_route_of_the_last_checks() {
+    use crate::Gate;
+    let mut snapshot = MissionSnapshot::new(Mission::new(mission(), "Model"));
+    snapshot.state = MissionState::Running;
+    snapshot.route = Some(ReviewRoute::Human(Gate::MergeOnValidReview));
+    let after = snapshot
+        .apply(&MissionEvent::ReviewRequested { mission: mission() })
+        .unwrap();
+    assert_eq!(after.state, MissionState::Review);
+    assert_eq!(after.route, None);
 }

@@ -9,7 +9,7 @@
 //!
 //! The texts and the skills are two sets kept in line by hand: a change of method touches
 //! both. They differ in one place only, where a note goes: the texts write typed notes
-//! with `minifactory note` and read them with `minifactory notes`, while the skills keep
+//! with `minifactory note` and read them with `minifactory ticket list`, while the skills keep
 //! writing `work/notebook/` files, because this repository does not run on Minifactory
 //! (DEC-0001) and has no store to write notes in.
 
@@ -26,7 +26,77 @@ pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
-pub const STEWARD: &str = include_str!("../instructions/steward.md");
+pub const TRIAGE: &str = include_str!("../instructions/triage.md");
+
+/// One role's method as a skill (DEC-0116): the folder `start` writes into the skills
+/// folder of the agent tool.
+#[derive(Debug, Clone, Copy)]
+pub struct Skill {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub body: &'static str,
+}
+
+/// The skill of `role`, none for a role with no method of its own.
+pub fn skill_of(role: Role) -> Option<Skill> {
+    let (name, description, body) = match role {
+        Role::Author => (
+            "minifactory-write-mission",
+            "Use when launched as the `author` of a Minifactory mission: turns an intent into a mission with checklist, scope and milestones a coder can carry out alone.",
+            AUTHOR,
+        ),
+        Role::Coder => (
+            "minifactory-implement-mission",
+            "Use when launched as the `coder` of a Minifactory mission, or when resuming one: carries every milestone and checklist line to tested, committed and reported code, tests first.",
+            CODER,
+        ),
+        Role::Reviewer => (
+            "minifactory-review-mission",
+            "Use when launched as the `reviewer` of a Minifactory mission: decides whether the result is true at this commit and writes the verdict and the notes.",
+            REVIEWER,
+        ),
+        Role::Fixer => (
+            "minifactory-apply-fixes",
+            "Use when launched as the `fixer` of a Minifactory mission: works the open round's fix items one by one, tests first, and reports.",
+            FIXER,
+        ),
+        Role::Triage | Role::Human(_) | Role::Policy => return None,
+    };
+    Some(Skill {
+        name,
+        description,
+        body,
+    })
+}
+
+impl Skill {
+    /// The `SKILL.md` an agent tool loads: its front matter, then the method.
+    pub fn file(&self) -> String {
+        format!(
+            "---\nname: {}\ndescription: {}\n---\n\n{}",
+            self.name, self.description, self.body
+        )
+    }
+}
+
+/// The method of a role as text: the skill's body, or the triage agent's, which has no skill.
+pub fn text_of(role: Role) -> Option<&'static str> {
+    match role {
+        Role::Triage => Some(TRIAGE),
+        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer => {
+            skill_of(role).map(|skill| skill.body)
+        }
+        Role::Human(_) | Role::Policy => None,
+    }
+}
+
+/// Every skill the binary embeds.
+pub fn all_skills() -> Vec<Skill> {
+    [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer]
+        .into_iter()
+        .filter_map(skill_of)
+        .collect()
+}
 
 /// Prints the text of an agent role. It reads nothing and needs no repository.
 pub fn run(role: Role) -> Result<Output> {
@@ -35,12 +105,12 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Coder => CODER,
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
-        Role::Steward => STEWARD,
-        Role::Human(_) => {
+        Role::Triage => TRIAGE,
+        Role::Human(_) | Role::Policy => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),
-                Some("give one of author, coder, reviewer, fixer, steward".to_owned()),
+                Some("give one of author, coder, reviewer, fixer, triage".to_owned()),
             )
             .into());
         }
@@ -152,9 +222,77 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
+        }
+    }
+
+    #[test]
+    fn each_working_role_has_a_skill_named_after_its_method() {
+        let names: Vec<_> = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer]
+            .into_iter()
+            .map(|role| skill_of(role).map(|skill| skill.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                Some("minifactory-write-mission"),
+                Some("minifactory-implement-mission"),
+                Some("minifactory-review-mission"),
+                Some("minifactory-apply-fixes"),
+            ]
+        );
+        assert!(skill_of(Role::Triage).is_none());
+        assert!(skill_of(Role::Policy).is_none());
+    }
+
+    #[test]
+    fn a_skill_body_is_the_text_the_instructions_command_prints() {
+        for (role, text) in [
+            (Role::Author, AUTHOR),
+            (Role::Coder, CODER),
+            (Role::Reviewer, REVIEWER),
+            (Role::Fixer, FIXER),
+        ] {
+            assert_eq!(skill_of(role).map(|skill| skill.body), Some(text));
+        }
+    }
+
+    #[test]
+    fn no_skill_asks_the_agent_to_fetch_its_instructions_or_to_show_what_the_pack_holds() {
+        let skills = all_skills();
+        assert_eq!(skills.len(), 4);
+        for skill in skills {
+            for banned in [
+                "minifactory instructions",
+                "minifactory show <MIS-ID>",
+                "minifactory show <MIL-ID>",
+            ] {
+                assert!(!skill.body.contains(banned), "{}: {banned}", skill.name);
+            }
+            assert!(
+                skill.body.contains(".minifactory/"),
+                "{} reads the workspace",
+                skill.name
+            );
+        }
+    }
+
+    #[test]
+    fn each_command_a_skill_names_exists_in_the_binary() {
+        for skill in all_skills() {
+            assert_eq!(wrong(skill.body), Vec::<String>::new(), "{}", skill.name);
+        }
+    }
+
+    /// A skill name cannot collide with a skill the project already has: this
+    /// repository's own `.claude/skills/` has none that starts with `minifactory-`.
+    #[test]
+    fn a_skill_name_carries_the_prefix_and_matches_its_description() {
+        for skill in all_skills() {
+            assert!(skill.name.starts_with("minifactory-"), "{}", skill.name);
+            assert!(!skill.description.is_empty() && !skill.description.contains('\n'));
         }
     }
 
@@ -193,11 +331,18 @@ mod tests {
         }
     }
 
+    /// The reviewer starts on a passing head and runs nothing (DEC-0064).
+    #[test]
+    fn the_reviewer_runs_no_build_or_test_and_never_runs_the_checks() {
+        assert!(REVIEWER.contains("run no build, no test and no `minifactory checks`"));
+        assert!(!REVIEWER.contains("Run `minifactory checks`"));
+    }
+
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
     const COMMON: [&str; 6] = [
         "minifactory show",
-        "minifactory notes",
+        "minifactory ticket list",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
@@ -215,28 +360,22 @@ mod tests {
         "Notebook",
     ];
 
-    /// What the steward's text names: the commands it reads with, and its two writes.
-    const STEWARD_REQUIRED: [&str; 14] = [
-        "minifactory notes",
-        "minifactory list initiatives",
-        "minifactory show <INI-ID>",
-        "minifactory list decisions",
-        "minifactory show <DEC-ID>",
-        "AGENTS.md",
-        "minifactory initiative new",
-        "--title",
-        "--goal",
-        "--link <ID>",
+    /// What the triage agent's text names: the commands it reads with, and its one write.
+    const TRIAGE_REQUIRED: [&str; 8] = [
+        "minifactory ticket list",
+        "minifactory show <ID>",
+        "minifactory ticket accept",
+        "minifactory ticket wontdo",
+        "minifactory delivery new",
         "minifactory question ask",
         "--scope project --blocking false",
-        "minifactory mission ready",
-        "minifactory run",
+        "gate.triage-ticket",
     ];
 
     fn required(role: &str) -> Vec<&'static str> {
-        // The steward is no mission's role: it has no options, answers or notes to write.
-        if role == "steward" {
-            return STEWARD_REQUIRED.to_vec();
+        // The triage agent is no mission's role: it has no options, answers or notes to write.
+        if role == "triage" {
+            return TRIAGE_REQUIRED.to_vec();
         }
         let own: &[&str] = match role {
             "coder" => &[
@@ -249,11 +388,9 @@ mod tests {
                 "minifactory checks",
                 "minifactory drive save",
                 "milestones/",
-                "minifactory show <MIL-ID>",
                 "git worktree list",
-                "minifactory notes --for",
-                "minifactory notes --scope",
-                "minifactory note claim",
+                "minifactory ticket list --for",
+                "minifactory ticket list --scope",
                 "--blocking false",
                 "Notes written",
             ],
@@ -265,9 +402,8 @@ mod tests {
                 "minifactory checks",
                 "fixes/",
                 "minifactory show <FIX-ID>",
-                "minifactory notes --for",
-                "minifactory notes --scope",
-                "minifactory note claim",
+                "minifactory ticket list --for",
+                "minifactory ticket list --scope",
                 "--blocking false",
                 "Notes written",
             ],
@@ -282,13 +418,10 @@ mod tests {
                 "minifactory drive save",
                 "minifactory show <FIX-ID>",
                 "git worktree list",
-                "minifactory notes --scope <MIS-ID>",
-                "minifactory notes --for <MIS-ID>",
+                "minifactory ticket list --scope <MIS-ID>",
+                "minifactory ticket list --for <MIS-ID>",
                 "minifactory note move-to-project",
                 "minifactory note obsolete",
-                "minifactory note archive",
-                "minifactory note fix",
-                "minifactory note mitigate",
                 "minifactory note write",
                 "--scope project",
             ],
@@ -310,7 +443,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
@@ -325,8 +458,10 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
+            // The workspace of `start` holds `mission.md` itself.
+            let text = text.replace(".minifactory/mission.md", "");
             for banned in FORBIDDEN {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
             }
@@ -361,7 +496,7 @@ mod tests {
     }
 
     /// Each type with the options and the values DEC-0046 gives it.
-    const TYPE_OPTIONS: [(&str, &[&str]); 5] = [
+    const TYPE_OPTIONS: [(&str, &[&str]); 4] = [
         (
             "debt",
             &[
@@ -389,7 +524,6 @@ mod tests {
             ],
         ),
         ("trap", &[]),
-        ("note", &[]),
     ];
 
     /// One template per type, with exactly the property options `note write` requires.
@@ -402,7 +536,13 @@ mod tests {
         ] {
             let section = note_section(text);
             for (kind, values) in TYPE_OPTIONS {
-                let line = line_with(section, &format!("minifactory note write {kind} "));
+                // The tickets are written with `ticket new`, under the name of their type.
+                let command = match kind {
+                    "defect" => "minifactory ticket new bug ".to_owned(),
+                    "debt" | "risk" => format!("minifactory ticket new {kind} "),
+                    _ => format!("minifactory note write {kind} "),
+                };
+                let line = line_with(section, &command);
                 let mut expected = vec!["--title", "--body", "--scope"];
                 for value in values {
                     assert!(line.contains(value), "{role} {kind} lacks {value:?}");
@@ -439,7 +579,7 @@ mod tests {
             let section = note_section(text);
             assert!(section.contains("2048 bytes"), "{role}");
             assert!(section.contains("--link <DRV-ID>:<path>"), "{role}");
-            assert!(section.contains("notes --for"), "{role}");
+            assert!(section.contains("ticket list --for"), "{role}");
             assert_eq!(
                 section.contains("findings/<name>.md"),
                 role != "reviewer",
@@ -467,16 +607,11 @@ mod tests {
     /// The coder and the fixer write notes and claim fixes; the drive holds only detail.
     #[test]
     fn the_coder_and_the_fixer_name_no_notebook_and_claim_with_their_item() {
-        for (role, text, item) in [
-            ("coder", CODER, "--link <MIL-ID>"),
-            ("fixer", FIXER, "--link <FIX-ID>"),
-        ] {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER)] {
             assert!(!text.to_lowercase().contains("notebook"), "{role}");
             assert!(!text.contains("findings/<MIS-ID>"), "{role}");
             assert!(!text.contains("Notebook candidates"), "{role}");
-            let claim = line_with(text, "minifactory note claim <ID>");
-            assert!(claim.contains(item), "{role}: {claim}");
-            assert!(text.contains("sets it fixed"), "{role}");
+            assert!(!text.contains("minifactory note claim"), "{role}");
         }
     }
 
@@ -491,8 +626,6 @@ mod tests {
             "a question is left for the human",
             "minifactory note obsolete <ID> \"<reason>\"",
             "minifactory note move-to-project <ID>",
-            "minifactory note fix <ID>",
-            "minifactory note mitigate <ID>",
             "Non-goals name note identifiers",
         ] {
             assert!(text.contains(word), "reviewer lacks {word:?}");
@@ -511,58 +644,17 @@ mod tests {
     }
 
     #[test]
-    fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
-        assert!(AUTHOR.contains("minifactory notes"));
-        let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "3.1.1");
-        let changelog = include_str!("../../../instructions/CHANGELOG.md");
-        assert!(changelog.contains(&format!("## {version} (")));
-        assert!(
-            changelog
-                .find("## 3.1.1")
-                .is_some_and(|at| changelog.find("## 3.1.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 3.1.0")
-                .is_some_and(|at| changelog.find("## 3.0.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 3.0.0")
-                .is_some_and(|at| changelog.find("## 2.2.1").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.2.1")
-                .is_some_and(|at| changelog.find("## 2.2.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.2.0")
-                .is_some_and(|at| changelog.find("## 2.1.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.1.0")
-                .is_some_and(|at| changelog.find("## 2.0.0").is_some_and(|older| at < older))
-        );
-        assert!(
-            changelog
-                .find("## 2.0.0")
-                .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
-        );
+    fn the_author_reads_notes() {
+        assert!(AUTHOR.contains("minifactory ticket list"));
     }
 
-    /// The steward's two writes, and no other command of the writing kind in its
+    /// The triage agent's four writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
-    fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
-        let line = line_with(STEWARD, "minifactory initiative new --title");
-        assert!(line.contains("--link <ID>"), "{line}");
-        let question = line_with(STEWARD, "--scope project --blocking false");
+    fn the_triage_asks_a_non_blocking_project_question_only() {
+        let question = line_with(TRIAGE, "--scope project --blocking false");
         assert!(question.contains("minifactory question ask"), "{question}");
-        let procedure = STEWARD
+        let procedure = TRIAGE
             .split_once("## Procedure")
             .map(|(_, procedure)| procedure)
             .expect("a procedure");
@@ -570,18 +662,19 @@ mod tests {
             "minifactory note write",
             "minifactory mission new",
             "minifactory decision propose",
-            "minifactory note fix",
-            "minifactory initiative activate",
+            "minifactory note obsolete",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");
-            assert!(STEWARD.contains(never), "the rules lack {never:?}");
+            assert!(TRIAGE.contains(never), "the rules lack {never:?}");
         }
         for word in [
             "never move a status of any entity",
             "Every other command is refused to you",
             "End the session",
+            "never yours to move",
+            "never an initiative",
         ] {
-            assert!(STEWARD.contains(word), "the steward lacks {word:?}");
+            assert!(TRIAGE.contains(word), "the triage agent lacks {word:?}");
         }
     }
 }

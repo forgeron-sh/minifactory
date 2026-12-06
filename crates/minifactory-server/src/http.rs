@@ -15,10 +15,11 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Command, CreateProject, EventsBatch, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated,
-    Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
+    Bundle, Claim, Claimed, Command, CreateProject, EventsBatch, EventsQuery, EventsTable, Finish,
+    Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId,
+    Usage, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -76,21 +77,38 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/change_settings", post(change_settings))
         .route("/p/{slug}/clean_drive", post(clean_drive))
         .route("/p/{slug}/end_session", post(end_session))
+        .route("/p/{slug}/claim", post(claim))
+        .route("/p/{slug}/jobs", get(jobs))
+        .route("/p/{slug}/release", post(release))
+        .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
+        .route("/p/{slug}/jobs/{job}/finish", post(finish))
+        .route("/p/{slug}/jobs/{job}/return", post(give_back))
+        .route("/p/{slug}/machines", get(machines))
+        .route("/p/{slug}/inbox", get(inbox))
         .route("/p/{slug}/entity/{id}", get(entity))
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/events", post(events))
+        .route("/p/{slug}/events/query", post(events_query))
         .route("/p/{slug}/github", post(github_webhook))
+        .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
+        .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
+        .route("/p/{slug}/rerun", post(rerun))
+        .route("/p/{slug}/workspace/triage", get(triage_workspace))
+        .route("/p/{slug}/workspace/{mission}/{role}", get(workspace))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/export/state", get(export_state))
         .route("/p/{slug}/export/events", get(export_events))
         .route("/p/{slug}/export/saves", get(export_saves))
         .route("/p/{slug}/export/settings", get(export_settings))
+        .route("/p/{slug}/export/files", get(export_files))
+        .route("/p/{slug}/export/files/{drive}", get(export_file_bundle))
         .route("/p/{slug}/import/begin", post(import_begin))
         .route("/p/{slug}/import/events", post(import_events))
         .route("/p/{slug}/import/settings", post(import_settings))
         .route("/p/{slug}/import/save", post(import_save))
+        .route("/p/{slug}/import/files/{drive}", post(import_files))
         .route("/p/{slug}/import/log/{session}", post(import_log))
         .route("/p/{slug}/import/finish", post(import_finish))
         .route("/p/{slug}/sync", get(sync))
@@ -100,6 +118,14 @@ pub fn router(server: Arc<Server>) -> Router {
         )
         .route("/p/{slug}/drives/{drive}/saves", post(save).get(saves))
         .route("/p/{slug}/drives/{drive}/saves/{save}", get(save_files))
+        .route(
+            "/p/{slug}/drives/{drive}/files/save",
+            post(save_drive_files),
+        )
+        .route(
+            "/p/{slug}/drives/{drive}/files/restore",
+            post(restore_drive_files),
+        )
         .route("/p/{slug}/logs/{session}", post(append_log).get(log))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(server)
@@ -225,10 +251,16 @@ fn done(done: Done) -> Response {
         Done::Written(written) | Done::Replayed(written) => Json(written).into_response(),
         Done::Allocated(allocated) => Json(allocated).into_response(),
         Done::Saved(saved) => Json(saved).into_response(),
+        Done::Files(files) => Json(files.answer).into_response(),
         Done::Logged { bytes } => Json(serde_json::json!({ "bytes": bytes })).into_response(),
         Done::Imported { accepted } => {
             Json(serde_json::json!({ "accepted": accepted })).into_response()
         }
+        Done::Leased { lease, .. } => Json(lease).into_response(),
+        // A claim is answered by its own route, which adds the job's token.
+        Done::Claimed { taken, .. } => Json(taken.map(|taken| taken.job)).into_response(),
+        Done::Expired(_) => Json(serde_json::json!({})).into_response(),
+        Done::Released(released) => Json(released).into_response(),
     }
 }
 
@@ -377,13 +409,196 @@ async fn events(
     let (project, _) = reach(&server, &headers, slug).await?;
     let batch: EventsBatch = body(&bytes)?;
     let ack = blocking(move || {
-        project
+        let now = now_ms();
+        let ack = project
             .warehouse()
-            .append_batch(&batch.events, now_ms())
-            .map_err(|err| Refusal::internal(err.to_string()))
+            .append_batch(&batch.events, now)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        if ack.accepted > 0 {
+            project.warehouse().evaluate_later(now);
+        }
+        Ok(ack)
     })
     .await?;
     Ok(Json(ack).into_response())
+}
+
+/// A query over the project's warehouse, read-only and within the time limit. A query the
+/// warehouse cannot answer, a write or a slow one, is the client's to fix: 400.
+async fn events_query(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let query: EventsQuery = body(&bytes)?;
+    let table = blocking(move || {
+        project
+            .warehouse()
+            .query(&query.sql)
+            .map_err(|err| Refusal::bad_request(one_line(&err.to_string())))
+    })
+    .await?;
+    Ok(Json(EventsTable {
+        columns: table.columns,
+        rows: table.rows,
+    })
+    .into_response())
+}
+
+/// The first line of `text`: a refusal says why in one line, whatever DuckDB printed.
+fn one_line(text: &str) -> String {
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// A runner claims a job: the job and the token that writes for it, or `null` when no
+/// job fits its offer.
+async fn claim(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug.clone()).await?;
+    let claim: Claim = body(&bytes)?;
+    let work = Work::Claim {
+        claim,
+        at: now_seconds(),
+    };
+    let Done::Claimed {
+        taken: Some(taken), ..
+    } = project.write(caller, work).await?
+    else {
+        return Ok(Json(serde_json::Value::Null).into_response());
+    };
+    let job = taken.job;
+    let minting = Arc::clone(&server);
+    let minted = {
+        let job = job.clone();
+        blocking(move || minting.mint_job(&slug, &job)).await?
+    };
+    Ok(Json(Claimed {
+        job,
+        token: minted.token,
+    })
+    .into_response())
+}
+
+async fn heartbeat(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let usage: Usage = if bytes.is_empty() {
+        Usage::default()
+    } else {
+        body(&bytes)?
+    };
+    let work = Work::Heartbeat {
+        job,
+        usage,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// A runner that stops gives the lease of a job back.
+async fn give_back(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::GiveBack {
+        job,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// The pools runners have offered, with the slots busy in each.
+async fn machines(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.machines().await?).into_response())
+}
+
+/// The end of a job: a bundle of `command` (the JSON of [`Finish`]) and `log`.
+async fn finish(
+    State(server): State<Arc<Server>>,
+    Path((slug, job)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let job: u64 = parsed("job number", &job)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let bundle = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+    let mut finish: Option<Finish> = None;
+    let mut log = Vec::new();
+    for file in bundle.files {
+        match file.path.as_str() {
+            "command" => finish = Some(body(&Bytes::from(file.bytes))?),
+            "log" => log = file.bytes,
+            other => {
+                return Err(
+                    Refusal::bad_request(format!("{other:?} is no part of this write")).into(),
+                );
+            }
+        }
+    }
+    let finish = finish.ok_or_else(|| Refusal::bad_request("the bundle holds no command"))?;
+    let work = Work::Finish {
+        job,
+        finish,
+        log,
+        at: now_seconds(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// The human asks for a run: the held jobs of the named missions are released and the
+/// answer says where each waits. Nothing is started here.
+async fn release(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let release: minifactory_protocol::Release = body(&bytes)?;
+    Ok(done(project.write(caller, Work::Release(release)).await?))
+}
+
+async fn jobs(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.jobs().await?).into_response())
+}
+
+async fn inbox(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.inbox().await?).into_response())
 }
 
 fn now_ms() -> i64 {
@@ -461,16 +676,133 @@ async fn github_webhook(
     let Some(repository) = repository else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    let gate = server
-        .checks()
-        .gates
-        .get(&slug)
-        .cloned()
-        .unwrap_or_default();
-    checks_flow::refresh_waiting(&project, &backend, &repository, &gate, Some(&notice))
+    checks_flow::refresh_waiting(&project, &backend, &repository, Some(&notice))
         .await
         .map_err(|err| Refusal::internal(err.to_string()))?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// The project's code host and repository, for a request that reads or writes a run.
+async fn host(
+    server: &Arc<Server>,
+    slug: &str,
+) -> Result<(Arc<dyn crate::code::CodeBackend>, String), Refusal> {
+    let (backend, repository) = {
+        let server = Arc::clone(server);
+        let slug = slug.to_owned();
+        blocking(move || Ok((server.code().cloned(), server.repository(&slug)?))).await?
+    };
+    match (backend, repository) {
+        (Some(backend), Some(repository)) => Ok((backend, repository)),
+        (None, _) | (_, None) => Err(Refusal::not_found(
+            "this project has no code host to read runs from",
+        )),
+    }
+}
+
+fn flow_refusal(err: crate::change_flow::FlowError) -> Refusal {
+    match err {
+        crate::change_flow::FlowError::Refused(refusal) => refusal,
+        crate::change_flow::FlowError::Code(_) | crate::change_flow::FlowError::Join(_) => {
+            Refusal::internal(err.to_string())
+        }
+    }
+}
+
+/// A window of a job's log: `?job=<name>&start=<line>&limit=<lines>`, the end of the log
+/// without `start`.
+async fn run_log(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, run)): Path<(String, String, u64)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug.clone()).await?;
+    let mission: MissionId = parsed("mission", &mission)?;
+    let job = query
+        .get("job")
+        .ok_or_else(|| Refusal::bad_request("name the job: ?job=<name>"))?;
+    let number = |name: &str, default: usize| -> Result<usize, Refusal> {
+        query
+            .get(name)
+            .map_or(Ok(default), |text| parsed(name, text))
+    };
+    let limit = number("limit", 200)?;
+    let start = query
+        .get("start")
+        .map(|text| parsed("start", text))
+        .transpose()?;
+    let (backend, repository) = host(&server, &slug).await?;
+    let window = crate::runs_flow::log(
+        &project,
+        &backend,
+        &repository,
+        crate::runs_flow::Window {
+            mission,
+            run,
+            job,
+            start,
+            limit,
+        },
+    )
+    .await
+    .map_err(flow_refusal)?;
+    Ok(Json(window).into_response())
+}
+
+async fn run_workflow(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, run)): Path<(String, String, u64)>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug.clone()).await?;
+    let mission: MissionId = parsed("mission", &mission)?;
+    let (backend, repository) = host(&server, &slug).await?;
+    let file = crate::runs_flow::workflow(&project, &backend, &repository, mission, run)
+        .await
+        .map_err(flow_refusal)?;
+    Ok(Json(file).into_response())
+}
+
+/// Runs the failed jobs of a run again. The human's alone: a job's token cannot ask it.
+async fn rerun(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug.clone()).await?;
+    let asked: minifactory_protocol::Rerun = body(&bytes)?;
+    if !caller.kind.may_act_as_human() || !matches!(asked.actor, Role::Human(_)) {
+        return Err(Refusal::forbidden("only the human reruns the checks of a change").into());
+    }
+    let (backend, repository) = host(&server, &slug).await?;
+    crate::runs_flow::rerun(&project, &backend, &repository, asked.mission, asked.run)
+        .await
+        .map_err(flow_refusal)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The pack of the triage agent's session, which belongs to the project (DEC-0114).
+async fn triage_workspace(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.triage_workspace_for(&caller).await?).into_response())
+}
+
+/// The pack of files a session of a role reads for a mission (DEC-0115).
+async fn workspace(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, role)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let mission: MissionId = parsed("mission", &mission)?;
+    let role: Role = parsed("role", &role)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.workspace_for(&caller, mission, role).await?).into_response())
 }
 
 async fn sync_id(
@@ -527,6 +859,45 @@ async fn export_saves(
     )?;
     let (project, _) = reach(&server, &headers, slug).await?;
     Ok(Json(project.export_saves(until).await?).into_response())
+}
+
+async fn export_files(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.export_files(until).await?).into_response())
+}
+
+/// The content of one drive's live files as of `until`, as a bundle under their paths.
+async fn export_file_bundle(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let until = parsed(
+        "number",
+        query
+            .get("until")
+            .ok_or_else(|| Refusal::bad_request("name until"))?,
+    )?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let bytes = project
+        .export_file_bundle(drive, until)
+        .await?
+        .encode()
+        .map_err(|err| Refusal::internal(err.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
 }
 
 async fn export_settings(
@@ -621,6 +992,44 @@ async fn import_save(
     .await
 }
 
+/// The live files of one drive: a bundle holding `meta`, the files' rows as JSON, and
+/// `files/<path>` for the content of each.
+async fn import_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    import_step(server, headers, slug, || {
+        let sent = Bundle::decode(&bytes).map_err(|err| Refusal::bad_request(err.to_string()))?;
+        let mut meta = None;
+        let mut content = Vec::new();
+        for file in sent.files {
+            if file.path == "meta" {
+                meta = Some(body(&Bytes::from(file.bytes))?);
+            } else if let Some(path) = file.path.strip_prefix("files/") {
+                content.push(minifactory_protocol::BundleFile {
+                    path: path.to_owned(),
+                    bytes: file.bytes,
+                });
+            } else {
+                return Err(Refusal::bad_request(format!(
+                    "{:?} is no part of a drive's files",
+                    file.path
+                )));
+            }
+        }
+        let files = meta.ok_or_else(|| Refusal::bad_request("the bundle holds no meta"))?;
+        Ok(Import::Files {
+            drive,
+            files,
+            bundle: Bundle { files: content },
+        })
+    })
+    .await
+}
+
 async fn import_log(
     State(server): State<Arc<Server>>,
     Path((slug, session)): Path<(String, String)>,
@@ -668,6 +1077,52 @@ async fn save(
         },
     };
     Ok(done(project.write(caller, work).await?))
+}
+
+/// A save of the files the drive holds now (DEC-0117).
+async fn save_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let work = Work::SaveFiles {
+        drive,
+        actor,
+        message: query.get("message").cloned().unwrap_or_default(),
+    };
+    Ok(done(project.write(caller, work).await?))
+}
+
+/// A drive brought back to a save as ordinary changes (DEC-0117).
+async fn restore_drive_files(
+    State(server): State<Arc<Server>>,
+    Path((slug, drive)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let drive: DriveId = parsed("drive", &drive)?;
+    let actor = actor(&query)?;
+    let named = |name: &str| {
+        query
+            .get(name)
+            .ok_or_else(|| Refusal::bad_request(format!("name {name}")))
+    };
+    let restore = minifactory_protocol::FilesRestore {
+        batch: named("batch")?.clone(),
+        drive,
+        session: parsed("session", named("session")?)?,
+        actor,
+        save: parsed("save number", named("save")?)?,
+        since: parsed("number", named("since")?)?,
+    };
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(done(
+        project.write(caller, Work::RestoreFiles(restore)).await?,
+    ))
 }
 
 async fn saves(

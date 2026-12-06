@@ -29,6 +29,10 @@ A mission has no lane (DEC-0085). The checks run the code; the review reads it. 
 
 DEC-0021's three rounds (the coder for rounds 1 and 2, a fresh `fixer` for round 3) are the rule for projects Minifactory runs. This repository stops after one round and returns to the human.
 
+## The workspace of a session in a project Minifactory runs
+
+This repository does not run on Minifactory (DEC-0001), so none of this applies to the sessions that build it. In a project that does, a session starts with `minifactory start` (DEC-0115): `.minifactory/` holds its mission, milestones, decisions, context, tickets and drives as read-only files made for its role, never committed. Its role's method is a skill loaded into the worktree (DEC-0116). Drives are loaded by default and kept in sync by a watcher, the server merging concurrent changes and keeping both versions when it cannot (DEC-0117). The agent reads files, writes with the CLI, and ends with `minifactory finish`, which refuses with its reasons while a drive file is unsynced or in conflict, a milestone is open, the branch is not pushed or the report is missing.
+
 ## Model
 
 The author writes `difficulty` and `model` (DEC-0008). The mission's `model` is the coder's.
@@ -49,7 +53,8 @@ From MIS-0005 to MIS-0027, the mapping was `low` on `sonnet`, `medium` and `high
 - Checks every 12 minutes. A notification that needs no action gets one line.
 - Up to three agents that build or test at once on a 4-core machine (DEC-0097).
 - A pull request merges only when the CI run at its head passes: that run tested the merge commit GitHub builds, so the merge needs no test run of its own (DEC-0064). A conflict goes back to the coder, whose new head the CI runs again.
-- CI is one job, scoped to the crates a change touches (DEC-0099); on `main` it runs again on each merged head. A red run on `main` is fixed before the next merge.
+- A pull request merges only on a head that contains the current `main`. If `main` moved since the CI run, update the branch with a merge commit (`gh api -X PUT repos/{owner}/{repo}/pulls/{n}/update-branch`, never a force-push) and wait for the new run to pass (DEC-0118).
+- CI is one job, scoped to the crates a change touches (DEC-0099); on `main` it runs the whole suite on each merged head and is never cancelled by a newer push (DEC-0118). A red run on `main` is fixed before the next merge.
 - End any `minifactory` (its view) or other long-lived process still running when an agent reports, and after any full run of the CLI test suite, with `kill -9` if it does not end, until MIS-0109 is merged (DEC-0097).
 - Launch no run under `nohup` or any wrapper that ignores SIGHUP: its children ignore the signal and tests fail. A detached run uses `setsid` (DEC-0097).
 - Remove a mission's worktree and its build folder once the mission is merged (DEC-0097).

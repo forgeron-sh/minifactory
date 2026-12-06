@@ -1,14 +1,15 @@
 //! Milestone 1 of MIS-0162: the sync WebSocket, driven by a blocking client as the CLI
 //! will be, against a server started in the test process.
 
+use std::collections::VecDeque;
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use minifactory_model::{EntityId, Role, SessionEvent, SessionId};
+use minifactory_model::{DriveId, EntityId, Role, SessionEvent, SessionId};
 use minifactory_protocol::{
-    Append, ClientMessage, Command, Create, Definition, Delta, Event, Numbering, ServerMessage,
-    SyncGroup, TokenKind, Versioned,
+    Append, ClientMessage, Command, Create, Definition, Delta, Event, FileChange, FileResult,
+    FilesAnswer, FilesBatch, FilesDelta, Numbering, ServerMessage, SyncGroup, TokenKind, Versioned,
 };
 use minifactory_server::{Caller, Done, Server, SyncLimits, Work};
 use tempfile::TempDir;
@@ -66,7 +67,10 @@ impl Running {
             format!("Bearer {}", self.token).parse().unwrap(),
         );
         let (socket, _) = tungstenite::connect(request).unwrap();
-        let mut client = Client { socket };
+        let mut client = Client {
+            socket,
+            held: VecDeque::new(),
+        };
         client.timeout(Duration::from_secs(10));
         client
     }
@@ -78,6 +82,9 @@ impl Running {
 
 struct Client {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
+    /// Files deltas that arrived before the answer a test waited for: the server announces a
+    /// change to the other connections while it answers the sender, so the order is not fixed.
+    held: VecDeque<FilesDelta>,
 }
 
 impl Client {
@@ -475,4 +482,230 @@ fn idle_connections_memory() {
     );
     child.kill().ok();
     child.wait().ok();
+}
+
+// MIS-0251: the policy is the server's sweep, never a request.
+#[test]
+fn a_mutation_cannot_write_as_the_policy_over_the_socket() {
+    let running = running(SyncLimits::default());
+    let mut client = running.connect();
+    client.bootstrap(None, PROJECT);
+    client.send(&ClientMessage::Mutate {
+        mutation: "q".to_owned(),
+        command: Command::Create(Create {
+            actor: Role::Coder,
+            numbering: Numbering::Next,
+            definition: Definition::Question(question(1)),
+        }),
+    });
+    assert_eq!(client.delta().sync_id, 1);
+    for (n, actor) in [Role::Policy, HUMAN].into_iter().enumerate() {
+        client.send(&ClientMessage::Mutate {
+            mutation: format!("a{n}"),
+            command: Command::Append(Append {
+                actor,
+                id: EntityId::Question(minifactory_model::QuestionId::new(1)),
+                sequence: 1,
+                event: Event::Question(minifactory_model::QuestionEvent::Assumed { at: t(9) }),
+            }),
+        });
+        assert!(matches!(client.next(), ServerMessage::Refused { .. }));
+    }
+}
+
+// Milestone 2 of MIS-0269: file batches beside the entity writes.
+
+fn file_batch(
+    id: &str,
+    session: u32,
+    since: Option<u64>,
+    changes: Vec<FileChange>,
+) -> ClientMessage {
+    ClientMessage::Files(FilesBatch {
+        batch: id.to_owned(),
+        drive: DriveId::new(1),
+        session: SessionId::new(session),
+        actor: HUMAN,
+        since,
+        changes,
+    })
+}
+
+fn file(path: &str, base: Option<u64>, content: &str) -> FileChange {
+    FileChange {
+        path: path.to_owned(),
+        base,
+        content: Some(content.as_bytes().to_vec()),
+    }
+}
+
+impl Client {
+    /// The answer to the last batch, with the entity deltas that come beside it passed over.
+    fn answer(&mut self) -> FilesAnswer {
+        loop {
+            match self.next() {
+                ServerMessage::Files(answer) => return answer,
+                ServerMessage::FilesDelta(delta) => self.held.push_back(delta),
+                ServerMessage::Delta(_) => {}
+                other => panic!("expected the answer to a batch, got {other:?}"),
+            }
+        }
+    }
+
+    /// The next `files_delta`, with the entity deltas that come beside it passed over.
+    fn files_delta(&mut self) -> FilesDelta {
+        if let Some(delta) = self.held.pop_front() {
+            return delta;
+        }
+        loop {
+            match self.next() {
+                ServerMessage::FilesDelta(delta) => return delta,
+                ServerMessage::Delta(_) => {}
+                other => panic!("expected a files delta, got {other:?}"),
+            }
+        }
+    }
+}
+
+fn with_drive(running: &Running) {
+    let mut setup = running.connect();
+    setup.bootstrap(None, PROJECT);
+    setup.send(&ClientMessage::Mutate {
+        mutation: "drive".to_owned(),
+        command: Command::Create(Create {
+            actor: HUMAN,
+            numbering: Numbering::Next,
+            definition: Definition::Drive(drive(1)),
+        }),
+    });
+    setup.delta();
+}
+
+#[test]
+fn a_batch_is_answered_and_the_other_holders_of_the_drive_hear_it_as_a_files_delta() {
+    let running = running(SyncLimits::default());
+    with_drive(&running);
+    let mut first = running.connect();
+    let mut second = running.connect();
+    let mut outsider = running.connect();
+    first.bootstrap(None, PROJECT);
+    second.bootstrap(None, PROJECT);
+    outsider.bootstrap(None, PROJECT);
+    // Holding the drive is sending it a batch, empty or not.
+    first.send(&file_batch("h1", 1, None, vec![]));
+    first.answer();
+    second.send(&file_batch("h2", 2, None, vec![]));
+    second.answer();
+
+    first.send(&file_batch(
+        "b1",
+        1,
+        None,
+        vec![file("plan.md", None, "a\n")],
+    ));
+    let answer = first.answer();
+    assert!(matches!(
+        answer.results[0].result,
+        FileResult::Applied { .. }
+    ));
+    let heard = second.files_delta();
+    assert_eq!(heard.sync_id, answer.sync_id);
+    assert_eq!(heard.files.len(), 1);
+    assert_eq!(heard.files[0].path, "plan.md");
+    assert_eq!(heard.files[0].content.as_deref(), Some(b"a\n".as_slice()));
+    // The sender's answer holds its own batch; one that holds no drive hears none of it,
+    // only the entity delta every connection gets.
+    assert_eq!(outsider.delta().sync_id, answer.sync_id);
+}
+
+#[test]
+fn two_connections_that_hold_a_file_both_get_its_conflict_in_their_next_delta() {
+    let running = running(SyncLimits::default());
+    with_drive(&running);
+    let mut first = running.connect();
+    let mut second = running.connect();
+    first.bootstrap(None, PROJECT);
+    second.bootstrap(None, PROJECT);
+    first.send(&file_batch(
+        "b1",
+        1,
+        None,
+        vec![file("plan.md", None, "a\nb\nc\n")],
+    ));
+    let v1 = first.answer().sync_id;
+    second.send(&file_batch("h2", 2, None, vec![]));
+    second.answer();
+    first.send(&file_batch(
+        "b2",
+        1,
+        Some(v1),
+        vec![file("plan.md", Some(v1), "a\nX\nc\n")],
+    ));
+    first.answer();
+    assert_eq!(second.files_delta().files[0].path, "plan.md");
+
+    second.send(&file_batch(
+        "b3",
+        2,
+        Some(v1),
+        vec![file("plan.md", Some(v1), "a\nY\nc\n")],
+    ));
+    let answer = second.answer();
+    assert!(matches!(
+        answer.results[0].result,
+        FileResult::Conflict { .. }
+    ));
+    assert_eq!(answer.delta.conflicts.len(), 1);
+    let heard = first.files_delta();
+    assert_eq!(heard.conflicts.len(), 1);
+    assert_eq!(heard.conflicts[0].session, SessionId::new(2));
+    assert_eq!(heard.files[0].path, "plan.conflict-SES-0002.md");
+}
+
+#[test]
+fn a_batch_sent_again_over_the_socket_is_answered_alike_and_announced_once() {
+    let running = running(SyncLimits::default());
+    with_drive(&running);
+    let mut first = running.connect();
+    let mut second = running.connect();
+    first.bootstrap(None, PROJECT);
+    second.bootstrap(None, PROJECT);
+    second.send(&file_batch("h", 2, None, vec![]));
+    second.answer();
+    let batch = file_batch("b1", 1, None, vec![file("plan.md", None, "a\n")]);
+    first.send(&batch);
+    let answer = first.answer();
+    first.send(&batch);
+    assert_eq!(first.answer(), answer);
+    assert_eq!(second.files_delta().sync_id, answer.sync_id);
+    second.timeout(Duration::from_millis(300));
+    // Nothing else is announced: the repeat wrote nothing.
+    loop {
+        match second.socket.read() {
+            Ok(Message::Text(text)) => {
+                let message: ServerMessage = serde_json::from_str(text.as_str()).unwrap();
+                assert!(matches!(message, ServerMessage::Delta(_)), "{message:?}");
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+}
+
+#[test]
+fn a_batch_the_model_refuses_is_refused_by_its_batch_id() {
+    let running = running(SyncLimits::default());
+    with_drive(&running);
+    let mut client = running.connect();
+    client.bootstrap(None, PROJECT);
+    let mut batch = match file_batch("nope", 1, None, vec![]) {
+        ClientMessage::Files(batch) => batch,
+        other => panic!("{other:?}"),
+    };
+    batch.drive = DriveId::new(9);
+    client.send(&ClientMessage::Files(batch));
+    match client.next() {
+        ServerMessage::Refused { mutation, .. } => assert_eq!(mutation.as_deref(), Some("nope")),
+        other => panic!("{other:?}"),
+    }
 }

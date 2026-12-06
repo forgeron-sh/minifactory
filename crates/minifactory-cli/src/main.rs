@@ -3,15 +3,19 @@
 
 mod actor;
 mod agents;
+mod bench;
 mod check;
 mod checkpoints;
 mod checks;
 mod cli;
 mod decision;
+mod delivery;
 mod diff;
+mod doctor;
 mod drive;
 mod events;
 mod failure;
+mod finish;
 mod fix;
 mod form;
 mod help;
@@ -20,33 +24,37 @@ mod initiative;
 mod instructions;
 mod live;
 mod logs;
+mod machine;
 mod milestone;
 mod mission;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "moved to the model by MIS-0165")
-)]
-mod next_step;
 mod note;
 mod notes;
 mod orchestrate;
 mod output;
 mod overview;
+mod pitch;
 mod plan;
 mod project;
 mod question;
 mod read;
+mod replay;
 mod report;
+mod research;
 mod review;
 mod rules;
 mod run;
+mod runner;
 mod search;
 mod session;
+mod settings;
 mod shown;
+mod start;
 mod status;
+mod ticket;
 mod time;
 mod ui;
 mod view;
+mod watch;
 mod worktree;
 mod write;
 
@@ -66,9 +74,9 @@ use minifactory_cli::state;
 
 use crate::actor::Actor;
 use crate::cli::{
-    CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
-    InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
-    ReviewCommand, RulesCommand,
+    BenchCommand, CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand,
+    FixCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ResearchCommand,
+    ReviewCommand, RulesCommand, TicketCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -129,10 +137,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     // DEC-0035: a malformed role marker is refused before any command that writes.
     if command.writes() {
         let actor = Actor::from_env()?;
-        // Before the store is opened: the closed list of what the steward writes is
-        // `Command::steward_may` (DEC-0051).
-        if actor == Actor::Agent(Role::Steward) && !command.steward_may() {
-            return Err(steward_refusal(&command_words()).into());
+        // Before the store is opened: the closed list of what the triage agent writes is
+        // `Command::triage_may` (DEC-0114).
+        if actor == Actor::Agent(Role::Triage) && !command.triage_may() {
+            return Err(triage_refusal(&command_words()).into());
         }
     }
     match command {
@@ -143,6 +151,14 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::ProjectCommand::Import { dir } => project::import(&dir),
         },
         Command::Login { url } => project::login(&url),
+        Command::Machine { command } => match command {
+            cli::MachineCommand::Setup { force } => machine::setup(force),
+            cli::MachineCommand::Show => machine::show(),
+        },
+        Command::Doctor => doctor::run(),
+        Command::Runner { command } => match command {
+            cli::RunnerCommand::Start => runner::start::start(),
+        },
         Command::List {
             kind,
             state,
@@ -151,15 +167,31 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
-        Command::Notes(args) => notes::run(&args, json),
+        Command::Notes { .. } => notes::retired(),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
-        Command::Agents { check, words } => agents::run(check, &words),
+        // The words swallow every flag after the first, so the ones this command knows are
+        // taken back out.
+        Command::Agents { check, words } => {
+            let check = check || words.iter().any(|word| word == "--check");
+            let words: Vec<String> = words
+                .into_iter()
+                .filter(|word| word != "--check" && word != "--json")
+                .collect();
+            agents::run(check, &words)
+        }
+        Command::Replay {
+            case,
+            instructions,
+            model,
+        } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
-        Command::Answer { id, text } => question::answer(&id, &text),
+        Command::Start { id, refresh, role } => start::run(&id, refresh, role),
+        Command::Finish { session } => finish::run(session.as_deref()),
+        Command::Answer { id, text, to } => question::answer_to(&id, &text, to.as_deref()),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
-        Command::Run { ids, steward } => run::request(&ids, steward),
+        Command::Run { ids, triage } => run::request(&ids, triage),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Decision(command) => match command {
             DecisionCommand::Propose {
@@ -173,18 +205,20 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DecisionCommand::Reject { id } => decision::reject(&id),
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
         },
-        Command::Initiative(command) => match command {
-            InitiativeCommand::New { title, goal, links } => initiative::new(&title, &goal, &links),
-            InitiativeCommand::Activate { id } => initiative::activate(&id),
-            InitiativeCommand::Done { id } => initiative::done(&id),
-            InitiativeCommand::Abandon { id } => initiative::abandon(&id),
-            InitiativeCommand::Show { id } => read::show(&id),
-            InitiativeCommand::List => {
-                read::list(minifactory_model::EntityKind::Initiative, None, None, json)
-            }
+        Command::Research(command) => match command {
+            ResearchCommand::New {
+                kind,
+                title,
+                finding,
+                web,
+                paths,
+                entries,
+            } => research::new(&kind, &title, &finding, &web, &paths, &entries),
+            ResearchCommand::Show { id } => read::show(&id),
+            ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
-            MissionCommand::New { from } => mission::new(&from),
+            MissionCommand::New { from, closes } => mission::new(&from, &closes),
             MissionCommand::Ready { id } => mission::ready(&id),
             MissionCommand::Resolve { id, resolution } => {
                 mission::resolve(&id, resolution.resolution())
@@ -216,7 +250,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative,
+                delivery,
                 session,
             } => drive::create(
                 &name,
@@ -224,7 +258,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 layout,
                 writers,
                 readers,
-                initiative.as_deref(),
+                delivery.as_deref(),
                 session.as_deref(),
             ),
             DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
@@ -232,6 +266,27 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
+            DriveCommand::Watch { session, quiet_ms } => watch::run(session.as_deref(), quiet_ms),
+        },
+        Command::Bench(command) => match command {
+            BenchCommand::New {
+                title,
+                kind,
+                problem,
+                serves,
+            } => bench::new(&title, kind.kind(), &problem, serves.as_deref()),
+            BenchCommand::List { state } => bench::list(state.as_deref(), json),
+            BenchCommand::Show { id } => bench::show(&id),
+            BenchCommand::Drop { id, reason } => bench::drop(&id, &reason),
+            BenchCommand::Feedback { id, text, changed } => {
+                bench::feedback(&id, &text, changed.as_deref())
+            }
+            BenchCommand::Workshop { id, said, changed } => {
+                bench::workshop(&id, said.as_deref(), changed.as_deref())
+            }
+            BenchCommand::Choose { id, option, delta } => {
+                bench::choose(&id, option.as_deref(), &delta)
+            }
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask {
@@ -253,7 +308,8 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 id,
                 text,
                 from_record,
-            } => question::answer_from_record(&id, &text, &from_record),
+                to,
+            } => question::answer_from_record(&id, &text, &from_record, to.as_deref()),
             QuestionCommand::Contradict { id, text } => question::contradict(&id, &text),
             QuestionCommand::Decline { id, reason } => question::decline(&id, &reason),
         },
@@ -263,18 +319,89 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
         },
+        Command::Settings(command) => match command {
+            cli::SettingsCommand::Show => settings::show(),
+            cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
+        },
+        Command::Delivery(command) => match command {
+            cli::DeliveryCommand::List { state } => delivery::list(state.as_deref(), json),
+            cli::DeliveryCommand::Show { id } => delivery::show(&id),
+            cli::DeliveryCommand::New {
+                title,
+                goal,
+                initiative,
+            } => delivery::new(&title, &goal, initiative.as_deref()),
+            cli::DeliveryCommand::Plan { id } => delivery::plan(&id),
+            cli::DeliveryCommand::Start { id } => delivery::start(&id),
+            cli::DeliveryCommand::Review { id } => delivery::review(&id),
+            cli::DeliveryCommand::Done { id } => delivery::done(&id),
+            cli::DeliveryCommand::Abandon { id } => delivery::abandon(&id),
+        },
+        Command::Pitch(command) => match command {
+            cli::PitchCommand::List { state } => pitch::list(state.as_deref(), json),
+            cli::PitchCommand::Show { id } => pitch::show(&id),
+            cli::PitchCommand::New {
+                title,
+                problem,
+                ticket,
+                research,
+                initiative,
+            } => pitch::new(&title, &problem, &ticket, &research, initiative.as_deref()),
+            cli::PitchCommand::Explore { id } => pitch::explore(&id),
+            cli::PitchCommand::Shape {
+                id,
+                appetite,
+                solution,
+                rabbit_holes,
+                no_gos,
+                delta,
+            } => pitch::shape(
+                &id,
+                &minifactory_model::Shape {
+                    appetite,
+                    solution,
+                    rabbit_holes: rabbit_holes.unwrap_or_default(),
+                    no_gos: no_gos.unwrap_or_default(),
+                    delta: delta.unwrap_or_default(),
+                },
+            ),
+            cli::PitchCommand::Drop { id, reason } => pitch::drop(&id, &reason),
+            cli::PitchCommand::Bet { id, into, size } => pitch::bet(&id, into.as_deref(), size),
+        },
+        Command::Initiative(command) => match command {
+            cli::InitiativeCommand::List { state } => initiative::list(state.as_deref(), json),
+            cli::InitiativeCommand::Show { id } => initiative::show(&id),
+            cli::InitiativeCommand::New {
+                title,
+                why,
+                measure,
+                target,
+                from,
+                to,
+            } => initiative::new(&title, &why, &measure, target, from.as_deref(), &to),
+            cli::InitiativeCommand::Plan { id } => initiative::plan(&id),
+            cli::InitiativeCommand::Start { id } => initiative::start(&id),
+            cli::InitiativeCommand::Review { id } => initiative::review(&id),
+            cli::InitiativeCommand::Achieve { id } => initiative::achieve(&id),
+            cli::InitiativeCommand::Drop { id } => initiative::drop(&id),
+            cli::InitiativeCommand::Measure { id, value } => initiative::measure(&id, value),
+            cli::InitiativeCommand::Retarget { id, target } => initiative::retarget(&id, target),
+        },
         Command::Report(args) => report::run(&args),
+        Command::Ticket(command) => match command {
+            TicketCommand::List(args) => notes::tickets(&args.notes(), json),
+            TicketCommand::Show { id } => ticket::show(&id),
+            TicketCommand::New(args) => note::write(&args.note()),
+            TicketCommand::Accept { id } => ticket::accept(&id),
+            TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+            TicketCommand::Duplicate { id, of } => ticket::duplicate(&id, &of),
+            TicketCommand::Refuse { id } => ticket::refuse(&id),
+            TicketCommand::Recommend { id, advice } => ticket::recommend(&id, &advice),
+        },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
-            NoteCommand::Claim { id, link } => note::claim(&id, &link),
-            NoteCommand::Fix { id } => note::fix(&id),
-            NoteCommand::Mitigate { id } => note::mitigate(&id),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
-            NoteCommand::Archive { id } => note::archive(&id),
             NoteCommand::MoveToProject { id } => note::move_to_project(&id),
-            NoteCommand::Accept { id } => note::accept(&id),
-            NoteCommand::Acknowledge { id } => note::acknowledge(&id),
-            NoteCommand::Close { id } => note::close(&id),
         },
     }
 }
@@ -299,11 +426,11 @@ fn command_words() -> String {
     words.join(" ")
 }
 
-/// The refusal of a command the steward may not run: the steward's writes are closed.
-fn steward_refusal(command: &str) -> Failure {
+/// The refusal of a command the triage agent may not run: the triage agent's writes are closed.
+fn triage_refusal(command: &str) -> Failure {
     Failure::new(
-        format!("cannot run minifactory {command} as agent:steward"),
-        "the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)",
+        format!("cannot run minifactory {command} as agent:triage"),
+        "the triage agent writes only draft deliveries and non-blocking questions at the project (DEC-0114)",
         Some(format!(
             "the human runs minifactory {command}, or the role that owns it does"
         )),
@@ -312,7 +439,7 @@ fn steward_refusal(command: &str) -> Failure {
 }
 
 /// The refusal of a note type given to `list` or `search --type`, which read the other
-/// types: it names `notes --type` (DEC-0053). Read from the parser's own context, not from
+/// types: it names the command that does (DEC-0053, DEC-0067). Read from the parser's own context, not from
 /// its text; none for any other refusal.
 fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
     use clap::error::{ContextKind, ContextValue};
@@ -334,7 +461,6 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         "debt" | "debts" => "debt",
         "defect" | "defects" => "defect",
         "risk" | "risks" => "risk",
-        "note" | "notes" => "note",
         "trap" | "traps" => "trap",
         "alert" | "alerts" => "alert",
         _ => return None,
@@ -343,7 +469,10 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         Failure::new(
             format!("cannot {command} {word}"),
             format!("{word} is a note type, which {command} does not read"),
-            Some(format!("minifactory notes --type {singular}")),
+            Some(match singular {
+                "trap" => "minifactory architecture pitfalls".to_owned(),
+                other => format!("minifactory ticket list --type {other}"),
+            }),
         )
         .usage_error(),
     )

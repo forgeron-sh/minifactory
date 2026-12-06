@@ -18,8 +18,9 @@ use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::code::{CodeBackend, CodeError, OpenChange};
+use crate::code::{CodeBackend, CodeError, OpenChange, WorkflowText};
 use crate::config::GithubApp;
+use minifactory_model::research::Changed;
 
 const HOST: &str = "GitHub";
 const REQUEST: Duration = Duration::from_secs(30);
@@ -375,6 +376,28 @@ fn job_state(run: &Run) -> RunState {
     }
 }
 
+#[derive(Deserialize)]
+struct RunJobs {
+    jobs: Vec<RunJob>,
+}
+
+#[derive(Deserialize)]
+struct RunJob {
+    id: u64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RunFile {
+    path: String,
+    head_sha: String,
+}
+
+#[derive(Deserialize)]
+struct Contents {
+    content: String,
+}
+
 fn change_id(number: u64) -> Result<ChangeId, CodeError> {
     ChangeId::new(number.to_string()).map_err(unreachable)
 }
@@ -526,6 +549,68 @@ impl CodeBackend for GitHub {
         Ok(ChangeRuns { head, runs })
     }
 
+    fn job_log(&self, repository: &str, run: u64, job: &str) -> Result<String, CodeError> {
+        let jobs: RunJobs = self.call(
+            "GET",
+            &format!("/repos/{repository}/actions/runs/{run}/jobs?per_page=100"),
+            None,
+            "the jobs of a run",
+        )?;
+        let Some(found) = jobs.jobs.iter().find(|candidate| candidate.name == job) else {
+            return Err(CodeError::Refused {
+                host: HOST,
+                what: "the log of a job".to_owned(),
+                status: 404,
+                message: format!("run {run} has no job called {job}"),
+            });
+        };
+        let token = self.installation_token()?;
+        let (status, bytes) = self.request(
+            "GET",
+            &format!("/repos/{repository}/actions/jobs/{}/logs", found.id),
+            &token,
+            None,
+        )?;
+        self.read(status, &bytes, "the log of a job")?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn workflow(&self, repository: &str, run: u64) -> Result<WorkflowText, CodeError> {
+        let found: RunFile = self.call(
+            "GET",
+            &format!("/repos/{repository}/actions/runs/{run}"),
+            None,
+            "a run",
+        )?;
+        // A run's path may carry the ref it ran on after an `@`.
+        let path = found.path.split('@').next().unwrap_or_default().to_owned();
+        let content: Contents = self.call(
+            "GET",
+            &format!("/repos/{repository}/contents/{path}?ref={}", found.head_sha),
+            None,
+            "the workflow of a run",
+        )?;
+        let packed: String = content
+            .content
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let bytes = STANDARD.decode(packed).map_err(unreachable)?;
+        Ok(WorkflowText {
+            path,
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        })
+    }
+
+    fn rerun_failed(&self, repository: &str, run: u64) -> Result<(), CodeError> {
+        self.call_unit(
+            "POST",
+            &format!("/repos/{repository}/actions/runs/{run}/rerun-failed-jobs"),
+            None,
+            "the rerun of a run",
+        )
+    }
+
     fn merge(&self, repository: &str, change: &ChangeId, head: &Head) -> Result<(), CodeError> {
         self.call_unit(
             "PUT",
@@ -543,6 +628,15 @@ impl CodeBackend for GitHub {
         })
     }
 
+    fn close_issue(&self, repository: &str, number: u64) -> Result<(), CodeError> {
+        self.call_unit(
+            "PATCH",
+            &format!("/repos/{repository}/issues/{number}"),
+            Some(&json!({"state": "closed", "state_reason": "completed"})),
+            "an issue",
+        )
+    }
+
     fn base(&self, repository: &str) -> Result<String, CodeError> {
         #[derive(Deserialize)]
         struct Repo {
@@ -550,5 +644,57 @@ impl CodeBackend for GitHub {
         }
         let repo: Repo = self.call("GET", &format!("/repos/{repository}"), None, "a repository")?;
         Ok(repo.default_branch)
+    }
+
+    fn changed_paths(&self, repository: &str, since: &str) -> Result<Changed, CodeError> {
+        #[derive(Deserialize)]
+        struct Compare {
+            #[serde(default)]
+            files: Vec<File>,
+        }
+        #[derive(Deserialize)]
+        struct File {
+            filename: String,
+            previous_filename: Option<String>,
+        }
+        if since.is_empty()
+            || !since
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            return Err(CodeError::Refused {
+                host: "github",
+                what: "a comparison".to_owned(),
+                status: 400,
+                message: format!("{since:?} is not a commit"),
+            });
+        }
+        const PAGE: usize = 100;
+        // The host lists at most 3000 files of a comparison; a longer one is read as far
+        // as it goes, which still marks the sources among the first changed.
+        const PAGES: usize = 30;
+        let base = self.base(repository)?;
+        let mut changed = Changed::default();
+        for page in 1..=PAGES {
+            let compare: Compare = self.call(
+                "GET",
+                &format!(
+                    "/repos/{repository}/compare/{since}...{base}?per_page={PAGE}&page={page}"
+                ),
+                None,
+                "a comparison",
+            )?;
+            let count = compare.files.len();
+            for file in compare.files {
+                if let Some(old) = file.previous_filename {
+                    changed.renamed.push((old, file.filename.clone()));
+                }
+                changed.paths.push(file.filename);
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+        Ok(changed)
     }
 }

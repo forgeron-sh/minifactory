@@ -1,7 +1,7 @@
 +++
 id = "MIS-0243"
 title = "Runners: accounts, isolation and tags in `machine.toml`, the model catalog, and the account slot limit"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0111", "DEC-0103", "DEC-0013"]
@@ -14,6 +14,7 @@ context = [
 touches = [
   "crates/minifactory-cli/src/machine.rs",
   "crates/minifactory-cli/src/machine/**",
+  "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/runner.rs",
   "crates/minifactory-cli/src/runner/**",
   "crates/minifactory-cli/tests/**",

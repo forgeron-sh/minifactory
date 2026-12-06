@@ -8,10 +8,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref makes the older run useless.
+# A newer push to a pull request makes its older run useless. A run on main is
+# never cancelled: each merge must be built and tested whole (DEC-0118).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main the group is the commit, so a queued run is not replaced by a newer one.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -46,7 +48,10 @@ jobs:
       - name: Scope
         id: scope
         run: |
-          if files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
+          # On main the last commit's files miss what an earlier merge changed, so every
+          # crate is tested (DEC-0118).
+          if [ "$GITHUB_EVENT_NAME" = push ]; then files=ALL
+          elif files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
           echo "$files" | sed 's/^/changed: /'
           has() { echo "$files" | grep -qE "$1"; }
           model=false; store=false; events=false; cli=false; protocol=false; server=false
@@ -85,18 +90,12 @@ jobs:
           cache-workspace-crates: true
           cache-on-failure: true
 
-      # The warehouse of events runs the DuckDB command line (MIS-0125: the bundled
-      # library took 16 minutes to build). The wheel on PyPI is DuckDB's own build of it;
-      # it is downloaded, not installed, so no Python environment is touched.
+      # The warehouse of events runs the DuckDB command line, see the script.
       - name: Install the DuckDB command line
         if: steps.scope.outputs.events == 'true' || steps.scope.outputs.cli == 'true' || steps.scope.outputs.server == 'true'
         run: |
-          dir="$RUNNER_TEMP/duckdb"
-          python3 -m pip download --quiet --no-deps --only-binary=:all: duckdb-cli==2.0.1 -d "$dir"
-          unzip -q -o "$dir"/duckdb_cli-*.whl -d "$dir/wheel"
-          chmod +x "$dir/wheel/duckdb_cli/duckdb"
-          echo "$dir/wheel/duckdb_cli" >> "$GITHUB_PATH"
-          "$dir/wheel/duckdb_cli/duckdb" --version
+          scripts/install-duckdb.sh "$RUNNER_TEMP/duckdb"
+          echo "$RUNNER_TEMP/duckdb" >> "$GITHUB_PATH"
 
       - name: Format
         if: steps.scope.outputs.rust == 'true'

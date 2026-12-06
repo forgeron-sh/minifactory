@@ -32,18 +32,28 @@ fn the_help_lists_work_then_read_in_their_order() {
             "init",
             "project",
             "login",
+            "machine",
+            "doctor",
+            "runner",
             "decision",
-            "initiative",
+            "research",
             "mission",
+            "delivery",
+            "pitch",
+            "initiative",
             "run",
+            "replay",
             "answer",
+            "settings",
             "note",
+            "ticket",
+            "bench",
         ]
     );
     assert_eq!(
         under(&run.stdout, "Read"),
         [
-            "show", "logs", "log", "list", "search", "notes", "diff", "rules", "events"
+            "show", "logs", "log", "list", "search", "diff", "rules", "events"
         ]
     );
     let all = headings(&run.stdout);
@@ -93,6 +103,8 @@ fn with_an_agent_role_the_agents_circle_comes_first() {
         assert_eq!(
             under(&run.stdout, "Agent"),
             [
+                "start",
+                "finish",
                 "instructions",
                 "milestone",
                 "review",
@@ -148,7 +160,7 @@ fn a_hidden_command_still_runs() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.is_empty());
     // `agents --check` reads and says whether the file is current: no file, exit 1.
-    let run = repo.run(&["agents", "--check"]);
+    let run = repo.run(&["agents", "file", "--check"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
 }
 
@@ -202,7 +214,7 @@ fn an_unknown_command_or_option_is_still_a_usage_error() {
 fn the_help_of_instructions_names_five_roles_and_init_names_what_it_sets_up() {
     let repo = Repo::new();
     let run = repo.run(&["instructions", "--help"]);
-    assert!(run.stdout.contains("steward"), "{}", run.stdout);
+    assert!(run.stdout.contains("triage"), "{}", run.stdout);
     let init = repo.run(&["init", "--help"]);
     assert_eq!(init.code, 0, "{}", init.stderr);
     for word in ["project drive", "rules.toml"] {

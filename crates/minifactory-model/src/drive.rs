@@ -10,14 +10,15 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::delivery::DeliveryStatus;
 use crate::flow::MissionState;
-use crate::id::{DriveId, InitiativeId, MissionId, SessionId};
-use crate::initiative::InitiativeStatus;
+use crate::id::{DeliveryId, DriveId, MissionId, SessionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
 pub mod caps;
 pub mod content;
+pub mod merge;
 
 pub use caps::DriveCaps;
 
@@ -70,6 +71,7 @@ macro_rules! text_enum {
                     other => Err(DriveFieldError {
                         field: $kind,
                         input: other.to_owned(),
+                        expected: [$($text),+].join(", "),
                     }),
                 }
             }
@@ -82,7 +84,7 @@ impl Scope {
     pub const fn lifetime(self) -> Lifetime {
         match self {
             Scope::Project => Lifetime::Permanent,
-            Scope::Initiative => Lifetime::Initiative,
+            Scope::Delivery => Lifetime::Delivery,
             Scope::Mission | Scope::Session => Lifetime::Mission,
         }
     }
@@ -91,27 +93,29 @@ impl Scope {
     pub fn default_writers(self) -> Vec<Role> {
         match self {
             Scope::Project => vec![Role::Reviewer],
-            Scope::Initiative => vec![Role::Author, Role::Reviewer],
+            Scope::Delivery => vec![Role::Author, Role::Reviewer],
             Scope::Mission | Scope::Session => Vec::new(),
         }
     }
 }
 
-/// What the store read of the initiative or session a drive names, for [`Drive::may_clean`].
+/// What the store read of the delivery or session a drive names, for [`Drive::may_clean`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoundState {
     /// The drive names neither, or what it names does not exist.
     None,
-    Initiative(InitiativeStatus),
+    Delivery(DeliveryStatus),
     Session(MissionId, MissionState),
 }
 
 /// A value that is not one of those a drive field accepts.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("invalid drive {field} {input:?}")]
+#[error("invalid drive {field} {input:?}: expected one of {expected}")]
 pub struct DriveFieldError {
     field: &'static str,
     input: String,
+    /// The accepted words, so a word that was renamed leads to its new name.
+    expected: String,
 }
 
 text_enum!(
@@ -119,7 +123,7 @@ text_enum!(
     /// `project`, so a drive stored before it is read by the same parser.
     Scope, "scope", {
         Project => "project",
-        Initiative => "initiative",
+        Delivery => "delivery",
         Mission => "mission",
         Session => "session",
     },
@@ -131,7 +135,7 @@ text_enum!(
     Lifetime, "lifetime", {
         Mission => "mission",
         Permanent => "permanent",
-        Initiative => "initiative",
+        Delivery => "delivery",
     },
     aliases {}
 );
@@ -168,9 +172,9 @@ pub struct Drive {
     /// stored before caps were recorded: it is written back without the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<DriveCaps>,
-    /// The initiative a drive of scope `initiative` belongs to.
+    /// The delivery a drive of scope `delivery` belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub delivery: Option<DeliveryId>,
     /// The session a drive of scope `session` belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -179,7 +183,7 @@ pub struct Drive {
 impl Drive {
     /// A drive with the defaults of DEC-0004, no writer and everyone reads, the lifetime
     /// of its scope (DEC-0047) and the caps of its name (DEC-0018). The scope's default
-    /// writers and what it binds to are the caller's: see [`Drive::for_initiative`] and
+    /// writers and what it binds to are the caller's: see [`Drive::for_delivery`] and
     /// [`Drive::for_session`].
     pub fn new(id: DriveId, name: impl Into<String>, scope: Scope, layout: Layout) -> Self {
         let name = name.into();
@@ -194,17 +198,17 @@ impl Drive {
             readers: Readers::Everyone,
             cleaned: None,
             caps,
-            initiative: None,
+            delivery: None,
             session: None,
         }
     }
 
-    /// The drive of an active initiative (DEC-0048): named after it, written by the
+    /// The drive of an active delivery (DEC-0048): named after it, written by the
     /// author and the reviewers of its missions.
-    pub fn for_initiative(id: DriveId, initiative: InitiativeId) -> Self {
-        let mut drive = Self::new(id, initiative.to_string(), Scope::Initiative, Layout::Free);
-        drive.writers = Scope::Initiative.default_writers();
-        drive.initiative = Some(initiative);
+    pub fn for_delivery(id: DriveId, delivery: DeliveryId) -> Self {
+        let mut drive = Self::new(id, delivery.to_string(), Scope::Delivery, Layout::Free);
+        drive.writers = Scope::Delivery.default_writers();
+        drive.delivery = Some(delivery);
         drive
     }
 
@@ -222,15 +226,15 @@ impl Drive {
     }
 
     /// [`Drive::may_save`] for a caller bound by what it runs in: its `session`, and the
-    /// `initiative` of that session's mission. The human is bound by neither (DEC-0010).
-    /// A session drive is saved from its session only; an initiative drive by the
+    /// `delivery` of that session's mission. The human is bound by neither (DEC-0010).
+    /// A session drive is saved from its session only; an delivery drive by the
     /// author, whose role alone binds it, and by another writer only for its own
-    /// initiative (DEC-0047).
+    /// delivery (DEC-0047).
     pub fn may_save_from(
         &self,
         role: Role,
         session: Option<SessionId>,
-        initiative: Option<InitiativeId>,
+        delivery: Option<DeliveryId>,
     ) -> bool {
         if role.is_human() {
             return true;
@@ -240,8 +244,8 @@ impl Drive {
         }
         match self.scope {
             Scope::Session => session.is_some() && self.session == session,
-            Scope::Initiative => {
-                role == Role::Author || (initiative.is_some() && self.initiative == initiative)
+            Scope::Delivery => {
+                role == Role::Author || (delivery.is_some() && self.delivery == delivery)
             }
             Scope::Project | Scope::Mission => true,
         }
@@ -295,11 +299,11 @@ impl Drive {
         let drive = self.id;
         match self.lifetime {
             Lifetime::Permanent => return Err(CleanRefusal::Permanent { drive }),
-            Lifetime::Mission | Lifetime::Initiative => {}
+            Lifetime::Mission | Lifetime::Delivery => {}
         }
         match self.scope {
             Scope::Project => return Err(CleanRefusal::Project { drive }),
-            Scope::Initiative | Scope::Mission | Scope::Session => {}
+            Scope::Delivery | Scope::Mission | Scope::Session => {}
         }
         if let Some(at) = self.cleaned {
             return Err(CleanRefusal::Cleaned { drive, at });
@@ -314,29 +318,31 @@ impl Drive {
                 }
                 self.owners_finished(owners)
             }
-            Scope::Initiative => {
-                let (Some(initiative), BoundState::Initiative(status)) = (self.initiative, bound)
-                else {
-                    return Err(CleanRefusal::NoInitiative { drive });
+            Scope::Delivery => {
+                let (Some(delivery), BoundState::Delivery(status)) = (self.delivery, bound) else {
+                    return Err(CleanRefusal::NoDelivery { drive });
                 };
                 match status {
-                    InitiativeStatus::Draft | InitiativeStatus::Active => {
-                        return Err(CleanRefusal::InitiativeOpen {
+                    DeliveryStatus::Draft
+                    | DeliveryStatus::Planned
+                    | DeliveryStatus::Active
+                    | DeliveryStatus::Review => {
+                        return Err(CleanRefusal::DeliveryOpen {
                             drive,
-                            initiative,
+                            delivery,
                             status,
                         });
                     }
-                    InitiativeStatus::Done | InitiativeStatus::Abandoned => {}
+                    DeliveryStatus::Done | DeliveryStatus::Abandoned => {}
                 }
                 self.owners_finished(owners)
             }
             Scope::Session => {
                 let BoundState::Session(mission, state) = bound else {
-                    // The steward's session has no mission to wait on, so the store reads
+                    // The triage agent's session has no mission to wait on, so the store reads
                     // its drive as bound to nothing; the human's clean of it is allowed
                     // at any time (DEC-0052). The store has checked the session exists.
-                    if self.writers == [Role::Steward] {
+                    if self.writers == [Role::Triage] {
                         return self.owners_finished(owners);
                     }
                     return Err(CleanRefusal::NoSession { drive });
@@ -392,15 +398,15 @@ pub enum CleanRefusal {
     NoMission { drive: DriveId },
     #[error("{drive} is a project drive: it is kept for the project, not cleaned")]
     Project { drive: DriveId },
-    #[error("{drive} belongs to an initiative that does not exist")]
-    NoInitiative { drive: DriveId },
+    #[error("{drive} belongs to an delivery that does not exist")]
+    NoDelivery { drive: DriveId },
     #[error(
-        "{drive} belongs to {initiative}, which is {status}: its drive is cleaned once it is done or abandoned"
+        "{drive} belongs to {delivery}, which is {status}: its drive is cleaned once it is done or abandoned"
     )]
-    InitiativeOpen {
+    DeliveryOpen {
         drive: DriveId,
-        initiative: InitiativeId,
-        status: InitiativeStatus,
+        delivery: DeliveryId,
+        status: DeliveryStatus,
     },
     #[error("{drive} belongs to a session that does not exist")]
     NoSession { drive: DriveId },
@@ -481,19 +487,18 @@ impl Snapshot for Drive {
             return zero("files");
         }
         let drive = self.id;
-        match (self.scope, self.initiative, self.session) {
-            (Scope::Initiative, None, _) => Err(SnapshotIssue::DriveWithoutInitiative { drive }),
+        match (self.scope, self.delivery, self.session) {
+            (Scope::Delivery, None, _) => Err(SnapshotIssue::DriveWithoutDelivery { drive }),
             (Scope::Session, _, None) => Err(SnapshotIssue::DriveWithoutSession { drive }),
-            (Scope::Initiative, Some(_), None)
+            (Scope::Delivery, Some(_), None)
             | (Scope::Session, None, Some(_))
             | (Scope::Project | Scope::Mission, None, None) => Ok(()),
-            (Scope::Initiative, Some(_), Some(_))
-            | (Scope::Project | Scope::Mission, _, Some(_)) => {
+            (Scope::Delivery, Some(_), Some(_)) | (Scope::Project | Scope::Mission, _, Some(_)) => {
                 Err(SnapshotIssue::DriveForeignSession { drive })
             }
             (Scope::Session, Some(_), Some(_))
             | (Scope::Project | Scope::Mission, Some(_), None) => {
-                Err(SnapshotIssue::DriveForeignInitiative { drive })
+                Err(SnapshotIssue::DriveForeignDelivery { drive })
             }
         }
     }

@@ -13,9 +13,9 @@ use minifactory_server::{Caller, Done, Import, Project, Server, Work};
 use crate::common::*;
 
 /// The version of a project's schema: the number of its migrations.
-const SCHEMA: u32 = 5;
+const SCHEMA: u32 = 13;
 
-fn started() -> (tempfile::TempDir, Arc<Project>) {
+pub(crate) fn started() -> (tempfile::TempDir, Arc<Project>) {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     Server::init(&data).unwrap();
@@ -25,7 +25,7 @@ fn started() -> (tempfile::TempDir, Arc<Project>) {
     (dir, project)
 }
 
-fn owner() -> Caller {
+pub(crate) fn owner() -> Caller {
     Caller::new("tok-owner", TokenKind::Owner)
 }
 
@@ -37,6 +37,7 @@ fn manifest(events: u64, entities: u64) -> ExportManifest {
         events,
         entities,
         saves: 0,
+        drive_files: 0,
         settings: 0,
         settings_record: Default::default(),
     }
@@ -54,7 +55,11 @@ fn creation(actor: minifactory_model::Role, token: &str) -> ExportedEvent {
     }
 }
 
-async fn import(project: &Project, caller: Caller, step: Import) -> Result<Done, Refusal> {
+pub(crate) async fn import(
+    project: &Project,
+    caller: Caller,
+    step: Import,
+) -> Result<Done, Refusal> {
     project.write(caller, Work::Import(step)).await
 }
 

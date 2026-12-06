@@ -152,11 +152,11 @@ impl Agents {
                 "records only",
             ),
             factory(
-                "steward",
-                "every N missions (Settings), or the human",
-                "reads the course of the project and proposes initiatives",
+                "triage",
+                "a ticket in triage, or the human",
+                "treats the tickets that wait in triage",
                 true,
-                "the decisions, the missions, the notes",
+                "the tickets, the decisions, the missions",
                 "records only",
             ),
             factory(
@@ -169,10 +169,10 @@ impl Agents {
             ),
             factory(
                 "bench",
-                "the human, or a schedule",
-                "measures the factory against its benchmarks",
-                false,
-                "the benchmarks, the sessions",
+                "a bench asked by the human, the product role or the triage agent",
+                "takes a problem through frame, research, tries and a recommendation",
+                true,
+                "the problem, the decisions, the Architecture, the research",
                 "records only",
             ),
         ])

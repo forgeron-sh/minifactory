@@ -1,7 +1,7 @@
 +++
 id = "MIS-0201"
 title = "Review: re-review rules and `review.md`, with the review skills"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0086", "DEC-0085", "DEC-0064", "DEC-0065", "DEC-0002", "DEC-0021", "DEC-0029", "DEC-0011"]
@@ -37,6 +37,9 @@ touches = [
   ".claude/skills/verify-finding/**",
   ".claude/skills/write-fix-brief/**",
   ".claude/skills/apply-fixes/**",
+  "instructions/VERSION",
+  "instructions/CHANGELOG.md",
+  "crates/minifactory-model/src/change/runs.rs",
 ]
 drives = []
 +++

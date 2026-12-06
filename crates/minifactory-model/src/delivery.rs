@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{DecisionId, DeliveryId, EntityId, StrategicInitiativeId};
+use crate::id::{DecisionId, DeliveryId, EntityId, InitiativeId, PitchId};
 use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
@@ -50,12 +50,14 @@ impl fmt::Display for DeliveryStatus {
     }
 }
 
-/// Who proposed the delivery. The steward proposes drafts and nothing else (DEC-0063).
+/// Who proposed the delivery. The triage agent proposes drafts and nothing else (DEC-0063).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     Human,
-    Steward,
+    Triage,
+    /// Created by the bet on this pitch (DEC-0072).
+    Pitch(PitchId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,10 +70,13 @@ pub struct Delivery {
     pub origin: Origin,
     /// The strategic initiative it serves, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<StrategicInitiativeId>,
+    pub initiative: Option<InitiativeId>,
     /// The plan decision that authorized `draft → planned`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<DecisionId>,
+    /// The pitches a bet added to it after it started. The one it originates in is `origin`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitches: Vec<PitchId>,
 }
 
 /// The title and goal rules, those of a note.
@@ -100,7 +105,7 @@ impl Delivery {
         title: impl Into<String>,
         goal: impl Into<String>,
         origin: Origin,
-        initiative: Option<StrategicInitiativeId>,
+        initiative: Option<InitiativeId>,
     ) -> Result<Self, NoteError> {
         let (title, goal) = (title.into(), goal.into());
         Self::check(&title, &goal)?;
@@ -112,6 +117,7 @@ impl Delivery {
             origin,
             initiative,
             plan: None,
+            pitches: Vec::new(),
         })
     }
 }
@@ -137,6 +143,11 @@ pub enum DeliveryEvent {
     Abandoned {
         delivery: DeliveryId,
     },
+    /// A bet added `pitch` to the delivery while it is active; the status stays.
+    PitchAdded {
+        delivery: DeliveryId,
+        pitch: PitchId,
+    },
 }
 
 impl DeliveryEvent {
@@ -146,18 +157,20 @@ impl DeliveryEvent {
             | DeliveryEvent::Activated { delivery }
             | DeliveryEvent::ReviewRequested { delivery }
             | DeliveryEvent::Done { delivery }
-            | DeliveryEvent::Abandoned { delivery } => *delivery,
+            | DeliveryEvent::Abandoned { delivery }
+            | DeliveryEvent::PitchAdded { delivery, .. } => *delivery,
         }
     }
 
-    /// The status the event gives the delivery.
-    pub const fn status(&self) -> DeliveryStatus {
+    /// The status the event gives the delivery, if it moves it.
+    pub const fn status(&self) -> Option<DeliveryStatus> {
         match self {
-            DeliveryEvent::Planned { .. } => DeliveryStatus::Planned,
-            DeliveryEvent::Activated { .. } => DeliveryStatus::Active,
-            DeliveryEvent::ReviewRequested { .. } => DeliveryStatus::Review,
-            DeliveryEvent::Done { .. } => DeliveryStatus::Done,
-            DeliveryEvent::Abandoned { .. } => DeliveryStatus::Abandoned,
+            DeliveryEvent::Planned { .. } => Some(DeliveryStatus::Planned),
+            DeliveryEvent::Activated { .. } => Some(DeliveryStatus::Active),
+            DeliveryEvent::ReviewRequested { .. } => Some(DeliveryStatus::Review),
+            DeliveryEvent::Done { .. } => Some(DeliveryStatus::Done),
+            DeliveryEvent::Abandoned { .. } => Some(DeliveryStatus::Abandoned),
+            DeliveryEvent::PitchAdded { .. } => None,
         }
     }
 }
@@ -191,11 +204,29 @@ impl Snapshot for Delivery {
                 got: EntityId::Delivery(event.delivery()),
             });
         }
-        if !allowed(self.status, event.status()) {
+        if let DeliveryEvent::PitchAdded { pitch, .. } = event {
+            if self.status != DeliveryStatus::Active || self.pitches.contains(pitch) {
+                return Err(Refusal::MoveOutOfOrder {
+                    entity: EntityId::Delivery(self.id),
+                    status: self.status.as_str(),
+                    got: "a pitch added",
+                });
+            }
+            let mut pitches = self.pitches.clone();
+            pitches.push(*pitch);
+            return Ok(Self {
+                pitches,
+                ..self.clone()
+            });
+        }
+        let Some(to) = event.status() else {
+            return Ok(self.clone());
+        };
+        if !allowed(self.status, to) {
             return Err(Refusal::MoveOutOfOrder {
                 entity: EntityId::Delivery(self.id),
                 status: self.status.as_str(),
-                got: event.status().as_str(),
+                got: to.as_str(),
             });
         }
         let plan = match event {
@@ -203,10 +234,11 @@ impl Snapshot for Delivery {
             DeliveryEvent::Activated { .. }
             | DeliveryEvent::ReviewRequested { .. }
             | DeliveryEvent::Done { .. }
-            | DeliveryEvent::Abandoned { .. } => self.plan,
+            | DeliveryEvent::Abandoned { .. }
+            | DeliveryEvent::PitchAdded { .. } => self.plan,
         };
         Ok(Self {
-            status: event.status(),
+            status: to,
             plan,
             ..self.clone()
         })

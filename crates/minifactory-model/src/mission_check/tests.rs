@@ -362,6 +362,99 @@ fn a_removed_test_is_named() {
     assert_eq!(world.check().len(), 1);
 }
 
+fn removed_old(world: &mut World, report: &str) -> Vec<Breach> {
+    world.sources[0].after = Some("#[test]\nfn new() {}\n".to_owned());
+    world.report = Some(report.to_owned());
+    world.check()
+}
+
+#[test]
+fn a_removed_test_the_report_lists_with_a_reason_is_accepted() {
+    let mut world = World::good();
+    let report = "# Report\n\n## Tests removed\n\n- `old`: the git-refs state it covered is gone.\n\n## Next\n";
+    assert_eq!(removed_old(&mut world, report), []);
+    // Any heading level, any case.
+    let report = "# Report\n\n### tests REMOVED\n\nold: retired with its behaviour\n";
+    assert_eq!(removed_old(&mut world, report), []);
+    // A deleted file takes its tests with it.
+    world.sources[0].after = None;
+    assert_eq!(world.check(), []);
+}
+
+#[test]
+fn a_removed_test_with_no_usable_line_is_refused_with_the_hint() {
+    let mut world = World::good();
+    let reports = [
+        "# Report\n\nAll good.\n",
+        "# Report\n\n## Tests removed\n\n- `old`\n",
+        "# Report\n\n## Tests removed\n\n- old: old\n",
+        "# Report\n\n## Tests removed\n\nNone.\n\n## Other\n\n- old: it goes.\n",
+        "# Report\n\n- old: it goes.\n\n## Tests removed\n\nNone.\n",
+    ];
+    for report in reports {
+        let found = removed_old(&mut world, report);
+        assert_eq!(
+            found,
+            [Breach::TestRemoved {
+                name: "old".to_owned(),
+                path: "crates/a/tests/x.rs".to_owned()
+            }],
+            "{report}"
+        );
+        assert!(found[0].to_string().contains("Tests removed"));
+    }
+    world.report = None;
+    assert_eq!(world.check().len(), 1);
+}
+
+#[test]
+fn a_listed_name_that_is_part_of_a_longer_test_name_accepts_nothing() {
+    let mut world = World::good();
+    let report = "## Tests removed\n\n- old_extra: it goes.\n- older: it goes.\n";
+    assert_eq!(removed_old(&mut world, report).len(), 1);
+    // The listed short name does not hide the removal of the longer one.
+    world.sources[0].before = Some("#[test]\nfn old() {}\n#[test]\nfn old_extra() {}\n".to_owned());
+    world.sources[0].after = Some("#[test]\nfn old() {}\n".to_owned());
+    world.report = Some("## Tests removed\n\n- old: it goes.\n".to_owned());
+    assert_eq!(
+        world.check(),
+        [Breach::TestRemoved {
+            name: "old_extra".to_owned(),
+            path: "crates/a/tests/x.rs".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn one_line_accepts_a_removed_test_of_the_same_name_in_two_files() {
+    let mut world = World::good();
+    world.sources = ["crates/a/tests/x.rs", "crates/a/tests/z.rs"]
+        .map(|path| SourcePair {
+            path: path.to_owned(),
+            before: Some("#[test]\nfn old() {}\n".to_owned()),
+            after: Some(String::new()),
+        })
+        .to_vec();
+    world.report = Some("## Tests removed\n\n- old: it goes.\n".to_owned());
+    assert_eq!(world.check(), []);
+    world.report = Some("## Tests removed\n\n- other: it goes.\n".to_owned());
+    assert_eq!(world.check().len(), 2);
+}
+
+#[test]
+fn a_newly_ignored_test_is_refused_even_when_listed() {
+    let mut world = World::good();
+    world.sources[0].after = Some("#[test]\n#[ignore]\nfn old() {}\n".to_owned());
+    world.report = Some("## Tests removed\n\n- old: it goes.\n".to_owned());
+    assert_eq!(
+        world.check(),
+        [Breach::TestIgnored {
+            name: "old".to_owned(),
+            path: "crates/a/tests/x.rs".to_owned()
+        }]
+    );
+}
+
 #[test]
 fn a_test_moved_to_another_changed_file_is_not_removed() {
     let mut world = World::good();

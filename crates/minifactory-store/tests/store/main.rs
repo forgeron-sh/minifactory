@@ -5,6 +5,4 @@ mod common;
 #[cfg(test)]
 mod hash;
 #[cfg(test)]
-mod merge;
-#[cfg(test)]
 mod worktree;

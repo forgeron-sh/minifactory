@@ -49,7 +49,10 @@ mod messages {
                 sequence: 1,
             }],
         }));
-        round_trip(&Command::Allocate(Allocate { kind: Kind::Fix }));
+        round_trip(&Command::Allocate(Allocate {
+            kind: Kind::Fix,
+            ticket_type: None,
+        }));
     }
 
     #[test]

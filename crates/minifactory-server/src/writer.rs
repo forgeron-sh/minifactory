@@ -8,17 +8,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use minifactory_model::architecture::{Architecture, ArchitectureDraft, ArchitectureEvent};
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
-    Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId, EntityId,
-    MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent, SettingsRefusal,
-    Snapshot, Timestamp,
+    ArchitectureId, Authorizes, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry,
+    DriveId, EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, PitchEvent, ProductId, Role,
+    SessionId, Settings, SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId,
+    TicketStatus, TicketType, Timestamp,
 };
 use minifactory_protocol::{
-    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
-    CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest, ExportedEvent,
-    ExportedSave, ExportedSetting, GroupWrite, Kind, Numbering, Recorded, Refusal, SaveInfo, Saved,
-    TokenKind, Versioned, Written,
+    Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
+    Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
+    ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesBatch, FilesDelta,
+    FilesRestore, Finish, GroupWrite, Job, JobScope, Kind, Lease, Numbering, Recorded, Refusal,
+    Release, Released, SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -26,6 +29,12 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::blobs::Blobs;
 use crate::db;
 use crate::judge::{self, JudgeError};
+
+mod files;
+mod jobs;
+mod pitch;
+
+pub use files::FilesDone;
 
 /// The token id of the server's own writes: tokens minted for clients are `tok_...`.
 pub const FLOW_TOKEN: &str = "server";
@@ -38,6 +47,8 @@ const QUEUE: usize = 256;
 pub struct Caller {
     pub token: String,
     pub kind: TokenKind,
+    /// What a job token is scoped to; none for any other kind.
+    pub scope: Option<JobScope>,
 }
 
 impl Caller {
@@ -45,6 +56,16 @@ impl Caller {
         Self {
             token: token.into(),
             kind,
+            scope: None,
+        }
+    }
+
+    /// The caller of a job token: it writes for `scope` and nothing else (DEC-0102).
+    pub fn job(token: impl Into<String>, scope: JobScope) -> Self {
+        Self {
+            token: token.into(),
+            kind: TokenKind::Job,
+            scope: Some(scope),
         }
     }
 }
@@ -72,6 +93,16 @@ pub enum Work {
         actor: Role,
         bytes: Vec<u8>,
     },
+    /// File-level changes to a drive, each judged and merged on its own (DEC-0117).
+    Files(FilesBatch),
+    /// A save of the files the drive holds now, as a named snapshot (DEC-0117).
+    SaveFiles {
+        drive: DriveId,
+        actor: Role,
+        message: String,
+    },
+    /// A drive brought back to one of its saves, as ordinary file changes.
+    RestoreFiles(FilesRestore),
     /// The end of a session and its log, kept together (DEC-0044). An empty log is none.
     EndSession {
         command: EndSession,
@@ -80,6 +111,36 @@ pub enum Work {
     /// A step of an import (DEC-0109): the only writes a project that is `importing`
     /// accepts, and accepted only from an owner token.
     Import(Import),
+    /// A runner asks for a job. `at` is the clock's time in seconds, taken by the caller
+    /// so that a test can control it.
+    Claim {
+        claim: Claim,
+        at: u64,
+    },
+    /// A job token renews its lease and reports what the session used so far.
+    Heartbeat {
+        job: u64,
+        usage: Usage,
+        at: u64,
+    },
+    /// A job token ends its job, with its session and log, in one write.
+    Finish {
+        job: u64,
+        finish: Finish,
+        log: Vec<u8>,
+        at: u64,
+    },
+    /// A job token gives its lease back, as a runner does when it stops.
+    GiveBack {
+        job: u64,
+        at: u64,
+    },
+    /// The server puts back the jobs whose lease ended by `at`.
+    Expire {
+        at: u64,
+    },
+    /// The human releases held jobs and asks where they wait.
+    Release(Release),
 }
 
 /// The steps of an import, in the order the importer takes them.
@@ -94,6 +155,13 @@ pub enum Import {
     Settings(Vec<ExportedSetting>),
     /// One save of a drive, with its files.
     Save { meta: ExportedSave, bundle: Bundle },
+    /// The live files of one drive, each at the version it had, with their content under
+    /// their paths.
+    Files {
+        drive: DriveId,
+        files: Vec<ExportedFile>,
+        bundle: Bundle,
+    },
     /// A session's whole log.
     Log { session: SessionId, bytes: Vec<u8> },
     /// The final check: every snapshot the export holds against the one the events made.
@@ -101,13 +169,19 @@ pub enum Import {
     Finish(Vec<Versioned>),
 }
 
+/// A knowledge entity a delta changes: as it was read, with its sequence, and as it is now.
+struct Applied<T, D> {
+    before: Option<(u64, Box<T>)>,
+    next: Box<T>,
+    delta: Vec<D>,
+}
+
 /// What accepting a decision with a delta comes to.
 enum Acceptance {
-    /// The delta applied: the Product as it was read, with its sequence, and as it is now.
+    /// The deltas applied, to the Product, the Architecture or both.
     Applied {
-        before: Option<(u64, Box<Product>)>,
-        product: Box<Product>,
-        delta: Vec<ProductDraft>,
+        product: Option<Applied<Product, ProductDraft>>,
+        architecture: Option<Applied<Architecture, ArchitectureDraft>>,
         decision: DecisionId,
     },
     /// An entry moved since the delta was written: the decision, back in draft.
@@ -117,6 +191,11 @@ enum Acceptance {
 /// The one Product of a project.
 fn product_id() -> ProductId {
     ProductId::new(1)
+}
+
+/// The one Architecture of a project.
+fn architecture_id() -> ArchitectureId {
+    ArchitectureId::new(1)
 }
 
 fn id_of_decision(entity: &Entity) -> Result<DecisionId, Refusal> {
@@ -137,6 +216,8 @@ pub enum Done {
     Replayed(Written),
     Allocated(Allocated),
     Saved(Saved),
+    /// A batch of file changes and what became of each.
+    Files(FilesDone),
     /// The log's size after the append. A log takes no `syncId`: it is a stream kept
     /// beside its session, not a change of the project's state.
     Logged {
@@ -146,6 +227,27 @@ pub enum Done {
     Imported {
         accepted: u64,
     },
+    /// A claim: the job it got, if any, and the sessions it wrote (the new one, and the
+    /// ones lost on the way).
+    Claimed {
+        taken: Option<Taken>,
+        written: Option<Written>,
+    },
+    /// A heartbeat: the lease, renewed, and the session's heartbeat it wrote.
+    Leased {
+        lease: Lease,
+        written: Written,
+    },
+    /// The sessions marked lost by a pass over the leases, if any.
+    Expired(Option<Written>),
+    /// A release: where each job it named waits.
+    Released(Released),
+}
+
+/// The job a claim handed out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub job: Job,
 }
 
 /// One accepted write, as the writer announces it once committed: who wrote it, under
@@ -155,6 +257,8 @@ pub struct Announced {
     pub token: String,
     pub mutation: Option<String>,
     pub delta: Delta,
+    /// What a batch of file changes wrote, for the sessions that hold the drive.
+    pub files: Option<FilesDelta>,
 }
 
 /// The channel the writer announces on. A receiver that falls behind it is told so and
@@ -168,7 +272,42 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
         // every `syncId` in turn.
         Done::Allocated(allocated) => (allocated.sync_id, Vec::new()),
         Done::Saved(saved) => (saved.sync_id, Vec::new()),
-        Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } => return None,
+        Done::Claimed { written, .. } | Done::Expired(written) => match written {
+            Some(written) => (written.sync_id, written.entities.clone()),
+            None => return None,
+        },
+        Done::Leased { written, .. } => (written.sync_id, written.entities.clone()),
+        Done::Files(done) if done.written => (done.answer.sync_id, Vec::new()),
+        Done::Files(_)
+        | Done::Replayed(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. }
+        | Done::Released(_) => {
+            return None;
+        }
+    };
+    let files = match done {
+        Done::Files(done) => Some(FilesDelta {
+            sync_id,
+            drive: done.answer.delta.drive,
+            files: done
+                .answer
+                .delta
+                .files
+                .iter()
+                .filter(|file| file.version == sync_id)
+                .cloned()
+                .collect(),
+            conflicts: done
+                .answer
+                .delta
+                .conflicts
+                .iter()
+                .filter(|conflict| conflict.sync_id == sync_id)
+                .cloned()
+                .collect(),
+        }),
+        _ => None,
     };
     Some(Announced {
         token: caller.token.clone(),
@@ -178,10 +317,11 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
             mutation: None,
             entities,
         },
+        files,
     })
 }
 
-struct Job {
+struct Request {
     caller: Caller,
     work: Work,
     reply: oneshot::Sender<Result<Done, Refusal>>,
@@ -190,7 +330,7 @@ struct Job {
 /// The way to a project's writer thread. The thread ends once every handle is dropped.
 #[derive(Clone)]
 pub struct WriterHandle {
-    sender: mpsc::Sender<Job>,
+    sender: mpsc::Sender<Request>,
 }
 
 impl WriterHandle {
@@ -202,7 +342,7 @@ impl WriterHandle {
         blobs: Arc<dyn Blobs>,
         announcer: Announcer,
     ) -> std::io::Result<Self> {
-        let (sender, mut receiver) = mpsc::channel::<Job>(QUEUE);
+        let (sender, mut receiver) = mpsc::channel::<Request>(QUEUE);
         std::thread::Builder::new()
             .name(format!("writer {name}"))
             .spawn(move || {
@@ -214,11 +354,20 @@ impl WriterHandle {
                 while let Some(job) = receiver.blocking_recv() {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
+                        Work::Files(batch) => Some(batch.batch.clone()),
+                        Work::RestoreFiles(restore) => Some(restore.batch.clone()),
                         Work::Command(_)
+                        | Work::SaveFiles { .. }
                         | Work::Save { .. }
                         | Work::Log { .. }
                         | Work::EndSession { .. }
-                        | Work::Import(_) => None,
+                        | Work::Import(_)
+                        | Work::Claim { .. }
+                        | Work::Heartbeat { .. }
+                        | Work::Finish { .. }
+                        | Work::GiveBack { .. }
+                        | Work::Expire { .. }
+                        | Work::Release(_) => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -239,7 +388,7 @@ impl WriterHandle {
     pub async fn run(&self, caller: Caller, work: Work) -> Result<Done, Refusal> {
         let (reply, answer) = oneshot::channel();
         self.sender
-            .send(Job {
+            .send(Request {
                 caller,
                 work,
                 reply,
@@ -277,6 +426,15 @@ pub(crate) fn number_of(id: EntityId) -> u32 {
         .unwrap_or(0)
 }
 
+/// The counter an identifier is numbered from: each ticket type has its own (DEC-0065),
+/// every other kind has one.
+pub(crate) fn counter_key(id: EntityId) -> &'static str {
+    match id {
+        EntityId::Ticket(ticket) => ticket.ticket_type().prefix(),
+        other => other.kind().prefix(),
+    }
+}
+
 /// The identifier of number `number` of `kind`.
 pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
     format!("{}-{number:04}", kind.entity_kind().prefix())
@@ -286,7 +444,15 @@ pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
 
 /// The human gate (DEC-0010, DEC-0104): a record whose actor is the human needs a token
 /// that may act as the human, whatever path writes it.
-fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
+pub(crate) fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
+    // The policy is the server's own sweep (DEC-0074): no token a client holds, of any
+    // kind, writes as it, and no route, tool or message can name it.
+    if actor == Role::Policy && caller.token != FLOW_TOKEN {
+        return Err(Refusal::forbidden(format!(
+            "a {} token cannot write as the policy: only the server's sweep does (DEC-0074)",
+            caller.kind.as_str()
+        )));
+    }
     if actor.is_human() && !caller.kind.may_act_as_human() {
         return Err(Refusal::forbidden(format!(
             "a {} token cannot write as the human (DEC-0010)",
@@ -311,6 +477,9 @@ impl Writer {
             blobs,
             caller,
             cleared: std::cell::RefCell::new(Vec::new()),
+            written_files: std::cell::RefCell::new(Vec::new()),
+            pruned: std::cell::RefCell::new(Vec::new()),
+            cleared_files: std::cell::RefCell::new(Vec::new()),
         };
         // A project that is importing takes the import's steps and nothing else; the
         // steps are the owner's.
@@ -336,6 +505,8 @@ impl Writer {
             }
             (_, None) => {}
         }
+        written.check_scope(&work)?;
+        let imports = matches!(work, Work::Import(_));
         let (done, save) = match work {
             Work::Command(Command::Create(create)) => (written.create(create)?, None),
             Work::Command(Command::Append(append)) => (written.append(append)?, None),
@@ -349,9 +520,35 @@ impl Writer {
                 (written.change_settings(change)?, None)
             }
             Work::Command(Command::CleanDrive(clean)) => (written.clean_drive(clean)?, None),
-            Work::EndSession { command, log } => (written.end_session(command, &log)?, None),
+            Work::EndSession { command, log } => {
+                let outcome = match command.event {
+                    minifactory_model::SessionEvent::Ended {
+                        how: minifactory_model::Ending::Exited { code: 0 },
+                        ..
+                    } => "done",
+                    _ => "failed",
+                };
+                let mut done = written.end_session(command, &log)?;
+                // A job token that ends its session ends its job too; a runner that
+                // never calls `finish` must not see the work handed out again.
+                if let Some(scope) = caller.scope {
+                    written.close_job(scope, outcome, &mut done)?;
+                }
+                (done, None)
+            }
             Work::Import(step) => written.import(step, importing)?,
             Work::Mutate { mutation, command } => (written.mutate(&mutation, command)?, None),
+            Work::Claim { claim, at } => (written.claim(claim, at)?, None),
+            Work::Heartbeat { job, usage, at } => (written.heartbeat(job, usage, at)?, None),
+            Work::Finish {
+                job,
+                finish,
+                log,
+                at,
+            } => (written.finish(job, finish, &log, at)?, None),
+            Work::GiveBack { job, at } => (written.give_back(job, at)?, None),
+            Work::Expire { at } => (written.expire_leases(at)?, None),
+            Work::Release(release) => (written.release(&release)?, None),
             Work::Save {
                 drive,
                 actor,
@@ -364,11 +561,37 @@ impl Writer {
                 actor,
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
+            Work::Files(batch) => (written.files(&batch)?, None),
+            Work::SaveFiles {
+                drive,
+                actor,
+                message,
+            } => written.save_files(drive, actor, &message)?,
+            Work::RestoreFiles(restore) => (written.restore_files(&restore)?, None),
         };
+        // An import writes the records it was given, and the follows are among them.
+        let done = if imports {
+            done
+        } else {
+            written.followed(done)?
+        };
+        if !imports {
+            written.after_write(&done)?;
+        }
         let State {
-            tx, blobs, cleared, ..
+            tx,
+            blobs,
+            cleared,
+            written_files,
+            pruned,
+            cleared_files,
+            ..
         } = written;
         if let Err(err) = tx.commit() {
+            // The files of a batch the database does not record are taken back too.
+            for (drive, version, path) in written_files.into_inner() {
+                blobs.remove_file(drive, version, &path).ok();
+            }
             // The files of a save the database does not record are taken back, so no
             // reader finds them.
             if let Some((drive, save)) = save {
@@ -379,6 +602,13 @@ impl Writer {
         // The files of a cleaned drive go only once its rows are gone for good.
         for (drive, save) in cleared.into_inner() {
             blobs.remove_save(drive, save).ok();
+        }
+        // The versions a file no longer keeps, and every version of a cleaned drive.
+        for (drive, version, path) in pruned.into_inner() {
+            blobs.remove_file(drive, version, &path).ok();
+        }
+        for drive in cleared_files.into_inner() {
+            blobs.remove_files(drive).ok();
         }
         Ok(done)
     }
@@ -391,6 +621,12 @@ struct State<'a> {
     caller: &'a Caller,
     /// The saves a clean deleted, whose files are removed after the commit.
     cleared: std::cell::RefCell<Vec<(DriveId, u64)>>,
+    /// The file versions a batch wrote, taken back if the commit fails.
+    written_files: std::cell::RefCell<Vec<(DriveId, u64, String)>>,
+    /// The file versions past the ones a file keeps, removed after the commit.
+    pruned: std::cell::RefCell<Vec<(DriveId, u64, String)>>,
+    /// The drives a clean emptied of files, removed after the commit.
+    cleared_files: std::cell::RefCell<Vec<DriveId>>,
 }
 
 fn sql(err: rusqlite::Error) -> Refusal {
@@ -409,58 +645,45 @@ impl State<'_> {
             .map_err(sql)
     }
 
-    fn counter(&self, kind: Kind) -> Result<Option<u32>, Refusal> {
+    fn counter(&self, key: &str) -> Result<Option<u32>, Refusal> {
         self.tx
             .prepare_cached("SELECT last FROM counters WHERE kind = ?1")
-            .and_then(|mut statement| {
-                statement
-                    .query_row([kind.entity_kind().prefix()], |row| row.get(0))
-                    .optional()
-            })
+            .and_then(|mut statement| statement.query_row([key], |row| row.get(0)).optional())
             .map_err(sql)
     }
 
-    fn set_counter(&self, kind: Kind, last: u32) -> Result<(), Refusal> {
+    fn set_counter(&self, key: &str, last: u32) -> Result<(), Refusal> {
         self.tx
             .prepare_cached(
                 "INSERT INTO counters (kind, last) VALUES (?1, ?2)
                  ON CONFLICT (kind) DO UPDATE SET last = excluded.last",
             )
-            .and_then(|mut statement| statement.execute(params![kind.entity_kind().prefix(), last]))
+            .and_then(|mut statement| statement.execute(params![key, last]))
             .map(|_| ())
             .map_err(sql)
     }
 
-    /// The next number of `kind`, recorded as handed out.
-    fn take_number(&self, kind: Kind) -> Result<u32, Refusal> {
+    /// The next number of the counter `key`, recorded as handed out.
+    fn take_number(&self, key: &str) -> Result<u32, Refusal> {
         let next = self
-            .counter(kind)?
+            .counter(key)?
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| {
-                Refusal::model(format!(
-                    "no {} identifier is left",
-                    kind.entity_kind().as_str()
-                ))
-            })?;
-        self.set_counter(kind, next)?;
+            .ok_or_else(|| Refusal::model(format!("no {key} identifier is left")))?;
+        self.set_counter(key, next)?;
         Ok(next)
     }
 
     /// Refuses the creation of `id` unless its kind's counter handed it out, as the git
     /// store does: otherwise a later allocation would hand out a number in use.
     fn check_allocated(&self, id: EntityId) -> Result<(), Refusal> {
-        let last = self.counter(Kind::of(id.kind()))?;
+        let last = self.counter(counter_key(id))?;
         if last.is_some_and(|last| number_of(id) <= last) {
             Ok(())
         } else {
             Err(Refusal::model(format!(
                 "{id} was never allocated: its counter's last is {}",
-                last.map_or_else(
-                    || "nothing".to_owned(),
-                    |last| id_of(Kind::of(id.kind()), last)
-                        .map_or_else(|_| last.to_string(), |id| id.to_string())
-                )
+                last.map_or_else(|| "nothing".to_owned(), |last| last.to_string())
             )))
         }
     }
@@ -497,15 +720,13 @@ impl State<'_> {
         actor: Role,
         time: u64,
     ) -> Result<(), Refusal> {
-        self.put_by(
-            &self.caller.token,
-            sync_id,
-            sequence,
-            entity,
-            record,
-            actor,
-            time,
-        )
+        // The policy has no token: the event says it was the rule, not who ran the sweep.
+        let token = if actor == Role::Policy {
+            ""
+        } else {
+            &self.caller.token
+        };
+        self.put_by(token, sync_id, sequence, entity, record, actor, time)
     }
 
     /// [`State::put`] under the token that wrote the record, which an import keeps.
@@ -580,10 +801,15 @@ impl State<'_> {
         numbering: Numbering,
         actor: Role,
     ) -> Result<(Definition, Entity), Refusal> {
-        let kind = definition.kind();
         let definition = match numbering {
             Numbering::Next => {
-                let number = self.take_number(kind)?;
+                // A ticket draws from the counter of its definition's own type: the
+                // placeholder id of a draft may carry another.
+                let key = match &definition {
+                    Definition::Ticket(ticket) => ticket.properties.ticket_type().prefix(),
+                    _ => counter_key(definition.id()),
+                };
+                let number = self.take_number(key)?;
                 judge::numbered(definition, number)
             }
             Numbering::Allocated => {
@@ -596,7 +822,216 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id} already exists")));
         }
         let entity = judge::create(&definition, actor).map_err(refused)?;
+        self.check_closes(&definition)?;
+        self.check_pitch_links(&definition)?;
         Ok((definition, entity))
+    }
+
+    /// A mission closes tickets that exist and still wait for work: one that is done or
+    /// won't do has nothing left to close (DEC-0065).
+    fn check_closes(&self, definition: &Definition) -> Result<(), Refusal> {
+        let Definition::Mission(mission) = definition else {
+            return Ok(());
+        };
+        for (index, id) in mission.closes.iter().enumerate() {
+            if mission
+                .closes
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == id)
+            {
+                return Err(Refusal::model(format!("it closes {id} twice")));
+            }
+            let Some((_, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(*id))? else {
+                return Err(Refusal::model(format!(
+                    "it closes {id}, which does not exist"
+                )));
+            };
+            let gone = match ticket.status {
+                TicketStatus::Done => Some("done"),
+                TicketStatus::WontDo => Some("won't do"),
+                TicketStatus::Triage
+                | TicketStatus::Backlog
+                | TicketStatus::Shaping
+                | TicketStatus::Planned
+                | TicketStatus::InProgress => None,
+            };
+            if let Some(status) = gone {
+                return Err(Refusal::model(format!("it closes {id}, which is {status}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The Settings the rows of the project fold to.
+    fn settings(&self) -> Result<Settings, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        judge::fold_settings(&rows)
+    }
+
+    /// The triage agent and the policy pass the triage gate only where its policy lets them
+    /// (DEC-0074): `auto` at once, `veto` once its delay went by since the ticket was
+    /// written, `human` never. The event names the one who passes it.
+    fn check_triage_gate(&self, ticket: &Entity, append: &Append) -> Result<(), Refusal> {
+        let (Entity::Ticket(ticket), Event::Ticket(event)) = (ticket, &append.event) else {
+            return Ok(());
+        };
+        let by = match event {
+            TicketEvent::Accepted { by, .. }
+            | TicketEvent::WontDo { by, .. }
+            | TicketEvent::Duplicated { by, .. } => *by,
+            // Advice moves nothing: the gate passes it later, or the human does.
+            TicketEvent::Recommended { by, .. } => {
+                return if *by == append.actor {
+                    Ok(())
+                } else {
+                    Err(Refusal::forbidden(format!(
+                        "the event names {by} but {} writes it",
+                        append.actor
+                    )))
+                };
+            }
+            TicketEvent::Refused { by, .. } => *by,
+            TicketEvent::Followed { .. }
+            | TicketEvent::Shaping { .. }
+            | TicketEvent::Unshaped { .. }
+            | TicketEvent::Bet { .. } => return Ok(()),
+        };
+        let same = by == append.actor || (by.is_human() && append.actor.is_human());
+        if !same {
+            return Err(Refusal::forbidden(format!(
+                "the event names {by} but {} writes it",
+                append.actor
+            )));
+        }
+        if by.is_human() {
+            return Ok(());
+        }
+        // A risk is accepted by the human alone, whatever the policy (DEC-0074, DEC-0114):
+        // an agent may only recommend on it.
+        if ticket.ticket_type() == TicketType::Risk {
+            return Err(Refusal::forbidden(format!(
+                "{} is a risk: {by} may recommend on it, the human passes it (DEC-0074)",
+                ticket.id
+            )));
+        }
+        let settings = self.settings()?;
+        let policy = settings.policy(Gate::TriageTicket);
+        let passage = minifactory_model::decide(
+            Gate::TriageTicket,
+            policy,
+            ticket.base.written_at,
+            false,
+            Timestamp::from_unix_seconds(now()),
+        );
+        match passage {
+            Passage::Passes | Passage::Due(_) => Ok(()),
+            Passage::Waits | Passage::PassesAt(_) => Err(Refusal::forbidden(format!(
+                "the {} gate is under policy {policy}: {by} does not pass it, the human does (DEC-0074)",
+                Gate::TriageTicket
+            ))),
+        }
+    }
+
+    /// The tickets that follow the missions that close them, moved in the write that moved
+    /// a mission or accepted a ticket: each one's status says what its missions say, as the
+    /// policy (DEC-0065). The ticket after the move is added to what the write answers, so
+    /// the sync sends it with the mission.
+    fn followed(&self, done: Done) -> Result<Done, Refusal> {
+        let Done::Written(mut written) = done else {
+            return Ok(done);
+        };
+        let mut tickets: Vec<TicketId> = Vec::new();
+        let mut moved: Vec<minifactory_model::MissionId> = Vec::new();
+        for versioned in &written.entities {
+            match &versioned.entity {
+                Entity::Mission(snapshot) => {
+                    moved.push(snapshot.mission.id);
+                    tickets.extend(snapshot.mission.closes.iter().copied());
+                }
+                Entity::Ticket(ticket) if ticket.status == TicketStatus::Backlog => {
+                    tickets.push(ticket.id);
+                }
+                Entity::Ticket(_)
+                | Entity::Milestone(_)
+                | Entity::Fix(_)
+                | Entity::Decision(_)
+                | Entity::Drive(_)
+                | Entity::Session(_)
+                | Entity::Question(_)
+                | Entity::Trap(_)
+                | Entity::Delivery(_)
+                | Entity::Initiative(_)
+                | Entity::Product(_)
+                | Entity::Research(_)
+                | Entity::Bench(_)
+                | Entity::Architecture(_)
+                | Entity::Pitch(_) => {}
+            }
+        }
+        tickets.sort();
+        tickets.dedup();
+        if tickets.is_empty() {
+            return Ok(Done::Written(written));
+        }
+        let missions = self.missions()?;
+        let time = now();
+        for id in tickets {
+            let Some((sequence, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(id))? else {
+                continue;
+            };
+            let closing: Vec<_> = missions
+                .iter()
+                .filter(|snapshot| snapshot.mission.closes.contains(&id))
+                .collect();
+            let Some(last) = closing
+                .iter()
+                .find(|snapshot| moved.contains(&snapshot.mission.id))
+                .or_else(|| closing.last())
+            else {
+                continue;
+            };
+            let states: Vec<_> = closing.iter().map(|snapshot| snapshot.state).collect();
+            // Never before the ticket was written, whatever the clock of its author said.
+            let at = ticket
+                .base
+                .written_at
+                .max(Timestamp::from_unix_seconds(time));
+            let Some(event) = ticket.follow(last.mission.id, &states, at) else {
+                continue;
+            };
+            let record = Recorded::Event(Event::Ticket(event));
+            let entity =
+                judge::replay(EntityId::Ticket(id), Some(&Entity::Ticket(ticket)), &record)
+                    .map_err(refused)?;
+            let sequence = sequence.saturating_add(1);
+            self.put(
+                written.sync_id,
+                sequence,
+                &entity,
+                &record,
+                Role::Policy,
+                time,
+            )?;
+            let versioned = Versioned { sequence, entity };
+            match written
+                .entities
+                .iter_mut()
+                .find(|known| known.entity.id() == EntityId::Ticket(id))
+            {
+                Some(known) => *known = versioned,
+                None => written.entities.push(versioned),
+            }
+        }
+        Ok(Done::Written(written))
     }
 
     fn create(&self, create: Create) -> Result<Done, Refusal> {
@@ -611,13 +1046,18 @@ impl State<'_> {
             create.actor,
             now(),
         )?;
-        Ok(Done::Written(Written {
-            sync_id,
-            entities: vec![Versioned {
-                sequence: 1,
-                entity,
-            }],
-        }))
+        let mut entities = vec![Versioned {
+            sequence: 1,
+            entity,
+        }];
+        if let Some(Versioned {
+            entity: Entity::Pitch(pitch),
+            ..
+        }) = entities.first().cloned()
+        {
+            self.shape_tickets(&pitch, sync_id, &mut entities)?;
+        }
+        Ok(Done::Written(Written { sync_id, entities }))
     }
 
     /// Writes the creations in `made`, in order, under one `syncId`.
@@ -663,9 +1103,9 @@ impl State<'_> {
     fn activate(&self, activate: Activate) -> Result<Done, Refusal> {
         gate(self.caller, activate.actor)?;
         if let Some(drive) = &activate.drive {
-            judge::initiative_drive(activate.id, drive).map_err(refused)?;
+            judge::delivery_drive(activate.id, drive).map_err(refused)?;
         }
-        let id = EntityId::Initiative(activate.id);
+        let id = EntityId::Delivery(activate.id);
         let (sequence, current) = self
             .load(id)?
             .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
@@ -676,8 +1116,8 @@ impl State<'_> {
                 current: sequence,
             });
         }
-        let event = Event::Initiative(minifactory_model::InitiativeEvent::Activated {
-            initiative: activate.id,
+        let event = Event::Delivery(minifactory_model::DeliveryEvent::Activated {
+            delivery: activate.id,
         });
         let activated = judge::append(&current, &event, activate.actor).map_err(refused)?;
         let drive = activate
@@ -750,17 +1190,17 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id}: only a drive is cleaned")));
         };
         let missions = self.missions()?;
-        let bound = match (drive.scope, drive.initiative, drive.session) {
-            (minifactory_model::Scope::Initiative, Some(initiative), _) => {
-                match self.load(EntityId::Initiative(initiative))? {
-                    Some((_, Entity::Initiative(entry))) => BoundState::Initiative(entry.status),
+        let bound = match (drive.scope, drive.delivery, drive.session) {
+            (minifactory_model::Scope::Delivery, Some(initiative), _) => {
+                match self.load(EntityId::Delivery(initiative))? {
+                    Some((_, Entity::Delivery(entry))) => BoundState::Delivery(entry.status),
                     Some(_) | None => BoundState::None,
                 }
             }
             (minifactory_model::Scope::Session, _, Some(session)) => {
                 match self.load(EntityId::Session(session))? {
                     Some((_, Entity::Session(entry))) => {
-                        // The steward's session names no mission: its drive reads as bound to nothing.
+                        // The triage agent's session names no mission: its drive reads as bound to nothing.
                         match entry.mission.and_then(|mission| {
                             missions.iter().find(|found| found.mission.id == mission)
                         }) {
@@ -820,6 +1260,7 @@ impl State<'_> {
         self.cleared
             .borrow_mut()
             .extend(kept.into_iter().map(|save| (clean.id, save)));
+        self.clear_drive_files(clean.id)?;
         Ok(Done::Written(Written {
             sync_id,
             entities: vec![Versioned {
@@ -887,6 +1328,7 @@ impl State<'_> {
             });
         }
         let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        self.check_triage_gate(&current, &append)?;
         // Accepting a decision that carries a delta applies it to the Product in this
         // write; a delta written on a version that moved since sends the decision back to
         // draft instead (DEC-0068).
@@ -895,7 +1337,7 @@ impl State<'_> {
                 &append.event,
                 Event::Decision(DecisionEvent::Accepted { .. })
             )
-            && !decision.delta.is_empty()
+            && decision.has_delta()
         {
             Some(self.acceptance(decision)?)
         } else {
@@ -922,6 +1364,23 @@ impl State<'_> {
         } else {
             None
         };
+        // Accepting a bet decision makes the bet in the same write, judged first (DEC-0072).
+        let bet = if let Entity::Decision(decision) = &current
+            && !matches!(applied, Some(Acceptance::Stale { .. }))
+            && matches!(event, Event::Decision(DecisionEvent::Accepted { .. }))
+            && let Some(Authorizes::Bet { pitch, into }) = decision.authorizes
+        {
+            Some(self.bet_steps(decision.id, pitch, into, append.actor)?)
+        } else {
+            None
+        };
+        // Dropping a pitch gives the requests it answered back to the backlog.
+        let bet = match (&current, &event) {
+            (Entity::Pitch(pitch), Event::Pitch(PitchEvent::Dropped { .. })) => {
+                Some(self.drop_steps(pitch)?)
+            }
+            _ => bet,
+        };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);
         let time = now();
@@ -934,40 +1393,55 @@ impl State<'_> {
             time,
         )?;
         let mut entities = vec![Versioned { sequence, entity }];
+        if let Some(steps) = bet {
+            self.put_steps(sync_id, steps, &mut entities)?;
+        }
         if let Some(Acceptance::Applied {
-            before,
             product,
-            delta,
+            architecture,
             decision,
         }) = applied
         {
-            let first = before.is_none();
-            let mut next = before.map_or(0, |(sequence, _)| sequence);
-            if first {
-                next = next.saturating_add(1);
-                self.put(
+            if let Some(Applied {
+                before,
+                next: product,
+                delta,
+            }) = product
+            {
+                let versioned = self.put_knowledge(
                     sync_id,
-                    next,
-                    &Entity::Product(Product::empty(product_id())),
-                    &Recorded::Created(Definition::Product(Product::empty(product_id()))),
-                    append.actor,
-                    time,
+                    before.map(|(sequence, _)| sequence),
+                    (
+                        Entity::Product(Product::empty(product_id())),
+                        Recorded::Created(Definition::Product(Product::empty(product_id()))),
+                    ),
+                    Entity::Product(*product),
+                    Event::Product(ProductEvent::Applied { decision, delta }),
+                    (append.actor, time),
                 )?;
+                entities.push(versioned);
             }
-            next = next.saturating_add(1);
-            let entity = Entity::Product(*product);
-            self.put(
-                sync_id,
-                next,
-                &entity,
-                &Recorded::Event(Event::Product(ProductEvent::Applied { decision, delta })),
-                append.actor,
-                time,
-            )?;
-            entities.push(Versioned {
-                sequence: next,
-                entity,
-            });
+            if let Some(Applied {
+                before,
+                next: architecture,
+                delta,
+            }) = architecture
+            {
+                let versioned = self.put_knowledge(
+                    sync_id,
+                    before.map(|(sequence, _)| sequence),
+                    (
+                        Entity::Architecture(Architecture::empty(architecture_id())),
+                        Recorded::Created(Definition::Architecture(Architecture::empty(
+                            architecture_id(),
+                        ))),
+                    ),
+                    Entity::Architecture(*architecture),
+                    Event::Architecture(ArchitectureEvent::Applied { decision, delta }),
+                    (append.actor, time),
+                )?;
+                entities.push(versioned);
+            }
         }
         if let Some((_, event, moved, before)) = planned {
             let sequence = before.saturating_add(1);
@@ -987,32 +1461,36 @@ impl State<'_> {
         Ok(Done::Written(Written { sync_id, entities }))
     }
 
-    /// What accepting `decision` does to the Product: its delta applied on what the
-    /// Product holds now, or the decision sent back to draft because an entry moved.
+    /// Writes the first state of a knowledge entity when `before` is `None`, then the event
+    /// of a delta on it; the sequence of what it wrote comes back.
+    fn put_knowledge(
+        &self,
+        sync_id: u64,
+        before: Option<u64>,
+        first: (Entity, Recorded),
+        entity: Entity,
+        event: Event,
+        (actor, time): (Role, u64),
+    ) -> Result<Versioned, Refusal> {
+        let mut next = before.unwrap_or(0);
+        if before.is_none() {
+            next = next.saturating_add(1);
+            self.put(sync_id, next, &first.0, &first.1, actor, time)?;
+        }
+        next = next.saturating_add(1);
+        self.put(sync_id, next, &entity, &Recorded::Event(event), actor, time)?;
+        Ok(Versioned {
+            sequence: next,
+            entity,
+        })
+    }
+
+    /// What accepting `decision` does to the Product and the Architecture: each delta
+    /// applied on what the entity holds now, or the decision sent back to draft because an
+    /// entry moved.
     fn acceptance(&self, decision: &Decision) -> Result<Acceptance, Refusal> {
-        let before = match self.load(EntityId::Product(product_id()))? {
-            Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
-            Some((_, other)) => {
-                return Err(Refusal::internal(format!(
-                    "{} holds a {:?}",
-                    EntityId::Product(product_id()),
-                    other.kind()
-                )));
-            }
-            None => None,
-        };
-        let current = before.as_ref().map_or_else(
-            || Product::empty(product_id()),
-            |(_, product)| (**product).clone(),
-        );
-        match current.applying(decision.id, &decision.delta) {
-            Ok(product) => Ok(Acceptance::Applied {
-                before,
-                product: Box::new(product),
-                delta: decision.delta.clone(),
-                decision: decision.id,
-            }),
-            Err(err) if err.is_stale() => {
+        let sent_back =
+            |err: &minifactory_model::knowledge::DraftError| -> Result<Acceptance, Refusal> {
                 let returned = decision
                     .apply(&DecisionEvent::Returned {
                         decision: decision.id,
@@ -1022,9 +1500,72 @@ impl State<'_> {
                 Ok(Acceptance::Stale {
                     returned: Box::new(returned),
                 })
+            };
+        let mut product = None;
+        if !decision.delta.is_empty() {
+            let before = match self.load(EntityId::Product(product_id()))? {
+                Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
+                Some((_, other)) => {
+                    return Err(Refusal::internal(format!(
+                        "{} holds a {:?}",
+                        EntityId::Product(product_id()),
+                        other.kind()
+                    )));
+                }
+                None => None,
+            };
+            let current = before.as_ref().map_or_else(
+                || Product::empty(product_id()),
+                |(_, product)| (**product).clone(),
+            );
+            match current.applying(decision.id, &decision.delta) {
+                Ok(next) => {
+                    product = Some(Applied {
+                        before,
+                        next: Box::new(next),
+                        delta: decision.delta.clone(),
+                    });
+                }
+                Err(err) if err.is_stale() => return sent_back(&err),
+                Err(err) => return Err(Refusal::model(format!("{}: {err}", decision.id))),
             }
-            Err(err) => Err(Refusal::model(format!("{}: {err}", decision.id))),
         }
+        let mut architecture = None;
+        if !decision.architecture_delta.is_empty() {
+            let before = match self.load(EntityId::Architecture(architecture_id()))? {
+                Some((sequence, Entity::Architecture(architecture))) => {
+                    Some((sequence, Box::new(architecture)))
+                }
+                Some((_, other)) => {
+                    return Err(Refusal::internal(format!(
+                        "{} holds a {:?}",
+                        EntityId::Architecture(architecture_id()),
+                        other.kind()
+                    )));
+                }
+                None => None,
+            };
+            let current = before.as_ref().map_or_else(
+                || Architecture::empty(architecture_id()),
+                |(_, architecture)| (**architecture).clone(),
+            );
+            match current.applying(decision.id, &decision.architecture_delta) {
+                Ok(next) => {
+                    architecture = Some(Applied {
+                        before,
+                        next: Box::new(next),
+                        delta: decision.architecture_delta.clone(),
+                    });
+                }
+                Err(err) if err.is_stale() => return sent_back(&err),
+                Err(err) => return Err(Refusal::model(format!("{}: {err}", decision.id))),
+            }
+        }
+        Ok(Acceptance::Applied {
+            product,
+            architecture,
+            decision: decision.id,
+        })
     }
 
     /// The record a plan decision authorizes after `event`, with the sequence it was read
@@ -1109,6 +1650,7 @@ impl State<'_> {
                     | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
                     | MissionEvent::ChecksFailed { .. }
+                    | MissionEvent::Merged { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change
                 {
@@ -1238,9 +1780,9 @@ impl State<'_> {
         };
         current.apply(&event).map_err(|err| match err {
             SettingsRefusal::NotHuman { .. } => Refusal::forbidden(err.to_string()),
-            SettingsRefusal::FixedGate { .. } | SettingsRefusal::OutOfRange { .. } => {
-                Refusal::model(err.to_string())
-            }
+            SettingsRefusal::FixedGate { .. }
+            | SettingsRefusal::OutOfRange { .. }
+            | SettingsRefusal::UnknownResearchPeriod { .. } => Refusal::model(err.to_string()),
         })?;
         let sync_id = self.next_sync_id()?;
         let text = json(&event)?;
@@ -1270,8 +1812,27 @@ impl State<'_> {
     }
 
     fn allocate(&self, allocate: Allocate) -> Result<Done, Refusal> {
-        let number = self.take_number(allocate.kind)?;
-        let id = id_of(allocate.kind, number)?;
+        let (key, ticket_type) = match (allocate.kind, allocate.ticket_type) {
+            (Kind::Ticket, Some(ticket_type)) => (ticket_type.prefix(), Some(ticket_type)),
+            (Kind::Ticket, None) => {
+                return Err(Refusal::model(
+                    "a ticket is numbered under the counter of its type (DEC-0065): name the type"
+                        .to_owned(),
+                ));
+            }
+            (kind, Some(_)) => {
+                return Err(Refusal::model(format!(
+                    "only a ticket has a type: {} takes none",
+                    kind.entity_kind().as_str()
+                )));
+            }
+            (kind, None) => (kind.entity_kind().prefix(), None),
+        };
+        let number = self.take_number(key)?;
+        let id = match ticket_type {
+            Some(ticket_type) => EntityId::Ticket(TicketId::new(ticket_type, number)),
+            None => id_of(allocate.kind, number)?,
+        };
         let sync_id = self.next_sync_id()?;
         Ok(Done::Allocated(Allocated { sync_id, id }))
     }
@@ -1412,6 +1973,14 @@ impl State<'_> {
                 let saved = self.import_save(&manifest, &meta, &bundle)?;
                 Ok((saved, Some((meta.drive, meta.save))))
             }
+            (
+                Import::Files {
+                    drive,
+                    files,
+                    bundle,
+                },
+                Some(manifest),
+            ) => Ok((self.import_files(&manifest, drive, &files, &bundle)?, None)),
             (Import::Log { session, bytes }, Some(_)) => {
                 let id = EntityId::Session(session);
                 if self.load(id)?.is_none() {
@@ -1438,6 +2007,7 @@ impl State<'_> {
                 Import::Events(_)
                 | Import::Settings(_)
                 | Import::Save { .. }
+                | Import::Files { .. }
                 | Import::Log { .. }
                 | Import::Finish(_),
                 None,
@@ -1459,6 +2029,10 @@ impl State<'_> {
                 "events",
                 "entities",
                 "saves",
+                "drive_file_versions",
+                "drive_holds",
+                "drive_conflicts",
+                "drive_batches",
                 "counters",
                 "mutations",
                 "settings_events",
@@ -1679,6 +2253,13 @@ impl State<'_> {
             return Err(Refusal::model(format!(
                 "the import holds {saves} saves, the export {}",
                 manifest.saves
+            )));
+        }
+        let drive_files = self.count("drive_file_versions")?;
+        if drive_files != manifest.drive_files {
+            return Err(Refusal::model(format!(
+                "the import holds {drive_files} drive files, the export {}",
+                manifest.drive_files
             )));
         }
         let settings = self.count("settings_events")?;

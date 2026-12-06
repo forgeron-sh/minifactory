@@ -2,6 +2,7 @@
 id = "DEC-0004"
 title = "Drives are entities: real folders saved in git refs, bound to a mission or shared and permanent"
 status = "accepted"
+amended_by = ["DEC-0117"]
 kind = "architecture"
 +++
 

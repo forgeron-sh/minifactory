@@ -18,19 +18,19 @@ fn mis(n: u32) -> MissionId {
 fn place(n: u32) -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(n),
-        initiative: None,
+        delivery: None,
     })
 }
 
-fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
+fn placed(n: u32, delivery: u32) -> Option<SessionPlace> {
     Some(SessionPlace {
         mission: mis(n),
-        initiative: Some(ini(initiative)),
+        delivery: Some(ini(delivery)),
     })
 }
 
-fn ini(n: u32) -> crate::id::InitiativeId {
-    crate::id::InitiativeId::new(n)
+fn ini(n: u32) -> crate::id::DeliveryId {
+    crate::id::DeliveryId::new(n)
 }
 
 fn agent(role: Role) -> NoteAuthor {
@@ -489,12 +489,12 @@ fn the_project_scope_is_for_the_reviewer_and_the_human() {
 }
 
 #[test]
-fn the_human_and_an_agent_at_its_missions_initiative_write_at_an_initiative() {
-    let at_ini = |author: NoteAuthor, place: Option<SessionPlace>, initiative: u32| {
+fn the_human_and_an_agent_at_its_missions_delivery_write_at_an_delivery() {
+    let at_ini = |author: NoteAuthor, place: Option<SessionPlace>, delivery: u32| {
         base(
             "t",
             "",
-            NoteScope::Initiative(ini(initiative)),
+            NoteScope::Delivery(ini(delivery)),
             author,
             place,
             vec![],
@@ -504,17 +504,17 @@ fn the_human_and_an_agent_at_its_missions_initiative_write_at_an_initiative() {
     assert!(at_ini(human(), None, 2).is_ok());
     for role in AGENTS {
         assert!(at_ini(agent(role), placed(7, 1), 1).is_ok(), "{role}");
-        for (place, initiative) in [
+        for (place, delivery) in [
             (placed(7, 2), 1),
             (placed(7, 1), 2),
             (place(7), 1),
             (None, 1),
         ] {
             assert_eq!(
-                at_ini(agent(role), place, initiative).unwrap_err(),
-                NoteError::NotItsInitiative {
+                at_ini(agent(role), place, delivery).unwrap_err(),
+                NoteError::NotItsDelivery {
                     role,
-                    initiative: ini(initiative)
+                    delivery: ini(delivery)
                 },
                 "{role}"
             );
@@ -579,13 +579,13 @@ fn the_scopes_and_links_are_written_as_snake_case_text() {
         "\"project\""
     );
     assert_eq!(
-        serde_json::to_string(&NoteScope::Initiative(ini(1))).unwrap(),
-        "{\"initiative\":\"INI-0001\"}"
+        serde_json::to_string(&NoteScope::Delivery(ini(1))).unwrap(),
+        "{\"delivery\":\"DLV-0001\"}"
     );
     for scope in [
         NoteScope::Project,
         NoteScope::Mission(mis(3)),
-        NoteScope::Initiative(ini(1)),
+        NoteScope::Delivery(ini(1)),
     ] {
         let json = serde_json::to_string(&scope).unwrap();
         assert_eq!(serde_json::from_str::<NoteScope>(&json).unwrap(), scope);
@@ -758,10 +758,10 @@ fn a_line_refuses_the_unicode_line_and_paragraph_separators_and_accepts_a_space(
     assert_eq!(check_line("title", "t x"), Ok(()));
 }
 
-// MIS-0091 milestone 1: the steward has no mission and no project-scope note (DEC-0051).
+// MIS-0091 milestone 1: the triage agent has no mission and no project-scope note (DEC-0114).
 #[test]
-fn a_steward_writes_no_base_at_any_scope_whatever_place_it_is_given() {
-    let role = Role::Steward;
+fn a_triage_writes_no_base_at_any_scope_whatever_place_it_is_given() {
+    let role = Role::Triage;
     for place in [None, place(7), placed(7, 1)] {
         let refused = |scope| base("t", "", scope, agent(role), place, vec![]).unwrap_err();
         assert_eq!(
@@ -776,10 +776,10 @@ fn a_steward_writes_no_base_at_any_scope_whatever_place_it_is_given() {
             }
         );
         assert_eq!(
-            refused(NoteScope::Initiative(ini(1))),
-            NoteError::NotItsInitiative {
+            refused(NoteScope::Delivery(ini(1))),
+            NoteError::NotItsDelivery {
                 role,
-                initiative: ini(1)
+                delivery: ini(1)
             }
         );
     }

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0237"
 title = "Deliveries: the DEC-0048 initiative is removed from the CLI and the model, the strategic initiative takes the name `Initiative` and the id `INI`, and the drive and note scope `initiative` becomes `delivery`"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0109", "DEC-0110"]
@@ -11,39 +11,13 @@ context = [
   "work/decisions/DEC-0109-the-server-is-the-only-store-and-the-git-refs-store-is-removed.md",
   "work/missions/MIS-0177-deliveries-and-initiatives-in-the-model/report.md",
   "crates/minifactory-model/src/initiative.rs",
-  "crates/minifactory-cli/src/initiative.rs",
 ]
 touches = [
-  "crates/minifactory-model/src/initiative.rs",
-  "crates/minifactory-model/src/initiative/**",
-  "crates/minifactory-model/src/strategic_initiative.rs",
-  "crates/minifactory-model/src/strategic_initiative/**",
-  "crates/minifactory-model/src/delivery.rs",
-  "crates/minifactory-model/src/delivery/**",
-  "crates/minifactory-model/src/id.rs",
-  "crates/minifactory-model/src/id/**",
-  "crates/minifactory-model/src/drive.rs",
-  "crates/minifactory-model/src/drive/**",
-  "crates/minifactory-model/src/note.rs",
-  "crates/minifactory-model/src/note/**",
-  "crates/minifactory-model/src/entity.rs",
-  "crates/minifactory-model/src/entity/**",
-  "crates/minifactory-model/src/rule.rs",
-  "crates/minifactory-model/src/rule/**",
-  "crates/minifactory-model/src/stored.rs",
-  "crates/minifactory-model/src/lib.rs",
-  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-model/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
-  "crates/minifactory-cli/src/initiative.rs",
-  "crates/minifactory-cli/src/read.rs",
-  "crates/minifactory-cli/src/search.rs",
-  "crates/minifactory-cli/src/review.rs",
-  "crates/minifactory-cli/src/logs.rs",
-  "crates/minifactory-cli/src/shown.rs",
-  "crates/minifactory-cli/src/drive.rs",
-  "crates/minifactory-cli/src/view/**",
-  "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/**",
+  "crates/minifactory-events/src/cli_source.rs",
   "Cargo.lock",
 ]
 drives = []
@@ -76,8 +50,8 @@ Each milestone is a commit, tests first.
 ## Checklist
 
 - [ ] `git grep -n "SIN\b\|StrategicInitiative" crates/` hits nothing, shown in the report.
-- [ ] No code names the DEC-0048 initiative: `git grep -n "activate_initiative\|InitiativeEvent"` hits nothing outside tests that assert its absence, shown in the report.
-- [ ] A drive created with scope `delivery` round-trips through the server and `drive show`, and the scope `initiative` is refused naming `delivery`, shown by a server test and a CLI test.
+- [ ] No code names the DEC-0048 initiative: `git grep -n "activate_initiative"` hits nothing, and `InitiativeEvent` is now the strategic initiative's event only, shown in the report.
+- [ ] A drive created with scope `delivery` round-trips through the server and `drive show`, and the scope `initiative` is refused naming `delivery`, shown by a model test and a CLI test; the server test shows the drive of scope `delivery` created and read back.
 - [ ] A rule that selected notes of scope `initiative` selects those of scope `delivery` with the same action, shown by the moved rule test.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.

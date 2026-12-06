@@ -9,8 +9,8 @@ use crate::state::{Head, Saved, Store, Writer};
 use anyhow::Result;
 use minifactory_model::drive::{CleanRefusal, DriveCaps};
 use minifactory_model::{
-    ContentIssue, Drive, DriveEvent, DriveId, EntityKind, HumanForm, Initiative, InitiativeId,
-    InitiativeStatus, Layout, MissionSnapshot, Readers, Role, Scope, Session, SessionId, Snapshot,
+    ContentIssue, Delivery, DeliveryId, DeliveryStatus, Drive, DriveEvent, DriveId, EntityKind,
+    HumanForm, Layout, MissionSnapshot, Readers, Role, Scope, Session, SessionId, Snapshot,
     Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
@@ -130,7 +130,7 @@ fn shown_head(head: Option<Head>) -> String {
 
 /// What a drive is created bound to, and with which writers.
 struct Bound {
-    initiative: Option<InitiativeId>,
+    delivery: Option<DeliveryId>,
     session: Option<SessionId>,
     writers: Vec<Role>,
 }
@@ -144,19 +144,19 @@ fn binding(
     given: (Option<&str>, Option<&str>),
     writers: &[Role],
 ) -> Result<Bound, Failure> {
-    let (initiative, session) = given;
+    let (delivery, session) = given;
     let usage = format!(
         "minifactory drive create --scope {scope}{}",
         match scope {
-            Scope::Initiative => " --initiative <INI-ID>",
+            Scope::Delivery => " --delivery <DLV-ID>",
             Scope::Session => " --session <SES-ID>",
             Scope::Project | Scope::Mission => "",
         }
     );
     let refuse = |why: String| Failure::new(what, why, Some(usage.clone()));
-    if initiative.is_some() && scope != Scope::Initiative {
+    if delivery.is_some() && scope != Scope::Delivery {
         return Err(refuse(format!(
-            "--initiative is for a drive of scope initiative, not {scope}"
+            "--delivery is for a drive of scope delivery, not {scope}"
         )));
     }
     if session.is_some() && scope != Scope::Session {
@@ -172,31 +172,31 @@ fn binding(
                 writers.to_vec()
             };
             Ok(Bound {
-                initiative: None,
+                delivery: None,
                 session: None,
                 writers,
             })
         }
-        Scope::Initiative => {
-            let Some(input) = initiative else {
+        Scope::Delivery => {
+            let Some(input) = delivery else {
                 return Err(refuse(
-                    "a drive of scope initiative needs --initiative".to_owned(),
+                    "a drive of scope delivery needs --delivery".to_owned(),
                 ));
             };
-            let id: InitiativeId = shown::parse(input, EntityKind::Initiative)?;
-            let found = shown::read::<Initiative>(store, id)?;
-            if found.status != InitiativeStatus::Active {
+            let id: DeliveryId = shown::parse(input, EntityKind::Delivery)?;
+            let found = shown::read::<Delivery>(store, id)?;
+            if found.status != DeliveryStatus::Active {
                 return Err(Failure::new(
                     what,
                     format!(
-                        "{id} is {}: only an active initiative has a drive",
+                        "{id} is {}: only an active delivery has a drive",
                         found.status
                     ),
                     Some(format!("minifactory show {id}")),
                 ));
             }
             if let Some(existing) = store
-                .initiative_drive(id)
+                .delivery_drive(id)
                 .map_err(|err| Failure::store(what, &err))?
             {
                 return Err(Failure::new(
@@ -211,7 +211,7 @@ fn binding(
                 writers.to_vec()
             };
             Ok(Bound {
-                initiative: Some(id),
+                delivery: Some(id),
                 session: None,
                 writers,
             })
@@ -238,7 +238,7 @@ fn binding(
                 ));
             }
             Ok(Bound {
-                initiative: None,
+                delivery: None,
                 session: Some(id),
                 writers: vec![found.role],
             })
@@ -252,7 +252,7 @@ pub fn create(
     layout: Layout,
     writers: Vec<Role>,
     readers: Vec<Role>,
-    initiative: Option<&str>,
+    delivery: Option<&str>,
     session: Option<&str>,
 ) -> Result<Output> {
     require_human(Actor::from_env()?, "drive create")?;
@@ -265,17 +265,11 @@ pub fn create(
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let drive = retried(&what, "minifactory list drives", || {
-        let bound = binding(
-            writer.store(),
-            &what,
-            scope,
-            (initiative, session),
-            &writers,
-        )?;
+        let bound = binding(writer.store(), &what, scope, (delivery, session), &writers)?;
         let id = writer.allocate::<DriveId>(role_of(Actor::Human))?;
         let mut drive = Drive::new(id, name, scope, layout);
         drive.writers = bound.writers;
-        drive.initiative = bound.initiative;
+        drive.delivery = bound.delivery;
         drive.session = bound.session;
         if !readers.is_empty() {
             drive.readers = Readers::Only(readers.clone());
@@ -328,7 +322,7 @@ pub fn create(
             "layout": drive.layout.as_str(),
             "writers": roles(&drive.writers),
             "readers": readers_json(&drive.readers),
-            "initiative": drive.initiative.map(|id| id.to_string()),
+            "delivery": drive.delivery.map(|id| id.to_string()),
             "session": drive.session.map(|id| id.to_string()),
             "issues": issues,
         }),
@@ -539,11 +533,11 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     }
 }
 
-/// The session an agent runs in, from `MINIFACTORY_SESSION`, and the initiative of that
+/// The session an agent runs in, from `MINIFACTORY_SESSION`, and the delivery of that
 /// session's mission. A variable that is missing, is no identifier, names no session or
 /// names a session of another role or whose mission cannot be read binds the agent to
-/// nothing, which is the safe answer: no session, no initiative.
-fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<InitiativeId>) {
+/// nothing, which is the safe answer: no session, no delivery.
+fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<DeliveryId>) {
     let from = crate::question::FromSession {
         what: String::new(),
         subject: "a drive save",
@@ -556,49 +550,47 @@ fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<InitiativeI
         return (None, None);
     };
     // A session of another role is not this agent's: binding to it would lend the agent
-    // that session's drive and initiative (DEC-0053).
+    // that session's drive and delivery (DEC-0053).
     if session.snapshot.role != role {
         return (None, None);
     }
-    // The steward's session has no mission, so no initiative either.
-    let initiative = match session
+    // The triage agent's session has no mission, so no delivery either.
+    let delivery = match session
         .snapshot
         .mission
         .map(|mission| store.read::<MissionSnapshot>(mission))
     {
-        Some(Ok(Some(mission))) => mission.snapshot.mission.initiative,
+        Some(Ok(Some(mission))) => mission.snapshot.mission.delivery,
         Some(Ok(None) | Err(_)) | None => None,
     };
-    (Some(id), initiative)
+    (Some(id), delivery)
 }
 
 /// Whether `actor` may save `drive`: the human, or an agent its writers name and the
-/// scope lets in (DEC-0047). Only a drive of scope initiative or session reads the
+/// scope lets in (DEC-0047). Only a drive of scope delivery or session reads the
 /// agent's session; a project or mission drive is judged by role alone.
 pub(crate) fn may_save_as(store: &Store, drive: &Drive, actor: Actor) -> bool {
     let role = role_of(actor);
     match drive.scope {
-        Scope::Initiative | Scope::Session if !role.is_human() => {
-            let (session, initiative) = bound_to(store, role);
-            drive.may_save_from(role, session, initiative)
+        Scope::Delivery | Scope::Session if !role.is_human() => {
+            let (session, delivery) = bound_to(store, role);
+            drive.may_save_from(role, session, delivery)
         }
-        Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session => {
-            drive.may_save(role)
-        }
+        Scope::Project | Scope::Delivery | Scope::Mission | Scope::Session => drive.may_save(role),
     }
 }
 
 /// Why `actor` may not save `drive`, as a refusal of one line.
 fn save_refusal(drive: &Drive, actor: Actor) -> Failure {
     let id = drive.id;
-    let rule = match (drive.scope, drive.session, drive.initiative) {
+    let rule = match (drive.scope, drive.session, drive.delivery) {
         (Scope::Session, Some(session), _) => {
             format!("it is a session drive: only {session} saves it")
         }
-        (Scope::Initiative, _, Some(initiative)) if drive.may_write(role_of(actor)) => format!(
-            "it is the drive of {initiative}: a reviewer saves it from a session of a mission of {initiative}"
+        (Scope::Delivery, _, Some(delivery)) if drive.may_write(role_of(actor)) => format!(
+            "it is the drive of {delivery}: a reviewer saves it from a session of a mission of {delivery}"
         ),
-        (Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session, _, _) => {
+        (Scope::Project | Scope::Delivery | Scope::Mission | Scope::Session, _, _) => {
             if drive.writers.is_empty() {
                 "it has no writer".to_owned()
             } else {
@@ -949,8 +941,8 @@ fn refusal_text(refusal: &CleanRefusal) -> String {
         }
         CleanRefusal::Permanent { .. }
         | CleanRefusal::Project { .. }
-        | CleanRefusal::NoInitiative { .. }
-        | CleanRefusal::InitiativeOpen { .. }
+        | CleanRefusal::NoDelivery { .. }
+        | CleanRefusal::DeliveryOpen { .. }
         | CleanRefusal::NoSession { .. }
         | CleanRefusal::NoMission { .. }
         | CleanRefusal::Unfinished { .. } => refusal.to_string(),
@@ -962,12 +954,12 @@ fn refusal_fix(refusal: &CleanRefusal) -> Option<String> {
         CleanRefusal::Unfinished { mission, .. } => Some(format!(
             "minifactory show {mission}; its drive is cleaned once it is done or abandoned"
         )),
-        CleanRefusal::InitiativeOpen { initiative, .. } => Some(format!(
-            "minifactory show {initiative}; its drive is cleaned once it is done or abandoned"
+        CleanRefusal::DeliveryOpen { delivery, .. } => Some(format!(
+            "minifactory show {delivery}; its drive is cleaned once it is done or abandoned"
         )),
         CleanRefusal::Permanent { .. }
         | CleanRefusal::Project { .. }
-        | CleanRefusal::NoInitiative { .. }
+        | CleanRefusal::NoDelivery { .. }
         | CleanRefusal::NoSession { .. }
         | CleanRefusal::NoMission { .. }
         | CleanRefusal::Cleaned { .. } => None,

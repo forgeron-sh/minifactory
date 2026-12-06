@@ -27,20 +27,57 @@ const WORK: Circle = Circle {
         ),
         ("login", "Keep the token for a server, read from stdin"),
         (
+            "machine",
+            "Set up or show this machine's projects and pools of runners",
+        ),
+        (
+            "doctor",
+            "Check that this machine can run the factory, and what is missing",
+        ),
+        (
+            "runner",
+            "Claim the jobs of this machine's projects and run them",
+        ),
+        (
             "decision",
             "Propose a decision, or accept, reject or supersede one",
         ),
         (
-            "initiative",
-            "Create an initiative, or activate, finish or abandon one",
+            "research",
+            "Write research, or list and show it with how stale it is",
         ),
         (
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),
+        (
+            "delivery",
+            "Create a delivery, plan it, or start, review, finish or abandon it",
+        ),
+        (
+            "pitch",
+            "Write a pitch, explore and shape it, drop it, or propose the bet on it",
+        ),
+        (
+            "initiative",
+            "Create an initiative, plan it, move it, or record a reading of its measure",
+        ),
         ("run", "Ask the server to run missions on a runner"),
+        (
+            "replay",
+            "Ask for a frozen case to run under an instructions version and model",
+        ),
         ("answer", "Answer an open question, blocking or not"),
-        ("note", "Write a note, or move its status"),
+        ("settings", "Show the factory's Settings, or set one key"),
+        ("note", "Write a trap or a ticket, or move a trap"),
+        (
+            "ticket",
+            "Write or list tickets, accept one out of triage or set it aside",
+        ),
+        (
+            "bench",
+            "Pose a problem for a rational decision, read a bench or drop it",
+        ),
     ],
 };
 
@@ -56,13 +93,12 @@ const READ: Circle = Circle {
             "The entities of one type, with --state and --mission",
         ),
         ("search", "The entities that hold a text"),
-        ("notes", "The notes of every type, with filters"),
         ("diff", "What changed between two saves of a drive"),
         (
             "rules",
             "What each rule of .minifactory/rules.toml would do; writes nothing",
         ),
-        ("events", "Query the local warehouse of events"),
+        ("events", "Query the project's events on its server"),
     ],
 };
 
@@ -70,6 +106,14 @@ const READ: Circle = Circle {
 const AGENT: Circle = Circle {
     heading: "Agent",
     commands: &[
+        (
+            "start",
+            "Write the workspace of a mission under .minifactory/",
+        ),
+        (
+            "finish",
+            "End the session, refusing while something is left undone",
+        ),
         ("instructions", "Print the method of an agent role"),
         ("milestone", "The coder's steps on a milestone"),
         ("review", "The reviewer's verdict on a mission"),
@@ -84,9 +128,10 @@ const AGENT: Circle = Circle {
 };
 
 /// Kept for repair and for CI: named in no list, answering `--help` by name. Only the test
-/// that every command is classed reads it.
+/// that every command is classed reads it. `notes` is retired (DEC-0067): it only fails,
+/// naming what replaced it.
 #[cfg(test)]
-const REPAIR: &[&str] = &["worktree", "checks", "check", "agents"];
+const REPAIR: &[&str] = &["worktree", "checks", "check", "agents", "notes"];
 
 /// Every command a circle or the repair list holds, so a test can compare them with the
 /// commands clap knows.

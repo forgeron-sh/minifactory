@@ -127,18 +127,15 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
         | EntityId::Decision(_)
         | EntityId::Drive(_)
         | EntityId::Question(_)
-        | EntityId::Debt(_)
-        | EntityId::Defect(_)
-        | EntityId::Risk(_)
-        | EntityId::Note(_)
         | EntityId::Trap(_)
-        | EntityId::Alert(_)
-        | EntityId::Initiative(_)
         | EntityId::Delivery(_)
-        | EntityId::StrategicInitiative(_)
+        | EntityId::Initiative(_)
         | EntityId::Ticket(_)
         | EntityId::Product(_)
-        | EntityId::Research(_) => {
+        | EntityId::Research(_)
+        | EntityId::Bench(_)
+        | EntityId::Architecture(_)
+        | EntityId::Pitch(_) => {
             let kind = shown::parse_any(id)?.kind();
             Err(Failure::new(
                 format!("cannot show the log of {id}"),
@@ -173,7 +170,7 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
                 session_id = session.id
             ),
             format!("{} has no log on this machine", session.id),
-            // The steward's session names no mission to point at.
+            // The triage agent's session names no mission to point at.
             Some(match session.mission {
                 Some(mission) => format!("minifactory show {mission}"),
                 None => format!("minifactory show {}", session.id),

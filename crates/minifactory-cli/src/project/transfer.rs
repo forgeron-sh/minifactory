@@ -8,6 +8,8 @@
 //! <dir>/settings.jsonl              the factory's Settings events, in order
 //! <dir>/saves.jsonl                 one line per save of a drive
 //! <dir>/drives/<DRV>/<save>/<path>  the files of each save
+//! <dir>/drive_files.jsonl           one line per live file of a drive, with its version
+//! <dir>/drives/<DRV>/files/<path>   the live files of each drive (DEC-0117)
 //! <dir>/logs/<SES>.log              the log of each session
 //! <dir>/manifest.json               schema version, last `syncId`, counters, counts
 //! ```
@@ -22,8 +24,8 @@ use anyhow::Result;
 use minifactory_cli::client::Client;
 use minifactory_model::{DriveId, SessionId, check_path};
 use minifactory_protocol::{
-    Bundle, BundleFile, Entity, ExportManifest, ExportedEvent, ExportedSave, ExportedSetting,
-    Versioned,
+    Bundle, BundleFile, Entity, ExportManifest, ExportedEvent, ExportedFile, ExportedSave,
+    ExportedSetting, Versioned,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -37,6 +39,7 @@ const EVENTS: &str = "events.jsonl";
 const SNAPSHOTS: &str = "snapshots.jsonl";
 const SAVES: &str = "saves.jsonl";
 const SETTINGS: &str = "settings.jsonl";
+const DRIVE_FILES: &str = "drive_files.jsonl";
 
 /// How many events travel in one request of an import.
 const BATCH: usize = 500;
@@ -94,6 +97,12 @@ fn drive_dir(dir: &Path, drive: DriveId, save: u64) -> PathBuf {
     dir.join("drives")
         .join(drive.to_string())
         .join(save.to_string())
+}
+
+/// Where the live files of a drive are kept in an export. A save's folder is a number, so
+/// the two never meet.
+fn live_dir(dir: &Path, drive: DriveId) -> PathBuf {
+    dir.join("drives").join(drive.to_string()).join("files")
 }
 
 /// The files under `root`, with `/` separators, sorted.
@@ -227,6 +236,42 @@ pub fn export(dir: &str) -> Result<Output> {
         }
     }
     write_lines(&what, &dir.join(SAVES), &saves)?;
+    let live = client
+        .export_files(manifest.last_sync_id)
+        .map_err(|err| server(&what, err))?;
+    if u64::try_from(live.len()).ok() != Some(manifest.drive_files) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "the server gave {} drive files and its manifest counts {}",
+                live.len(),
+                manifest.drive_files
+            ),
+            Some("minifactory project export again".to_owned()),
+        )
+        .into());
+    }
+    let mut drives: Vec<DriveId> = live.iter().map(|file| file.drive).collect();
+    drives.dedup();
+    for drive in drives {
+        let target = live_dir(&dir, drive);
+        fs::create_dir_all(&target).map_err(|err| io(&what, &target, &err))?;
+        let bundle = client
+            .export_file_bundle(drive, manifest.last_sync_id)
+            .map_err(|err| server(&what, err))?;
+        for file in bundle.files {
+            // The server is not trusted with where a file goes.
+            check_path(&file.path).map_err(|issue| {
+                Failure::new(&what, format!("{:?} in {drive}: {issue}", file.path), None)
+            })?;
+            let path = target.join(&file.path);
+            if let Some(folder) = path.parent() {
+                fs::create_dir_all(folder).map_err(|err| io(&what, folder, &err))?;
+            }
+            fs::write(&path, &file.bytes).map_err(|err| io(&what, &path, &err))?;
+        }
+    }
+    write_lines(&what, &dir.join(DRIVE_FILES), &live)?;
     let mut logs = 0_u64;
     for versioned in &state.entities {
         let Entity::Session(session) = &versioned.entity else {
@@ -245,11 +290,12 @@ pub fn export(dir: &str) -> Result<Output> {
     let text = serde_json::to_string_pretty(&manifest).map_err(|err| server(&what, err))?;
     fs::write(&path, text + "\n").map_err(|err| io(&what, &path, &err))?;
     let line = format!(
-        "export {}  {} events, {} entities, {} saves, {logs} logs",
+        "export {}  {} events, {} entities, {} saves, {} drive files, {logs} logs",
         dir.display(),
         manifest.events,
         manifest.entities,
-        saves.len()
+        saves.len(),
+        live.len()
     );
     Ok(Output::new(
         vec![line.clone()],
@@ -259,6 +305,7 @@ pub fn export(dir: &str) -> Result<Output> {
             "events": manifest.events,
             "entities": manifest.entities,
             "saves": saves.len(),
+            "drive_files": live.len(),
             "logs": logs,
         }),
     )
@@ -290,6 +337,25 @@ pub fn import(dir: &str) -> Result<Output> {
     } else {
         Vec::new()
     };
+    // An export written before drive files travelled has none and counts none.
+    let live_path = dir.join(DRIVE_FILES);
+    let live: Vec<ExportedFile> = if live_path.is_file() {
+        read_lines(&what, &live_path)?
+    } else {
+        Vec::new()
+    };
+    if u64::try_from(live.len()).ok() != Some(manifest.drive_files) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "{DRIVE_FILES} holds {} drive files and the manifest {}",
+                live.len(),
+                manifest.drive_files
+            ),
+            None,
+        )
+        .into());
+    }
     if u64::try_from(settings.len()).ok() != Some(manifest.settings) {
         return Err(Failure::new(
             &what,
@@ -391,6 +457,28 @@ pub fn import(dir: &str) -> Result<Output> {
             .import_save(meta, &Bundle { files })
             .map_err(failed)?;
     }
+    let mut drives: Vec<DriveId> = live.iter().map(|file| file.drive).collect();
+    drives.dedup();
+    for drive in drives {
+        let own: Vec<ExportedFile> = live
+            .iter()
+            .filter(|file| file.drive == drive)
+            .cloned()
+            .collect();
+        let source = live_dir(&dir, drive);
+        if !source.is_dir() {
+            return Err(Failure::new(
+                &what,
+                format!("{} holds no files for {drive}", dir.display()),
+                None,
+            )
+            .into());
+        }
+        let content = Bundle {
+            files: read_tree(&what, &source)?,
+        };
+        client.import_files(drive, &own, &content).map_err(failed)?;
+    }
     let mut sent = 0_u64;
     for (session, path) in &log_files {
         let bytes = fs::read(path).map_err(|err| io(&what, path, &err))?;
@@ -399,11 +487,12 @@ pub fn import(dir: &str) -> Result<Output> {
     }
     client.import_finish(&snapshots).map_err(failed)?;
     let line = format!(
-        "import {}  {} events, {} entities, {} saves, {sent} logs",
+        "import {}  {} events, {} entities, {} saves, {} drive files, {sent} logs",
         dir.display(),
         manifest.events,
         manifest.entities,
-        saves.len()
+        saves.len(),
+        live.len()
     );
     Ok(Output::new(
         vec![line.clone()],
@@ -412,6 +501,7 @@ pub fn import(dir: &str) -> Result<Output> {
             "events": manifest.events,
             "entities": manifest.entities,
             "saves": saves.len(),
+            "drive_files": live.len(),
             "logs": sent,
         }),
     )

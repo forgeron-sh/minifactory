@@ -20,7 +20,7 @@ use super::model::read_all;
 use super::projects::Project;
 use super::screen::{Screen, overview_loop};
 use crate::session::Raised;
-use crate::view::project_tests::{AGENT_WITH_MODELS, Repo};
+use crate::view::project_tests::{AGENT, Repo};
 use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
 
@@ -779,7 +779,7 @@ fn opened_with(repo: &Repo, keys: Vec<Next>) -> String {
 #[test]
 fn a_project_opened_from_view_all_after_init_has_no_warning_line() {
     let repo = Repo::initialised("");
-    repo.agent(Some(AGENT_WITH_MODELS));
+    repo.agent(Some(AGENT));
     let screen = opened_with(&repo, vec![]);
     assert!(!screen.contains("no server"), "{screen}");
     assert!(!screen.contains("unsent"), "{screen}");

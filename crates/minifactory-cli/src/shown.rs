@@ -2,17 +2,11 @@
 
 use std::borrow::Cow;
 
-use minifactory_model::alert::Alert;
-use minifactory_model::debt::Debt;
-
 use crate::state::Store;
-use minifactory_model::defect::Defect;
 use minifactory_model::note::{NoteLink, NoteScope};
-use minifactory_model::plain_note::Note;
-use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
+    Decision, Delivery, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot,
     MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::{StoreError, Stored};
@@ -69,6 +63,42 @@ impl Shown for minifactory_model::research::Research {
     }
 }
 
+impl Shown for minifactory_model::bench::Bench {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.state.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.problem)
+    }
+}
+
+impl Shown for minifactory_model::architecture::Architecture {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed("Architecture")
+    }
+    fn state(&self) -> Option<&'static str> {
+        None
+    }
+    fn body(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl Shown for minifactory_model::Pitch {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.problem)
+    }
+}
+
 impl Shown for MilestoneSnapshot {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.milestone.title)
@@ -105,26 +135,14 @@ impl Shown for Decision {
     }
 }
 
-impl Shown for Initiative {
+impl Shown for Delivery {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.status.as_str())
     }
-    /// The goal: an initiative has no other text.
-    fn body(&self) -> Option<&str> {
-        Some(&self.goal)
-    }
-}
-
-impl Shown for minifactory_model::Delivery {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
+    /// The goal: a delivery has no other text.
     fn body(&self) -> Option<&str> {
         Some(&self.goal)
     }
@@ -142,7 +160,7 @@ impl Shown for minifactory_model::Ticket {
     }
 }
 
-impl Shown for minifactory_model::StrategicInitiative {
+impl Shown for minifactory_model::Initiative {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.title)
     }
@@ -192,67 +210,7 @@ impl Shown for Question {
     }
 }
 
-impl Shown for Debt {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Defect {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Risk {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Note {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
 impl Shown for Trap {
-    fn title(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.base.title)
-    }
-    fn state(&self) -> Option<&'static str> {
-        Some(self.status.as_str())
-    }
-    fn body(&self) -> Option<&str> {
-        Some(&self.base.body)
-    }
-}
-
-impl Shown for Alert {
     fn title(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.base.title)
     }
@@ -274,18 +232,15 @@ pub const fn plural(kind: EntityKind) -> &'static str {
         EntityKind::Drive => "drives",
         EntityKind::Session => "sessions",
         EntityKind::Question => "questions",
-        EntityKind::Debt => "debts",
-        EntityKind::Defect => "defects",
-        EntityKind::Risk => "risks",
-        EntityKind::Note => "notes",
         EntityKind::Trap => "traps",
-        EntityKind::Alert => "alerts",
-        EntityKind::Initiative => "initiatives",
         EntityKind::Delivery => "deliveries",
-        EntityKind::StrategicInitiative => "strategic-initiatives",
+        EntityKind::Initiative => "initiatives",
         EntityKind::Ticket => "tickets",
         EntityKind::Product => "products",
         EntityKind::Research => "research",
+        EntityKind::Bench => "benches",
+        EntityKind::Architecture => "architectures",
+        EntityKind::Pitch => "pitches",
     }
 }
 
@@ -439,7 +394,7 @@ pub fn drive_fields(store: &Store, id: minifactory_model::DriveId) -> Vec<String
 /// The plain fields of a session row, in order:
 /// `mission role host started heartbeat interval ended how`. `ended` is when it ended or
 /// was lost, and `how` the way it ended (`exited_0`, `lost`); both `-` while it runs.
-/// The steward's session is bound to the project, the word the CLI prints for a question
+/// The triage agent's session is bound to the project, the word the CLI prints for a question
 /// that has no mission.
 pub fn mission_word(mission: Option<MissionId>) -> String {
     mission.map_or_else(|| "project".to_owned(), |mission| mission.to_string())
@@ -557,7 +512,7 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     // says where the question is asked.
     let mission = match question.scope() {
         NoteScope::Mission(mission) => json!(mission.to_string()),
-        NoteScope::Project | NoteScope::Initiative(_) => Value::Null,
+        NoteScope::Project | NoteScope::Delivery(_) => Value::Null,
     };
     fields.insert("mission".to_owned(), mission);
     fields.insert(
@@ -685,16 +640,11 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
     })
 }
 
-/// The command that lists the entities of `kind`: `list` for the eight kinds it takes, and
-/// `notes` by type for the six note types, which `list` does not read (DEC-0053).
+/// The command that lists the entities of `kind`: `list` for the kinds it takes, and the
+/// pitfalls' own command for the trap (DEC-0067).
 pub(crate) fn list_command(kind: EntityKind) -> String {
     match kind {
-        EntityKind::Debt
-        | EntityKind::Defect
-        | EntityKind::Risk
-        | EntityKind::Note
-        | EntityKind::Trap
-        | EntityKind::Alert => format!("minifactory notes --type {kind}"),
+        EntityKind::Trap => "minifactory architecture pitfalls".to_owned(),
         EntityKind::Mission
         | EntityKind::Milestone
         | EntityKind::Fix
@@ -702,12 +652,14 @@ pub(crate) fn list_command(kind: EntityKind) -> String {
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Initiative
         | EntityKind::Delivery
-        | EntityKind::StrategicInitiative
+        | EntityKind::Initiative
         | EntityKind::Ticket
         | EntityKind::Product
-        | EntityKind::Research => format!("minifactory list {}", plural(kind)),
+        | EntityKind::Research
+        | EntityKind::Bench
+        | EntityKind::Architecture
+        | EntityKind::Pitch => format!("minifactory list {}", plural(kind)),
     }
 }
 

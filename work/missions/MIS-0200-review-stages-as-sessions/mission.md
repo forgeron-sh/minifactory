@@ -1,7 +1,7 @@
 +++
 id = "MIS-0200"
 title = "Review: contract and defect finders and one verifier per finding as sessions, configured in `[review]`"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0086", "DEC-0085", "DEC-0064", "DEC-0065", "DEC-0002", "DEC-0021", "DEC-0029", "DEC-0011"]

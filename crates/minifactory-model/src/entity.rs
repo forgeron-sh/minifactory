@@ -8,10 +8,11 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::architecture::ArchitectureDraft;
 use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
-    StrategicInitiativeId,
+    PitchId, TicketId,
 };
 use crate::product::ProductDraft;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
@@ -73,14 +74,22 @@ impl FromStr for DecisionStatus {
 #[serde(rename_all = "snake_case")]
 pub enum Authorizes {
     Delivery(DeliveryId),
-    StrategicInitiative(StrategicInitiativeId),
+    Initiative(InitiativeId),
+    /// The bet on a pitch: accepting the decision creates a delivery for it, or adds it to
+    /// the active delivery `into` (DEC-0072).
+    Bet {
+        pitch: PitchId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<DeliveryId>,
+    },
 }
 
 impl Authorizes {
     pub const fn entity(self) -> EntityId {
         match self {
             Authorizes::Delivery(id) => EntityId::Delivery(id),
-            Authorizes::StrategicInitiative(id) => EntityId::StrategicInitiative(id),
+            Authorizes::Initiative(id) => EntityId::Initiative(id),
+            Authorizes::Bet { pitch, .. } => EntityId::Pitch(pitch),
         }
     }
 }
@@ -102,6 +111,9 @@ pub struct Decision {
     /// entry it was written on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delta: Vec<ProductDraft>,
+    /// The drafts of the Architecture it applies when accepted (DEC-0070).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub architecture_delta: Vec<ArchitectureDraft>,
     /// Why the decision went back to draft, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<String>,
@@ -118,6 +130,7 @@ impl Decision {
             authorizes: None,
             template: None,
             delta: Vec::new(),
+            architecture_delta: Vec::new(),
             returned: None,
         }
     }
@@ -144,6 +157,20 @@ impl Decision {
     #[must_use]
     pub fn with_delta(self, delta: Vec<ProductDraft>) -> Self {
         Self { delta, ..self }
+    }
+
+    /// The decision with the delta it applies to the Architecture when accepted.
+    #[must_use]
+    pub fn with_architecture_delta(self, architecture_delta: Vec<ArchitectureDraft>) -> Self {
+        Self {
+            architecture_delta,
+            ..self
+        }
+    }
+
+    /// Whether the decision carries a delta on the Product or on the Architecture.
+    pub const fn has_delta(&self) -> bool {
+        !self.delta.is_empty() || !self.architecture_delta.is_empty()
     }
 
     /// The decision with its reasoning.
@@ -213,6 +240,8 @@ pub enum DecisionEvent {
     Redrafted {
         decision: DecisionId,
         delta: Vec<ProductDraft>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        architecture_delta: Vec<ArchitectureDraft>,
     },
 }
 
@@ -307,8 +336,13 @@ impl Snapshot for Decision {
         };
         match event {
             DecisionEvent::Returned { reason, .. } => next.returned = Some(reason.clone()),
-            DecisionEvent::Redrafted { delta, .. } => {
+            DecisionEvent::Redrafted {
+                delta,
+                architecture_delta,
+                ..
+            } => {
                 next.delta = delta.clone();
+                next.architecture_delta = architecture_delta.clone();
                 next.returned = None;
             }
             DecisionEvent::Accepted { .. }
@@ -322,7 +356,7 @@ impl Snapshot for Decision {
         let entity = EntityId::Decision(self.id);
         one_line(entity, "title", &self.title)?;
         let Some(template) = &self.template else {
-            return if self.delta.is_empty() {
+            return if !self.has_delta() {
                 Ok(())
             } else {
                 Err(SnapshotIssue::DeltaWithoutTemplate { decision: self.id })
@@ -471,6 +505,11 @@ pub struct Mission {
     /// field, so it reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
+    /// The repository paths its `mission.md` lists under context (DEC-0115), written once
+    /// at creation. The workspace holds each file as it is on the mission's base. A
+    /// mission created before them has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<String>,
     /// Its difficulty and model (DEC-0029), written once at creation. A mission created
     /// before them has none, and its snapshot does not write them, so it reads back the
     /// same. A snapshot written while missions had a lane still reads: serde skips the
@@ -479,11 +518,11 @@ pub struct Mission {
     pub difficulty: Option<Difficulty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
-    /// The initiative it belongs to (DEC-0048), written once at creation. A mission
-    /// created before initiatives has none, and its snapshot does not write the field,
+    /// The delivery it belongs to (DEC-0048), written once at creation. A mission
+    /// created before deliveries has none, and its snapshot does not write the field,
     /// so it reads back the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<InitiativeId>,
+    pub delivery: Option<DeliveryId>,
     /// The rule of DEC-0050 that proposed it, written once at creation. A mission written
     /// by a person has none, and its snapshot does not write the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -492,6 +531,15 @@ pub struct Mission {
     /// written then, so a mission stored before rules reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntityId>,
+    /// Whether a human approves the change before it merges (DEC-0064): a valid review
+    /// then moves the mission to `human` instead of merging it. Written once at creation;
+    /// a mission created before it has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human_gate: bool,
+    /// The tickets it closes (DEC-0065), written once at creation: each follows the
+    /// mission's state. A mission stored before them has none and does not write the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closes: Vec<TicketId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -507,11 +555,14 @@ impl Mission {
             drives: Vec::new(),
             drive: None,
             touches: Vec::new(),
+            context: Vec::new(),
             difficulty: None,
             model: None,
-            initiative: None,
+            delivery: None,
             rule: None,
             links: Vec::new(),
+            human_gate: false,
+            closes: Vec::new(),
             milestones: Vec::new(),
             body: String::new(),
         }
@@ -564,6 +615,12 @@ impl Mission {
             }
         }
         own.sort_by_key(|m| m.position);
+
+        for path in &self.context {
+            if !is_repository_path(path) {
+                issues.push(PlanIssue::ContextPath { path: path.clone() });
+            }
+        }
 
         // Two records of one milestone would make two snapshots of one entity, and the
         // flow would only ever advance the first.
@@ -650,6 +707,18 @@ pub enum Unsettled {
     Missing { decision: DecisionId },
 }
 
+/// Whether `path` names a file inside the repository: relative, with `/` between plain
+/// segments, so it cannot reach a file the workspace does not own.
+fn is_repository_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && !segment.contains(['\\', ':'])
+        })
+}
+
 /// One thing wrong with a mission's plan.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlanIssue {
@@ -674,6 +743,8 @@ pub enum PlanIssue {
     Missing { milestone: MilestoneId },
     #[error("{milestone} is not listed by its mission")]
     NotListed { milestone: MilestoneId },
+    #[error("the context path {path:?} is not a path inside the repository")]
+    ContextPath { path: String },
     #[error("the list has {listed} at position {position}, expected {expected}")]
     ListOrder {
         position: NonZeroU32,

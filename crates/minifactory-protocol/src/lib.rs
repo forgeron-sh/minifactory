@@ -6,22 +6,39 @@
 
 mod bundle;
 mod export;
+mod files;
+mod job;
 mod kinds;
 mod message;
+mod pages;
 mod refusal;
 mod sync;
 mod tools;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use export::{
-    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
+    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedFile, ExportedSave,
+    ExportedSetting,
+};
+pub use files::{
+    FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
+    FilesDelta, FilesRestore,
+};
+pub use job::{
+    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, PoolBusy, Release, Released,
+    Usage, Waiting,
 };
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,
-    CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, GroupWrite, Logged,
-    MintToken, Minted, Numbering, ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved,
-    ServerCommand, SettingsRead, SyncId, TokenKind, Version, Versioned, Written,
+    CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable,
+    GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query, Rerun, RevokeToken,
+    Revoked, RunWorkflow, SaveInfo, Saved, ServerCommand, SettingsRead, SyncId, TokenKind, Version,
+    Versioned, Workspace, WorkspaceFile, Written,
+};
+pub use pages::{
+    ChunkRequest, ENTRY_COST, FileChunk, FilesPage, FilesRequest, LargeFile, PAGE_BYTES, Transfer,
+    TransferError, UploadChunk, chunk_of, chunks_of, hash_of,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};

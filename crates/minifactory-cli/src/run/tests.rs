@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use minifactory_model::flow::Hold;
-use minifactory_model::{MAX_FIX_ROUNDS, Mission, MissionState};
+use minifactory_model::review::Stage;
+use minifactory_model::{Difficulty, MAX_FIX_ROUNDS, Mission, MissionSnapshot, MissionState};
 
 use super::*;
 
@@ -27,7 +28,7 @@ fn a_config_reads_the_command_and_the_prompt() {
     assert_eq!(
         config(),
         AgentConfig {
-            models: Models::default(),
+            review: ReviewConfig::default(),
             command: vec![
                 "agent".to_owned(),
                 "--print".to_owned(),
@@ -37,6 +38,7 @@ fn a_config_reads_the_command_and_the_prompt() {
             resume: None,
             prompt: "You are the {role} of {mission}. Read {mission} first.".to_owned(),
             heartbeat_seconds: DEFAULT_HEARTBEAT,
+            skills: None,
         }
     );
 }
@@ -119,61 +121,22 @@ fn a_syntax_error_names_its_line() {
 
 // MIS-0042 milestone 3: the difficulty and the mission's model.
 
-// MIS-0042 milestone 4: `[models]`.
+// MIS-0170 milestone 1: the models come from the job, so `[models]` is gone.
 
 const MODEL_ARGS: &str = r#"command = ["agent", "{model}"]
 prompt = "p"
 "#;
 
-fn with_models(models: &str) -> AgentConfig {
-    AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap()
-}
-
-fn models_issue(models: &str) -> ConfigIssue {
-    AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap_err()
-}
-
 #[test]
-fn models_entries_as_a_string_or_a_full_table_parse() {
-    with_models(
-        "author = \"a\"\nreviewer = { low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }\nfixer = \"opus\"",
-    );
-    with_models("");
-    with_models("reviewer = \"vendor/model:1.0\"");
-    // The table is optional, and a configuration without it still reads.
-    assert!(AgentConfig::parse(MODEL_ARGS).is_ok());
-}
-
-#[test]
-fn a_models_entry_that_cannot_be_used_is_refused_naming_its_key() {
-    for (models, key, why) in [
-        ("coder = \"sonnet\"", "models.coder", "mission's model"),
-        ("tester = \"sonnet\"", "models.tester", "unknown"),
-        (
-            "reviewer = { low = \"a\", medium = \"b\" }",
-            "models.reviewer",
-            "high",
-        ),
-        (
-            "reviewer = { low = \"a\", medium = \"b\", high = \"c\", extra = \"d\" }",
-            "models.reviewer.extra",
-            "unknown",
-        ),
-        ("reviewer = \"-x\"", "models.reviewer", "-x"),
-        (
-            "reviewer = { low = \"a\", medium = \"b\", high = \"-x\" }",
-            "models.reviewer.high",
-            "-x",
-        ),
-        ("reviewer = 3", "models.reviewer", "integer"),
-        ("fixer = \"son net\"", "models.fixer", "model name"),
-    ] {
-        let found = models_issue(models);
-        assert_eq!(found.key.as_deref(), Some(key), "{models}: {found:?}");
-        assert!(found.why.contains(why), "{models}: {found:?}");
+fn a_models_table_is_refused_naming_settings() {
+    for models in ["author = \"opus\"", "", "triage = \"sonnet\""] {
+        let found = AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap_err();
+        assert_eq!(found.key.as_deref(), Some("models"), "{models}: {found:?}");
+        assert!(found.why.contains("minifactory settings"), "{found:?}");
     }
     let found = AgentConfig::parse(&format!("{MODEL_ARGS}\nmodels = 3\n")).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("models"), "{found:?}");
+    assert!(AgentConfig::parse(MODEL_ARGS).is_ok());
     let found =
         AgentConfig::parse("command = [\"a\"]\nprompt = \"p\"\nmodel = \"x\"\n").unwrap_err();
     assert_eq!(found.key.as_deref(), Some("model"), "{found:?}");
@@ -196,6 +159,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         merge_rounds: 0,
         merge_fix: None,
         change_open: false,
+        route: None,
     }
 }
 
@@ -567,7 +531,7 @@ mod readiness {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ];
 
     /// A repository, and a folder outside it for the configuration.
@@ -625,10 +589,6 @@ mod readiness {
             .find(|(found, _)| *found == role)
             .unwrap_or_else(|| panic!("{role} is not judged"));
         can.clone().expect_err("the role cannot launch")
-    }
-
-    fn with_models(models: &str) -> String {
-        format!("{CONFIG_TEXT}\n[models]\n{models}\n")
     }
 
     #[test]
@@ -695,37 +655,9 @@ mod readiness {
     }
 
     #[test]
-    fn without_models_only_the_coder_can_launch_and_the_others_say_what_to_add() {
+    fn every_role_can_launch_since_the_models_come_from_the_job() {
         let place = Place::new();
         let path = place.write(CONFIG_TEXT);
-        let readiness = place.judged(&path);
-        assert_eq!(
-            launchable(&readiness),
-            [
-                (Role::Author, false),
-                (Role::Coder, true),
-                (Role::Reviewer, false),
-                (Role::Fixer, false),
-                (Role::Steward, false),
-            ]
-        );
-        for role in [Role::Author, Role::Reviewer, Role::Fixer, Role::Steward] {
-            assert_eq!(
-                cannot(&readiness, role).fix,
-                Some(format!(
-                    "add {role} = \"<model>\" under [models] in {}",
-                    path.display()
-                ))
-            );
-        }
-    }
-
-    #[test]
-    fn every_entry_makes_its_role_launchable() {
-        let place = Place::new();
-        let path = place.write(&with_models(
-            "author = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"",
-        ));
         let readiness = place.judged(&path);
         assert_eq!(
             launchable(&readiness),
@@ -734,59 +666,140 @@ mod readiness {
     }
 
     #[test]
-    fn each_missing_entry_alone_stops_that_role_only() {
-        let all = [
-            ("author", Role::Author),
-            ("reviewer", Role::Reviewer),
-            ("fixer", Role::Fixer),
-            ("steward", Role::Steward),
-        ];
-        for (missing, role) in all {
-            let place = Place::new();
-            let models: Vec<String> = all
-                .iter()
-                .filter(|(key, _)| *key != missing)
-                .map(|(key, _)| format!("{key} = \"opus\""))
-                .collect();
-            let path = place.write(&with_models(&models.join("\n")));
-            let readiness = place.judged(&path);
-            let stopped: Vec<Role> = readiness
-                .roles
-                .iter()
-                .filter(|(_, can)| can.is_err())
-                .map(|(role, _)| *role)
-                .collect();
-            assert_eq!(stopped, [role], "without {missing}");
-        }
-    }
-
-    #[test]
-    fn a_reviewer_by_difficulty_can_launch() {
+    fn a_file_that_still_holds_models_refuses_every_role_naming_settings() {
         let place = Place::new();
-        let path = place.write(&with_models(
-            "reviewer = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
-        ));
-        let readiness = place.judged(&path);
-        assert!(
-            readiness
-                .roles
-                .iter()
-                .any(|(role, can)| *role == Role::Reviewer && can.is_ok())
-        );
-    }
-
-    #[test]
-    fn a_steward_entry_that_is_a_table_refuses_every_role_as_run_does() {
-        let place = Place::new();
-        let path = place.write(&with_models(
-            "steward = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
-        ));
+        let path = place.write(&format!("{CONFIG_TEXT}\n[models]\nauthor = \"opus\"\n"));
         let readiness = place.judged(&path);
         for role in ROLES {
-            assert!(
-                cannot(&readiness, role).why.contains("models.steward"),
-                "{role}"
-            );
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("models"), "{refused:?}");
+            assert!(refused.why.contains("minifactory settings"), "{refused:?}");
         }
     }
+}
+
+// MIS-0200 milestone 1: `[review]`.
+
+fn with_review(review: &str) -> Result<AgentConfig, ConfigIssue> {
+    AgentConfig::parse(&format!("{MODEL_ARGS}\n[review]\n{review}\n"))
+}
+
+#[test]
+fn a_review_table_gives_the_defect_runs_and_a_model_per_stage() {
+    let config = with_review(
+        "defect_runs = { low = 1, medium = 2, high = 3 }\ncontract = \"c\"\ndefect = \"d\"\nverify = \"v\"",
+    )
+    .unwrap();
+    assert_eq!(
+        config.review.defect_runs.for_difficulty(Difficulty::High),
+        3
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Contract, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("c")
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Defect, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("d")
+    );
+    assert_eq!(
+        config
+            .review
+            .model(Stage::Verifier, Difficulty::High)
+            .map(ModelName::as_str),
+        Some("v")
+    );
+}
+
+#[test]
+fn without_a_review_table_the_defaults_hold_and_no_stage_names_a_model() {
+    let config = AgentConfig::parse(MODEL_ARGS).unwrap();
+    assert_eq!(config.review, ReviewConfig::default());
+    assert_eq!(
+        config.review.defect_runs.for_difficulty(Difficulty::Medium),
+        2
+    );
+    assert!(
+        config
+            .review
+            .model(Stage::Verifier, Difficulty::High)
+            .is_none()
+    );
+}
+
+#[test]
+fn a_review_entry_that_cannot_be_used_is_refused_naming_its_key() {
+    for (review, key) in [
+        (
+            "defect_runs = { low = 0, medium = 2, high = 3 }",
+            "review.defect_runs",
+        ),
+        (
+            "defect_runs = { low = 1, medium = 2, high = 4 }",
+            "review.defect_runs",
+        ),
+        (
+            "defect_runs = { low = 1, medium = 2 }",
+            "review.defect_runs",
+        ),
+        ("defect_runs = \"2\"", "review.defect_runs"),
+        ("verify = 3", "review.verify"),
+        ("judge = \"m\"", "review.judge"),
+    ] {
+        let found = with_review(review).unwrap_err();
+        assert_eq!(found.key.as_deref(), Some(key), "{review}: {found:?}");
+    }
+}
+
+#[test]
+fn defect_runs_may_be_one_number_and_a_stage_model_a_table_by_difficulty() {
+    let config = with_review(
+        "defect_runs = 2\ndefect = { low = \"d-low\", medium = \"d-medium\", high = \"d-high\" }",
+    )
+    .unwrap();
+    assert_eq!(config.review.defect_runs.for_difficulty(Difficulty::Low), 2);
+    let model = |difficulty| {
+        config
+            .review
+            .model(Stage::Defect, difficulty)
+            .map(ModelName::as_str)
+    };
+    assert_eq!(model(Difficulty::Low), Some("d-low"));
+    assert_eq!(model(Difficulty::High), Some("d-high"));
+}
+
+// MIS-0268: the skills folder of an agent tool (DEC-0116).
+
+#[test]
+fn skills_names_a_folder_inside_the_worktree() {
+    let read = AgentConfig::parse(&with_heartbeat("skills = \".codex/skills\"")).unwrap();
+    assert_eq!(read.skills.as_deref(), Some(".codex/skills"));
+    assert_eq!(config().skills, None);
+}
+
+#[test]
+fn a_skills_folder_that_leaves_the_worktree_or_is_not_a_string_is_named() {
+    for value in [
+        "\"\"",
+        "\"../skills\"",
+        "\"/etc/skills\"",
+        "\"a/../../b\"",
+        "3",
+        "[]",
+    ] {
+        let found = issue(&with_heartbeat(&format!("skills = {value}")));
+        assert_eq!(found.key.as_deref(), Some("skills"), "{value}");
+    }
+}
+
+#[test]
+fn a_skills_folder_is_kept_without_its_trailing_slash() {
+    let read = AgentConfig::parse(&with_heartbeat("skills = \".codex/skills/\"")).unwrap();
+    assert_eq!(read.skills.as_deref(), Some(".codex/skills"));
 }

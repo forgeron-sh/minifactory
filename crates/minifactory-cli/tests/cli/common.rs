@@ -12,9 +12,9 @@ use std::time::Duration;
 use assert_cmd::Command;
 use minifactory_cli::state::Store;
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, HumanForm,
-    InitiativeId, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId,
-    MissionSnapshot, Role, Timestamp,
+    Authorizes, Decision, DecisionEvent, DecisionId, Declaration, Delivery, DeliveryEvent,
+    DeliveryId, Finding, FixEvent, FixId, FixItem, HumanForm, MilestoneEvent, MilestoneId,
+    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Origin, Role, Timestamp,
 };
 use minifactory_protocol::TokenKind;
 use minifactory_store::Record;
@@ -339,13 +339,9 @@ pub fn refs(path: &Path) -> Vec<String> {
     of::<minifactory_model::DriveId>(&store, &mut out);
     of::<minifactory_model::SessionId>(&store, &mut out);
     of::<minifactory_model::QuestionId>(&store, &mut out);
-    of::<minifactory_model::InitiativeId>(&store, &mut out);
-    of::<minifactory_model::DebtId>(&store, &mut out);
-    of::<minifactory_model::DefectId>(&store, &mut out);
-    of::<minifactory_model::RiskId>(&store, &mut out);
+    of::<minifactory_model::DeliveryId>(&store, &mut out);
+    of::<minifactory_model::TicketId>(&store, &mut out);
     of::<minifactory_model::TrapId>(&store, &mut out);
-    of::<minifactory_model::NoteId>(&store, &mut out);
-    of::<minifactory_model::AlertId>(&store, &mut out);
     out.push(format!(
         "sync {}",
         store.client().unwrap().sync_id().unwrap()
@@ -406,19 +402,19 @@ pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<M
     mission_of(store, title, milestones, None)
 }
 
-/// [`mission`] naming `initiative`, which the store does not check (DEC-0006).
+/// [`mission`] naming `delivery`, which the store does not check (DEC-0006).
 pub fn mission_of(
     store: &Store,
     title: &str,
     milestones: u32,
-    initiative: Option<InitiativeId>,
+    delivery: Option<DeliveryId>,
 ) -> (MissionId, Vec<MilestoneId>) {
     let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = (0..milestones)
         .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(id, title).with_body(BODY);
-    definition.initiative = initiative;
+    definition.delivery = delivery;
     definition.milestones.clone_from(&ids);
     store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
@@ -581,16 +577,9 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
 /// that sent nothing to the authority, `init` with the checks file untracked or the rules
 /// file written, `agents` with the file uncommitted. It is no part of what a write prints.
 fn is_note(line: &str) -> bool {
-    // `initiative activate` names the initiative's drive: `drive DRV-0001 INI-0001`.
-    let is_initiative_drive = line.starts_with("drive ")
-        && line
-            .split_whitespace()
-            .nth(2)
-            .is_some_and(|word| word.starts_with("INI-"));
     line.starts_with("next ")
-        || is_initiative_drive
         || line.starts_with("unsent ")
-        || (line.starts_with("note ") && !line.starts_with("note NTE-"))
+        || line.starts_with("note ")
         // What `init` says of the rules file, and nothing else that starts with the word.
         || line == "rules written .minifactory/rules.toml"
         || line == "rules kept .minifactory/rules.toml"
@@ -815,35 +804,85 @@ fn run_form_env(dir: &Path, form: &str, env: &[(&str, &str)], args: &[&str]) -> 
     }
 }
 
-/// A repository with INI-0001 and INI-0002 active, INI-0003 draft, INI-0004 done and
-/// INI-0005 abandoned. The missions are created from plans (MIS-0083): MIS-0001 names
-/// INI-0001, MIS-0002 names INI-0002, MIS-0003 names none and MIS-0004 names INI-0003.
-pub fn with_initiatives() -> Repo {
+/// A delivery written through the store and moved to `status` by the events its life
+/// cycle allows (DEC-0063), the plan decision included: what `delivery new` and its
+/// gates did before the commands of MIS-0238.
+pub fn delivery_at(store: &Store, status: &str) -> DeliveryId {
+    let id = store.allocate::<DeliveryId>(HUMAN_ACTOR).unwrap();
+    store
+        .append::<Delivery>(
+            id,
+            None,
+            &Record::Created(
+                Delivery::new(id, "A delivery", "A goal.", Origin::Human, None).unwrap(),
+            ),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    let step = |event: DeliveryEvent| {
+        let head = store.head(id).unwrap();
+        store
+            .append::<Delivery>(id, head, &Record::Event(event), HUMAN_ACTOR)
+            .unwrap();
+    };
+    let steps: &[&str] = match status {
+        "draft" => &[],
+        "planned" => &["plan"],
+        "active" => &["plan", "start"],
+        "review" => &["plan", "start", "review"],
+        "done" => &["plan", "start", "review", "done"],
+        "abandoned" => &["abandon"],
+        other => panic!("no such delivery state: {other}"),
+    };
+    for named in steps {
+        match *named {
+            "plan" => {
+                let plan = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
+                store
+                    .append::<Decision>(
+                        plan,
+                        None,
+                        &Record::Created(
+                            Decision::new(plan, "Plan")
+                                .with_body(BODY)
+                                .authorizing(Authorizes::Delivery(id)),
+                        ),
+                        HUMAN_ACTOR,
+                    )
+                    .unwrap();
+                decide(store, plan, DecisionEvent::Accepted { decision: plan });
+            }
+            "start" => step(DeliveryEvent::Activated { delivery: id }),
+            "review" => step(DeliveryEvent::ReviewRequested { delivery: id }),
+            "done" => step(DeliveryEvent::Done { delivery: id }),
+            _ => step(DeliveryEvent::Abandoned { delivery: id }),
+        }
+    }
+    id
+}
+
+/// A repository with DLV-0001 and DLV-0002 active, DLV-0003 draft, DLV-0004 done and
+/// DLV-0005 abandoned. The missions are created from plans (MIS-0083): MIS-0001 names
+/// DLV-0001, MIS-0002 names DLV-0002, MIS-0003 names none and MIS-0004 names DLV-0003.
+pub fn with_deliveries() -> Repo {
     let repo = Repo::new();
     crate::drive::code_commit(&repo);
     step(&repo.path, &["init"]);
-    for title in ["One", "Two", "Three", "Four", "Five"] {
-        step(
-            &repo.path,
-            &["initiative", "new", "--title", title, "--goal", "A goal."],
-        );
+    let store = repo.store();
+    for status in ["active", "active", "draft", "done", "abandoned"] {
+        delivery_at(&store, status);
     }
-    for id in ["INI-0001", "INI-0002", "INI-0004"] {
-        step(&repo.path, &["initiative", "activate", id]);
-    }
-    step(&repo.path, &["initiative", "done", "INI-0004"]);
-    step(&repo.path, &["initiative", "abandon", "INI-0005"]);
-    for (title, initiative) in [
-        ("First", Some("INI-0001")),
-        ("Second", Some("INI-0002")),
+    for (title, delivery) in [
+        ("First", Some("DLV-0001")),
+        ("Second", Some("DLV-0002")),
         ("Third", None),
-        ("Fourth", Some("INI-0003")),
+        ("Fourth", Some("DLV-0003")),
     ] {
         let mut text = plan_text(title, &[]);
-        if let Some(initiative) = initiative {
+        if let Some(delivery) = delivery {
             text = text.replacen(
                 "model = \"sonnet\"\n",
-                &format!("model = \"sonnet\"\ninitiative = \"{initiative}\"\n"),
+                &format!("model = \"sonnet\"\ndelivery = \"{delivery}\"\n"),
                 1,
             );
         }

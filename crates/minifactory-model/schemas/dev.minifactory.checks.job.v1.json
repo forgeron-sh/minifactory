@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.checks.job.v1",
+  "title": "One job of a run of the host's checks, as the server saw it change",
+  "type": "object",
+  "required": ["run", "head", "job", "state"],
+  "properties": {
+    "run": { "type": "integer", "minimum": 0 },
+    "head": { "type": "string" },
+    "job": { "type": "string" },
+    "state": { "enum": ["pending", "passed", "failed"] }
+  }
+}

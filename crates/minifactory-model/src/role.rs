@@ -21,25 +21,35 @@ pub enum Role {
     Coder,
     Reviewer,
     Fixer,
-    /// Launched by `run --steward`, bound to the project and not to a mission (DEC-0051).
-    Steward,
+    /// Launched by `run --triage`, bound to the project and not to a mission (DEC-0114).
+    Triage,
     Human(HumanForm),
+    /// The project's own policy acting when a delay has passed (DEC-0074): not a person
+    /// and not an agent, so a human gate never counts it as the human (DEC-0010). Only the
+    /// server writes it, from its own sweep.
+    Policy,
 }
 
 impl Role {
-    pub const ALL: [Role; 6] = [
+    pub const ALL: [Role; 7] = [
         Role::Author,
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
         Role::Human(HumanForm::Terminal),
+        Role::Policy,
     ];
 
     pub const fn is_human(self) -> bool {
         match self {
             Role::Human(HumanForm::Terminal) => true,
-            Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Steward => false,
+            Role::Author
+            | Role::Coder
+            | Role::Reviewer
+            | Role::Fixer
+            | Role::Triage
+            | Role::Policy => false,
         }
     }
 
@@ -49,8 +59,9 @@ impl Role {
             Role::Coder => "coder",
             Role::Reviewer => "reviewer",
             Role::Fixer => "fixer",
-            Role::Steward => "steward",
+            Role::Triage => "triage",
             Role::Human(HumanForm::Terminal) => "human",
+            Role::Policy => "policy",
         }
     }
 }
