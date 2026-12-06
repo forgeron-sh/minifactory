@@ -238,7 +238,7 @@ async fn a_job_token_writes_its_own_mission_and_session_and_nothing_else() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(job.mission, mis(1));
+    assert_eq!(job.mission, Some(mis(1)));
     let token = scoped(&job);
     let started = |number: u32, caller: &Caller| {
         let work = Work::Command(Command::Group(minifactory_protocol::GroupWrite {
@@ -262,7 +262,7 @@ async fn a_job_token_writes_its_own_mission_and_session_and_nothing_else() {
     let own: Vec<_> = jobs(project)
         .await
         .into_iter()
-        .filter(|j| j.mission == mis(1))
+        .filter(|j| j.mission == Some(mis(1)))
         .collect();
     assert_eq!(own.len(), 1, "{own:?}");
     // The entity of another mission.
@@ -609,7 +609,7 @@ async fn a_job_carries_the_model_and_effort_of_settings_when_it_is_made() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(job.mission, mis(1));
+    assert_eq!(job.mission, Some(mis(1)));
     assert_eq!(job.needs.model, Some(model("sonnet")));
     assert_eq!(job.needs.effort, Some(Effort::High));
 }
@@ -646,13 +646,13 @@ async fn a_claim_whose_offer_lacks_a_need_gets_another_job_or_none() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(second.mission, mis(2));
+    assert_eq!(second.mission, Some(mis(2)));
     // A job that names no model takes any runner.
     let third = claim(project, &runner(2), offer(&["claude"], &[], true), T)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(third.mission, mis(3));
+    assert_eq!(third.mission, Some(mis(3)));
     let first = claim(
         project,
         &runner(3),
@@ -662,7 +662,7 @@ async fn a_claim_whose_offer_lacks_a_need_gets_another_job_or_none() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(first.mission, mis(1));
+    assert_eq!(first.mission, Some(mis(1)));
 }
 
 #[tokio::test]
@@ -683,7 +683,7 @@ async fn once_the_budget_is_spent_claims_get_no_job_and_the_inbox_says_so_once()
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(second.mission, mis(2));
+    assert_eq!(second.mission, Some(mis(2)));
     heartbeat(project, &job, 1_000_000, T + 120).await.unwrap();
     ready(project, 3, |_| {}).await;
     assert!(
@@ -866,7 +866,7 @@ async fn jobs_needing_a_model_a_billing_and_a_tag_go_to_the_runner_that_offers_e
         got.push(claim(project, &runner(n), offer.clone(), T).await.unwrap());
     }
     let missions: Vec<_> = got.iter().flatten().map(|job| job.mission).collect();
-    assert_eq!(missions, vec![mis(1), mis(2)], "the gpu job went to nobody");
+    assert_eq!(missions, vec![Some(mis(1)), Some(mis(2))], "the gpu job went to nobody");
     // A metered pool takes the first job but never the one that needs a subscription.
     let other = crate::writer::opened();
     let project = &other.project;
@@ -903,7 +903,7 @@ async fn a_job_whose_first_model_nobody_offers_goes_to_a_pool_offering_its_fallb
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(job.mission, mis(2));
+    assert_eq!(job.mission, Some(mis(2)));
     assert!(
         claim(project, &runner(2), offer, T)
             .await

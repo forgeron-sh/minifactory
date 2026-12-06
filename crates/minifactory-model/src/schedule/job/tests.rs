@@ -349,3 +349,36 @@ fn a_job_takes_the_billing_settings_pins_to_its_role_and_old_needs_still_parse()
     let parsed: Needs = serde_json::from_str(old).unwrap();
     assert!(parsed.tags.is_empty() && parsed.billing.is_none() && parsed.isolation.is_none());
 }
+
+#[test]
+fn a_triage_job_has_no_mission_and_a_flow_job_must_have_one() {
+    let mission = Some(MissionId::new(7));
+    assert_eq!(JobKind::Triage.check(None), Ok(()));
+    assert_eq!(
+        JobKind::Triage.check(mission),
+        Err(JobKindError::TriageHasMission)
+    );
+    assert_eq!(JobKind::Flow.check(mission), Ok(()));
+    assert_eq!(JobKind::Flow.check(None), Err(JobKindError::FlowNeedsMission));
+}
+
+#[test]
+fn a_job_kind_reads_back_from_the_word_the_queue_stores() {
+    for kind in [JobKind::Flow, JobKind::Triage] {
+        assert_eq!(JobKind::parse(kind.as_str()), Some(kind));
+    }
+    assert_eq!(JobKind::parse("steward"), None);
+}
+
+#[test]
+fn a_triage_job_asks_for_the_triage_role_without_a_build_and_takes_the_models_of_settings() {
+    let settings = settings(vec![
+        Setting::Model(AgentRole::Triage, model("haiku")),
+        Setting::Effort(AgentRole::Triage, Effort::Low),
+    ]);
+    let needs = triage_job(&settings);
+    assert_eq!(needs.role, Role::Triage);
+    assert_eq!(needs.model, Some(model("haiku")));
+    assert_eq!(needs.effort, Some(Effort::Low));
+    assert!(!needs.builds);
+}

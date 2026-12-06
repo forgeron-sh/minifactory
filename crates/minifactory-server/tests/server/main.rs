@@ -61,6 +61,8 @@ mod ticket_recommend;
 #[cfg(test)]
 mod tickets;
 #[cfg(test)]
+mod triage_job;
+#[cfg(test)]
 mod tokens;
 #[cfg(test)]
 mod warehouse;
