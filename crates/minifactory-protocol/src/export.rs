@@ -31,6 +31,10 @@ pub struct ExportManifest {
     pub entities: u64,
     /// How many saves of drives the export holds.
     pub saves: u64,
+    /// How many live files the drives hold, across all drives (DEC-0117). An export written
+    /// before the files travelled has none of these and reads as drives with no files.
+    #[serde(default)]
+    pub drive_files: u64,
     /// How many Settings events the export holds. An export written before Settings
     /// travelled has none of these fields and reads as a project with no Settings.
     #[serde(default)]
@@ -95,4 +99,15 @@ pub struct ExportedSave {
     pub sync_id: u64,
     #[serde(default)]
     pub message: String,
+}
+
+/// One live file of a drive with the version the server holds it at; its content travels
+/// apart, in a bundle per drive. The version is the `syncId` of the write that made it, so
+/// an import that keeps it lets a session's next change start from the version it had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportedFile {
+    pub drive: DriveId,
+    pub path: String,
+    pub version: u64,
+    pub size: u64,
 }

@@ -16,7 +16,8 @@ mod tools;
 
 pub use bundle::{Bundle, BundleError, BundleFile};
 pub use export::{
-    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave, ExportedSetting,
+    ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedFile, ExportedSave,
+    ExportedSetting,
 };
 pub use files::{
     FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,

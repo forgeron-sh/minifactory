@@ -18,9 +18,9 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
     Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
-    ExportedEvent, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish, GroupWrite, Job,
-    JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved,
-    TokenKind, Usage, Versioned, Written,
+    ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish,
+    GroupWrite, Job, JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released,
+    SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -140,6 +140,13 @@ pub enum Import {
     Settings(Vec<ExportedSetting>),
     /// One save of a drive, with its files.
     Save { meta: ExportedSave, bundle: Bundle },
+    /// The live files of one drive, each at the version it had, with their content under
+    /// their paths.
+    Files {
+        drive: DriveId,
+        files: Vec<ExportedFile>,
+        bundle: Bundle,
+    },
     /// A session's whole log.
     Log { session: SessionId, bytes: Vec<u8> },
     /// The final check: every snapshot the export holds against the one the events made.
@@ -1889,6 +1896,14 @@ impl State<'_> {
                 let saved = self.import_save(&manifest, &meta, &bundle)?;
                 Ok((saved, Some((meta.drive, meta.save))))
             }
+            (
+                Import::Files {
+                    drive,
+                    files,
+                    bundle,
+                },
+                Some(manifest),
+            ) => Ok((self.import_files(&manifest, drive, &files, &bundle)?, None)),
             (Import::Log { session, bytes }, Some(_)) => {
                 let id = EntityId::Session(session);
                 if self.load(id)?.is_none() {
@@ -1915,6 +1930,7 @@ impl State<'_> {
                 Import::Events(_)
                 | Import::Settings(_)
                 | Import::Save { .. }
+                | Import::Files { .. }
                 | Import::Log { .. }
                 | Import::Finish(_),
                 None,
@@ -2160,6 +2176,13 @@ impl State<'_> {
             return Err(Refusal::model(format!(
                 "the import holds {saves} saves, the export {}",
                 manifest.saves
+            )));
+        }
+        let drive_files = self.count("drive_file_versions")?;
+        if drive_files != manifest.drive_files {
+            return Err(Refusal::model(format!(
+                "the import holds {drive_files} drive files, the export {}",
+                manifest.drive_files
             )));
         }
         let settings = self.count("settings_events")?;
