@@ -195,7 +195,14 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Conflicted { .. } => false,
             },
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of a gate stands in for the human on the two passages Settings may
+        // loosen (DEC-0074); every other gate of a mission stays the human's.
+        let by_policy = actor == Role::Policy
+            && matches!(
+                record,
+                Record::Event(MissionEvent::Validated { .. } | MissionEvent::HumanApproved { .. })
+            );
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
@@ -371,7 +378,10 @@ impl Stored for Delivery {
                 | DeliveryEvent::Abandoned { .. },
             ) => true,
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of the gate that starts a delivery (DEC-0074) stands in for the human.
+        let by_policy = actor == Role::Policy
+            && matches!(record, Record::Event(DeliveryEvent::Activated { .. }));
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a delivery is moved on by the human alone, once the draft exists (DEC-0010)",
         )
     }

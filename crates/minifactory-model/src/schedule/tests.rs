@@ -19,6 +19,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         merge_rounds: 0,
         merge_fix: None,
         change_open: false,
+        route: None,
     }
 }
 

@@ -72,6 +72,23 @@ impl Gate {
         }
     }
 
+    /// The policy a gate has until Settings names one: the flow as it was before policies,
+    /// where a valid review merged without a human and every other gate waited for one.
+    pub const fn default_policy(self) -> Policy {
+        match self {
+            Gate::MergeOnValidReview => Policy::Auto,
+            Gate::StartDelivery
+            | Gate::AcceptDecision
+            | Gate::AcceptRisk
+            | Gate::ValidateMission
+            | Gate::TriageTicket
+            | Gate::HumanBeforeMerge
+            | Gate::FreezeRelease
+            | Gate::CutRelease
+            | Gate::StartTrial => Policy::Human,
+        }
+    }
+
     /// Who acts at the gate, whatever its policy (DEC-0010).
     pub const fn actor(self) -> Role {
         Role::Human(HumanForm::Terminal)
@@ -241,6 +258,33 @@ pub fn decide(
                 Passage::PassesAt(due)
             }
         }
+    }
+}
+
+/// Where a valid review sends a mission: straight to its merge, or through `human`, held
+/// by the gate whose policy it waits on (DEC-0064, DEC-0074). The server settles it when
+/// the checks pass, so a policy changed during the review applies to the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "route", content = "gate", rename_all = "snake_case")]
+pub enum ReviewRoute {
+    Merge,
+    Human(Gate),
+}
+
+/// The route of a valid review. A mission that asks for a human waits on the policy of
+/// the human gate before the merge; any other waits on the policy of the merge on a valid
+/// review. `auto` on the gate that applies lets it through.
+pub fn review_route(
+    human_gate: bool,
+    before_merge: Policy,
+    on_valid_review: Policy,
+) -> ReviewRoute {
+    if human_gate && before_merge != Policy::Auto {
+        ReviewRoute::Human(Gate::HumanBeforeMerge)
+    } else if on_valid_review != Policy::Auto {
+        ReviewRoute::Human(Gate::MergeOnValidReview)
+    } else {
+        ReviewRoute::Merge
     }
 }
 

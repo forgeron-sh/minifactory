@@ -68,7 +68,7 @@ pub use flow::{
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,
     state_names,
 };
-pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
+pub use gate::{Gate, GateError, Passage, Policy, PolicyError, ReviewRoute, decide, review_route};
 pub use id::{
     ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
     IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId, QuestionId,
