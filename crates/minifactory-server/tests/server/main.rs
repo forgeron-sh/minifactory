@@ -21,6 +21,8 @@ mod drive_export;
 #[cfg(test)]
 mod drive_restore;
 #[cfg(test)]
+mod failures;
+#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod github;
