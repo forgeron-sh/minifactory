@@ -1,7 +1,7 @@
 +++
 id = "MIS-0268"
 title = "Workspace: the role instructions become skills that `start` loads into the worktree and `finish` removes"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = [

@@ -39,8 +39,55 @@ pub struct Skill {
 
 /// The skill of `role`, none for a role with no method of its own.
 pub fn skill_of(role: Role) -> Option<Skill> {
-    let _ = role;
-    None
+    let (name, description, body) = match role {
+        Role::Author => (
+            "minifactory-write-mission",
+            "Use when launched as the `author` of a Minifactory mission: turns an intent into a mission with checklist, scope and milestones a coder can carry out alone.",
+            AUTHOR,
+        ),
+        Role::Coder => (
+            "minifactory-implement-mission",
+            "Use when launched as the `coder` of a Minifactory mission, or when resuming one: carries every milestone and checklist line to tested, committed and reported code, tests first.",
+            CODER,
+        ),
+        Role::Reviewer => (
+            "minifactory-review-mission",
+            "Use when launched as the `reviewer` of a Minifactory mission: decides whether the result is true at this commit and writes the verdict and the notes.",
+            REVIEWER,
+        ),
+        Role::Fixer => (
+            "minifactory-apply-fixes",
+            "Use when launched as the `fixer` of a Minifactory mission: works the open round's fix items one by one, tests first, and reports.",
+            FIXER,
+        ),
+        Role::Steward | Role::Human(_) | Role::Policy => return None,
+    };
+    Some(Skill {
+        name,
+        description,
+        body,
+    })
+}
+
+impl Skill {
+    /// The `SKILL.md` an agent tool loads: its front matter, then the method.
+    pub fn file(&self) -> String {
+        format!(
+            "---\nname: {}\ndescription: {}\n---\n\n{}",
+            self.name, self.description, self.body
+        )
+    }
+}
+
+/// The method of a role as text: the skill's body, or the steward's, which has no skill.
+pub fn text_of(role: Role) -> Option<&'static str> {
+    match role {
+        Role::Steward => Some(STEWARD),
+        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer => {
+            skill_of(role).map(|skill| skill.body)
+        }
+        Role::Human(_) | Role::Policy => None,
+    }
 }
 
 /// Every skill the binary embeds.
@@ -221,8 +268,6 @@ mod tests {
                 "minifactory instructions",
                 "minifactory show <MIS-ID>",
                 "minifactory show <MIL-ID>",
-                "minifactory notes --for",
-                "minifactory notes --scope",
             ] {
                 assert!(!skill.body.contains(banned), "{}: {banned}", skill.name);
             }
@@ -346,7 +391,6 @@ mod tests {
                 "minifactory checks",
                 "minifactory drive save",
                 "milestones/",
-                "minifactory show <MIL-ID>",
                 "git worktree list",
                 "minifactory notes --for",
                 "minifactory notes --scope",
@@ -420,6 +464,8 @@ mod tests {
             ("fixer", FIXER),
             ("steward", STEWARD),
         ] {
+            // The workspace of `start` holds `mission.md` itself.
+            let text = text.replace(".minifactory/mission.md", "");
             for banned in FORBIDDEN {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
             }

@@ -430,6 +430,22 @@ fn toml_table(text: &str) -> Result<toml::Table, ConfigIssue> {
     })
 }
 
+/// The folder of an agent's skills: it is written into the worktree, so a path that
+/// leaves it is refused.
+fn skills_folder(folder: &str) -> Result<String, ConfigIssue> {
+    let path = Path::new(folder);
+    let inside = path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if folder.is_empty() || !inside {
+        return Err(ConfigIssue::key(
+            "skills",
+            format!("must be a folder inside the worktree, such as .claude/skills, not {folder:?}"),
+        ));
+    }
+    Ok(folder.to_owned())
+}
+
 impl AgentConfig {
     /// Reads the configuration. Each key is checked by hand rather than through serde,
     /// so a failure names the key at fault, not only the line.
@@ -444,12 +460,18 @@ impl AgentConfig {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models" | "review"
+                "command"
+                    | "resume"
+                    | "prompt"
+                    | "heartbeat_seconds"
+                    | "skills"
+                    | "models"
+                    | "review"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, resume, prompt, heartbeat_seconds, models and review are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds, skills, models and review are read",
             ));
         }
         let command = match table.get("command") {
@@ -494,6 +516,16 @@ impl AgentConfig {
                 ));
             }
         };
+        let skills = match table.get("skills") {
+            None => None,
+            Some(toml::Value::String(folder)) => Some(skills_folder(folder)?),
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "skills",
+                    format!("must be a string, not a {}", other.type_str()),
+                ));
+            }
+        };
         let models = match table.get("models") {
             None => Models::default(),
             Some(toml::Value::Table(models)) => Models::parse(models)?,
@@ -521,7 +553,7 @@ impl AgentConfig {
             resume,
             prompt,
             heartbeat_seconds,
-            skills: None,
+            skills,
         })
     }
 }
@@ -674,6 +706,26 @@ pub(crate) fn declared_agents(what: &str) -> Result<Vec<String>, Failure> {
     };
     let file = AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))?;
     Ok(file.names().map(str::to_owned).collect())
+}
+
+/// The agent `run` uses, as `agent.toml` declares it. None when the file is missing or
+/// declares no agent named default: `start` then falls back on the tool this project
+/// runs under.
+pub(crate) fn default_agent(what: &str) -> Result<Option<AgentConfig>, Failure> {
+    let path = crate::overview::projects::path_of(CONFIG)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(Failure::new(
+                what,
+                format!("cannot read {}: {err}", path.display()),
+                Some(format!("make {} a readable file", path.display())),
+            ));
+        }
+    };
+    let file = AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))?;
+    Ok(file.into_default().ok())
 }
 
 /// `path` with symbolic links resolved for the part that exists, the rest as written.
