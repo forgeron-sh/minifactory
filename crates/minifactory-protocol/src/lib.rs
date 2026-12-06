@@ -24,7 +24,7 @@ pub use message::{
     CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable,
     GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query, Rerun, RevokeToken,
     Revoked, RunWorkflow, SaveInfo, Saved, ServerCommand, SettingsRead, SyncId, TokenKind, Version,
-    Versioned, Written,
+    Versioned, Workspace, WorkspaceFile, Written,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};

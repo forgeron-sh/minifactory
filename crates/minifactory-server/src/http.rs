@@ -91,6 +91,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
         .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
         .route("/p/{slug}/rerun", post(rerun))
+        .route("/p/{slug}/workspace/{mission}/{role}", get(workspace))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/export/state", get(export_state))
@@ -725,6 +726,18 @@ async fn rerun(
         .await
         .map_err(flow_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The pack of files a session of a role reads for a mission (DEC-0115).
+async fn workspace(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, role)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let mission: MissionId = parsed("mission", &mission)?;
+    let role: Role = parsed("role", &role)?;
+    let (project, _) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.workspace(mission, role).await?).into_response())
 }
 
 async fn sync_id(
