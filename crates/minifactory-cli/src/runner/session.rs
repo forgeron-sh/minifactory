@@ -3,9 +3,13 @@
 //! with its log. When the session cannot end, the lease is given back instead.
 
 use std::fs::File;
+use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use minifactory_events::otlp::{Receiver, wants_receiver};
+use minifactory_events::session_cost::cost_of;
+use minifactory_model::stored::Record;
 use minifactory_model::{
     Ending, MissionSnapshot, Role, Session, SessionEvent, SessionId, Timestamp,
 };
@@ -28,6 +32,8 @@ pub struct Context<'a> {
     pub target: &'a Target,
     pub tuning: &'a Tuning,
     pub stop: &'a Stop,
+    /// Where this project's events wait for its server (DEC-0106).
+    pub spool: &'a Path,
 }
 
 fn now() -> u64 {
@@ -137,30 +143,116 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
         .stderr(Stdio::from(log.1));
     group(&mut command);
 
+    // Only Claude Code exports what the receiver reads; another agent ends as before.
+    let receiver = start_receiver(&mut command, job.session);
+
     let started = Instant::now();
     let spawned = command.spawn();
-    let (ending, outcome) = match spawned {
+    let watched = match spawned {
         Err(err) => {
             warn_now(&format!(
                 "cannot launch the agent for job {}: {err}",
                 job.id
             ));
-            (Ending::Failed, Outcome::Failed)
+            Ok((Ending::Failed, Outcome::Failed))
         }
-        Ok(child) => watch(ctx, job, own, &saver, &mut drives, child, started)?,
+        Ok(child) => watch(ctx, job, own, &saver, &mut drives, child, started),
     };
+    // Closed whatever the watch said, so no port outlives its session.
+    let heard = receiver.map(Receiver::finish);
+    let (ending, outcome) = watched?;
     drives.finish(&saver);
-    let bytes = std::fs::read(&log_path).unwrap_or_default();
+    let mut bytes = std::fs::read(&log_path).unwrap_or_default();
     std::fs::remove_file(&log_path).ok();
     let Some(ending) = ending_of(ending, ctx.stop) else {
-        // Ended by the second request to stop: the work goes back to the queue.
+        // Ended by the second request to stop: the work goes back to the queue, and the
+        // next session of the job exports its own events, so what this one heard is dropped.
         return Err(Failure::new(
             &what,
             "stopped before the session ended",
             None,
         ));
     };
+    if let Some(heard) = heard {
+        settle(ctx, job, own, role, heard, &mut bytes);
+    }
     end(own, job, role, ending, outcome, &bytes)
+}
+
+/// Starts the receiver of a session when its agent is Claude Code, and points the agent's
+/// export at it. A receiver that cannot start leaves the session without telemetry, not
+/// without its run.
+fn start_receiver(command: &mut std::process::Command, session: SessionId) -> Option<Receiver> {
+    if !wants_receiver(&command.get_program().to_string_lossy()) {
+        return None;
+    }
+    match Receiver::start(&session.to_string()) {
+        Ok(receiver) => {
+            command.envs(receiver.env());
+            Some(receiver)
+        }
+        Err(err) => {
+            warn_now(&format!("cannot start the telemetry receiver: {err}"));
+            None
+        }
+    }
+}
+
+/// Sends what the agent exported through the spool and records the session's cost, the
+/// sums of those events. Telemetry never fails a session: what goes wrong is said in the
+/// log, which the end keeps.
+fn settle(
+    ctx: &Context<'_>,
+    job: &Job,
+    own: &Client,
+    role: Role,
+    heard: minifactory_events::otlp::Received,
+    log: &mut Vec<u8>,
+) {
+    let mut say = |line: String| {
+        warn_now(&line);
+        log.extend_from_slice(format!("minifactory: {line}\n").as_bytes());
+    };
+    for line in &heard.refused {
+        say(format!("telemetry of job {} not read: {line}", job.id));
+    }
+    if heard.events.is_empty() {
+        say(format!(
+            "the agent of job {} exported no telemetry: no tokens recorded",
+            job.id
+        ));
+        return;
+    }
+    match super::telemetry::spool(ctx.spool, heard.events.clone()) {
+        Ok(refused) => {
+            for line in refused {
+                say(format!("an event of job {} was refused: {line}", job.id));
+            }
+        }
+        Err(failure) => say(format!(
+            "cannot spool the events of job {}: {failure}",
+            job.id
+        )),
+    }
+    let Some(cost) = cost_of(&heard.events) else {
+        return;
+    };
+    let costed = own
+        .read::<Session>(job.session)
+        .map_err(|err| err.to_string())
+        .and_then(|entry| entry.ok_or_else(|| "the session does not exist".to_owned()))
+        .and_then(|entry| {
+            let event = SessionEvent::Costed {
+                at: Timestamp::from_unix_seconds(now()),
+                cost,
+            };
+            own.append::<Session>(job.session, Some(entry.head), &Record::Event(event), role)
+                .map(|_| ())
+                .map_err(|err| err.to_string())
+        });
+    if let Err(err) = costed {
+        say(format!("cannot record the cost of job {}: {err}", job.id));
+    }
 }
 
 /// Whether the session ended by the second request to stop is told apart from one that

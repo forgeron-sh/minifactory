@@ -16,6 +16,7 @@ pub mod order;
 mod serve;
 mod session;
 pub mod start;
+mod telemetry;
 
 pub use serve::{Serve, Stop, Target, Tuning};
 
