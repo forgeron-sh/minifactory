@@ -129,7 +129,7 @@ prompt = "p"
 
 #[test]
 fn a_models_table_is_refused_naming_settings() {
-    for models in ["author = \"opus\"", "", "steward = \"sonnet\""] {
+    for models in ["author = \"opus\"", "", "triage = \"sonnet\""] {
         let found = AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap_err();
         assert_eq!(found.key.as_deref(), Some("models"), "{models}: {found:?}");
         assert!(found.why.contains("minifactory settings"), "{found:?}");
@@ -531,7 +531,7 @@ mod readiness {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ];
 
     /// A repository, and a folder outside it for the configuration.

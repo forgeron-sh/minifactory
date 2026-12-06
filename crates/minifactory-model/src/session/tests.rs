@@ -653,7 +653,7 @@ mod round {
     #[test]
     fn a_session_starts_with_no_round_and_a_builder_sets_it() {
         assert_eq!(started().round, None);
-        assert_eq!(steward_session().round, None);
+        assert_eq!(triage_session().round, None);
         assert_eq!(started().with_round(2).round, Some(2));
         assert!(started().with_round(2).validate().is_ok());
     }
@@ -675,15 +675,15 @@ mod round {
     }
 }
 
-// MIS-0091 milestone 1: a session bound to the project (DEC-0051).
-fn steward_session() -> Session {
-    Session::for_steward(ses(), "laptop", at(START), INTERVAL).unwrap()
+// MIS-0091 milestone 1: a session bound to the project (DEC-0114).
+fn triage_session() -> Session {
+    Session::for_triage(ses(), "laptop", at(START), INTERVAL).unwrap()
 }
 
 #[test]
-fn a_steward_session_has_no_mission_and_is_valid() {
-    let session = steward_session();
-    assert_eq!(session.role, Role::Steward);
+fn a_triage_session_has_no_mission_and_is_valid() {
+    let session = triage_session();
+    assert_eq!(session.role, Role::Triage);
     assert_eq!(session.mission, None);
     assert_eq!(session.host, "laptop");
     assert_eq!(session.last_heartbeat, at(START));
@@ -694,49 +694,49 @@ fn a_steward_session_has_no_mission_and_is_valid() {
 }
 
 #[test]
-fn a_steward_session_does_not_write_a_mission_and_reads_back_equal() {
-    let session = steward_session();
+fn a_triage_session_does_not_write_a_mission_and_reads_back_equal() {
+    let session = triage_session();
     let json = serde_json::to_value(&session).unwrap();
     assert!(json.get("mission").is_none(), "{json}");
-    assert_eq!(json["role"], "steward");
+    assert_eq!(json["role"], "triage");
     let back: Session = serde_json::from_value(json).unwrap();
     assert_eq!(back, session);
 }
 
 #[test]
-fn start_refuses_the_steward() {
+fn start_refuses_the_triage() {
     assert_eq!(
         Session::start(
             ses(),
             MissionId::new(7),
-            Role::Steward,
+            Role::Triage,
             "laptop",
             at(START),
             INTERVAL
         ),
-        Err(SessionError::StewardHasNoMission)
+        Err(SessionError::TriageHasNoMission)
     );
 }
 
 #[test]
-fn for_steward_refuses_a_zero_interval_and_a_control_in_the_host() {
+fn for_triage_refuses_a_zero_interval_and_a_control_in_the_host() {
     assert_eq!(
-        Session::for_steward(ses(), "laptop", at(START), 0),
+        Session::for_triage(ses(), "laptop", at(START), 0),
         Err(SessionError::ZeroInterval)
     );
     assert_eq!(
-        Session::for_steward(ses(), "lap\ntop", at(START), INTERVAL),
+        Session::for_triage(ses(), "lap\ntop", at(START), INTERVAL),
         Err(SessionError::ControlInHost)
     );
 }
 
 #[test]
-fn a_stored_steward_session_with_a_mission_is_refused() {
-    let mut session = steward_session();
+fn a_stored_triage_session_with_a_mission_is_refused() {
+    let mut session = triage_session();
     session.mission = Some(MissionId::new(7));
     assert_eq!(
         session.validate(),
-        Err(SnapshotIssue::SessionStewardWithMission { session: ses() })
+        Err(SnapshotIssue::SessionTriageWithMission { session: ses() })
     );
 }
 
@@ -758,7 +758,7 @@ fn a_stored_session_of_each_other_agent_role_without_a_mission_is_refused() {
 }
 
 #[test]
-fn a_snapshot_written_before_the_steward_reads_back_equal_and_writes_the_same_bytes() {
+fn a_snapshot_written_before_the_triage_reads_back_equal_and_writes_the_same_bytes() {
     // The text a `Session` serialized to before `mission` became optional.
     let before = concat!(
         r#"{"id":"SES-0001","mission":"MIS-0007","role":"coder","host":"laptop","#,

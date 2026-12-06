@@ -1,12 +1,10 @@
 //! `agents`: `AGENTS.md`, the digest of the accepted decisions kept in the working tree.
 
 use std::io::ErrorKind;
-use std::num::NonZeroU32;
 use std::path::Path;
 
 use crate::state::Store;
 use anyhow::Result;
-use minifactory_model::rule::Steward;
 use minifactory_model::stored::Stored;
 use minifactory_model::{
     AgentDecl, AgentKind, AgentRole, Agents, Decision, DecisionStatus, Initiative, Question, Role,
@@ -158,29 +156,12 @@ fn sessions_of(store: &Store, agent: &AgentDecl) -> Result<Vec<Session>, Failure
     Ok(sessions)
 }
 
-/// What starts an agent next. The steward counts the missions done since its last session
-/// ended against the Settings interval; the others name their trigger.
-fn next_of(store: &Store, agent: &AgentDecl) -> Result<(String, Value), Failure> {
-    if agent.name != "steward" {
-        return Ok((
-            agent.trigger.replace(' ', "-"),
-            json!({ "trigger": agent.trigger }),
-        ));
-    }
-    let settings = store
-        .settings()
-        .map_err(|err| Failure::store("cannot read the settings", &err))?;
-    let every = NonZeroU32::new(settings.flow.steward_every).unwrap_or(NonZeroU32::MIN);
-    let due = crate::rules::steward_due_now(store, Steward { every })?;
-    let left = every.get().saturating_sub(due.done);
-    Ok(if left == 0 {
-        ("due-now".to_owned(), json!({ "due": true }))
-    } else {
-        (
-            format!("in-{left}-missions"),
-            json!({ "in_missions": left }),
-        )
-    })
+/// What starts an agent next: its trigger.
+fn next_of(agent: &AgentDecl) -> (String, Value) {
+    (
+        agent.trigger.replace(' ', "-"),
+        json!({ "trigger": agent.trigger }),
+    )
 }
 
 /// `agents <name> status`: whether it runs now, when it ran last, and what starts it next.
@@ -195,7 +176,7 @@ fn status(agent: &AgentDecl) -> Result<Output> {
         .min();
     let last = sessions.iter().map(|session| session.started_at).max();
     let shown = last.map_or_else(|| "never".to_owned(), crate::time::utc);
-    let (next, next_json) = next_of(&store, agent)?;
+    let (next, next_json) = next_of(agent);
     let name = &agent.name;
     let state = running.map_or_else(|| "idle".to_owned(), |id| format!("running {id}"));
     let line = format!("status {name} {state} last {shown} next {next}");
@@ -333,7 +314,7 @@ fn session_role(role: AgentRole) -> Option<Role> {
         AgentRole::Coder => Some(Role::Coder),
         AgentRole::Reviewer => Some(Role::Reviewer),
         AgentRole::Fixer => Some(Role::Fixer),
-        AgentRole::Steward => Some(Role::Steward),
+        AgentRole::Triage => Some(Role::Triage),
         AgentRole::Product | AgentRole::Bench | AgentRole::Inspection => None,
     }
 }
@@ -662,8 +643,8 @@ mod tests {
     }
 
     #[test]
-    fn the_steward_run_waits_for_the_queue() {
-        assert!(run_failure("steward").contains("queue not available yet"));
+    fn the_triage_run_waits_for_the_queue() {
+        assert!(run_failure("triage").contains("queue not available yet"));
     }
 
     const HEADER: &str =

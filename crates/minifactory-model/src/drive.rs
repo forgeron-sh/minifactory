@@ -339,10 +339,10 @@ impl Drive {
             }
             Scope::Session => {
                 let BoundState::Session(mission, state) = bound else {
-                    // The steward's session has no mission to wait on, so the store reads
+                    // The triage agent's session has no mission to wait on, so the store reads
                     // its drive as bound to nothing; the human's clean of it is allowed
                     // at any time (DEC-0052). The store has checked the session exists.
-                    if self.writers == [Role::Steward] {
+                    if self.writers == [Role::Triage] {
                         return self.owners_finished(owners);
                     }
                     return Err(CleanRefusal::NoSession { drive });

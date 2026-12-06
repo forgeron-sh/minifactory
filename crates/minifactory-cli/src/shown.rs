@@ -381,7 +381,7 @@ pub fn drive_fields(store: &Store, id: minifactory_model::DriveId) -> Vec<String
 /// The plain fields of a session row, in order:
 /// `mission role host started heartbeat interval ended how`. `ended` is when it ended or
 /// was lost, and `how` the way it ended (`exited_0`, `lost`); both `-` while it runs.
-/// The steward's session is bound to the project, the word the CLI prints for a question
+/// The triage agent's session is bound to the project, the word the CLI prints for a question
 /// that has no mission.
 pub fn mission_word(mission: Option<MissionId>) -> String {
     mission.map_or_else(|| "project".to_owned(), |mission| mission.to_string())

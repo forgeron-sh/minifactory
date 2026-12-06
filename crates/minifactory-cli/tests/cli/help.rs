@@ -211,7 +211,7 @@ fn an_unknown_command_or_option_is_still_a_usage_error() {
 fn the_help_of_instructions_names_five_roles_and_init_names_what_it_sets_up() {
     let repo = Repo::new();
     let run = repo.run(&["instructions", "--help"]);
-    assert!(run.stdout.contains("steward"), "{}", run.stdout);
+    assert!(run.stdout.contains("triage"), "{}", run.stdout);
     let init = repo.run(&["init", "--help"]);
     assert_eq!(init.code, 0, "{}", init.stderr);
     for word in ["project drive", "rules.toml"] {

@@ -554,7 +554,7 @@ fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<DeliveryId>
     if session.snapshot.role != role {
         return (None, None);
     }
-    // The steward's session has no mission, so no delivery either.
+    // The triage agent's session has no mission, so no delivery either.
     let delivery = match session
         .snapshot
         .mission

@@ -481,7 +481,7 @@ fn links_of_delivery(store: &Store, snapshot: &Delivery) -> Result<Vec<Link>, Fa
 /// order (DEC-0052): the drive `run` made with it, which a session recorded before that
 /// has none of.
 fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
-    // The steward's session has no mission to link (DEC-0051).
+    // The triage agent's session has no mission to link (DEC-0114).
     let mut links = Vec::new();
     if let Some(mission) = snapshot.mission {
         links.push(link::<MissionSnapshot>(store, "mission", mission));

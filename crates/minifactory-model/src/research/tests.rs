@@ -189,7 +189,7 @@ fn a_recheck_sets_current_and_keeps_the_old_finding_in_history() {
             finding: "The queue holds 3k jobs per second.".to_owned(),
             sources: vec![web(), path("crates/queue")],
             at: late,
-            by: Role::Steward,
+            by: Role::Triage,
         })
         .unwrap();
 
@@ -218,7 +218,7 @@ fn a_recheck_with_a_blank_finding_or_no_source_is_refused() {
         finding: finding.to_owned(),
         sources,
         at: at(1),
-        by: Role::Steward,
+        by: Role::Triage,
     };
     assert!(before.apply(&event(" ", vec![web()])).is_err());
     assert!(before.apply(&event("Still true.", Vec::new())).is_err());
@@ -236,7 +236,7 @@ fn a_recheck_cannot_go_back_in_time() {
         finding: "Same.".to_owned(),
         sources: vec![web()],
         at: at(9),
-        by: Role::Steward,
+        by: Role::Triage,
     };
     assert!(before.apply(&event).is_err());
 }
@@ -249,7 +249,7 @@ fn an_event_of_another_research_is_refused() {
         finding: "Same.".to_owned(),
         sources: vec![web()],
         at: at(1),
-        by: Role::Steward,
+        by: Role::Triage,
     };
     assert!(matches!(
         entry(ResearchKind::Watch, vec![web()]).apply(&event),
@@ -310,7 +310,7 @@ fn a_recheck_records_the_commit_it_read() {
             finding: "Still true.".to_owned(),
             sources: vec![web()],
             at: at(3),
-            by: Role::Steward,
+            by: Role::Triage,
         })
         .unwrap();
     assert_eq!(after.commit.as_deref(), Some("abc123"));

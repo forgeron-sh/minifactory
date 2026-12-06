@@ -9,7 +9,7 @@ use crate::role::HumanForm;
 use crate::stored::{Record, Stored};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
-/// The roles the gate refuses whatever the policy says: the steward and the policy may
+/// The roles the gate refuses whatever the policy says: the triage agent and the policy may
 /// pass it once the policy of the gate lets them (DEC-0074), and the server checks that.
 const REFUSED: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];
 const WRITTEN: u64 = 1_000;
@@ -417,9 +417,9 @@ fn a_stored_ticket_that_contradicts_itself_is_refused() {
 }
 
 #[test]
-fn the_steward_and_the_policy_may_pass_the_gate_the_human_passes() {
+fn the_triage_and_the_policy_may_pass_the_gate_the_human_passes() {
     for ticket_type in TicketType::ALL {
-        for role in [Role::Steward, Role::Policy] {
+        for role in [Role::Triage, Role::Policy] {
             let accepted = in_triage(ticket_type).apply(&accept(role)).unwrap();
             assert_eq!(accepted.status, TicketStatus::Backlog, "{role}");
             assert_eq!(accepted.validate(), Ok(()));
@@ -433,9 +433,9 @@ fn the_steward_and_the_policy_may_pass_the_gate_the_human_passes() {
 }
 
 #[test]
-fn a_stored_ticket_dismissed_by_the_steward_or_the_policy_reads_back() {
+fn a_stored_ticket_dismissed_by_the_triage_or_the_policy_reads_back() {
     let ticket = in_triage(TicketType::Debt)
-        .apply(&wont_do(Role::Steward, "duplicate"))
+        .apply(&wont_do(Role::Triage, "duplicate"))
         .unwrap();
     let text = serde_json::to_string(&ticket).unwrap();
     let back: Ticket = serde_json::from_str(&text).unwrap();
@@ -443,7 +443,7 @@ fn a_stored_ticket_dismissed_by_the_steward_or_the_policy_reads_back() {
 }
 
 #[test]
-fn only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate() {
+fn only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate() {
     for ticket_type in TicketType::ALL {
         for role in REFUSED {
             let record = Record::Event(accept(role));
@@ -452,7 +452,7 @@ fn only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate() {
                 "{role}"
             );
         }
-        for role in [HUMAN, Role::Steward, Role::Policy] {
+        for role in [HUMAN, Role::Triage, Role::Policy] {
             let record = Record::Event(accept(role));
             assert!(
                 <Ticket as Stored>::refused_for(&record, role).is_none(),

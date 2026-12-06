@@ -128,11 +128,11 @@ fn each_move_is_refused_to_each_agent_role_but_a_reading_is_not() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ] {
         assert_eq!(
             <Initiative as Stored>::refused_for(&Record::Created(draft()), role).is_some(),
-            role == Role::Steward,
+            role == Role::Triage,
             "{role} creates a draft"
         );
         assert_eq!(
@@ -175,7 +175,7 @@ fn a_target_change_is_refused_to_every_agent_and_open_to_the_human() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ] {
         assert!(Initiative::refused_for(&record, role).is_some(), "{role}");
     }
