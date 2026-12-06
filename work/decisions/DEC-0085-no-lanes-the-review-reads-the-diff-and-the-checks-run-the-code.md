@@ -2,6 +2,7 @@
 id = "DEC-0085"
 title = "A mission has no lane: the review reads the diff against a fixed checklist, and the checks run the code"
 status = "accepted"
+amended_by = ["DEC-0119"]
 kind = "process"
 +++
 

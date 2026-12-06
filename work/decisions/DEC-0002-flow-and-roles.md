@@ -2,7 +2,7 @@
 id = "DEC-0002"
 title = "One flow with four roles: author, coder, reviewer, fixer"
 status = "accepted"
-amended_by = ["DEC-0064", "DEC-0085", "DEC-0086"]
+amended_by = ["DEC-0064", "DEC-0085", "DEC-0086", "DEC-0119"]
 kind = "process"
 +++
 

@@ -1,6 +1,6 @@
 # Work in this repository
 
-Work is planned and recorded here with the Nanofactory method 0.3.0: `.nanofactory/METHOD.md`, the checklist, the review and the skills `nf-*` (DEC-0119, proposed). This file only says how this repository applies it. Decisions and missions stay plain files (DEC-0001): no CLI is needed to use them.
+Work is planned and recorded here with the Nanofactory method 0.3.0: `.nanofactory/METHOD.md`, the checklist, the review and the skills `nf-*` (DEC-0119). This file only says how this repository applies it. Decisions and missions stay plain files (DEC-0001): no CLI is needed to use them.
 
 ## Local conventions
 

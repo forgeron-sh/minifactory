@@ -1,7 +1,7 @@
 +++
 id = "DEC-0119"
 title = "This repository's own work follows the Nanofactory method 0.3.0: one agent per mission, a targeted review on triggers, tickets instead of the notebook"
-status = "proposed"
+status = "accepted"
 kind = "process"
 gain = "Missions run end to end in one session, in parallel where safe, without a review of every mission or a fix brief, so a slice of a few hours costs a few hours; open findings become sortable ticket files; the work/ folder takes the shape of Minifactory's own model (DEC-0063 to DEC-0075), so it can be imported once the factory runs."
 risk = "Fewer missions get a second reader: a defect only a reviewer would have seen, and that no CI check covers, can merge on a mission without a review trigger."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-06.
 
 The owner asked on 2026-12-05 to port Nanofactory into this repository, keeping existing numbers, and on 2026-12-06 to migrate it completely to Nanofactory 0.3.0 so that agents run on it. Nanofactory (`.nanofactory/METHOD.md`) is Minifactory's work model kept in plain files: the entities, prefixes, fields and states of DEC-0063 to DEC-0075, with the differences listed in its §9. This repository already keeps its work as plain files (DEC-0001), but in the shape of the former flow: four roles with their skills (DEC-0002, DEC-0011), a review of every mission against a fixed checklist (DEC-0085) run as a pipeline (DEC-0086), fix briefs and rounds, a notebook of findings, and `work/FLOW.md` with launch prompts.
 
@@ -31,14 +33,14 @@ The work of this repository follows Nanofactory 0.3.0, as `.nanofactory/METHOD.m
 
 This decision is about how this repository is worked on. It changes nothing in the product Minifactory builds: the model, the CLI and the server keep the decisions that describe them.
 
-If accepted, for this repository's own work only:
+For this repository's own work only:
 
 - it supersedes DEC-0011's use of the skills as this repository's method (each role follows a versioned skill; findings go to the notebook) and amends DEC-0002 (four roles, three fix rounds), DEC-0008 (the author chooses difficulty and model: Nanofactory missions carry neither), DEC-0085 (every mission reviewed against a fixed checklist) and DEC-0086 (the review as a pipeline): their review becomes targeted;
 - it amends DEC-0001: decisions and missions stay plain files in `work/`, in Nanofactory's layout;
 - DEC-0021 and DEC-0029 are architecture decisions about the product's orchestrator and mission fields; `work/archive/FLOW.md` applied them locally. That local application ends; the decisions themselves are not changed;
 - DEC-0094 (the author lists the tests a mission makes false) and DEC-0097 (orchestration on one machine) stay as they are and remain compatible.
 
-None of these decisions is edited by this one; the owner records the links when accepting it.
+None of these decisions is edited by this one beyond the link: each lists DEC-0119 in `amended_by`.
 
 ## Options set aside
 

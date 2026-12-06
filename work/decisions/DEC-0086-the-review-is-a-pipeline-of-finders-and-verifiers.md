@@ -2,6 +2,7 @@
 id = "DEC-0086"
 title = "The review is a pipeline: programs gather and check what they can, finders propose, one verifier per finding confirms, and the verdict follows from what was confirmed"
 status = "accepted"
+amended_by = ["DEC-0119"]
 kind = "process"
 +++
 

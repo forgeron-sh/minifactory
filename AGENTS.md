@@ -27,7 +27,7 @@ Minifactory is a development method for software built by agents: a CLI, a model
 - `work/missions/` the missions to carry out. One folder per mission, with a `mission.md`.
 - `work/plan.md` the active delivery and what comes next; `work/deliveries/` its missions' delivery; `work/tickets/` the work to do, one file per ticket.
 - `docs/direction.fr.md` the direction the decisions come from. French, the one exception to the English rule. When it disagrees with an accepted decision, the decision wins.
-- `.nanofactory/` the work method (Nanofactory 0.3.0, DEC-0119 proposed): `METHOD.md`, the checklist, the review, the templates and `check.py`. Managed outside this repository: do not edit it here. `work/README.md` says how this repository applies it; the former flow is in `work/archive/`.
+- `.nanofactory/` the work method (Nanofactory 0.3.0, DEC-0119): `METHOD.md`, the checklist, the review, the templates and `check.py`. Managed outside this repository: do not edit it here. `work/README.md` says how this repository applies it; the former flow is in `work/archive/`.
 - `.claude/skills/` the `nf-*` skills of the method, which this repository is worked with, and the skills of the instructions set (DEC-0011), versioned as one set in `instructions/` and kept as the source of the product's instruction texts.
 - `docs/research/` the research behind the instructions set, dated 2026-11-24.
 - `docs/legacy.md` what to look at, and what not to copy, in `forgeron-sh/minifactory-legacy`.
