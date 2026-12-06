@@ -58,6 +58,9 @@ pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,
     check_path,
 };
+pub use drive::merge::{
+    Base, CONFLICT_MARK, Held, Incoming, Resolution, conflict_path, merge_lines, resolve,
+};
 pub use drive::{
     BoundState, CleanRefusal, Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime,
     Readers, Scope,

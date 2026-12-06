@@ -182,11 +182,7 @@ fn a_file_deleted_here_and_changed_there_keeps_the_changed_one_as_a_copy() {
 #[test]
 fn a_file_deleted_by_the_sender_and_changed_on_the_server_stays() {
     let held = held(9, Some("edited\n"));
-    let resolved = resolve(
-        &incoming(Some(7), None),
-        Some(&held),
-        Base::Bytes(b"old\n"),
-    );
+    let resolved = resolve(&incoming(Some(7), None), Some(&held), Base::Bytes(b"old\n"));
     assert_eq!(resolved, Resolution::KeepServer);
 }
 
@@ -237,9 +233,8 @@ fn a_copy_edited_and_sent_again_is_not_a_copy_of_a_copy() {
 
 #[test]
 fn a_copy_name_already_taken_gets_a_number() {
-    let taken = |path: &str| {
-        path == "plan.conflict-SES-0007.md" || path == "plan.conflict-SES-0007-2.md"
-    };
+    let taken =
+        |path: &str| path == "plan.conflict-SES-0007.md" || path == "plan.conflict-SES-0007-2.md";
     assert_eq!(
         conflict_path("plan.md", "SES-0007", taken),
         "plan.conflict-SES-0007-3.md"
