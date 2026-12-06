@@ -772,7 +772,7 @@ fn a_snapshot_written_before_the_triage_reads_back_equal_and_writes_the_same_byt
 }
 
 #[test]
-fn a_cost_is_recorded_while_the_session_runs_and_once_it_ends_no_more() {
+fn a_cost_is_recorded_while_the_session_runs_and_still_after_it_ended() {
     let cost = SessionCost {
         model: Some("claude-sonnet-5-5".to_owned()),
         input_tokens: 10,
@@ -795,8 +795,20 @@ fn a_cost_is_recorded_while_the_session_runs_and_once_it_ends_no_more() {
             how: Ending::Exited { code: 0 },
         })
         .unwrap();
+    // An agent that ended its own session leaves its cost to be recorded afterwards, and
+    // the end keeps its time: the cost does not move the last heartbeat past it.
+    let late = ended
+        .apply(&SessionEvent::Costed {
+            at: at(START + 40),
+            cost: cost.clone(),
+        })
+        .unwrap();
+    assert_eq!(late.cost, Some(cost));
+    assert_eq!(late.end, ended.end);
+    assert_eq!(late.last_heartbeat, ended.last_heartbeat);
+    // Nothing else is written once a session is over.
     assert_eq!(
-        ended.apply(&costed),
+        ended.apply(&SessionEvent::Heartbeat { at: at(START + 40) }),
         Err(Refusal::SessionOver { session: ses() })
     );
 }
