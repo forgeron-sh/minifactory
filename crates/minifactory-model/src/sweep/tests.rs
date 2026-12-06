@@ -360,3 +360,15 @@ fn each_advice_becomes_the_event_that_passes_it_as_the_policy() {
         assert!(tickets_due(&[next], &triage_policy(Policy::Auto), at(RECOMMENDED + 2)).is_empty());
     }
 }
+
+#[test]
+fn a_ticket_the_human_refused_is_not_due_under_veto() {
+    let ticket = recommended(TicketType::Task, 1, accept_low())
+        .apply(&TicketEvent::Refused {
+            by: Role::Human(crate::role::HumanForm::Terminal),
+            at: at(RECOMMENDED + 10),
+        })
+        .unwrap();
+    let settings = triage_policy(Policy::Veto { delay: 3_600 });
+    assert!(tickets_due(&[ticket], &settings, at(RECOMMENDED + 9_000)).is_empty());
+}

@@ -184,3 +184,112 @@ async fn under_veto_the_tick_waits_for_the_deadline_of_the_recommendation() {
     assert_eq!(sweep(project, at(RECOMMENDED + HOUR)).await.unwrap(), 1);
     assert_eq!(ticket(project, bug(1)).await.status, TicketStatus::Backlog);
 }
+
+#[tokio::test]
+async fn a_risk_is_never_passed_by_the_tick_or_by_an_agent_under_any_policy() {
+    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 0 }] {
+        let opened = opened();
+        let project = &opened.project;
+        let risk = TicketId::new(TicketType::Risk, 1);
+        create(project, written(TicketType::Risk, 1)).await.unwrap();
+        set_policy(project, policy).await;
+        // It can be recommended, and only recommended.
+        recommend(project, risk, low()).await.unwrap();
+        assert_eq!(
+            sweep(project, at(RECOMMENDED + 9 * HOUR)).await.unwrap(),
+            0,
+            "{policy}"
+        );
+        for event in [
+            TicketEvent::Accepted {
+                by: Role::Triage,
+                at: at(RECOMMENDED + 1),
+            },
+            TicketEvent::WontDo {
+                by: Role::Triage,
+                at: at(RECOMMENDED + 1),
+                reason: "no".to_owned(),
+            },
+        ] {
+            let refusal = send(project, agent(), Role::Triage, risk, event)
+                .await
+                .unwrap_err();
+            assert!(refusal.to_string().contains("risk"), "{policy}: {refusal}");
+        }
+        assert_eq!(
+            ticket(project, risk).await.status,
+            TicketStatus::Triage,
+            "{policy}"
+        );
+        // The human passes it.
+        let accept = TicketEvent::Accepted {
+            by: HUMAN,
+            at: at(RECOMMENDED + 2),
+        };
+        send(project, human(), HUMAN, risk, accept).await.unwrap();
+        assert_eq!(ticket(project, risk).await.status, TicketStatus::Backlog);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_recommendation_is_not_made_again_and_the_reason_is_said() {
+    let opened = opened();
+    let project = &opened.project;
+    create(project, written(TicketType::Bug, 1)).await.unwrap();
+    recommend(project, bug(1), low()).await.unwrap();
+    let refused = TicketEvent::Refused {
+        by: HUMAN,
+        at: at(RECOMMENDED + 1),
+    };
+    send(project, human(), HUMAN, bug(1), refused)
+        .await
+        .unwrap();
+    let held = ticket(project, bug(1)).await;
+    assert_eq!(held.recommendation, None);
+    assert_eq!(held.refused, [low()]);
+
+    let refusal = recommend(project, bug(1), low()).await.unwrap_err();
+    assert!(refusal.to_string().contains("refused"), "{refusal}");
+    // An agent cannot refuse in the human's place.
+    recommend(
+        project,
+        bug(1),
+        Advice::WontDo {
+            reason: "stale".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    let by_agent = TicketEvent::Refused {
+        by: Role::Triage,
+        at: at(RECOMMENDED + 2),
+    };
+    assert!(
+        send(project, agent(), Role::Triage, bug(1), by_agent)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn under_veto_the_tick_waits_for_the_deadline_and_the_human_can_refuse() {
+    let opened = opened();
+    let project = &opened.project;
+    create(project, written(TicketType::Bug, 1)).await.unwrap();
+    create(project, written(TicketType::Bug, 2)).await.unwrap();
+    set_policy(project, Policy::Veto { delay: HOUR }).await;
+    recommend(project, bug(1), low()).await.unwrap();
+    recommend(project, bug(2), low()).await.unwrap();
+    let refused = TicketEvent::Refused {
+        by: HUMAN,
+        at: at(RECOMMENDED + 60),
+    };
+    send(project, human(), HUMAN, bug(2), refused)
+        .await
+        .unwrap();
+
+    assert_eq!(sweep(project, at(RECOMMENDED + HOUR - 1)).await.unwrap(), 0);
+    assert_eq!(sweep(project, at(RECOMMENDED + HOUR)).await.unwrap(), 1);
+    assert_eq!(ticket(project, bug(1)).await.status, TicketStatus::Backlog);
+    assert_eq!(ticket(project, bug(2)).await.status, TicketStatus::Triage);
+}

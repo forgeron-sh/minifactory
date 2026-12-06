@@ -630,6 +630,12 @@ fn the_stored_rules_refuse_the_new_events_to_the_wrong_roles() {
             "{role}"
         );
     }
+    let refuse = Record::Event(TicketEvent::Refused {
+        by: HUMAN,
+        at: at(2_000),
+    });
+    assert!(Ticket::refused_for(&refuse, HUMAN).is_none());
+    assert!(Ticket::refused_for(&refuse, Role::Triage).is_some());
     let duplicate = Record::Event(TicketEvent::Duplicated {
         by: Role::Policy,
         at: at(2_000),
@@ -637,4 +643,42 @@ fn the_stored_rules_refuse_the_new_events_to_the_wrong_roles() {
     });
     assert!(Ticket::refused_for(&duplicate, Role::Policy).is_none());
     assert!(Ticket::refused_for(&duplicate, Role::Coder).is_some());
+}
+
+#[test]
+fn the_human_refuses_a_recommendation_and_it_is_not_made_again() {
+    let advice = accept_as(Priority::Urgent);
+    let recommended = in_triage(TicketType::Task)
+        .apply(&recommend(Role::Triage, advice.clone()))
+        .unwrap();
+    for role in [Role::Triage, Role::Policy, Role::Coder] {
+        let refused = recommended.apply(&TicketEvent::Refused {
+            by: role,
+            at: at(1_600),
+        });
+        assert!(matches!(refused, Err(Refusal::NoteRole { .. })), "{role}");
+    }
+    let refused = recommended
+        .apply(&TicketEvent::Refused {
+            by: HUMAN,
+            at: at(1_600),
+        })
+        .unwrap();
+    assert_eq!(refused.recommendation, None);
+    assert_eq!(refused.refused, [advice.clone()]);
+    assert_eq!(refused.status, TicketStatus::Triage);
+    let again = refused.apply(&recommend(Role::Triage, advice));
+    assert!(matches!(again, Err(Refusal::TicketAdvice { .. })));
+    // Another action, or the same kind with another priority, is a new recommendation.
+    assert!(
+        refused
+            .apply(&recommend(Role::Triage, accept_as(Priority::Low)))
+            .is_ok()
+    );
+    // There is nothing to refuse without one.
+    let none = refused.apply(&TicketEvent::Refused {
+        by: HUMAN,
+        at: at(1_700),
+    });
+    assert!(matches!(none, Err(Refusal::TicketAdvice { .. })));
 }
