@@ -36,7 +36,11 @@ Under Ely's standing authorization, `crates/minifactory-cli/src/main.rs` (dispat
 
 ## Tests changed or removed
 
-`instructions_version.rs` now asserts 4.7.0. No assertion was weakened and none removed.
+`instructions_version.rs` now asserts 4.7.0. No assertion was weakened.
+
+## Tests removed
+
+- `the_version_is_4_6_0_and_its_changelog_entry_stands_above_4_5_0` in `crates/minifactory-cli/tests/instructions_version.rs`: renamed to `the_version_is_4_7_0_and_its_changelog_entry_stands_above_4_6_0`, because the instructions moved to 4.7.0. The same three assertions hold for the new version.
 
 ## Dependencies
 
