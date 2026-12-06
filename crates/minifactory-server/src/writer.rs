@@ -425,7 +425,7 @@ pub(crate) fn id_of(kind: Kind, number: u32) -> Result<EntityId, Refusal> {
 
 /// The human gate (DEC-0010, DEC-0104): a record whose actor is the human needs a token
 /// that may act as the human, whatever path writes it.
-fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
+pub(crate) fn gate(caller: &Caller, actor: Role) -> Result<(), Refusal> {
     // The policy is the server's own sweep (DEC-0074): no token a client holds, of any
     // kind, writes as it, and no route, tool or message can name it.
     if actor == Role::Policy && caller.token != FLOW_TOKEN {

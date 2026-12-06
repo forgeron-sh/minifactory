@@ -33,6 +33,8 @@ mod mcp;
 #[cfg(test)]
 mod merge;
 #[cfg(test)]
+mod pages;
+#[cfg(test)]
 mod plans;
 #[cfg(test)]
 mod product;

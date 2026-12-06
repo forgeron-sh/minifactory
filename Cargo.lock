@@ -1978,6 +1978,7 @@ dependencies = [
  "minifactory-model",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
 ]
 
