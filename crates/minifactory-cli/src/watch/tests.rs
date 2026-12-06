@@ -606,31 +606,3 @@ fn a_conflict_copy_is_listed_until_it_is_removed_and_the_removal_is_synced() {
     fixture.step(12);
     assert!(fixture.watcher.unsynced(fixture.at(13)).is_empty());
 }
-
-fn drive(id: u32, scope: minifactory_model::drive::Scope) -> Drive {
-    Drive::new(
-        DriveId::new(id),
-        format!("d{id}"),
-        scope,
-        minifactory_model::drive::Layout::Imposed,
-    )
-}
-
-#[test]
-fn a_job_holds_only_the_drives_of_its_mission() {
-    use minifactory_model::drive::Scope;
-    let drives = vec![
-        drive(1, Scope::Project),
-        drive(2, Scope::Mission),
-        drive(3, Scope::Mission),
-    ];
-    let mut mission = minifactory_model::Mission::new(minifactory_model::MissionId::new(7), "m");
-    mission.drive = Some(DriveId::new(2));
-    let kept: Vec<DriveId> = within(drives.clone(), Some(&mission))
-        .iter()
-        .map(|drive| drive.id)
-        .collect();
-    assert_eq!(kept, vec![DriveId::new(2)]);
-    // Without a mission, as for a human at a terminal, every drive stays.
-    assert_eq!(within(drives, None).len(), 3);
-}

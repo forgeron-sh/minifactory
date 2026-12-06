@@ -135,3 +135,39 @@ async fn the_runner_records_the_cost_of_a_session_the_agent_ended_itself() {
     };
     assert_eq!(session.cost, Some(cost));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_token_pulls_a_drive_outside_its_mission_but_writes_only_its_own() {
+    let opened = opened();
+    let project = &opened.project;
+    ready(project, 1, |_| {}).await;
+    crate::writer::create(project, minifactory_protocol::Definition::Drive(drive(5)))
+        .await
+        .unwrap();
+    let job = next(project, T).await.expect("a job is queued");
+    let batch = |id: &str, changes| minifactory_protocol::FilesBatch {
+        batch: id.to_owned(),
+        drive: minifactory_model::DriveId::new(5),
+        session: job.session,
+        actor: Role::Coder,
+        since: None,
+        changes,
+    };
+    project
+        .write(scoped(&job), Work::Files(batch("pull", Vec::new())))
+        .await
+        .expect("a pull changes nothing");
+    let change = minifactory_protocol::FileChange {
+        path: "a.txt".to_owned(),
+        base: None,
+        content: Some(b"x".to_vec()),
+    };
+    let refused = project
+        .write(scoped(&job), Work::Files(batch("push", vec![change])))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, minifactory_protocol::Refusal::Forbidden { .. }),
+        "{refused:?}"
+    );
+}
