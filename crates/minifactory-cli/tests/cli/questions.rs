@@ -324,7 +324,17 @@ fn answer_records_the_answer() {
     assert!(at >= before && at <= now(), "{at}");
 
     ask(&repo.path, "coder", coder, &["Another?"]);
-    let run = step(&repo.path, &["answer", "QST-0002", "no\nnot now", "--to", "local", "--json"]);
+    let run = step(
+        &repo.path,
+        &[
+            "answer",
+            "QST-0002",
+            "no\nnot now",
+            "--to",
+            "local",
+            "--json",
+        ],
+    );
     let value = run.json();
     assert_eq!(value["id"], "QST-0002");
     assert_eq!(value["state"], "answered");
@@ -360,7 +370,12 @@ fn answer_refuses_an_answered_question_naming_when() {
         .unwrap_or_else(|| panic!("no time in {}", run.stdout))
         .to_owned();
     for again in ["no", "yes"] {
-        let line = refused(&repo.path, None, None, &["answer", "QST-0001", again, "--to", "local"]);
+        let line = refused(
+            &repo.path,
+            None,
+            None,
+            &["answer", "QST-0001", again, "--to", "local"],
+        );
         assert!(line.contains("already answered"), "{line}");
         assert!(line.contains(&when), "{line} lacks {when}");
     }
@@ -371,13 +386,23 @@ fn answer_refuses_an_answered_question_naming_when() {
 fn answer_refuses_an_unknown_question_and_a_blank_answer() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
-    let line = refused(&repo.path, None, None, &["answer", "QST-0009", "yes", "--to", "local"]);
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &["answer", "QST-0009", "yes", "--to", "local"],
+    );
     assert!(line.contains("QST-0009"), "{line}");
     assert!(line.contains("does not exist"), "{line}");
     let line = malformed(&repo.path, &["answer", "QST-1", "yes", "--to", "local"]);
     assert!(line.contains("QST-1"), "{line}");
     for blank in ["", "  ", "\n"] {
-        let line = refused(&repo.path, None, None, &["answer", "QST-0001", blank, "--to", "local"]);
+        let line = refused(
+            &repo.path,
+            None,
+            None,
+            &["answer", "QST-0001", blank, "--to", "local"],
+        );
         assert!(line.contains("blank"), "{blank:?}: {line}");
     }
     assert_eq!(read(&repo, "QST-0001").answer, None);
@@ -712,7 +737,12 @@ fn a_question_names_the_agent_that_asked_it_and_the_human_that_answered() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["which one?"]);
     assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder"]);
-    let run = with(&repo.path, None, None, &["answer", "QST-0001", "this one"]);
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &["answer", "QST-0001", "this one", "--to", "local"],
+    );
     assert_one_line(&run, &["answer"]);
     assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder", "human"]);
 }

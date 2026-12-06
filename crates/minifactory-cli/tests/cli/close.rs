@@ -40,7 +40,11 @@ fn an_unknown_destination_is_refused_and_writes_nothing() {
     for to in ["somewhere", "decision:DEC-0001", "TKT-0001", "QST-0001", ""] {
         let run = repo.run(&["answer", "QST-0001", "yes", "--to", to]);
         assert_ne!(run.code, 0, "{to:?}");
-        assert_eq!(read(&repo, "QST-0001").state(), QuestionState::Open, "{to:?}");
+        assert_eq!(
+            read(&repo, "QST-0001").state(),
+            QuestionState::Open,
+            "{to:?}"
+        );
     }
     assert!(
         repo.store()
@@ -63,7 +67,13 @@ fn closing_local_records_the_answer_and_its_destination() {
 #[test]
 fn a_decision_destination_writes_a_proposed_decision_holding_the_answer() {
     let repo = asked();
-    let run = repo.run(&["answer", "QST-0001", "keep it for two releases", "--to", "decision"]);
+    let run = repo.run(&[
+        "answer",
+        "QST-0001",
+        "keep it for two releases",
+        "--to",
+        "decision",
+    ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let question = read(&repo, "QST-0001");
     assert_eq!(question.state(), QuestionState::Answered);
@@ -75,8 +85,16 @@ fn a_decision_destination_writes_a_proposed_decision_holding_the_answer() {
     );
     let decision = decision(&repo, 1);
     assert_eq!(decision.status, DecisionStatus::Proposed);
-    assert!(decision.title.contains("Keep the old flag?"), "{}", decision.title);
-    assert!(decision.body.contains("keep it for two releases"), "{}", decision.body);
+    assert!(
+        decision.title.contains("Keep the old flag?"),
+        "{}",
+        decision.title
+    );
+    assert!(
+        decision.body.contains("keep it for two releases"),
+        "{}",
+        decision.body
+    );
     assert!(decision.body.contains("QST-0001"), "{}", decision.body);
     assert!(run.stdout.contains("DEC-0001"), "{}", run.stdout);
 }
@@ -111,7 +129,14 @@ fn the_authors_answer_from_the_record_names_a_destination_too() {
         &repo.path,
         Some("author"),
         None,
-        &["question", "answer", "QST-0001", "keep it", "--from-record", "DEC-0017"],
+        &[
+            "question",
+            "answer",
+            "QST-0001",
+            "keep it",
+            "--from-record",
+            "DEC-0017",
+        ],
     );
     without.assert_one_line_error();
     assert_eq!(read(&repo, "QST-0001").state(), QuestionState::Open);
@@ -120,7 +145,13 @@ fn the_authors_answer_from_the_record_names_a_destination_too() {
         Some("author"),
         None,
         &[
-            "question", "answer", "QST-0001", "keep it", "--from-record", "DEC-0017", "--to",
+            "question",
+            "answer",
+            "QST-0001",
+            "keep it",
+            "--from-record",
+            "DEC-0017",
+            "--to",
             "local",
         ],
     );

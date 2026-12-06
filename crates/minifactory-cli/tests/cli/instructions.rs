@@ -171,7 +171,10 @@ fn the_author_is_told_to_answer_a_routed_question_from_the_record_or_say_why_not
         "--to",
         "minifactory question decline",
     ] {
-        assert!(AUTHOR.contains(needle), "the author's instructions lack {needle}");
+        assert!(
+            AUTHOR.contains(needle),
+            "the author's instructions lack {needle}"
+        );
     }
     for (role, text) in ROLES {
         if role != "author" {

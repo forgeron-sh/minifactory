@@ -84,7 +84,7 @@ fn a_blocking_an_answered_and_a_declined_question_are_never_due() {
         .apply(&QuestionEvent::Answered {
             at: at(NOW - DAY),
             text: "yes".to_owned(),
-            destination: minifactory_model::Destination::Local,
+            destination: crate::Destination::Local,
         })
         .unwrap();
     let declined = asked(4, 9 * DAY, false, true)

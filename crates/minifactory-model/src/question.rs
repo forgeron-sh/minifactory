@@ -516,13 +516,18 @@ fn check_assumption(assumption: &str, blocking: bool) -> Result<(), QuestionErro
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuestionEvent {
-    /// The human's answer.
-    Answered { at: Timestamp, text: String },
+    /// The human's answer, closing the question where `destination` says (DEC-0066).
+    Answered {
+        at: Timestamp,
+        text: String,
+        destination: Destination,
+    },
     /// The routed agent's answer, with the reference it read.
     AnsweredFromRecord {
         at: Timestamp,
         text: String,
         reference: String,
+        destination: Destination,
     },
     /// The routed agent cannot answer from the record, and says why.
     Declined { at: Timestamp, reason: String },
@@ -599,7 +604,11 @@ impl Snapshot for Question {
         };
         let mut next = self.clone();
         match event {
-            QuestionEvent::Answered { at, text } => {
+            QuestionEvent::Answered {
+                at,
+                text,
+                destination,
+            } => {
                 blank(text)?;
                 check_time(*at)?;
                 next.answer = Some(Answer {
@@ -608,11 +617,13 @@ impl Snapshot for Question {
                     by: Answerer::Human,
                     reference: None,
                 });
+                next.destination = Some(*destination);
             }
             QuestionEvent::AnsweredFromRecord {
                 at,
                 text,
                 reference,
+                destination,
             } => {
                 if !matches!(self.route(), Some(Route::Agent(_))) {
                     return Err(Refusal::QuestionNotRouted { question });
@@ -628,6 +639,7 @@ impl Snapshot for Question {
                     by: Answerer::Agent,
                     reference: Some(reference.clone()),
                 });
+                next.destination = Some(*destination);
             }
             QuestionEvent::Declined { at, reason } => {
                 let Some(Route::Agent(role)) = self.route() else {
@@ -658,6 +670,8 @@ impl Snapshot for Question {
                     by: Answerer::Nobody,
                     reference: None,
                 });
+                // An assumption holds for the mission that relied on it, not beyond.
+                next.destination = Some(Destination::Local);
             }
         }
         Ok(next)

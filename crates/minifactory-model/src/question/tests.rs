@@ -225,6 +225,7 @@ fn an_answer_is_accepted() {
         assert_eq!(after.validate(), Ok(()));
         let mut expected = open();
         expected.answer = after.answer.clone();
+        expected.destination = Some(Destination::Local);
         assert_eq!(after, expected);
     }
 }
@@ -1395,7 +1396,7 @@ fn closing_a_question_records_the_destination_the_human_named() {
             decision: DecisionId::new(7),
         },
         Destination::Ticket {
-            ticket: TicketId::new(3),
+            ticket: TicketId::new(TicketType::Task, 3),
         },
     ];
     for destination in destinations {
