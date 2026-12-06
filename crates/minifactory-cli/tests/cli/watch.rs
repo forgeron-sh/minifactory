@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use minifactory_cli::client::{Client, load_drive};
 use minifactory_model::{DriveId, Role, SessionId};
-use minifactory_protocol::{FileChange, FilesBatch};
+use minifactory_protocol::{FileChange, FilesAnswer, FilesBatch};
 
 use crate::common::*;
 
@@ -32,8 +33,12 @@ fn repo() -> Repo {
 }
 
 /// The server's side: a batch from another session of the same drive.
-fn server_writes(repo: &Repo, session: u32, since: Option<u64>, changes: Vec<(&str, Option<u64>, &str)>) {
-    let client = repo.store().client().unwrap().clone();
+fn server_writes(
+    client: &Client,
+    session: u32,
+    since: Option<u64>,
+    changes: Vec<(&str, Option<u64>, &str)>,
+) -> FilesAnswer {
     let mut link = client.files_link();
     let batch = FilesBatch {
         batch: format!("seed-{session}-{}", Instant::now().elapsed().as_nanos()),
@@ -50,13 +55,11 @@ fn server_writes(repo: &Repo, session: u32, since: Option<u64>, changes: Vec<(&s
             })
             .collect(),
     };
-    link.exchange(&batch).unwrap();
+    link.exchange(&batch).unwrap()
 }
 
 /// The content the server holds for `path`, read as a session that only loads.
-fn server_has(repo: &Repo, path: &str) -> Option<String> {
-    use minifactory_cli::client::load_drive;
-    let client = repo.store().client().unwrap().clone();
+fn server_has(client: &Client, path: &str) -> Option<String> {
     let mut link = client.files_link();
     let load = load_drive(&mut link, DRIVE, SessionId::new(9), Role::Coder, None).unwrap();
     load.files
@@ -128,49 +131,94 @@ fn watch(dir: &Path, token: &str) -> Watch {
 #[test]
 fn start_puts_each_readable_drive_under_drives_and_keeps_what_the_agent_wrote_on_a_second_start() {
     let repo = repo();
-    server_writes(&repo, 2, None, vec![("a.md", None, "from the server\n"), ("sub/b.md", None, "deep\n")]);
+    let client = repo.store().client().unwrap().clone();
+    server_writes(
+        &client,
+        2,
+        None,
+        vec![
+            ("a.md", None, "from the server\n"),
+            ("sub/b.md", None, "deep\n"),
+        ],
+    );
     start(&repo);
     let folder = drive_folder(&repo.path);
-    assert_eq!(std::fs::read_to_string(folder.join("a.md")).unwrap(), "from the server\n");
-    assert_eq!(std::fs::read_to_string(folder.join("sub/b.md")).unwrap(), "deep\n");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("a.md")).unwrap(),
+        "from the server\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("sub/b.md")).unwrap(),
+        "deep\n"
+    );
     // The coder may write the drive: its files are not sealed.
-    assert!(!std::fs::metadata(folder.join("a.md")).unwrap().permissions().readonly());
+    assert!(
+        !std::fs::metadata(folder.join("a.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
     std::fs::write(folder.join("a.md"), "edited, not sent\n").unwrap();
     start(&repo);
-    assert_eq!(std::fs::read_to_string(folder.join("a.md")).unwrap(), "edited, not sent\n");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("a.md")).unwrap(),
+        "edited, not sent\n"
+    );
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
 }
 
 #[test]
 fn a_file_written_in_the_drive_reaches_the_server_and_a_change_there_reaches_the_disk() {
     let repo = repo();
+    let client = repo.store().client().unwrap().clone();
     start(&repo);
     let _watch = watch(&repo.path, &repo.token);
     let folder = drive_folder(&repo.path);
     std::fs::write(folder.join("mine.md"), "written by the agent\n").unwrap();
     eventually("the file reaches the server", || {
-        server_has(&repo, "mine.md").as_deref() == Some("written by the agent\n")
+        server_has(&client, "mine.md").as_deref() == Some("written by the agent\n")
     });
-    server_writes(&repo, 2, None, vec![("theirs.md", None, "written elsewhere\n")]);
+    server_writes(
+        &client,
+        2,
+        None,
+        vec![("theirs.md", None, "written elsewhere\n")],
+    );
     eventually("the server's file reaches the disk", || {
-        std::fs::read_to_string(folder.join("theirs.md")).is_ok_and(|text| text == "written elsewhere\n")
+        std::fs::read_to_string(folder.join("theirs.md"))
+            .is_ok_and(|text| text == "written elsewhere\n")
     });
 }
 
 #[test]
 fn a_conflict_is_told_to_the_agent_in_conflicts_md() {
     let repo = repo();
-    server_writes(&repo, 2, None, vec![("plan.md", None, "one\ntwo\nthree\n")]);
+    let client = repo.store().client().unwrap().clone();
+    let seeded = server_writes(
+        &client,
+        2,
+        None,
+        vec![("plan.md", None, "one\ntwo\nthree\n")],
+    );
+    let version = seeded.delta.files[0].version;
     start(&repo);
     let folder = drive_folder(&repo.path);
     let _watch = watch(&repo.path, &repo.token);
     std::fs::write(folder.join("plan.md"), "one\nmine\nthree\n").unwrap();
-    server_writes(&repo, 2, None, vec![("plan.md", Some(1), "one\ntheirs\nthree\n")]);
+    server_writes(
+        &client,
+        2,
+        None,
+        vec![("plan.md", Some(version), "one\ntheirs\nthree\n")],
+    );
     eventually("the conflict is told", || {
         std::fs::read_to_string(repo.path.join(".minifactory/conflicts.md"))
             .is_ok_and(|text| text.contains("plan.md"))
     });
-    assert_eq!(server_has(&repo, "plan.md").as_deref(), Some("one\ntheirs\nthree\n"));
+    assert_eq!(
+        server_has(&client, "plan.md").as_deref(),
+        Some("one\ntheirs\nthree\n")
+    );
 }
 
 /// A TCP proxy in front of the server that a test cuts and restores.
@@ -234,6 +282,7 @@ fn copy(from: &mut TcpStream, to: &mut TcpStream) {
 #[test]
 fn with_the_server_cut_the_write_succeeds_and_goes_in_order_when_it_returns() {
     let repo = repo();
+    let client = repo.store().client().unwrap().clone();
     start(&repo);
     let proxy = Proxy::start(&repo.server_url());
     repo.git(&[
@@ -245,16 +294,19 @@ fn with_the_server_cut_the_write_succeeds_and_goes_in_order_when_it_returns() {
     let folder = drive_folder(&repo.path);
     std::fs::write(folder.join("first.md"), "1\n").unwrap();
     eventually("the first file goes through the proxy", || {
-        server_has(&repo, "first.md").is_some()
+        server_has(&client, "first.md").is_some()
     });
     proxy.set_down(true);
     std::fs::write(folder.join("second.md"), "2\n").unwrap();
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(std::fs::read_to_string(folder.join("second.md")).unwrap(), "2\n");
-    assert_eq!(server_has(&repo, "second.md"), None);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("second.md")).unwrap(),
+        "2\n"
+    );
+    assert_eq!(server_has(&client, "second.md"), None);
     std::fs::write(folder.join("third.md"), "3\n").unwrap();
     proxy.set_down(false);
     eventually("the writes made while it was cut go", || {
-        server_has(&repo, "second.md").is_some() && server_has(&repo, "third.md").is_some()
+        server_has(&client, "second.md").is_some() && server_has(&client, "third.md").is_some()
     });
 }

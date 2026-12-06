@@ -12,7 +12,7 @@ use minifactory_protocol::{
 use tempfile::TempDir;
 
 use super::*;
-use crate::client::{ClientError, Load, LoadError, Loaded};
+use minifactory_cli::client::{ClientError, Load, LoadError, Loaded};
 
 const DRIVE: DriveId = DriveId::new(2);
 const SESSION: SessionId = SessionId::new(1);
@@ -74,11 +74,16 @@ impl Link for Server {
         if self.down {
             return Err(unreachable());
         }
-        self.calls.push(batch.batch.clone());
+        // A batch with no change only holds the drive: not what the tests count.
+        if !batch.changes.is_empty() {
+            self.calls.push(batch.batch.clone());
+        }
         if let Some(answer) = self.answers.get(&batch.batch) {
             return Ok(answer.clone());
         }
-        self.sent.push(batch.clone());
+        if !batch.changes.is_empty() {
+            self.sent.push(batch.clone());
+        }
         let mut results = Vec::new();
         for change in &batch.changes {
             let result = if self.refuse.contains(&change.path) {
@@ -87,8 +92,14 @@ impl Link for Server {
                 }
             } else if self.conflict.contains(&change.path) {
                 let copy = format!("{}.conflict-SES-0001", change.path);
-                let kept = self.files.get(&change.path).map_or(0, |(version, _)| *version);
-                self.put(&copy, &String::from_utf8_lossy(change.content.as_deref().unwrap_or(&[])));
+                let kept = self
+                    .files
+                    .get(&change.path)
+                    .map_or(0, |(version, _)| *version);
+                self.put(
+                    &copy,
+                    &String::from_utf8_lossy(change.content.as_deref().unwrap_or(&[])),
+                );
                 self.conflicts.push(FileConflict {
                     sync_id: self.sync,
                     path: change.path.clone(),
@@ -261,12 +272,18 @@ fn a_file_goes_once_after_the_quiet_time_and_a_second_write_restarts_it() {
     fixture.write("a.md", "one");
     fixture.step(1);
     fixture.step(3);
-    assert!(fixture.server().sent.is_empty(), "sent before the quiet time");
+    assert!(
+        fixture.server().sent.is_empty(),
+        "sent before the quiet time"
+    );
     // A second write at 3 s restarts the three seconds.
     fixture.write("a.md", "one and two");
     fixture.step(4);
     fixture.step(6);
-    assert!(fixture.server().sent.is_empty(), "sent 2 s after the last write");
+    assert!(
+        fixture.server().sent.is_empty(),
+        "sent 2 s after the last write"
+    );
     fixture.step(7);
     assert_eq!(fixture.server().sent.len(), 1);
     assert_eq!(
@@ -297,7 +314,8 @@ fn a_file_rewritten_between_two_passes_is_not_sent_half_written() {
 }
 
 #[test]
-fn a_server_change_to_a_clean_file_arrives_and_to_a_file_with_unsent_changes_does_not_overwrite_it() {
+fn a_server_change_to_a_clean_file_arrives_and_to_a_file_with_unsent_changes_does_not_overwrite_it()
+{
     let mut server = Server::default();
     server.put("clean.md", "v1");
     server.put("dirty.md", "v1");
@@ -362,7 +380,11 @@ fn a_conflict_is_written_to_the_conflicts_file_and_to_one_log_line() {
     // A later pass does not say it again.
     fixture.step(10);
     assert_eq!(
-        fixture.log.iter().filter(|line| line.contains("conflict")).count(),
+        fixture
+            .log
+            .iter()
+            .filter(|line| line.contains("conflict"))
+            .count(),
         1
     );
 }
@@ -377,7 +399,10 @@ fn a_refused_file_is_listed_with_its_reason_and_the_rest_of_the_batch_goes() {
     fixture.write("ok.md", "fine");
     fixture.step(1);
     fixture.step(5);
-    assert_eq!(fixture.server().files.get("ok.md").map(|f| f.1.clone()), Some(b"fine".to_vec()));
+    assert_eq!(
+        fixture.server().files.get("ok.md").map(|f| f.1.clone()),
+        Some(b"fine".to_vec())
+    );
     let conflicts = fixture.conflicts_file();
     assert!(
         conflicts.contains(".env") && conflicts.contains("it looks like a secret"),
@@ -390,8 +415,10 @@ fn a_refused_file_is_listed_with_its_reason_and_the_rest_of_the_batch_goes() {
 
 #[test]
 fn with_the_server_away_a_write_waits_and_goes_in_one_batch_on_return() {
-    let mut server = Server::default();
-    server.down = true;
+    let server = Server {
+        down: true,
+        ..Server::default()
+    };
     let mut fixture = Fixture::new(server);
     fixture.step(0);
     fixture.write("a.md", "first");
@@ -471,5 +498,11 @@ fn a_drive_the_role_cannot_write_is_read_only_and_its_files_are_never_sent() {
     fixture.step(1);
     assert_eq!(fixture.read("a.md"), "v2");
     assert!(!exists(&fixture.drive(), "b.md"));
-    assert!(fixture.server().sent.iter().all(|batch| batch.changes.is_empty()));
+    assert!(
+        fixture
+            .server()
+            .sent
+            .iter()
+            .all(|batch| batch.changes.is_empty())
+    );
 }

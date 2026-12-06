@@ -7,6 +7,7 @@
 
 mod cache;
 mod error;
+mod files;
 mod http;
 mod load;
 mod sync;
@@ -34,6 +35,7 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
+pub use files::FilesLink;
 pub use load::{Load, LoadError, Loaded, Remote, load_drive};
 pub use sync::{Changes, Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
@@ -176,6 +178,12 @@ impl Client {
 
     pub fn url(&self) -> &str {
         self.http.url()
+    }
+
+    /// A WebSocket to the project for file batches and pages (DEC-0117), opened at the
+    /// first use.
+    pub fn files_link(&self) -> FilesLink {
+        FilesLink::new(self.http.url(), &self.slug, self.http.token())
     }
 
     fn path(&self, rest: &str) -> String {
