@@ -72,3 +72,52 @@ async fn a_pack_of_a_mission_that_does_not_exist_is_refused() {
         .unwrap_err();
     assert!(refusal.to_string().contains("MIS-0009"), "{refusal}");
 }
+
+mod binding {
+    //! MIS-0277: a job token reads the pack of the role of its own job, a human token the
+    //! pack of any role.
+
+    use minifactory_model::Role;
+    use minifactory_server::Caller;
+
+    use crate::common::*;
+    use crate::jobs::{T, anything, claim, ready, runner, scoped};
+    use crate::writer::{human, opened};
+
+    #[tokio::test]
+    async fn a_job_reads_the_pack_of_its_own_role_and_not_of_another() {
+        let opened = opened();
+        let project = &opened.project;
+        ready(project, 1, |_| {}).await;
+        let job = claim(project, &runner(1), anything(), T)
+            .await
+            .unwrap()
+            .unwrap();
+        let token = scoped(&job);
+
+        project
+            .workspace_for(&token, mis(1), Role::Coder)
+            .await
+            .unwrap();
+        let refusal = project
+            .workspace_for(&token, mis(1), Role::Reviewer)
+            .await
+            .unwrap_err();
+        let message = refusal.to_string();
+        assert!(
+            message.contains("coder") && message.contains("reviewer"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_human_reads_the_pack_of_any_role() {
+        let opened = opened();
+        let project = &opened.project;
+        ready(project, 1, |_| {}).await;
+        let human: Caller = human();
+        for role in [Role::Coder, Role::Reviewer, Role::Fixer] {
+            project.workspace_for(&human, mis(1), role).await.unwrap();
+        }
+    }
+}
