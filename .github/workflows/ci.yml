@@ -11,7 +11,8 @@ permissions:
 # A newer push to a pull request makes its older run useless. A run on main is
 # never cancelled: each merge must be built and tested whole (DEC-0118).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # On main the group is the commit, so a queued run is not replaced by a newer one.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
