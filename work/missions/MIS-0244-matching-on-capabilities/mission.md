@@ -22,6 +22,14 @@ touches = [
   "crates/minifactory-cli/src/runner.rs",
   "crates/minifactory-cli/src/runner/**",
   "crates/minifactory-cli/src/view/settings.rs",
+  "crates/minifactory-model/src/schedule.rs",
+  "crates/minifactory-model/src/schedule/job.rs",
+  "crates/minifactory-model/src/schedule/job/**",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/change/runs.rs",
+  "crates/minifactory-cli/src/settings.rs",
+  "crates/minifactory-cli/src/view/factory.rs",
+  "crates/minifactory-server/migrations/project/0009-pools.sql",
   "Cargo.lock"
 ]
 drives = []
