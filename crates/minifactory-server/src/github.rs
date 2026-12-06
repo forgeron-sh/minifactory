@@ -544,6 +544,15 @@ impl CodeBackend for GitHub {
         })
     }
 
+    fn close_issue(&self, repository: &str, number: u64) -> Result<(), CodeError> {
+        self.call_unit(
+            "PATCH",
+            &format!("/repos/{repository}/issues/{number}"),
+            Some(&json!({"state": "closed", "state_reason": "completed"})),
+            "an issue",
+        )
+    }
+
     fn base(&self, repository: &str) -> Result<String, CodeError> {
         #[derive(Deserialize)]
         struct Repo {

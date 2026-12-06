@@ -67,6 +67,10 @@ pub trait CodeBackend: Send + Sync {
 
     fn mergeability(&self, repository: &str, change: &ChangeId) -> Result<Mergeability, CodeError>;
 
+    /// Closes an issue of `repository` by its number, as completed. Closing a closed
+    /// issue is not an error.
+    fn close_issue(&self, repository: &str, number: u64) -> Result<(), CodeError>;
+
     /// The branch changes are merged into.
     fn base(&self, repository: &str) -> Result<String, CodeError>;
 

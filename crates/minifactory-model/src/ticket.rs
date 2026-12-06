@@ -208,6 +208,12 @@ impl fmt::Display for TicketStatus {
     }
 }
 
+/// Who may pass the triage gate (DEC-0065, DEC-0074): the human, and the steward or the
+/// policy once the policy of the gate lets them, which only the server can read.
+pub const fn may_pass_triage(role: Role) -> bool {
+    role.is_human() || matches!(role, Role::Steward | Role::Policy)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TicketError {
     #[error(transparent)]
@@ -455,8 +461,8 @@ impl Snapshot for Ticket {
         let mut next = self.clone();
         match event {
             TicketEvent::Accepted { by, .. } => {
-                // The steward may also, once the project's gate policy says so (DEC-0074).
-                if !by.is_human() {
+                // The steward and the policy pass it once the gate's policy says so (DEC-0074).
+                if !may_pass_triage(*by) {
                     return Err(Refusal::NoteRole {
                         note,
                         role: *by,
@@ -469,7 +475,7 @@ impl Snapshot for Ticket {
                 next.status = TicketStatus::Backlog;
             }
             TicketEvent::WontDo { by, reason, .. } => {
-                if !by.is_human() {
+                if !may_pass_triage(*by) {
                     return Err(Refusal::NoteRole {
                         note,
                         role: *by,
@@ -534,7 +540,7 @@ impl Snapshot for Ticket {
         })?;
         match (self.status, &self.dismissal) {
             (TicketStatus::WontDo, Some(dismissal)) => {
-                if !dismissal.by.is_human() {
+                if !may_pass_triage(dismissal.by) {
                     return Err(SnapshotIssue::NoteRecordRole {
                         note,
                         role: dismissal.by,

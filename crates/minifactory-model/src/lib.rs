@@ -97,4 +97,5 @@ pub use settings::{
 };
 pub use ticket::{
     Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
+    may_pass_triage,
 };

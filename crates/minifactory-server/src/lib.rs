@@ -14,6 +14,7 @@ mod db;
 pub mod error;
 pub mod github;
 pub mod http;
+pub mod issues_flow;
 pub mod judge;
 pub mod mcp;
 pub mod merge_flow;

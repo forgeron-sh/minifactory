@@ -95,6 +95,8 @@ mod settings;
 #[cfg(test)]
 mod status;
 #[cfg(test)]
+mod tickets;
+#[cfg(test)]
 mod view;
 #[cfg(test)]
 mod worktree;
