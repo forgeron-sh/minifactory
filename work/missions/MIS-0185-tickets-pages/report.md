@@ -39,3 +39,7 @@ Tests removed: none.
 ## After this mission
 
 The note family still holds only `TRP`, `QST`, `RES` and `WAT` in the model's plan; this slice does not change the model. Follow-ups not cut: a Question page (MIS-0132, MIS-0193), and the GitHub issue shown on a ticket's card.
+
+## Fix outside the touches
+
+`main` did not compile the tests of `minifactory-model`: `change/runs.rs` built `MissionEvent::ChecksPassed` without the `route` field that another merged mission added. The CI of this PR failed on it, as the CI of `main` did before. One line, `route: None`, in a test, so the PR can go green.
