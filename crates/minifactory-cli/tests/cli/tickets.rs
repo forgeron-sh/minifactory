@@ -2,7 +2,8 @@
 //! `mission new --closes` writes a mission that closes one: the ticket follows the mission
 //! from planned to done, never by hand.
 
-use minifactory_model::{Advice, EntityId, MissionId, Priority, Role, Ticket};
+use minifactory_model::note::Priority;
+use minifactory_model::{Advice, EntityId, MissionId, Role, Ticket};
 
 use crate::common::*;
 use crate::questions::{session, with};
