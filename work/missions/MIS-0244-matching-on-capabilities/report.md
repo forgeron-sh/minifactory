@@ -14,6 +14,7 @@ A job now states what it needs beyond the tool, the model and the build, a runne
 
 - An account is identified by its name alone, across machines and providers.
 - A claim from a runner that offers only a fallback model can take a job while a pool offering the first model exists but did not claim. The preference for the first model holds among the pools of one claim only.
+- A registered pool is never forgotten (`pools.seen` is kept but unused), so a pool of a runner that is gone still counts as able to meet a job and can hold back its inbox entry. Expiring pools is a follow-up.
 - The catalog is the bundled one. A project's override files in the data directory (DEC-0111) are not read yet.
 - Building the offer from `machine.toml` is MIS-0169's, with the runner; no CLI code builds pools yet.
 
