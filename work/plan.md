@@ -67,6 +67,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0261 Events: the checks run and job event types registered with their schemas |  |
 |  | MIS-0263 Show: `show RES-ID` prints the sources and the history through the generic show |  |
 |  | MIS-0264 Triage: the steward retired from the model, the server and the CLI, its role becomes `triage` |  |
+|  | MIS-0273 CI: a push to `main` runs the whole suite and is never cancelled, and the merge rule says to update the branch first |  |
 |  | MIS-0266 Workspace: the pack of files a session reads, composed by the server for a mission and a role |  |
 |  | MIS-0269 Drives: the server holds file versions and merges concurrent changes, keeping both when it cannot |  |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
@@ -261,6 +262,8 @@ Follow-ups of merged reports: MIS-0259 runs the alert rules on the server (MIS-0
 DEC-0114 drops the steward for a `triage` agent that treats the tickets (everything to do is a ticket). MIS-0264 retires the steward everywhere and renames its role to `triage` (it needs nothing); MIS-0265 gives the agent its job, its Settings keys, its text and the recommendation shown in the Inbox (it needs MIS-0264, MIS-0181 and MIS-0167). MIS-0238 and MIS-0184 merged before the decision with a steward part; MIS-0264 removes it. MIS-0265 also carries the sweep accepting tickets by itself under `auto` and `veto` (MIS-0184's "Not done"), and MIS-0264 carries the instructions bump that MIS-0184 skipped. The rows of MIS-0178 and MIS-0238 above keep their original titles as history.
 
 DEC-0115 to DEC-0117 (2026-12-06) change how a session starts: `.minifactory/` is a workspace of files made for the mission (MIS-0266 the pack on the server, MIS-0267 `minifactory start`), the role instructions are skills loaded there (MIS-0268), drives load by default, are watched and merged by the server (MIS-0269 the merge, MIS-0270 the watcher) and `minifactory finish` refuses while something is unsynced (MIS-0271). MIS-0272 wires them into the runner of MIS-0170 and replaces its drive saves. MIS-0216 writes its product and architecture folders through MIS-0267.
+
+DEC-0118 amends DEC-0099: `main` is built and tested whole after each merge and a pull request merges only on a head that contains the current `main`. MIS-0273 does it (workflow and FLOW.md), needs nothing.
 
 MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 
