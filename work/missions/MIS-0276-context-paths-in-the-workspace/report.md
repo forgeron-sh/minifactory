@@ -25,7 +25,7 @@ A mission now holds the context paths of its `mission.md`, the pack lists them u
 
 ## Touches
 
-None beyond the listed ones, except `crates/minifactory-cli/src/plan.rs` and `crates/minifactory-cli/src/mission.rs` and `crates/minifactory-model/src/entity.rs` (and its tests), which the plan and the mission type live in. Ely's widening of 2026-12-05 covers them.
+Ely widened the mission's touches (message of 2026-12-05 21:43 UTC). Used beyond the listed ones: `crates/minifactory-model/src/entity.rs` and its tests, `crates/minifactory-cli/src/plan.rs` and `crates/minifactory-cli/src/mission.rs`, where the mission type and the plan file live. `mission.md` lists them now.
 
 ## Tests removed
 

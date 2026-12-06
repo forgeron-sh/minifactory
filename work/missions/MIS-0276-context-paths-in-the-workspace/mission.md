@@ -16,6 +16,10 @@ context = [
 ]
 touches = [
   "crates/minifactory-model/src/progress.rs",
+  "crates/minifactory-model/src/entity.rs",
+  "crates/minifactory-model/src/entity/tests.rs",
+  "crates/minifactory-cli/src/plan.rs",
+  "crates/minifactory-cli/src/mission.rs",
   "crates/minifactory-model/src/workspace.rs",
   "crates/minifactory-model/src/workspace/**",
   "crates/minifactory-protocol/**",
