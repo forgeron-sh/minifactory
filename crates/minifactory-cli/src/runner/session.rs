@@ -314,7 +314,15 @@ fn settle(
                 at: Timestamp::from_unix_seconds(now()),
                 cost,
             };
-            own.append::<Session>(job.session, Some(entry.head), &Record::Event(event), role)
+            // The job's token is spent once the agent ended the session itself: the
+            // runner's own writes the cost then.
+            let writer = if entry.snapshot.end.is_some() {
+                &ctx.target.client
+            } else {
+                own
+            };
+            writer
+                .append::<Session>(job.session, Some(entry.head), &Record::Event(event), role)
                 .map(|_| ())
                 .map_err(|err| err.to_string())
         });

@@ -352,7 +352,7 @@ pub enum SessionEvent {
     Lost {
         at: Timestamp,
     },
-    /// The cost of the session, written once before its end; a second one replaces it.
+    /// The cost of the session, written once; a second one replaces it. It may follow the end.
     Costed {
         at: Timestamp,
         cost: SessionCost,
@@ -363,7 +363,9 @@ impl Snapshot for Session {
     type Event = SessionEvent;
 
     fn apply(&self, event: &SessionEvent) -> Result<Self, Refusal> {
-        if self.end.is_some() {
+        // An agent may end its own session before the runner has read its telemetry, so the
+        // cost is the one event a session takes after its end.
+        if self.end.is_some() && !matches!(event, SessionEvent::Costed { .. }) {
             return Err(Refusal::SessionOver { session: self.id });
         }
         let at = match event {
@@ -395,7 +397,10 @@ impl Snapshot for Session {
             }
             SessionEvent::Lost { .. } => next.end = Some(SessionEnd::Lost { at }),
             SessionEvent::Costed { cost, .. } => {
-                next.last_heartbeat = at;
+                // The end fixes the last heartbeat: a later cost does not move it past.
+                if self.end.is_none() {
+                    next.last_heartbeat = at;
+                }
                 next.cost = Some(cost.clone());
             }
         }
