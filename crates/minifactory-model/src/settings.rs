@@ -14,6 +14,7 @@ use crate::gate::{Gate, Policy};
 use crate::progress::{MAX_FIX_ROUNDS, Timestamp};
 use crate::research::{Periods, ResearchKind};
 use crate::role::Role;
+use crate::schedule::Billing;
 
 /// The roles whose model and effort Settings holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -116,6 +117,9 @@ pub struct AgentSetting {
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// Pins the role to subscription or metered accounts; absent means either (DEC-0111).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<Billing>,
 }
 
 /// The flow's numbers.
@@ -180,6 +184,8 @@ pub struct Settings {
 pub enum Setting {
     Model(AgentRole, ModelName),
     Effort(AgentRole, Effort),
+    /// None lifts the pin.
+    Billing(AgentRole, Option<Billing>),
     FixRounds(u8),
     MergeMethod(MergeMethod),
     GatingWorkflow(Option<String>),
@@ -271,6 +277,9 @@ impl Settings {
             }
             Setting::Effort(role, effort) => {
                 next.agents.entry(*role).or_default().effort = Some(*effort);
+            }
+            Setting::Billing(role, billing) => {
+                next.agents.entry(*role).or_default().billing = *billing;
             }
             Setting::FixRounds(rounds) => {
                 if *rounds > MAX_FIX_ROUNDS {

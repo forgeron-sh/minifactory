@@ -3,6 +3,7 @@
 //! range is refused with the server's own words.
 
 use anyhow::Result;
+use minifactory_model::schedule::Billing;
 use minifactory_model::{
     AgentRole, Effort, Gate, MergeMethod, ModelName, Policy, Setting, Settings,
 };
@@ -13,7 +14,7 @@ use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 
-const KEYS: &str = "model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow, \
+const KEYS: &str = "model.<role>, effort.<role>, billing.<role>, fix-rounds, merge-method, gating-workflow, \
                     pull-request-label, sessions-at-once, steward-every, inspection-every, \
                     monthly-budget, budget-warning, transcript-days or gate.<gate>";
 
@@ -22,6 +23,12 @@ const EFFORTS: [(&str, Effort); 4] = [
     ("medium", Effort::Medium),
     ("high", Effort::High),
     ("max", Effort::Max),
+];
+
+const BILLINGS: [(&str, Option<Billing>); 3] = [
+    ("any", None),
+    ("subscription", Some(Billing::Subscription)),
+    ("metered", Some(Billing::Metered)),
 ];
 
 const METHODS: [(&str, MergeMethod); 3] = [
@@ -47,6 +54,10 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
                 || "machine".to_owned(),
                 |effort| name_of(&EFFORTS, effort).to_owned(),
             ),
+        ));
+        rows.push((
+            format!("billing.{role}"),
+            name_of(&BILLINGS, agent.billing).to_owned(),
         ));
     }
     let flow = &settings.flow;
@@ -182,6 +193,12 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
         return Ok(Setting::Effort(
             role(key, value, name)?,
             choice(key, value, &EFFORTS)?,
+        ));
+    }
+    if let Some(name) = key.strip_prefix("billing.") {
+        return Ok(Setting::Billing(
+            role(key, value, name)?,
+            choice(key, value, &BILLINGS)?,
         ));
     }
     if let Some(name) = key.strip_prefix("gate.") {

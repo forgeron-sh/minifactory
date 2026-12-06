@@ -109,6 +109,7 @@ fn an_offer_meets_the_tool_the_model_and_the_build_need() {
         agent_tools: vec!["claude".to_owned()],
         models: vec![model("sonnet")],
         builds: true,
+        pools: Vec::new(),
     };
     assert!(offer.meets(&needs));
     assert!(
@@ -215,13 +216,19 @@ fn a_pool_meets_a_model_by_id_alias_or_class_and_each_other_need() {
     };
     assert_eq!(wants(|_| {}), Some(0));
     assert_eq!(wants(|n| n.model = Some(model("large"))), Some(0));
-    assert_eq!(wants(|n| n.model = Some(model("claude-sonnet-5-5"))), Some(0));
+    assert_eq!(
+        wants(|n| n.model = Some(model("claude-sonnet-5-5"))),
+        Some(0)
+    );
     assert_eq!(wants(|n| n.model = Some(model("small"))), None);
     assert_eq!(wants(|n| n.billing = Some(Billing::Subscription)), Some(0));
     assert_eq!(wants(|n| n.billing = Some(Billing::Metered)), None);
     assert_eq!(wants(|n| n.isolation = Some(Isolation::Container)), None);
     assert_eq!(wants(|n| n.tags = vec!["gpu".to_owned()]), Some(0));
-    assert_eq!(wants(|n| n.tags = vec!["gpu".to_owned(), "arm64".to_owned()]), None);
+    assert_eq!(
+        wants(|n| n.tags = vec!["gpu".to_owned(), "arm64".to_owned()]),
+        None
+    );
     assert_eq!(wants(|n| n.agent_tool = "codex".to_owned()), None);
 }
 

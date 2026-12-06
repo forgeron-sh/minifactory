@@ -35,6 +35,7 @@ fn offer(tools: &[&str], models: &[&str], builds: bool) -> Offer {
         agent_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
         models: models.iter().map(|name| model(name)).collect(),
         builds,
+        ..Offer::default()
     }
 }
 
