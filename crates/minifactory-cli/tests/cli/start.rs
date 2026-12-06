@@ -165,3 +165,143 @@ fn a_commit_holding_a_path_of_the_workspace_is_refused_by_check() {
         run.stdout
     );
 }
+
+// MIS-0268 milestone 1: the role's method is a skill `start` loads next to the workspace
+// (DEC-0116), kept out of commits, and a tool with no skills folder gets a file instead.
+
+/// `start` run with `config` as the `agent.toml` of a fresh configuration directory.
+fn start_with(repo: &Repo, config: Option<&str>, args: &[&str]) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("minifactory");
+    std::fs::create_dir_all(&home).unwrap();
+    if let Some(text) = config {
+        std::fs::write(home.join("agent.toml"), text).unwrap();
+    }
+    let output = minifactory(&repo.path)
+        .env("XDG_CONFIG_HOME", dir.path())
+        .arg("start")
+        .arg("MIS-0001")
+        .args(args)
+        .output()
+        .unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+const CODEX: &str = "command = [\"codex\", \"exec\"]\nprompt = \"p\"\n";
+
+fn repo_with_mission() -> Repo {
+    let repo = Repo::new();
+    mission(&repo.store(), "Start", 1);
+    repo
+}
+
+#[test]
+fn start_as_coder_writes_the_implement_mission_skill_and_git_does_not_see_it() {
+    let repo = repo_with_mission();
+    let run = start_with(&repo, None, &["--role", "coder"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let skill = repo
+        .path
+        .join(".claude/skills/minifactory-implement-mission/SKILL.md");
+    let text = std::fs::read_to_string(&skill).unwrap();
+    assert!(text.starts_with("---\nname: minifactory-implement-mission\ndescription: "));
+    assert!(text.contains("You are the `coder`"));
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert!(!workspace(&repo).contains_key("INSTRUCTIONS.md"));
+}
+
+#[test]
+fn each_agent_role_gets_its_own_skill_and_no_other() {
+    for (role, skill) in [
+        ("author", "minifactory-write-mission"),
+        ("reviewer", "minifactory-review-mission"),
+        ("fixer", "minifactory-apply-fixes"),
+    ] {
+        let repo = repo_with_mission();
+        let run = start_with(&repo, None, &["--role", role]);
+        assert_eq!(run.code, 0, "{role}: {}", run.stderr);
+        let held: Vec<String> = std::fs::read_dir(repo.path.join(".claude/skills"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(held, [skill], "{role}");
+        assert_eq!(repo.git(&["status", "--porcelain"]), "", "{role}");
+    }
+}
+
+#[test]
+fn a_session_started_again_leaves_one_skill_and_refresh_keeps_it() {
+    let repo = repo_with_mission();
+    for args in [
+        &["--role", "coder"][..],
+        &["--role", "coder"],
+        &["--refresh"],
+    ] {
+        let run = start_with(&repo, None, args);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+    let folder = repo.path.join(".claude/skills");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn an_agent_declaring_a_skills_folder_gets_the_skill_there() {
+    let repo = repo_with_mission();
+    let config = format!("{CODEX}skills = \".codex/skills\"\n");
+    let run = start_with(&repo, Some(&config), &["--role", "coder"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        repo.path
+            .join(".codex/skills/minifactory-implement-mission/SKILL.md")
+            .is_file()
+    );
+    assert!(!repo.path.join(".claude").exists());
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_skills_folder_outside_the_worktree_is_refused() {
+    let repo = repo_with_mission();
+    for folder in ["../skills", "/tmp/skills", ""] {
+        let config = format!("{CODEX}skills = \"{folder}\"\n");
+        let run = start_with(&repo, Some(&config), &["--role", "coder"]);
+        assert_eq!(run.code, 1, "{folder:?}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains("skills"), "{line}");
+    }
+}
+
+#[test]
+fn an_agent_declaring_no_skills_folder_gets_instructions_md_and_the_readme_names_it() {
+    let repo = repo_with_mission();
+    let run = start_with(&repo, Some(CODEX), &["--role", "coder"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let files = workspace(&repo);
+    let text = &files["INSTRUCTIONS.md"];
+    assert!(text.contains("# Instructions for the coder"));
+    assert!(files["README.md"].contains("INSTRUCTIONS.md"));
+    assert!(!repo.path.join(".claude").exists());
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    // The same files after a refresh: the pointer is part of what is written.
+    let again = start_with(&repo, Some(CODEX), &["--refresh", "--role", "coder"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert_eq!(workspace(&repo), files);
+}
+
+#[test]
+fn a_claude_command_without_a_skills_key_uses_the_claude_folder() {
+    let repo = repo_with_mission();
+    let config = "command = [\"claude\", \"-p\"]\nprompt = \"p\"\n";
+    let run = start_with(&repo, Some(config), &["--role", "coder"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        repo.path
+            .join(".claude/skills/minifactory-implement-mission/SKILL.md")
+            .is_file()
+    );
+}

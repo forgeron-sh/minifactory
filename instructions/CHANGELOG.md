@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.4.0 (2026-12-06)
+
+The role texts become skills that `minifactory start` loads into the worktree (DEC-0116), and read the workspace of `.minifactory/` instead of asking the CLI for it (DEC-0115).
+
+Changed:
+- The author, coder, reviewer and fixer read the mission, its milestones, its decisions and the review from `.minifactory/` and use `minifactory show` and `minifactory log` only for what the folder does not hold.
+- `minifactory start` writes the role's skill as `minifactory-write-mission`, `minifactory-implement-mission`, `minifactory-review-mission` or `minifactory-apply-fixes` in the skills folder of the agent tool, excluded from commits. A tool with no skills folder gets `.minifactory/INSTRUCTIONS.md`, which the README names.
+
+Expected effect: no turn spent on fetching a brief, and a method the tool applies by itself.
+
+Measure: tool calls before the first edit of a coder session.
+
 ## 4.3.0 (2026-12-06)
 
 The note family is removed (DEC-0067), so the roles read tickets with `minifactory ticket list` and write no plain note.

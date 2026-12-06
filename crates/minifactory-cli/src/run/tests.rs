@@ -38,6 +38,7 @@ fn a_config_reads_the_command_and_the_prompt() {
             resume: None,
             prompt: "You are the {role} of {mission}. Read {mission} first.".to_owned(),
             heartbeat_seconds: DEFAULT_HEARTBEAT,
+            skills: None,
         }
     );
 }
@@ -771,4 +772,34 @@ fn defect_runs_may_be_one_number_and_a_stage_model_a_table_by_difficulty() {
     };
     assert_eq!(model(Difficulty::Low), Some("d-low"));
     assert_eq!(model(Difficulty::High), Some("d-high"));
+}
+
+// MIS-0268: the skills folder of an agent tool (DEC-0116).
+
+#[test]
+fn skills_names_a_folder_inside_the_worktree() {
+    let read = AgentConfig::parse(&with_heartbeat("skills = \".codex/skills\"")).unwrap();
+    assert_eq!(read.skills.as_deref(), Some(".codex/skills"));
+    assert_eq!(config().skills, None);
+}
+
+#[test]
+fn a_skills_folder_that_leaves_the_worktree_or_is_not_a_string_is_named() {
+    for value in [
+        "\"\"",
+        "\"../skills\"",
+        "\"/etc/skills\"",
+        "\"a/../../b\"",
+        "3",
+        "[]",
+    ] {
+        let found = issue(&with_heartbeat(&format!("skills = {value}")));
+        assert_eq!(found.key.as_deref(), Some("skills"), "{value}");
+    }
+}
+
+#[test]
+fn a_skills_folder_is_kept_without_its_trailing_slash() {
+    let read = AgentConfig::parse(&with_heartbeat("skills = \".codex/skills/\"")).unwrap();
+    assert_eq!(read.skills.as_deref(), Some(".codex/skills"));
 }
