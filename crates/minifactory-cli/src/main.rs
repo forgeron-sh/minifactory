@@ -9,6 +9,7 @@ mod checkpoints;
 mod checks;
 mod cli;
 mod decision;
+mod delivery;
 mod diff;
 mod drive;
 mod events;
@@ -17,6 +18,7 @@ mod fix;
 mod form;
 mod help;
 mod init;
+mod initiative;
 mod instructions;
 mod live;
 mod logs;
@@ -38,11 +40,6 @@ mod research;
 mod review;
 mod rules;
 mod run;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "runner start (MIS-0169) is the caller")
-)]
-mod runner;
 mod search;
 mod session;
 mod settings;
@@ -302,6 +299,39 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Settings(command) => match command {
             cli::SettingsCommand::Show => settings::show(),
             cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
+        },
+        Command::Delivery(command) => match command {
+            cli::DeliveryCommand::List { state } => delivery::list(state.as_deref(), json),
+            cli::DeliveryCommand::Show { id } => delivery::show(&id),
+            cli::DeliveryCommand::New {
+                title,
+                goal,
+                initiative,
+            } => delivery::new(&title, &goal, initiative.as_deref()),
+            cli::DeliveryCommand::Plan { id } => delivery::plan(&id),
+            cli::DeliveryCommand::Start { id } => delivery::start(&id),
+            cli::DeliveryCommand::Review { id } => delivery::review(&id),
+            cli::DeliveryCommand::Done { id } => delivery::done(&id),
+            cli::DeliveryCommand::Abandon { id } => delivery::abandon(&id),
+        },
+        Command::Initiative(command) => match command {
+            cli::InitiativeCommand::List { state } => initiative::list(state.as_deref(), json),
+            cli::InitiativeCommand::Show { id } => initiative::show(&id),
+            cli::InitiativeCommand::New {
+                title,
+                why,
+                measure,
+                target,
+                from,
+                to,
+            } => initiative::new(&title, &why, &measure, target, from.as_deref(), &to),
+            cli::InitiativeCommand::Plan { id } => initiative::plan(&id),
+            cli::InitiativeCommand::Start { id } => initiative::start(&id),
+            cli::InitiativeCommand::Review { id } => initiative::review(&id),
+            cli::InitiativeCommand::Achieve { id } => initiative::achieve(&id),
+            cli::InitiativeCommand::Drop { id } => initiative::drop(&id),
+            cli::InitiativeCommand::Measure { id, value } => initiative::measure(&id, value),
+            cli::InitiativeCommand::Retarget { id, target } => initiative::retarget(&id, target),
         },
         Command::Report(args) => report::run(&args),
         Command::Ticket(command) => match command {
