@@ -47,6 +47,8 @@ mod exit_codes;
 #[cfg(test)]
 mod export_import;
 #[cfg(test)]
+mod finish;
+#[cfg(test)]
 mod flow;
 #[cfg(test)]
 mod forms;
