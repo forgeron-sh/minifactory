@@ -39,6 +39,7 @@ fn the_help_lists_work_then_read_in_their_order() {
             "research",
             "mission",
             "delivery",
+            "pitch",
             "initiative",
             "run",
             "replay",

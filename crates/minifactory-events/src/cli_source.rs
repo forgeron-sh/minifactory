@@ -76,7 +76,8 @@ fn event_of(entry: Logged) -> Result<Event, String> {
         | EntityKind::Product
         | EntityKind::Research
         | EntityKind::Bench
-        | EntityKind::Architecture => None,
+        | EntityKind::Architecture
+        | EntityKind::Pitch => None,
     };
     let (actor, role) = match entry.actor.as_deref() {
         Some("human") => (Some(Actor::Human), None),
@@ -131,7 +132,8 @@ fn mission_of(entity: EntityId, record: &Value) -> Option<String> {
         | EntityKind::Product
         | EntityKind::Research
         | EntityKind::Bench
-        | EntityKind::Architecture => find_mission(record),
+        | EntityKind::Architecture
+        | EntityKind::Pitch => find_mission(record),
     }
 }
 

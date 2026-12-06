@@ -12,7 +12,7 @@ use crate::architecture::ArchitectureDraft;
 use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
-    TicketId,
+    PitchId, TicketId,
 };
 use crate::product::ProductDraft;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
@@ -75,6 +75,13 @@ impl FromStr for DecisionStatus {
 pub enum Authorizes {
     Delivery(DeliveryId),
     Initiative(InitiativeId),
+    /// The bet on a pitch: accepting the decision creates a delivery for it, or adds it to
+    /// the active delivery `into` (DEC-0072).
+    Bet {
+        pitch: PitchId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<DeliveryId>,
+    },
 }
 
 impl Authorizes {
@@ -82,6 +89,7 @@ impl Authorizes {
         match self {
             Authorizes::Delivery(id) => EntityId::Delivery(id),
             Authorizes::Initiative(id) => EntityId::Initiative(id),
+            Authorizes::Bet { pitch, .. } => EntityId::Pitch(pitch),
         }
     }
 }
