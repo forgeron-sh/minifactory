@@ -136,7 +136,7 @@ fn a_coders_pack_holds_the_mission_each_milestone_each_decision_and_each_closed_
     assert!(file(&files, "milestones/02.md").contains("planned"));
     assert!(file(&files, "decisions/DEC-0115.md").contains("The whole reasoning"));
     assert!(has_folder(&files, "tickets"));
-    assert!(file(&files, "tickets/TKT-D-0007.md").contains("It is misnamed."));
+    assert!(file(&files, "tickets/DBT-0007.md").contains("It is misnamed."));
     assert!(has_folder(&files, "questions"));
     assert!(has_folder(&files, "drives"));
     assert!(files.iter().all(|file| file.read_only));
