@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use minifactory_protocol::{
     ChunkRequest, ClientMessage, FileChunk, FilesAnswer, FilesBatch, FilesDelta, FilesPage,
-    FilesRequest, ServerMessage,
+    FilesRequest, PAGE_BYTES, ServerMessage, UploadChunk, chunk_of, chunks_of, hash_of,
 };
 use tungstenite::{Error as WsError, Message};
 
@@ -93,6 +93,13 @@ impl FilesLink {
         }
     }
 
+    fn send(&mut self, message: &ClientMessage) -> Result<(), ClientError> {
+        let text =
+            serde_json::to_string(message).map_err(|err| ClientError::bad(err.to_string()))?;
+        let sent = self.open()?.send(Message::text(text));
+        sent.map_err(|err| self.lost(err))
+    }
+
     /// Sends `message` and waits for the message `take` accepts. A refusal naming nothing or
     /// `id` is the answer, as an error.
     fn ask<T>(
@@ -101,12 +108,7 @@ impl FilesLink {
         id: Option<&str>,
         mut take: impl FnMut(ServerMessage) -> Result<T, ServerMessage>,
     ) -> Result<T, ClientError> {
-        let text =
-            serde_json::to_string(message).map_err(|err| ClientError::bad(err.to_string()))?;
-        let sent = self.open()?.send(Message::text(text));
-        if let Err(err) = sent {
-            return Err(self.lost(err));
-        }
+        self.send(message)?;
         let started = Instant::now();
         loop {
             if started.elapsed() > ANSWER {
@@ -130,10 +132,35 @@ impl FilesLink {
 
     /// Sends a batch and returns its answer. Sent again with the same id after a lost
     /// connection, it is answered with the first answer and written once.
+    ///
+    /// A file over a page does not fit the message of a batch: it is sent first, in chunks
+    /// the server stages, and joins the batch there.
     pub fn exchange(&mut self, batch: &FilesBatch) -> Result<FilesAnswer, ClientError> {
         let id = batch.batch.clone();
+        let mut inline = batch.clone();
+        inline.changes.clear();
+        for change in &batch.changes {
+            match &change.content {
+                Some(content) if content.len() > PAGE_BYTES => {
+                    let size = u64::try_from(content.len()).unwrap_or(u64::MAX);
+                    for index in 0..chunks_of(size) {
+                        self.send(&ClientMessage::FileUpload(UploadChunk {
+                            batch: id.clone(),
+                            path: change.path.clone(),
+                            base: change.base,
+                            index,
+                            chunks: chunks_of(size),
+                            size,
+                            hash: hash_of(content),
+                            content: chunk_of(content, index).to_vec(),
+                        }))?;
+                    }
+                }
+                Some(_) | None => inline.changes.push(change.clone()),
+            }
+        }
         self.ask(
-            &ClientMessage::Files(batch.clone()),
+            &ClientMessage::Files(inline),
             Some(&id),
             |message| match message {
                 ServerMessage::Files(answer) if answer.batch == id => Ok(answer),

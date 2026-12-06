@@ -37,7 +37,7 @@ pub use message::{
 };
 pub use pages::{
     ChunkRequest, ENTRY_COST, FileChunk, FilesPage, FilesRequest, LargeFile, PAGE_BYTES, Transfer,
-    TransferError, chunk_of, chunks_of, hash_of,
+    TransferError, UploadChunk, chunk_of, chunks_of, hash_of,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};

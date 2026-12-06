@@ -144,6 +144,7 @@ impl Project {
                         path: row.path,
                         version: row.version,
                         content: None,
+                        large: false,
                     });
                 } else if large {
                     let content = read()?;
@@ -159,6 +160,7 @@ impl Project {
                         content: Some(read()?),
                         path: row.path,
                         version: row.version,
+                        large: false,
                     });
                 }
             }

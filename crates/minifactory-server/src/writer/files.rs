@@ -260,11 +260,11 @@ impl State<'_> {
         sync_id: Option<u64>,
     ) -> Result<FilesDelta, Refusal> {
         let floor = since.unwrap_or(0);
-        let rows: Vec<(String, u64, bool)> = {
+        let rows: Vec<(String, u64, bool, u64)> = {
             let mut statement = self
                 .tx
                 .prepare_cached(
-                    "SELECT path, version, deleted FROM drive_file_versions v
+                    "SELECT path, version, deleted, size FROM drive_file_versions v
                      WHERE drive = ?1 AND version > ?2
                        AND version = (SELECT MAX(version) FROM drive_file_versions
                                       WHERE drive = v.drive AND path = v.path)
@@ -273,17 +273,25 @@ impl State<'_> {
                 .map_err(sql)?;
             let rows = statement
                 .query_map(params![drive.to_string(), floor], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? != 0))
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get::<_, i64>(2)? != 0,
+                        row.get(3)?,
+                    ))
                 })
                 .map_err(sql)?;
             rows.collect::<Result<_, _>>().map_err(sql)?
         };
         let mut files = Vec::new();
-        for (path, version, deleted) in rows {
+        let page = u64::try_from(minifactory_protocol::PAGE_BYTES).unwrap_or(u64::MAX);
+        for (path, version, deleted, size) in rows {
             if deleted && since.is_none() {
                 continue;
             }
-            let content = if deleted {
+            // A message carries 1 MiB: a large file is read in chunks, as a load does.
+            let large = !deleted && size > page;
+            let content = if deleted || large {
                 None
             } else {
                 Some(self.content(drive, &path, version)?)
@@ -292,6 +300,7 @@ impl State<'_> {
                 path,
                 version,
                 content,
+                large,
             });
         }
         let conflicts: Vec<(u64, String, Option<String>, String, u64)> = {

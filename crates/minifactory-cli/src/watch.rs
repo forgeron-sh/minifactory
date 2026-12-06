@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use minifactory_model::{Drive, DriveId, Role, SessionId};
 use minifactory_protocol::{
-    FileChange, FileConflict, FileResult, FilesAnswer, FilesBatch, FilesDelta,
+    FileChange, FileConflict, FileResult, FilesAnswer, FilesBatch, FilesDelta, PAGE_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -227,6 +227,8 @@ struct Folder {
     refused: BTreeMap<String, (Option<u64>, String)>,
     /// Files whose server version must be read again: the server merged or kept it.
     refetch: BTreeSet<String>,
+    /// A delta named a file too large to carry: the next catch-up reads it in chunks.
+    reload: bool,
     inflight: Option<Inflight>,
     counter: u64,
 }
@@ -250,6 +252,7 @@ impl Folder {
             seen: BTreeMap::new(),
             refused: BTreeMap::new(),
             refetch: BTreeSet::new(),
+            reload: false,
             inflight: None,
             counter: 0,
         })
@@ -384,17 +387,10 @@ impl Folder {
                 );
                 continue;
             }
+            // A file over a page crosses in chunks of its own and takes no room in the
+            // message of the batch.
             let size = content.as_ref().map_or(0, Vec::len);
-            if size > BATCH_BYTES {
-                self.refused.insert(
-                    path,
-                    (
-                        seen.digest,
-                        format!("{size} bytes are more than one message of the sync carries"),
-                    ),
-                );
-                continue;
-            }
+            let size = if size > PAGE_BYTES { 0 } else { size };
             if !changes.is_empty() && bytes + size > BATCH_BYTES {
                 break;
             }
@@ -509,12 +505,17 @@ impl Folder {
     /// Takes a delta: its files, and the conflicts the agent has not been told of yet.
     /// Returns the lines to log.
     fn apply_delta(&mut self, delta: &FilesDelta) -> Result<Vec<String>, WatchError> {
-        let taken = self.apply_files(
+        let mut taken = self.apply_files(
             delta
                 .files
                 .iter()
+                .filter(|file| !file.large)
                 .map(|file| (file.path.clone(), file.version, file.content.clone())),
         )?;
+        if delta.files.iter().any(|file| file.large) {
+            self.reload = true;
+            taken = false;
+        }
         if taken {
             self.record.since = Some(
                 self.record
@@ -648,6 +649,29 @@ fn prune(root: &Path, mut at: Option<&Path>) {
     }
 }
 
+/// Reads what a delta could not carry, a file over a page, the way a load does, and takes
+/// it into the folder.
+fn catch_up<L: Link>(
+    link: &mut L,
+    folder: &mut Folder,
+    session: SessionId,
+    role: Role,
+) -> Result<(), WatchError> {
+    if !folder.reload {
+        return Ok(());
+    }
+    let load = link.load(folder.held.drive, session, role, folder.record.since)?;
+    let files = load
+        .files
+        .into_iter()
+        .map(|(path, file)| (path, file.version, file.content));
+    if folder.apply_files(files)? {
+        folder.record.since = Some(load.sync_id);
+    }
+    folder.reload = false;
+    folder.save_record()
+}
+
 /// The watcher of a session: every drive it may read, one link to the server.
 pub struct Watcher<L: Link> {
     link: L,
@@ -740,6 +764,7 @@ impl<L: Link> Watcher<L> {
             for line in folder.apply_delta(&answer.delta)? {
                 log(&line);
             }
+            catch_up(&mut self.link, folder, self.session, self.role)?;
             folder.save_record()?;
         }
         self.online = true;
@@ -794,6 +819,7 @@ impl<L: Link> Watcher<L> {
                 for line in folder.apply_delta(&delta)? {
                     log(&line);
                 }
+                catch_up(&mut self.link, folder, self.session, self.role)?;
             }
         }
         for folder in &mut self.folders {
@@ -815,6 +841,7 @@ impl<L: Link> Watcher<L> {
             for line in folder.apply_delta(&answer.delta)? {
                 log(&line);
             }
+            catch_up(&mut self.link, folder, self.session, self.role)?;
             for result in &answer.results {
                 if let FileResult::Refused { reason } = &result.result {
                     log(&format!(

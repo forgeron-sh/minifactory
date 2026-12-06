@@ -57,6 +57,7 @@ impl Server {
                     path: path.clone(),
                     version: *version,
                     content: Some(content.clone()),
+                    large: false,
                 })
                 .collect(),
             conflicts: self
@@ -332,6 +333,7 @@ fn a_server_change_to_a_clean_file_arrives_and_to_a_file_with_unsent_changes_doe
             path: path.to_owned(),
             version: fixture.server().sync,
             content: Some(content.as_bytes().to_vec()),
+            large: false,
         });
     }
     let delta = FilesDelta {
