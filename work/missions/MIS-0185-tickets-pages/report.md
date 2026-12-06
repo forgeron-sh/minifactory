@@ -42,4 +42,4 @@ The note family still holds only `TRP`, `QST`, `RES` and `WAT` in the model's pl
 
 ## Fix outside the touches
 
-`main` did not compile the tests of `minifactory-model`: `change/runs.rs` built `MissionEvent::ChecksPassed` without the `route` field that another merged mission added. The CI of this PR failed on it, as the CI of `main` did before. One line, `route: None`, in a test, so the PR can go green.
+`main` did not compile the tests of `minifactory-model`: `change/runs.rs` built `MissionEvent::ChecksPassed` without the `route` field that another merged mission added. The CI of this PR failed on it, as the CI of `main` did before. One line, `route: None`, in a test, so the PR can go green. Two merged missions had also each added the same three methods to a test backend in `minifactory-server/tests/server/ticket_follow.rs`, so the duplicates are removed there too.
