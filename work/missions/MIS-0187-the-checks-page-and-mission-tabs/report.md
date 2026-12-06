@@ -37,3 +37,7 @@ None removed. Changed because a page and two tabs were added: the sidebar tests 
 ## Not proven here
 
 No test calls GitHub: the three new GitHub calls (jobs of a run, workflow file at the head, rerun of failed jobs) follow the documented shape and are exercised only through the fake. A manual run on a scratch repository is still to do.
+
+## Fix round
+
+The one-pass review asked for three changes, made: the server refuses a rerun of a run with no failed job (`only_a_failed_run_is_run_again`), the graph's coordinates use saturating arithmetic, and a tab in a log becomes spaces. A rerun's link between the view's act and the client call stays untested on the client end, as said above; jobs of a matrix that share a name read the first one's log.

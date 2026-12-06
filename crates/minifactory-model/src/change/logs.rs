@@ -86,7 +86,9 @@ pub fn strip_escapes(text: &str) -> String {
                 Some(_) | None => {}
             },
             '\r' => {}
-            '\n' | '\t' => out.push(c),
+            '\n' => out.push(c),
+            // A tab has no width on a screen, so it becomes the spaces a reader sees.
+            '\t' => out.push_str("    "),
             c if c.is_control() => {}
             c => out.push(c),
         }

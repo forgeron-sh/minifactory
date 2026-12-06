@@ -798,14 +798,14 @@ struct Served {
     runner: String,
 }
 
-async fn served() -> Served {
+async fn served(first: minifactory_model::RunState) -> Served {
     let dir = tempfile::tempdir().unwrap().keep();
     let data = dir.join("data");
     let owner = Server::init(&data).unwrap();
     let mut server = Server::open(&data).unwrap();
     server.create_project("demo", Some("acme/app")).unwrap();
     let fake = Arc::new(Fake::default());
-    fake.answer(HEAD, vec![run(2, HEAD, &[("check", Pending)])]);
+    fake.answer(HEAD, vec![run(2, HEAD, &[("check", first)])]);
     server.set_code_backend(fake.clone());
     let mint = |kind, name: &str| {
         server
@@ -876,7 +876,7 @@ async fn ask(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_log_window_and_the_workflow_are_served_from_the_recorded_run() {
-    let served = served().await;
+    let served = served(Pending).await;
     let log: String = (0..300)
         .map(|n| format!("\u{1b}[32mline {n}\u{1b}[0m\n"))
         .collect();
@@ -945,7 +945,7 @@ async fn a_log_window_and_the_workflow_are_served_from_the_recorded_run() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_token_cannot_rerun_and_a_human_can() {
-    let served = served().await;
+    let served = served(Failed).await;
     let body = |actor: &str| format!(r#"{{"actor":{actor},"mission":"MIS-0001","run":2}}"#);
     let human = serde_json::to_string(&minifactory_model::Role::Human(
         minifactory_model::HumanForm::Terminal,
@@ -971,4 +971,23 @@ async fn a_job_token_cannot_rerun_and_a_human_can() {
     .await;
     assert_eq!(status, 204, "{text}");
     assert_eq!(*served.fake.reran.lock().unwrap(), vec![2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_failed_run_is_run_again() {
+    let served = served(Pending).await;
+    let human = serde_json::to_string(&minifactory_model::Role::Human(
+        minifactory_model::HumanForm::Terminal,
+    ))
+    .unwrap();
+    let body = format!(r#"{{"actor":{human},"mission":"MIS-0001","run":2}}"#);
+    let (status, text) = ask(
+        &served.human,
+        "POST",
+        format!("{}/rerun", served.url),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, 400, "{text}");
+    assert!(served.fake.reran.lock().unwrap().is_empty());
 }

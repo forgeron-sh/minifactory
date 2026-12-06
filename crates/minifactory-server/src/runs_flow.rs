@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use minifactory_model::{EntityId, LogWindow, MissionEvent, MissionId};
+use minifactory_model::{CheckRun, EntityId, LogWindow, MissionEvent, MissionId, RunState};
 use minifactory_protocol::{Event, Logged, Recorded, Refusal, RunWorkflow};
 
 use crate::change_flow::FlowError;
@@ -13,12 +13,12 @@ use crate::checks_flow::blocking;
 use crate::code::CodeBackend;
 use crate::project::Project;
 
-/// The jobs of run `run` as the mission last recorded them, or a refusal when it never did.
-async fn recorded_jobs(
+/// Run `run` as the mission last recorded it, or a refusal when it never did.
+async fn recorded_run(
     project: &Project,
     mission: MissionId,
     run: u64,
-) -> Result<Vec<String>, FlowError> {
+) -> Result<CheckRun, FlowError> {
     let history: Vec<Logged> = project.history(EntityId::Mission(mission)).await?;
     history
         .iter()
@@ -27,7 +27,7 @@ async fn recorded_jobs(
             Recorded::Event(Event::Mission(MissionEvent::ChecksRecorded { run: seen, .. }))
                 if seen.run == run =>
             {
-                Some(seen.jobs.iter().map(|job| job.name.clone()).collect())
+                Some(seen.clone())
             }
             _ => None,
         })
@@ -63,10 +63,11 @@ pub async fn log(
         start,
         limit,
     } = window;
-    if !recorded_jobs(project, mission, run)
+    if !recorded_run(project, mission, run)
         .await?
+        .jobs
         .iter()
-        .any(|name| name == job)
+        .any(|recorded| recorded.name == job)
     {
         return Err(FlowError::Refused(Refusal::not_found(format!(
             "run {run} of {mission} has no job {job}"
@@ -88,7 +89,7 @@ pub async fn workflow(
     mission: MissionId,
     run: u64,
 ) -> Result<RunWorkflow, FlowError> {
-    recorded_jobs(project, mission, run).await?;
+    recorded_run(project, mission, run).await?;
     let (backend, repository) = (Arc::clone(backend), repository.to_owned());
     let found = blocking(move || backend.workflow(&repository, run)).await?;
     Ok(RunWorkflow {
@@ -105,7 +106,11 @@ pub async fn rerun(
     mission: MissionId,
     run: u64,
 ) -> Result<(), FlowError> {
-    recorded_jobs(project, mission, run).await?;
+    if recorded_run(project, mission, run).await?.state() != RunState::Failed {
+        return Err(FlowError::Refused(Refusal::bad_request(format!(
+            "run {run} of {mission} has no failed job to run again"
+        ))));
+    }
     let (backend, repository) = (Arc::clone(backend), repository.to_owned());
     blocking(move || backend.rerun_failed(&repository, run)).await
 }

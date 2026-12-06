@@ -161,16 +161,20 @@ fn draw_graph(frame: &mut Frame<'_>, body: Rect, run: &RunView, pal: Pal) {
     };
     let origin = |stage: usize, row: usize| -> (u16, u16) {
         (
-            u16::try_from(stage).unwrap_or(0) * (BOX_WIDTH + GAP),
-            u16::try_from(row).unwrap_or(0) * (BOX_HEIGHT + 1),
+            u16::try_from(stage)
+                .unwrap_or(0)
+                .saturating_mul(BOX_WIDTH + GAP),
+            u16::try_from(row)
+                .unwrap_or(0)
+                .saturating_mul(BOX_HEIGHT + 1),
         )
     };
     for line in &graph.lines {
         let (fx, fy) = origin(line.from.stage, line.from.row);
         let (tx, ty) = origin(line.to.stage, line.to.row);
-        let (start, end) = (fx + BOX_WIDTH, tx);
-        let (from_y, to_y) = (fy + 1, ty + 1);
-        let bend = start + GAP / 2;
+        let (start, end) = (fx.saturating_add(BOX_WIDTH), tx);
+        let (from_y, to_y) = (fy.saturating_add(1), ty.saturating_add(1));
+        let bend = start.saturating_add(GAP / 2);
         for x in start..bend {
             put(frame, body, x, from_y, pal.icon(Icon::H), pal.faint());
         }
