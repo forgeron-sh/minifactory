@@ -1,7 +1,7 @@
 +++
 id = "MIS-0185"
 title = "View: the Tickets and Bugs pages and their keys"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0046", "DEC-0050", "DEC-0074", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
@@ -17,7 +17,12 @@ context = [
 touches = [
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/view.rs",
+  "crates/minifactory-cli/src/mission.rs",
+  "crates/minifactory-cli/src/ticket.rs",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-model/src/change/runs.rs",
+  "crates/minifactory-server/tests/server/ticket_follow.rs",
 ]
 drives = []
 +++

@@ -29,6 +29,8 @@ pub struct Values {
     pub look: Look,
     pub missions: Layout,
     pub sessions: Layout,
+    /// One layout for Tickets and the pages of its types.
+    pub tickets: Layout,
 }
 
 impl Default for Values {
@@ -37,6 +39,7 @@ impl Default for Values {
             look: Look::default(),
             missions: Layout::Board,
             sessions: Layout::Board,
+            tickets: Layout::Board,
         }
     }
 }
@@ -173,18 +176,19 @@ impl Settings {
 pub fn render(values: &Values) -> String {
     let look = values.look;
     format!(
-        "theme = \"{}\"\nmotion = {}\nbackdrop = {}\nicons = \"{}\"\n\n[layout]\nmissions = \"{}\"\nsessions = \"{}\"\n",
+        "theme = \"{}\"\nmotion = {}\nbackdrop = {}\nicons = \"{}\"\n\n[layout]\nmissions = \"{}\"\nsessions = \"{}\"\ntickets = \"{}\"\n",
         look.theme.name(),
         look.motion,
         look.backdrop,
         look.icons.key(),
         values.missions.key(),
         values.sessions.key(),
+        values.tickets.key(),
     )
 }
 
 const KEYS: [&str; 5] = ["theme", "motion", "backdrop", "icons", "layout"];
-const LAYOUT_KEYS: [&str; 2] = ["missions", "sessions"];
+const LAYOUT_KEYS: [&str; 3] = ["missions", "sessions", "tickets"];
 
 /// The values `text` holds, or why the whole file is refused: the first key at fault.
 pub fn parse(text: &str) -> Result<Values, String> {
@@ -243,6 +247,7 @@ pub fn parse(text: &str) -> Result<Values, String> {
             for (key, slot) in [
                 ("missions", &mut values.missions),
                 ("sessions", &mut values.sessions),
+                ("tickets", &mut values.tickets),
             ] {
                 if let Some(value) = layout.get(key) {
                     let name = format!("layout.{key}");

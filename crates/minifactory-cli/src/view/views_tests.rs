@@ -16,7 +16,7 @@ use super::views::{
 use crate::view::ledger::{decisions, deliveries, drives};
 
 /// DEC-0061's second table: the default views of each page, in order.
-const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
+const DEFAULT_NAMES: [(ViewPage, &[&str]); 12] = [
     (ViewPage::Deliveries, &["All", "Active", "Planned", "Done"]),
     (
         ViewPage::Missions,
@@ -31,6 +31,19 @@ const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
         ViewPage::Decisions,
         &["All", "Accepted", "Pending", "Expired", "Rejected"],
     ),
+    // DEC-0084: the pages of tickets have no "All", their first view is Open.
+    (
+        ViewPage::Tickets,
+        &[
+            "Open", "Triage", "Backlog", "Active", "Bugs", "Requests", "Closed",
+        ],
+    ),
+    (ViewPage::Bugs, &["Open", "Closed"]),
+    (ViewPage::Incidents, &["Open", "Closed"]),
+    (ViewPage::Risks, &["Open", "Closed"]),
+    (ViewPage::Debt, &["Open", "Closed"]),
+    (ViewPage::Tasks, &["Open", "Closed"]),
+    (ViewPage::Requests, &["Open", "Closed"]),
 ];
 
 fn at(seconds: u64) -> Timestamp {
@@ -86,7 +99,9 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
         assert_eq!(found, names, "{page:?}");
         assert!(views.iter().all(|view| !view.own), "{page:?}");
         // "All" sets nothing, and only Missions has the fixed rule "Needs you".
-        assert_eq!(views[0].filter, Filter::default(), "{page:?}");
+        if page.ticket_scope().is_none() {
+            assert_eq!(views[0].filter, Filter::default(), "{page:?}");
+        }
         for view in &views {
             assert_eq!(
                 view.needs_you,
@@ -102,7 +117,16 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
 #[test]
 fn each_page_has_the_fields_and_values_of_dec_0061() {
     type Fields = &'static [(&'static str, &'static [&'static str])];
-    let table: [(ViewPage, Fields); 5] = [
+    const STATES: &[&str] = &[
+        "triage",
+        "backlog",
+        "shaping",
+        "planned",
+        "in_progress",
+        "done",
+        "wont_do",
+    ];
+    let table: [(ViewPage, Fields); 12] = [
         (
             ViewPage::Deliveries,
             &[("state", &["draft", "active", "done", "abandoned"])],
@@ -144,6 +168,23 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
             ViewPage::Decisions,
             &[("state", &["proposed", "accepted", "superseded", "rejected"])],
         ),
+        (
+            ViewPage::Tickets,
+            &[
+                (
+                    "type",
+                    &["bug", "incident", "risk", "debt", "task", "request"],
+                ),
+                ("state", STATES),
+                ("priority", &["urgent", "high", "medium", "low"]),
+            ],
+        ),
+        (ViewPage::Bugs, &[("state", STATES)]),
+        (ViewPage::Incidents, &[("state", STATES)]),
+        (ViewPage::Risks, &[("state", STATES)]),
+        (ViewPage::Debt, &[("state", STATES)]),
+        (ViewPage::Tasks, &[("state", STATES)]),
+        (ViewPage::Requests, &[("state", STATES)]),
     ];
     for (page, expected) in table {
         let found: Vec<(&str, &[&str])> = page
