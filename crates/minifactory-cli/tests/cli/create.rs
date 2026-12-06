@@ -508,3 +508,33 @@ fn mission_new_refuses_a_plan_without_the_two_fields_with_a_bad_one_or_with_a_la
     let plan = plan_file(&outside, "good", &good);
     step(&repo.path, &["mission", "new", "--from", &plan]);
 }
+
+/// MIS-0276 milestone 1: a plan's `context` paths are kept by the mission, and a path
+/// that leaves the repository refuses the plan before anything is written.
+#[test]
+fn a_plan_keeps_its_context_paths_and_refuses_one_outside_the_repository() {
+    let repo = Repo::new();
+    let text = plan_text("Context", &[]).replacen(
+        "decided = []",
+        "decided = []\ncontext = [\"CLAUDE.md\", \"docs/a.md\"]",
+        1,
+    );
+    let plan = plan_file(&repo.outside(), "context", &text);
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let shown = repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(
+        shown["snapshot"]["mission"]["context"],
+        serde_json::json!(["CLAUDE.md", "docs/a.md"]),
+        "{shown}"
+    );
+
+    let text = plan_text("Leaky", &[]).replacen(
+        "decided = []",
+        "decided = []\ncontext = [\"../secret\"]",
+        1,
+    );
+    let plan = plan_file(&repo.outside(), "leaky", &text);
+    let refused = repo.run(&["mission", "new", "--from", &plan]);
+    let line = refused.assert_one_line_error();
+    assert!(line.contains("../secret"), "{line}");
+}

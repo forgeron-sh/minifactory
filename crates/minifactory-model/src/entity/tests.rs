@@ -1007,3 +1007,51 @@ fn a_mission_keeps_the_tickets_it_closes_and_an_older_one_has_none() {
     );
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
 }
+
+/// MIS-0276: a mission holds the context paths of its `mission.md`; an older one reads
+/// without, and its snapshot does not write the field.
+#[test]
+fn a_mission_records_its_context_paths_and_an_older_one_reads_without() {
+    let mut mission = Mission::new(MissionId::new(1), "Context");
+    mission.context = vec!["CLAUDE.md".to_owned(), "docs/a.md".to_owned()];
+    let text = serde_json::to_string(&mission).unwrap();
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+
+    let older = serde_json::to_string(&Mission::new(MissionId::new(2), "Older")).unwrap();
+    assert!(!older.contains("\"context\""), "{older}");
+    assert_eq!(
+        serde_json::from_str::<Mission>(&older).unwrap().context,
+        Vec::<String>::new()
+    );
+}
+
+/// MIS-0276: a context path that leaves the repository is a plan issue.
+#[test]
+fn a_context_path_outside_the_repository_is_a_plan_issue() {
+    let id = MissionId::new(1);
+    let mut mission = Mission::new(id, "Context");
+    let milestone = Milestone::new(MilestoneId::new(1), id, NonZeroU32::MIN, "one");
+    mission.milestones = vec![milestone.id];
+    mission.context = vec!["docs/ok.md".to_owned(), "a/b/c.rs".to_owned()];
+    assert_eq!(mission.plan_issues(std::slice::from_ref(&milestone)), []);
+    for bad in [
+        "../secret",
+        "docs/../../secret",
+        "/etc/passwd",
+        "",
+        "docs//a.md",
+        "./a.md",
+        "docs\\a.md",
+        "C:/a.md",
+        "docs/",
+    ] {
+        mission.context = vec!["docs/ok.md".to_owned(), bad.to_owned()];
+        assert_eq!(
+            mission.plan_issues(std::slice::from_ref(&milestone)),
+            [PlanIssue::ContextPath {
+                path: bad.to_owned()
+            }],
+            "{bad:?}"
+        );
+    }
+}
