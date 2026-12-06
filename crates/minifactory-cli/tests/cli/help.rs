@@ -103,6 +103,7 @@ fn with_an_agent_role_the_agents_circle_comes_first() {
             under(&run.stdout, "Agent"),
             [
                 "start",
+                "finish",
                 "instructions",
                 "milestone",
                 "review",

@@ -13,6 +13,7 @@ pub mod delivery;
 pub mod drive;
 pub mod entity;
 pub mod event;
+pub mod finish;
 pub mod flow;
 pub mod friction;
 pub mod gate;
@@ -69,6 +70,7 @@ pub use entity::{
     Authorizes, Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem,
     Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
+pub use finish::{Branch, FinishFacts, FinishReason, Report, check as check_finish};
 pub use flow::{
     Board, BoardError, Change, Declaration, Finding, FlowIssue, Group, Hold, MissionEvent,
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,

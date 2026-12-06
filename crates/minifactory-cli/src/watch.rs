@@ -150,6 +150,9 @@ struct Record {
     notes: Vec<String>,
 }
 
+/// What the server puts in the name of the copy it keeps of a file it could not merge.
+const CONFLICT_MARK: &str = ".conflict-";
+
 /// A file as the last pass saw it.
 #[derive(Debug, Clone, Copy)]
 struct Seen {
@@ -327,6 +330,34 @@ impl Folder {
                 );
             }
         }
+    }
+
+    /// The files the server does not have as they are: changed and not yet sent, in a
+    /// batch on its way, or refused. A drive the role cannot write is sealed and sends
+    /// nothing, so it holds none.
+    fn unsent(&self) -> Vec<String> {
+        if !self.held.writable {
+            return Vec::new();
+        }
+        let mut paths: BTreeSet<String> = self
+            .seen
+            .keys()
+            .filter(|path| self.is_dirty(path))
+            .cloned()
+            .collect();
+        if let Some(inflight) = &self.inflight {
+            paths.extend(inflight.sent.keys().cloned());
+        }
+        paths.into_iter().collect()
+    }
+
+    /// The conflict copies on disk: the server writes `<name>.conflict-<session>.<ext>`.
+    fn conflict_copies(&self) -> Vec<String> {
+        self.seen
+            .iter()
+            .filter(|(path, seen)| seen.digest.is_some() && path.contains(CONFLICT_MARK))
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     fn is_dirty(&self, path: &str) -> bool {
@@ -727,6 +758,52 @@ impl<L: Link> Watcher<L> {
         })
     }
 
+    /// The files not yet sent or refused, as paths under `drives/`, after a fresh look at
+    /// the disk.
+    pub fn unsynced(&mut self, now: Instant) -> Vec<String> {
+        self.listed(now, Folder::unsent)
+    }
+
+    /// The conflict copies still on disk, as paths under `drives/`.
+    pub fn conflicts(&mut self, now: Instant) -> Vec<String> {
+        self.listed(now, Folder::conflict_copies)
+    }
+
+    fn listed(&mut self, now: Instant, of: fn(&Folder) -> Vec<String>) -> Vec<String> {
+        let mut listed = Vec::new();
+        for folder in &mut self.folders {
+            folder.scan(now);
+            listed.extend(
+                of(folder)
+                    .into_iter()
+                    .map(|path| format!("drives/{}/{path}", folder.held.dir)),
+            );
+        }
+        listed
+    }
+
+    /// Passes until nothing waits to be sent or `patience` runs out, treating every
+    /// change as quiet: the agent is done writing.
+    pub fn flush(
+        &mut self,
+        patience: Duration,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<(), WatchError> {
+        let started = Instant::now();
+        loop {
+            // Looked at first, so a file seen now has its change dated now and the later
+            // pass finds it quiet.
+            let now = Instant::now();
+            self.unsynced(now);
+            let later = now + self.quiet;
+            self.step(later, log)?;
+            if self.unsynced(later).is_empty() || started.elapsed() >= patience {
+                return Ok(());
+            }
+            std::thread::sleep(PASS);
+        }
+    }
+
     #[cfg(test)]
     pub fn link_mut(&mut self) -> &mut L {
         &mut self.link
@@ -921,6 +998,21 @@ impl<L: Link> Watcher<L> {
         self.written = text;
         Ok(())
     }
+}
+
+/// What `finish` asks of the drives: the watcher runs until nothing waits to be sent (or
+/// `patience` runs out), then says what is left, as `(unsynced, conflict copies)`.
+pub fn left_after_flush(
+    store: &crate::state::Store,
+    root: &Path,
+    session: SessionId,
+    role: Role,
+    patience: Duration,
+) -> Result<(Vec<String>, Vec<String>), WatchError> {
+    let mut watcher = open(store, root, session, role, QUIET)?;
+    watcher.flush(patience, &mut |line| crate::output::warn_now(line))?;
+    let now = Instant::now();
+    Ok((watcher.unsynced(now), watcher.conflicts(now)))
 }
 
 /// The session a command acts for: the one named, else the one the runner set.
