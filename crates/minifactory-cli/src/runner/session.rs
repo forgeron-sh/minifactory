@@ -165,7 +165,8 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     let mut bytes = std::fs::read(&log_path).unwrap_or_default();
     std::fs::remove_file(&log_path).ok();
     let Some(ending) = ending_of(ending, ctx.stop) else {
-        // Ended by the second request to stop: the work goes back to the queue.
+        // Ended by the second request to stop: the work goes back to the queue, and the
+        // next session of the job exports its own events, so what this one heard is dropped.
         return Err(Failure::new(
             &what,
             "stopped before the session ended",
