@@ -126,7 +126,8 @@ impl Kind {
                 | EntityId::Product(_)
                 | EntityId::Research(_)
                 | EntityId::Bench(_)
-                | EntityId::Architecture(_),
+                | EntityId::Architecture(_)
+                | EntityId::Pitch(_),
             )
             | Err(_) => Self::Other,
         }

@@ -8,6 +8,7 @@ use minifactory_model::schedule::{
     HEARTBEAT_SECONDS, LEASE_SECONDS, Needs, Pick, Pool, budget_micros, job_for, missing,
     month_start,
 };
+use minifactory_model::sweep::{PoolSeen, lapsed_pools};
 use minifactory_model::{
     Change, Dispatch, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings,
     Timestamp,
@@ -221,7 +222,47 @@ impl State<'_> {
     pub(super) fn expire_leases(&self, at: u64) -> Result<Done, Refusal> {
         let mut batch = Batch::new();
         self.expire(at, &mut batch)?;
+        self.drop_lapsed_pools(at)?;
         Ok(Done::Expired(batch.written()))
+    }
+
+    /// Forgets the pools unseen past the lease and the margin of Settings, unless their
+    /// runner still holds a lease, and says again of each job that only they could run.
+    fn drop_lapsed_pools(&self, at: u64) -> Result<(), Refusal> {
+        let margin = u64::from(self.settings_now()?.flow.pool_margin_seconds);
+        let rows: Vec<(String, u64, bool)> = self
+            .tx
+            .prepare_cached(
+                "SELECT key, seen, EXISTS (
+                     SELECT 1 FROM jobs WHERE state = 'leased'
+                       AND substr(pools.key, 1, length(runner) + 1) = runner || ':')
+                 FROM pools",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        let pools: Vec<PoolSeen> = rows
+            .into_iter()
+            .map(|(key, seen, holds_lease)| PoolSeen {
+                key,
+                seen: timestamp(seen),
+                holds_lease,
+            })
+            .collect();
+        let lapsed = lapsed_pools(&pools, timestamp(at), margin);
+        for key in &lapsed {
+            self.tx
+                .execute("DELETE FROM pools WHERE key = ?1", [key])
+                .map_err(sql)?;
+        }
+        if lapsed.is_empty() {
+            return Ok(());
+        }
+        let catalog = Catalog::bundled().map_err(|err| Refusal::internal(err.to_string()))?;
+        self.say_unmeetable(&catalog, at)
     }
 
     /// `minifactory run`: the open jobs of the named missions, and the project-bound
@@ -392,6 +433,11 @@ impl State<'_> {
                 )
                 .map_err(sql)?;
         }
+        self.say_unmeetable(catalog, at)
+    }
+
+    /// Says once, in the inbox, of each queued job that no registered pool could ever run.
+    fn say_unmeetable(&self, catalog: &Catalog, at: u64) -> Result<(), Refusal> {
         let known: Vec<Pool> = self
             .tx
             .prepare_cached("SELECT pool FROM pools")
@@ -404,6 +450,10 @@ impl State<'_> {
             .iter()
             .map(|text| parse("a registered pool", text))
             .collect::<Result<_, _>>()?;
+        // A runner may simply not have come yet, so nothing is said without a pool.
+        if known.is_empty() {
+            return Ok(());
+        }
         let queued: Vec<(u64, String)> = self
             .tx
             .prepare_cached("SELECT id, needs FROM jobs WHERE state = 'queued'")
@@ -591,6 +641,15 @@ impl State<'_> {
         let scope = self.scope_of(job)?;
         self.leased(scope, Some(at))?;
         let lease_expires = at.saturating_add(LEASE_SECONDS);
+        // A heartbeat shows the runner is there, so its pools are seen too.
+        self.tx
+            .execute(
+                "UPDATE pools SET seen = ?2 WHERE EXISTS (
+                     SELECT 1 FROM jobs WHERE id = ?1
+                       AND substr(pools.key, 1, length(runner) + 1) = runner || ':')",
+                params![job, at],
+            )
+            .map_err(sql)?;
         self.tx
             .execute(
                 "UPDATE jobs SET lease_expires = ?2, input_tokens = ?3, output_tokens = ?4,
@@ -799,7 +858,8 @@ impl State<'_> {
             | Definition::Product(_)
             | Definition::Research(_)
             | Definition::Bench(_)
-            | Definition::Architecture(_) => false,
+            | Definition::Architecture(_)
+            | Definition::Pitch(_) => false,
         };
         if belongs {
             Ok(())
@@ -836,7 +896,8 @@ impl State<'_> {
             | EntityId::Product(_)
             | EntityId::Research(_)
             | EntityId::Bench(_)
-            | EntityId::Architecture(_) => false,
+            | EntityId::Architecture(_)
+            | EntityId::Pitch(_) => false,
         };
         if belongs { Ok(()) } else { Err(outside(id)) }
     }

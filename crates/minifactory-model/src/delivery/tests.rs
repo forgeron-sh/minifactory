@@ -60,7 +60,7 @@ fn only_the_life_cycle_pairs_are_allowed() {
     ];
     for status in DeliveryStatus::ALL {
         for event in events() {
-            let expected = match event.status() {
+            let expected = match event.status().unwrap() {
                 DeliveryStatus::Abandoned => {
                     !matches!(status, DeliveryStatus::Done | DeliveryStatus::Abandoned)
                 }
@@ -138,4 +138,47 @@ fn each_move_is_refused_to_each_agent_role() {
             None
         );
     }
+}
+
+// MIS-0209: a delivery made by a bet, and the pitches added to an active one.
+
+fn pit(n: u32) -> crate::id::PitchId {
+    crate::id::PitchId::new(n)
+}
+
+#[test]
+fn a_delivery_can_originate_in_a_pitch() {
+    let delivery = Delivery::new(dlv(), "T", "G", Origin::Pitch(pit(3)), None).unwrap();
+    assert_eq!(delivery.origin, Origin::Pitch(pit(3)));
+    let text = serde_json::to_string(&delivery).unwrap();
+    assert_eq!(serde_json::from_str::<Delivery>(&text).unwrap(), delivery);
+    let human = serde_json::to_string(&draft()).unwrap();
+    assert!(human.contains("\"human\""), "{human}");
+}
+
+#[test]
+fn a_pitch_is_added_to_an_active_delivery_only() {
+    let added = DeliveryEvent::PitchAdded {
+        delivery: dlv(),
+        pitch: pit(4),
+    };
+    assert_eq!(added.status(), None);
+    for status in DeliveryStatus::ALL {
+        let result = in_status(status).apply(&added);
+        assert_eq!(result.is_ok(), status == DeliveryStatus::Active, "{status}");
+    }
+    let after = in_status(DeliveryStatus::Active).apply(&added).unwrap();
+    assert_eq!(after.pitches, vec![pit(4)]);
+    assert_eq!(after.status, DeliveryStatus::Active);
+    // The same pitch is not added twice.
+    assert!(after.apply(&added).is_err());
+}
+
+#[test]
+fn adding_a_pitch_is_written_by_the_server_alone() {
+    let added = DeliveryEvent::PitchAdded {
+        delivery: dlv(),
+        pitch: pit(4),
+    };
+    assert!(<Delivery as Stored>::refused_by_append(&Record::Event(added)).is_some());
 }

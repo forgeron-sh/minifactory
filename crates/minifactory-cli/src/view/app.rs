@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::{MissionState, NumberedId, Resolution, SessionState, Timestamp};
+use minifactory_model::{
+    MissionState, NumberedId, Resolution, SessionState, TicketStatus, Timestamp,
+};
 
 use super::Context;
 use super::act::{Act, Record, acts_on, is_act_key};
@@ -1256,6 +1258,11 @@ impl App {
             (Record::Decision, 'v') => confirm(Act::Accept { id }),
             (Record::Decision, 'x') => confirm(Act::Reject { id }),
             (Record::Ticket, 'v') => confirm(Act::AcceptTicket { id }),
+            (Record::Ticket, 'y') => {
+                let advice = self.recommended(&id)?;
+                confirm(Act::ConfirmRecommendation { id, advice })
+            }
+            (Record::Ticket, 'n') => confirm(Act::RefuseRecommendation { id }),
             (Record::Ticket, 'l') => confirm(Act::WriteMission { ticket: id }),
             (Record::Ticket, 'x') => ask(Ask::WontDo),
             // A row of the table with no act here would be a fault of the table: nothing.
@@ -1351,6 +1358,18 @@ impl App {
         })
     }
 
+    /// The advice now on the ticket `id`, as the last reading holds it.
+    fn recommended(&self, id: &str) -> Option<minifactory_model::Advice> {
+        self.snapshot
+            .ledger
+            .tickets
+            .iter()
+            .find(|ticket| ticket.id.to_string() == id)?
+            .recommendation
+            .as_ref()
+            .map(|recommendation| recommendation.advice.clone())
+    }
+
     /// What `id` is for the act table, and its state, from the record itself.
     fn record_of(&self, id: &str) -> Option<(Record, &'static str)> {
         let ledger = &self.snapshot.ledger;
@@ -1377,7 +1396,14 @@ impl App {
                 .tickets
                 .iter()
                 .find(|ticket| ticket.id.to_string() == id)
-                .map(|ticket| (Record::Ticket, ticket.status.as_str())),
+                .map(|ticket| {
+                    // A ticket in triage with advice on it has keys of its own.
+                    let state = match (&ticket.recommendation, ticket.status) {
+                        (Some(_), TicketStatus::Triage) => "recommended",
+                        (_, status) => status.as_str(),
+                    };
+                    (Record::Ticket, state)
+                }),
             // Any other record has no act.
             _ => None,
         }

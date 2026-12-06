@@ -20,6 +20,8 @@ touches = [
   "crates/minifactory-cli/src/ticket.rs",
   "crates/minifactory-cli/src/ticket/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/view/**",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/instructions/triage.md",

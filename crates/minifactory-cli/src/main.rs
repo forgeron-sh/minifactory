@@ -32,6 +32,7 @@ mod notes;
 mod orchestrate;
 mod output;
 mod overview;
+mod pitch;
 mod plan;
 mod project;
 mod question;
@@ -336,6 +337,37 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::DeliveryCommand::Done { id } => delivery::done(&id),
             cli::DeliveryCommand::Abandon { id } => delivery::abandon(&id),
         },
+        Command::Pitch(command) => match command {
+            cli::PitchCommand::List { state } => pitch::list(state.as_deref(), json),
+            cli::PitchCommand::Show { id } => pitch::show(&id),
+            cli::PitchCommand::New {
+                title,
+                problem,
+                ticket,
+                research,
+                initiative,
+            } => pitch::new(&title, &problem, &ticket, &research, initiative.as_deref()),
+            cli::PitchCommand::Explore { id } => pitch::explore(&id),
+            cli::PitchCommand::Shape {
+                id,
+                appetite,
+                solution,
+                rabbit_holes,
+                no_gos,
+                delta,
+            } => pitch::shape(
+                &id,
+                &minifactory_model::Shape {
+                    appetite,
+                    solution,
+                    rabbit_holes: rabbit_holes.unwrap_or_default(),
+                    no_gos: no_gos.unwrap_or_default(),
+                    delta: delta.unwrap_or_default(),
+                },
+            ),
+            cli::PitchCommand::Drop { id, reason } => pitch::drop(&id, &reason),
+            cli::PitchCommand::Bet { id, into, size } => pitch::bet(&id, into.as_deref(), size),
+        },
         Command::Initiative(command) => match command {
             cli::InitiativeCommand::List { state } => initiative::list(state.as_deref(), json),
             cli::InitiativeCommand::Show { id } => initiative::show(&id),
@@ -362,6 +394,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             TicketCommand::New(args) => note::write(&args.note()),
             TicketCommand::Accept { id } => ticket::accept(&id),
             TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+            TicketCommand::Duplicate { id, of } => ticket::duplicate(&id, &of),
+            TicketCommand::Refuse { id } => ticket::refuse(&id),
+            TicketCommand::Recommend { id, advice } => ticket::recommend(&id, &advice),
         },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),

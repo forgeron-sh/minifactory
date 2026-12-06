@@ -3,6 +3,7 @@
 use super::*;
 use crate::note::{NoteAuthor, NoteLink, NoteScope, Priority};
 use crate::progress::Snapshot;
+use crate::schedule::LEASE_SECONDS;
 use crate::{
     Advice, MissionId, Policy, Properties, SessionId, Source, Ticket, TicketEvent, TicketId,
     TicketType,
@@ -383,4 +384,33 @@ fn a_ticket_the_human_refused_is_not_due_under_veto() {
         .unwrap();
     let settings = triage_policy(Policy::Veto { delay: 3_600 });
     assert!(tickets_due(&[ticket], &settings, at(RECOMMENDED + 9_000)).is_empty());
+}
+
+fn seen(key: &str, ago: u64, holds_lease: bool) -> PoolSeen {
+    PoolSeen {
+        key: key.to_owned(),
+        seen: at(NOW - ago),
+        holds_lease,
+    }
+}
+
+/// MIS-0278 milestone 1: a pool is dropped once unseen for the lease expiry plus the margin.
+#[test]
+fn a_pool_unseen_past_the_lease_and_the_margin_is_dropped_and_others_are_not() {
+    let margin = 600;
+    let pools = [
+        seen("old", LEASE_SECONDS + margin, false),
+        seen("recent", LEASE_SECONDS + margin - 1, false),
+        seen("fresh", 0, false),
+    ];
+    assert_eq!(
+        lapsed_pools(&pools, at(NOW), margin),
+        vec!["old".to_owned()]
+    );
+}
+
+#[test]
+fn a_pool_whose_runner_holds_a_live_lease_is_never_dropped() {
+    let pools = [seen("busy", 5 * DAY, true)];
+    assert!(lapsed_pools(&pools, at(NOW), 600).is_empty());
 }

@@ -270,6 +270,10 @@ pub enum Command {
     /// server, and a reading of the measure is open to every role.
     #[command(subcommand)]
     Initiative(InitiativeCommand),
+    /// The pitches (PIT): a problem and a solution tried on paper before any mission. Open
+    /// to every role; `bet` proposes the decision whose acceptance is the bet.
+    #[command(subcommand)]
+    Pitch(PitchCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
     /// run it at any time. It never fails the session: when the report cannot be written,
     /// it prints why and exits 0.
@@ -324,6 +328,78 @@ pub enum DeliveryCommand {
     Abandon {
         #[arg(value_name = "DLV-ID")]
         id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PitchCommand {
+    /// List the pitches.
+    List {
+        /// Keep only the pitches in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+    },
+    /// Show one pitch.
+    Show {
+        #[arg(value_name = "PIT-ID")]
+        id: String,
+    },
+    /// Write a pitch, an idea to explore.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// The problem, in a few lines.
+        #[arg(long, allow_hyphen_values = true)]
+        problem: String,
+        /// A request in the backlog the pitch answers; it moves to shaping. Repeatable.
+        #[arg(long, value_name = "TICKET-ID")]
+        ticket: Vec<String>,
+        /// Research the pitch rests on. Repeatable.
+        #[arg(long, value_name = "RES-ID")]
+        research: Vec<String>,
+        /// The initiative it serves.
+        #[arg(long, value_name = "INI-ID")]
+        initiative: Option<String>,
+    },
+    /// Start exploring an idea.
+    Explore {
+        #[arg(value_name = "PIT-ID")]
+        id: String,
+    },
+    /// Settle an exploring pitch: its appetite and its solution, then it is shaped.
+    Shape {
+        #[arg(value_name = "PIT-ID")]
+        id: String,
+        /// What the problem is worth, such as "two weeks".
+        #[arg(long, allow_hyphen_values = true)]
+        appetite: String,
+        #[arg(long, allow_hyphen_values = true)]
+        solution: String,
+        #[arg(long, allow_hyphen_values = true)]
+        rabbit_holes: Option<String>,
+        #[arg(long = "no-go", allow_hyphen_values = true)]
+        no_gos: Option<String>,
+        /// The change to the Product the pitch proposes.
+        #[arg(long, allow_hyphen_values = true)]
+        delta: Option<String>,
+    },
+    /// Give up a pitch that is not bet on.
+    Drop {
+        #[arg(value_name = "PIT-ID")]
+        id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+    },
+    /// Propose the decision whose acceptance bets on a shaped pitch: it creates a delivery,
+    /// or adds the pitch to an active one.
+    Bet {
+        #[arg(value_name = "PIT-ID")]
+        id: String,
+        /// Add the pitch to this active delivery instead of creating one.
+        #[arg(long, value_name = "DLV-ID")]
+        into: Option<String>,
+        #[arg(long, value_name = "XS|S|M|L|XL", default_value = "M")]
+        size: minifactory_model::decision::Size,
     },
 }
 
@@ -622,6 +698,14 @@ impl Command {
                 SettingsCommand::Set { .. } => true,
                 SettingsCommand::Show => false,
             },
+            Command::Pitch(command) => match command {
+                PitchCommand::List { .. } | PitchCommand::Show { .. } => false,
+                PitchCommand::New { .. }
+                | PitchCommand::Explore { .. }
+                | PitchCommand::Shape { .. }
+                | PitchCommand::Drop { .. }
+                | PitchCommand::Bet { .. } => true,
+            },
             Command::Delivery(command) => match command {
                 DeliveryCommand::List { .. } | DeliveryCommand::Show { .. } => false,
                 DeliveryCommand::New { .. }
@@ -655,7 +739,10 @@ impl Command {
                 TicketCommand::List(_) | TicketCommand::Show { .. } => false,
                 TicketCommand::New(_)
                 | TicketCommand::Accept { .. }
-                | TicketCommand::Wontdo { .. } => true,
+                | TicketCommand::Wontdo { .. }
+                | TicketCommand::Recommend { .. }
+                | TicketCommand::Refuse { .. }
+                | TicketCommand::Duplicate { .. } => true,
             },
         }
     }
@@ -759,6 +846,14 @@ impl Command {
             // The triage agent writes a draft delivery (DEC-0063) and proposes no plan. Every move
             // and every initiative write it may attempt is the server's to refuse, whose
             // failure says why.
+            Command::Pitch(command) => match command {
+                PitchCommand::List { .. } | PitchCommand::Show { .. } => true,
+                PitchCommand::New { .. }
+                | PitchCommand::Explore { .. }
+                | PitchCommand::Shape { .. }
+                | PitchCommand::Drop { .. }
+                | PitchCommand::Bet { .. } => false,
+            },
             Command::Delivery(command) => match command {
                 DeliveryCommand::List { .. }
                 | DeliveryCommand::Show { .. }
@@ -797,8 +892,10 @@ impl Command {
                 TicketCommand::List(_)
                 | TicketCommand::Show { .. }
                 | TicketCommand::Accept { .. }
-                | TicketCommand::Wontdo { .. } => true,
-                TicketCommand::New(_) => false,
+                | TicketCommand::Wontdo { .. }
+                | TicketCommand::Recommend { .. }
+                | TicketCommand::Duplicate { .. } => true,
+                TicketCommand::New(_) | TicketCommand::Refuse { .. } => false,
             },
         }
     }
@@ -1127,6 +1224,49 @@ pub enum TicketCommand {
         id: String,
         #[arg(value_name = "REASON", allow_hyphen_values = true)]
         reason: String,
+    },
+    /// Set a ticket in triage or in the backlog to won't do as a duplicate of another ticket
+    /// of the same type. The same gate as `wontdo`.
+    Duplicate {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "TICKET")]
+        of: String,
+    },
+    /// Refuse the triage agent's recommendation, as the human: it is cleared and not made
+    /// again.
+    Refuse {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Write the triage agent's advice on a ticket in triage; it moves nothing. The gate
+    /// `gate.triage-ticket` decides when the advice passes (DEC-0114).
+    Recommend {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[command(subcommand)]
+        advice: RecommendAdvice,
+    },
+}
+
+/// What `ticket recommend` advises.
+#[derive(Debug, Subcommand)]
+pub enum RecommendAdvice {
+    /// Move the ticket to the backlog with this priority.
+    Accept {
+        /// Urgent, high, medium or low.
+        #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+        priority: String,
+    },
+    /// Set the ticket aside, with the reason.
+    Wontdo {
+        #[arg(long, value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
+    },
+    /// Set the ticket aside as a duplicate of another ticket of the same type.
+    Duplicate {
+        #[arg(value_name = "TICKET")]
+        of: String,
     },
 }
 
