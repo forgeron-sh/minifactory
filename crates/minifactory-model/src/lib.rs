@@ -22,7 +22,6 @@ pub mod initiative;
 pub mod knowledge;
 pub mod mission_check;
 pub mod note;
-pub mod plain_note;
 pub mod product;
 pub mod progress;
 pub mod question;
@@ -59,6 +58,9 @@ pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,
     check_path,
 };
+pub use drive::merge::{
+    Base, CONFLICT_MARK, FileResolution, Held, Incoming, conflict_path, merge_lines, resolve,
+};
 pub use drive::{
     BoundState, CleanRefusal, Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime,
     Readers, Scope,
@@ -75,7 +77,7 @@ pub use flow::{
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, ReviewRoute, decide, review_route};
 pub use id::{
     ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
-    IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId, QuestionId,
+    IdsExhausted, InitiativeId, MilestoneId, MissionId, NumberedId, ProductId, QuestionId,
     ResearchId, SessionId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeEvent, InitiativeStatus, Reading};

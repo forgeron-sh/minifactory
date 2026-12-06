@@ -302,7 +302,6 @@ pub(super) fn ledger() -> Fixture {
         (NoteType::Debt, "debt"),
         (NoteType::Defect, "defect"),
         (NoteType::Risk, "risk"),
-        (NoteType::Note, "note"),
         (NoteType::Trap, "trap"),
         (NoteType::Alert, "alert"),
     ] {
@@ -312,7 +311,6 @@ pub(super) fn ledger() -> Fixture {
         // trap are set aside by hand.
         match kind {
             NoteType::Trap => f.here(|| crate::note::obsolete(&closed, "no longer true")),
-            NoteType::Note => f.here(|| crate::note::archive(&closed)),
             NoteType::Debt
             | NoteType::Defect
             | NoteType::Risk

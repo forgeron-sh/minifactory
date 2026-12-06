@@ -335,6 +335,7 @@ pub async fn refresh(
         Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }
@@ -438,6 +439,7 @@ pub(crate) async fn allocate_fix(project: &Project) -> Result<FixId, FlowError> 
         Done::Written(_)
         | Done::Replayed(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }

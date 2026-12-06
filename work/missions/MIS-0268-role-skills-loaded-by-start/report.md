@@ -8,7 +8,7 @@
 - The texts read the mission, milestones, decisions and review from `.minifactory/` and keep `show` and `log` only for what the pack does not hold (a fix item, a question, notes, another mission). No text names `minifactory instructions`.
 - `start` writes `<skills folder>/minifactory-<name>/SKILL.md`, adds that path to `info/exclude`, and removes the skill of another role left by an earlier session.
 - `agent.toml` gains `skills = "<folder>"`, checked to stay inside the worktree. Without the key, a `claude` command uses `.claude/skills`, and so does a missing `agent.toml`; any other tool gets the fallback file, and the pack's README gets a "Your method" section naming it. `start` reads the agent named `default`; a pool's agent is not known to it.
-- Instructions version 4.3.0 with its changelog entry.
+- Instructions version 4.4.0 with its changelog entry.
 
 ## Decisions I took
 
@@ -23,7 +23,7 @@
 - No `minifactory instructions` in a skill, every command exists: `instructions::tests::no_skill_asks_the_agent_to_fetch_its_instructions_or_to_show_what_the_pack_holds` and `each_command_a_skill_names_exists_in_the_binary`.
 - No skills folder gives `INSTRUCTIONS.md` and a README that names it, stable on refresh: `start::an_agent_declaring_no_skills_folder_gets_instructions_md_and_the_readme_names_it`. Also `an_agent_declaring_a_skills_folder_gets_the_skill_there`, `a_skills_folder_outside_the_worktree_is_refused`, `a_claude_command_without_a_skills_key_uses_the_claude_folder`, `a_session_started_again_leaves_one_skill_and_refresh_keeps_it`.
 - `instructions coder` prints the coder text: `instructions::each_agent_role_prints_its_file_outside_a_repository` and `forms_commands::instructions_is_the_same_document_in_every_form`, unchanged.
-- Version and changelog: `instructions_version::the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0`.
+- Version and changelog: `instructions_version::the_version_is_4_4_0_and_its_changelog_entry_stands_above_4_3_0`.
 - Gates: `cargo fmt`; `cargo clippy -p minifactory-cli --all-targets -- -D warnings` clean; `--test cli` 598 passed; `--test instructions_version` 2 passed; the binary's unit tests 721 passed with 3 failed before my fixes, of which 2 were texts I had changed (fixed, now 24 of 24 in `instructions::`) and 1 is `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, which needs the `duckdb` binary absent from this container (CI installs it).
 
 ## Review round
@@ -37,4 +37,4 @@ One pass found: a trailing slash in `skills` could break the exclusion line (fix
 
 ## Tests removed
 
-- `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0` in `crates/minifactory-cli/tests/instructions_version.rs`: renamed to `the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0` because the instructions version moved to 4.3.0, as the mission asks. The assertion is the same one on the new version.
+- `the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0` in `crates/minifactory-cli/tests/instructions_version.rs`: renamed to `the_version_is_4_4_0_and_its_changelog_entry_stands_above_4_3_0` because the instructions version moved to 4.4.0, main having taken 4.3.0, as the mission asks. The assertion is the same one on the new version.

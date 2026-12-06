@@ -4,14 +4,13 @@
 use std::num::NonZeroU32;
 
 use minifactory_model::note::{Effort, NoteAuthor, NoteLink, NoteScope, Priority, SessionPlace};
-use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, Delivery, DeliveryEvent, DeliveryId, Drive, DriveEvent,
     DriveId, EntityId, FixId, FixItem, HumanForm, Layout, Milestone, MilestoneEvent, MilestoneId,
-    Mission, MissionEvent, MissionId, NoteId, Origin, Question, QuestionEvent, QuestionId, Role,
-    Scope, Session, SessionEvent, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType,
-    Timestamp, TrapId,
+    Mission, MissionEvent, MissionId, Origin, Question, QuestionEvent, QuestionId, Role, Scope,
+    Session, SessionEvent, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType, Timestamp,
+    TrapId,
 };
 use minifactory_protocol::{Definition, Event};
 
@@ -128,20 +127,6 @@ pub fn ticket(n: u32) -> Ticket {
             session: SessionId::new(1),
         },
         minifactory_model::Properties::Debt { effort: Effort::S },
-        t(0),
-    )
-    .unwrap()
-}
-
-pub fn note(n: u32) -> Note {
-    Note::write(
-        NoteId::new(n),
-        "Worth knowing",
-        "",
-        scope(),
-        author(),
-        place(),
-        links(),
         t(0),
     )
     .unwrap()
@@ -290,26 +275,6 @@ pub fn cases() -> Vec<Case> {
                         at: t(1),
                     }),
                     human,
-                ),
-            ],
-        },
-        Case {
-            name: "note",
-            definition: Definition::Note(note(1)),
-            events: vec![
-                (
-                    Event::Note(NoteEvent::Archived {
-                        by: Role::Coder,
-                        at: t(1),
-                    }),
-                    Role::Coder,
-                ),
-                (
-                    Event::Note(NoteEvent::Archived {
-                        by: Role::Reviewer,
-                        at: t(1),
-                    }),
-                    Role::Reviewer,
                 ),
             ],
         },

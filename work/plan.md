@@ -68,6 +68,12 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0263 Show: `show RES-ID` prints the sources and the history through the generic show |  |
 |  | MIS-0264 Triage: the steward retired from the model, the server and the CLI, its role becomes `triage` |  |
 |  | MIS-0273 CI: a push to `main` runs the whole suite and is never cancelled, and the merge rule says to update the branch first |  |
+|  | MIS-0274 Drives: the first load of a drive comes in pages and a large file crosses in chunks |  |
+|  | MIS-0275 Drives: the files of a drive are in the export and import, and `drive save` and `restore` work on them |  |
+|  | MIS-0276 Workspace: a mission lists its context paths, the pack names them and `start` writes them from the base |  |
+|  | MIS-0277 Workspace: the server refuses a pack for a role other than the requesting job |  |
+|  | MIS-0278 Runners: the pools of a runner that has gone expire and release the Inbox entry they held back |  |
+|  | MIS-0279 Tests: the question ask timing test no longer depends on the wall-clock second |  |
 |  | MIS-0266 Workspace: the pack of files a session reads, composed by the server for a mission and a role |  |
 |  | MIS-0269 Drives: the server holds file versions and merges concurrent changes, keeping both when it cannot |  |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
@@ -85,7 +91,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0177 Deliveries: `DLV` and the strategic `INI` with measure and target in the model and on the server, with thei... | 0147 |
 |  | MIS-0180 Settings: one factory Settings record (models, effort, the flow's numbers, gate policies, budget) and `mini... | 0147 |
 |  | MIS-0268 Workspace: the role instructions become skills that `start` loads into the worktree | 0267 |
-|  | MIS-0270 Drives: every readable drive is loaded by `start` and a watcher keeps its files in sync, telling the agent of conflicts | 0267, 0269 |
+|  | MIS-0270 Drives: every readable drive is loaded by `start` and a watcher keeps its files in sync, telling the agent of conflicts | 0267, 0269, 0274 |
 | 4 | MIS-0156 Flow: check runs reach the server by signed webhook or by poll, at the head only, and a passing run moves t... | 0155 |
 |  | MIS-0164 Sync: every command reads the cache and writes pending mutations, confirmed or undone by the server, queued... | 0163 |
 |  | MIS-0178 Deliveries: `minifactory delivery` and `initiative` commands, and the steward proposing draft deliveries (steward retired by DEC-0114, MIS-0264) | 0177 |
@@ -165,7 +171,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
 |  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
-|  | MIS-0272 Runners: the runner runs `start` and the watcher before the agent and the `finish` checks at its end | 0170, 0268, 0271 |
+|  | MIS-0272 Runners: the runner runs `start` and the watcher before the agent and the `finish` checks at its end | 0170, 0268, 0271, 0275 |
 | 13 | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
 |  | MIS-0224 Releases: the human cuts, the factory writes the tag and the release, and the Releases board | 0223, 0181 |
 |  | MIS-0228 Signals: the human's messages judged under a versioned rubric | 0203, 0216 |
@@ -264,6 +270,8 @@ DEC-0114 drops the steward for a `triage` agent that treats the tickets (everyth
 DEC-0115 to DEC-0117 (2026-12-06) change how a session starts: `.minifactory/` is a workspace of files made for the mission (MIS-0266 the pack on the server, MIS-0267 `minifactory start`), the role instructions are skills loaded there (MIS-0268), drives load by default, are watched and merged by the server (MIS-0269 the merge, MIS-0270 the watcher) and `minifactory finish` refuses while something is unsynced (MIS-0271). MIS-0272 wires them into the runner of MIS-0170 and replaces its drive saves. MIS-0216 writes its product and architecture folders through MIS-0267.
 
 DEC-0118 amends DEC-0099: `main` is built and tested whole after each merge and a pull request merges only on a head that contains the current `main`. MIS-0273 does it (workflow and FLOW.md), needs nothing.
+
+Follow-ups of MIS-0266, 0267, 0269 and 0244: MIS-0274 (drive loaded in pages, large files in chunks; MIS-0270 waits for it), MIS-0275 (drive files in the export and in `save` and `restore`; MIS-0272 waits for it), MIS-0276 (context paths in the model and `context/` written by `start`), MIS-0277 (pack role bound to the role of the job), MIS-0278 (pool expiry), and MIS-0279 (the unstable `ask_refuses_a_session_that_is_not_live_or_not_its_role` test). All need nothing.
 
 MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 

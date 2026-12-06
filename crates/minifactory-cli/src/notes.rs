@@ -1,12 +1,12 @@
-//! `minifactory notes`: the notes of the six types of DEC-0046 and the questions of
-//! DEC-0049, read from the store, the live ones by default. It writes nothing and takes no lock.
+//! The listing behind `ticket list`, `show` and the view: tickets, pitfalls and questions,
+//! the live ones by default. It writes nothing and takes no lock. `minifactory notes` itself
+//! is retired (DEC-0067) and only fails.
 
 use crate::state::Store;
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::note::{Actor, Effort, Evidence, Level, Priority, Severity};
 use minifactory_model::note::{NoteAuthor, NoteBase, NoteLink, NoteScope};
-use minifactory_model::plain_note::{Note, NoteStatus};
 use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{
     EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Properties, Question,
@@ -23,7 +23,7 @@ use crate::shown::{self, Row, Shown};
 use crate::time::utc;
 
 const WHAT: &str = "cannot list notes";
-const FIX: &str = "minifactory notes --help";
+const FIX: &str = "minifactory ticket list --help";
 
 /// A refusal of the command line: exit 2.
 fn usage(why: impl std::fmt::Display) -> Failure {
@@ -202,18 +202,6 @@ pub(crate) const fn word_of_ticket(ticket_type: minifactory_model::TicketType) -
     }
 }
 
-impl Noted for Note {
-    fn entry(&self) -> Entry {
-        entry(
-            self.id,
-            "note",
-            self.status.as_str(),
-            &self.base,
-            Vec::new(),
-        )
-    }
-}
-
 impl Noted for Trap {
     fn entry(&self) -> Entry {
         entry(
@@ -261,7 +249,6 @@ fn statuses(kind: ListedType) -> Vec<&'static str> {
         | ListedType::Alert
         | ListedType::Task
         | ListedType::Request => TicketStatus::ALL.map(TicketStatus::as_str).to_vec(),
-        ListedType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
         ListedType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
         ListedType::Question => QuestionState::ALL.map(QuestionState::as_str).to_vec(),
     }
@@ -281,7 +268,7 @@ const fn property_names(kind: ListedType) -> &'static [&'static str] {
         ListedType::Debt | ListedType::Task => &["priority", "effort"],
         ListedType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
         ListedType::Risk => &["priority", "severity", "actor"],
-        ListedType::Note | ListedType::Trap => &[],
+        ListedType::Trap => &[],
         ListedType::Alert => &["priority", "level"],
         ListedType::Request => &["priority"],
         ListedType::Question => &["blocking"],
@@ -585,15 +572,11 @@ fn gather_in(
             | ListedType::Alert
             | ListedType::Task
             | ListedType::Request => {}
-            ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
             ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
             ListedType::Question => collect::<Question>(store, &mut entries, &mut strays)?,
         }
     }
-    if only.is_none_or(|only| {
-        only.note()
-            .is_some_and(|note| !matches!(note, NoteType::Note | NoteType::Trap))
-    }) {
+    if only.is_none_or(|only| only.note().is_some_and(|note| note != NoteType::Trap)) {
         collect_tickets(store, only, &mut entries, &mut strays)?;
     }
     Ok((entries, strays))
@@ -630,7 +613,6 @@ pub(crate) fn typed(store: &Store) -> Result<Vec<Entry>, Failure> {
     let mut strays = Vec::new();
     for kind in ListedType::value_variants() {
         match kind {
-            ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
             ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
             // The tickets are read once, below; the questions have their own page.
             ListedType::Debt
@@ -664,8 +646,18 @@ impl Entry {
     }
 }
 
-pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
-    listed(args, json, false)
+/// `minifactory notes`, retired by DEC-0067: it fails, and names what replaced it.
+pub fn retired() -> Result<Output> {
+    Err(Failure::new(
+        "cannot run notes",
+        "the note family is gone: tickets, pitfalls and research each have their own command",
+        Some(
+            "minifactory ticket, minifactory architecture pitfalls or minifactory research"
+                .to_owned(),
+        ),
+    )
+    .usage_error()
+    .into())
 }
 
 /// `ticket list`: `notes` on the tickets alone.

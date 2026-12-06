@@ -29,7 +29,7 @@ The drive is saved by `minifactory milestone start`, `minifactory milestone done
 
 1. Read `.minifactory/README.md`, which says what each folder holds, then `.minifactory/mission.md`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Read each decision in `.minifactory/decisions/`, and the project's `AGENTS.md` when it exists.
 2. `.minifactory/milestones/` holds one file per milestone, in order, with its state, its text and its checklist lines. Read each: its body is the specification your contract rows cover.
-3. The pack holds no notes: run `minifactory notes --for <MIS-ID>`, the live notes whose code links match the mission's touches. A risk in status `accepted` is a risk the human accepted: do not work against it. Read the ones the mission names. Nothing else is required reading.
+3. The pack holds no notes: run `minifactory ticket list --for <MIS-ID>`, the live notes whose code links match the mission's touches. A risk in status `accepted` is a risk the human accepted: do not work against it. Read the ones the mission names. Nothing else is required reading.
 4. Find the code you will change or call with a search, read those ranges, and stop reading once you can name the exact change.
 5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the file of the milestone you resume in `.minifactory/milestones/` too.
 
@@ -95,7 +95,7 @@ Write `report.md` in `milestones/<MIL-ID>/` of the last milestone, in prose and 
 7. **Decisions where the mission left room.** Ruling, why, cost if wrong.
 8. **Assumptions that turned out false.** What the mission or you assumed, and what is true.
 9. **Not done, and why.**
-10. **Notes written.** The identifier and title of each note and question your session wrote, read back with `minifactory notes --scope <MIS-ID>`.
+10. **Notes written.** The identifier and title of each note and question your session wrote, read back with `minifactory ticket list --scope <MIS-ID>`.
 
 ## Resuming
 
@@ -167,12 +167,6 @@ A trap is a lesson the next agent must know.
 minifactory note write trap --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what looks right and is not; what to do instead>"
 ```
 
-A note is anything else.
-
-```
-minifactory note write note --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what to remember, and why>"
-```
-
 A question is what waits on the human's answer.
 
 ```
@@ -180,7 +174,7 @@ minifactory question ask "<the question>" --option "<a full answer>" --option "<
 ```
 
 - A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
-- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory notes --for` finds a note only through the code links it matches against a mission's touches.
+- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory ticket list --for` finds a note only through the code links it matches against a mission's touches.
 - A body is at most 2048 bytes. Detail over 2048 bytes goes in a file linked as `--link <DRV-ID>:<path>`, and this file is `findings/<name>.md` of the mission drive.
 
 ## Debrief

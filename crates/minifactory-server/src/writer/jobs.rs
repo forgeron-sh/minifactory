@@ -688,6 +688,7 @@ impl State<'_> {
                 self.command_in_scope(command, scope)
             }
             Work::Save { drive, .. } => self.entity_in_scope(EntityId::Drive(*drive), scope),
+            Work::Files(batch) => self.entity_in_scope(EntityId::Drive(batch.drive), scope),
             Work::Log { session, .. } => self.entity_in_scope(EntityId::Session(*session), scope),
             Work::EndSession { command, .. } => {
                 self.entity_in_scope(EntityId::Session(command.id), scope)
@@ -748,7 +749,6 @@ impl State<'_> {
             Definition::Mission(_)
             | Definition::Decision(_)
             | Definition::Drive(_)
-            | Definition::Note(_)
             | Definition::Trap(_)
             | Definition::Delivery(_)
             | Definition::Initiative(_)
@@ -786,7 +786,6 @@ impl State<'_> {
                 Some((_, Entity::Question(question))) if question.session == Some(scope.session)
             ),
             EntityId::Decision(_)
-            | EntityId::Note(_)
             | EntityId::Trap(_)
             | EntityId::Delivery(_)
             | EntityId::Initiative(_)

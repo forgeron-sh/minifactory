@@ -1974,6 +1974,7 @@ dependencies = [
 name = "minifactory-protocol"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "minifactory-model",
  "serde",
  "serde_json",

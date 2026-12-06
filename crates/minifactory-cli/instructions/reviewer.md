@@ -16,7 +16,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 1. Read `.minifactory/README.md`, which says what each folder holds, then `.minifactory/mission.md`: the mission (objective, scope, checklist, `touches`), its milestones in `.minifactory/milestones/`, its fix items by round, and on the `drive` line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
 2. The mission drive holds the coder's work. Run `minifactory drive restore <DRV-ID>`, then read in `.minifactory/drives/<DRV-ID>/`: the coder's notes and contracts in `milestones/<MIL-ID>/`, the coder's report (`report.md`, in the folder of the last milestone), and, after a fix round, the fixer's `fixes/<N>/report.md`. The coder's and fixer's `findings/` hold only detail that their notes link: see "The notes".
-3. `minifactory notes --scope <MIS-ID>`: the notes and questions the coder and the fixer wrote at the mission's scope, whatever file they name. `minifactory notes --for <MIS-ID>`: the project's live notes whose code links match the mission's touches. A risk in status `accepted` is an accepted risk: do not block on it or on a variant of it.
+3. `minifactory ticket list --scope <MIS-ID>`: the notes and questions the coder and the fixer wrote at the mission's scope, whatever file they name. `minifactory ticket list --for <MIS-ID>`: the project's live notes whose code links match the mission's touches. A risk in status `accepted` is an accepted risk: do not block on it or on a variant of it.
 4. If the branch is still moving, stop and say so. A report that starts with `Blocked:` has the same outcome as a blocking finding that needs a human (see "Verdicts").
 
 ## Check
@@ -98,10 +98,10 @@ The mission drive is the coder's and the fixer's: you write nothing in it. Your 
 
 ## The notes
 
-Notes are the project's typed store, read with `minifactory notes` and written with the `minifactory note write` family of commands. Write the notes before your verdict: the verdict ends your session's work.
+Notes are the project's typed store, read with `minifactory ticket list` and written with the `minifactory note write` family of commands. Write the notes before your verdict: the verdict ends your session's work.
 
-- You rule on every live note at the mission's scope that the coder or the fixer wrote, before the verdict: each is either moved to the project with `minifactory note move-to-project <ID>` when it holds, or closed when it does not: `minifactory note obsolete <ID> "<reason>"` for a debt, defect, risk or trap, `minifactory note archive <ID>` for a note. Never leave one open at the mission's scope without a ruling; a question is left for the human, since the model has no move for it.
-- For each note listed by `notes --for` that no longer applies: `obsolete` or `archive`. A ticket is settled by the mission that closes it, not by a note command.
+- You rule on every live note at the mission's scope that the coder or the fixer wrote, before the verdict: each is either moved to the project with `minifactory note move-to-project <ID>` when it holds, or closed when it does not: `minifactory note obsolete <ID> "<reason>"` for a debt, defect, risk or trap. Never leave one open at the mission's scope without a ruling; a question is left for the human, since the model has no move for it.
+- For each note listed by `ticket list --for` that no longer applies: `obsolete`. A ticket is settled by the mission that closes it, not by a note command.
 - What you notice yourself is written at `--scope project`, with the commands of "Writing a note". A suspicion from reading alone is a defect with `--evidence "read only"`, or a non-blocking question at `--scope project`. A chore is a debt at the project scope.
 - A note is an observation, not a rule. A remark that must last is proposed as a decision for a human, with `minifactory decision propose`.
 - Nothing is deleted. A wrong note becomes `obsolete` with the reason.
@@ -137,12 +137,6 @@ A trap is a lesson the next agent must know.
 minifactory note write trap --scope project --title "<one line, at most 120 characters>" --body "<what looks right and is not; what to do instead>"
 ```
 
-A note is anything else.
-
-```
-minifactory note write note --scope project --title "<one line, at most 120 characters>" --body "<what to remember, and why>"
-```
-
 A question is what waits on the human's answer.
 
 ```
@@ -150,7 +144,7 @@ minifactory question ask "<the question>" --option "<a full answer>" --option "<
 ```
 
 - A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
-- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory notes --for` finds a note only through the code links it matches against a mission's touches.
+- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory ticket list --for` finds a note only through the code links it matches against a mission's touches.
 - A body is at most 2048 bytes. Detail over 2048 bytes goes in a file linked as `--link <DRV-ID>:<path>`; you write nothing in the mission drive, so keep your notes within the cap.
 
 ## Debrief
