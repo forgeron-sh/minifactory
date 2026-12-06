@@ -269,6 +269,46 @@ fn every_command_and_query_route_answers_over_http() {
 }
 
 #[test]
+fn the_routes_of_a_drives_files_answer_for_a_drive_with_none() {
+    let running = running();
+    let token = running.project("demo", TokenKind::Human);
+    let _: Written = running
+        .post(
+            "/p/demo/create",
+            &token,
+            &Create {
+                actor: minifactory_model::Role::Human(minifactory_model::HumanForm::Terminal),
+                numbering: Numbering::Next,
+                definition: Definition::Drive(drive(1)),
+            },
+        )
+        .ok();
+    let saved: Saved = running
+        .send(
+            "POST",
+            "/p/demo/drives/DRV-0001/files/save?actor=human&message=empty",
+            Some(&token),
+            Some(Vec::new()),
+        )
+        .ok();
+    assert_eq!((saved.save.save, saved.save.files), (1, 0));
+    let listed = running.get("/p/demo/export/files?until=100", &token);
+    assert_eq!(listed.status, 200);
+    assert_eq!(listed.body, b"[]");
+    let bundle = running.get("/p/demo/export/files/DRV-0001?until=100", &token);
+    assert_eq!(bundle.status, 200);
+    assert!(Bundle::decode(&bundle.body).unwrap().files.is_empty());
+    running
+        .send(
+            "POST",
+            "/p/demo/drives/DRV-0001/files/restore?actor=human&batch=r1&session=SES-0001&save=9&since=0",
+            Some(&token),
+            Some(Vec::new()),
+        )
+        .refused(404);
+}
+
+#[test]
 fn drive_files_and_logs_go_up_and_come_down() {
     let running = running();
     let token = running.project("demo", TokenKind::Runner);

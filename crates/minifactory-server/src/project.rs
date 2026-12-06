@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex};
 use minifactory_model::workspace::{self, Facts};
 use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
-    ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead,
-    Versioned, Workspace, WorkspaceFile,
+    Bundle, BundleFile, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent,
+    ExportedFile, ExportedSave, ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal,
+    SaveInfo, SettingsRead, Versioned, Workspace, WorkspaceFile,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -462,6 +462,7 @@ impl Project {
             let saves: u64 = tx
                 .query_row("SELECT COUNT(*) FROM saves", [], |row| row.get(0))
                 .map_err(sql)?;
+            let drive_files = live_files(&tx, last_sync_id)?.len();
             let settings_rows: Vec<String> = tx
                 .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
                 .and_then(|mut statement| {
@@ -493,6 +494,7 @@ impl Project {
                     events,
                     entities: u64::try_from(entities.len()).unwrap_or(u64::MAX),
                     saves,
+                    drive_files: u64::try_from(drive_files).unwrap_or(u64::MAX),
                     settings: u64::try_from(settings_rows.len()).unwrap_or(u64::MAX),
                     settings_record: crate::judge::fold_settings(&settings_rows)?,
                 },
@@ -717,6 +719,45 @@ impl Project {
         .await
     }
 
+    /// The live files of every drive as they were at `until`, each at its newest version
+    /// not past it, drive by drive.
+    pub async fn export_files(&self, until: u64) -> Result<Vec<ExportedFile>, Refusal> {
+        self.read(move |connection| live_files(connection, until))
+            .await
+    }
+
+    /// The content of the files [`Self::export_files`] lists for `drive`, under their paths.
+    pub async fn export_file_bundle(&self, drive: DriveId, until: u64) -> Result<Bundle, Refusal> {
+        let listed: Vec<ExportedFile> = self
+            .export_files(until)
+            .await?
+            .into_iter()
+            .filter(|file| file.drive == drive)
+            .collect();
+        let blobs = Arc::clone(&self.blobs);
+        tokio::task::spawn_blocking(move || {
+            let mut files = Vec::with_capacity(listed.len());
+            for file in listed {
+                let bytes = blobs
+                    .read_file(drive, file.version, &file.path)
+                    .map_err(|err| Refusal::internal(err.to_string()))?
+                    .ok_or_else(|| {
+                        Refusal::internal(format!(
+                            "{drive}: {} has no content at version {}",
+                            file.path, file.version
+                        ))
+                    })?;
+                files.push(BundleFile {
+                    path: file.path,
+                    bytes,
+                });
+            }
+            Ok(Bundle { files })
+        })
+        .await
+        .map_err(|err| Refusal::internal(err.to_string()))?
+    }
+
     /// Every save of every drive written up to `until`, drive by drive.
     pub async fn export_saves(&self, until: u64) -> Result<Vec<ExportedSave>, Refusal> {
         self.read(move |connection| {
@@ -828,4 +869,37 @@ impl Project {
             .map_err(|err| Refusal::internal(err.to_string()))?
             .map_err(|err| Refusal::internal(err.to_string()))
     }
+}
+
+/// The files of every drive that are not deleted at `until`, at the newest version not
+/// past it.
+fn live_files(connection: &Connection, until: u64) -> Result<Vec<ExportedFile>, Refusal> {
+    let rows: Vec<(String, String, u64, u64)> = connection
+        .prepare_cached(
+            "SELECT drive, path, version, size FROM drive_file_versions v
+             WHERE version <= ?1 AND deleted = 0
+               AND version = (SELECT MAX(version) FROM drive_file_versions
+                              WHERE drive = v.drive AND path = v.path AND version <= ?1)
+             ORDER BY drive, path",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([until], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect()
+        })
+        .map_err(sql)?;
+    rows.into_iter()
+        .map(|(drive, path, version, size)| {
+            Ok(ExportedFile {
+                drive: drive.parse().map_err(|err: minifactory_model::IdError| {
+                    Refusal::internal(err.to_string())
+                })?,
+                path,
+                version,
+                size,
+            })
+        })
+        .collect()
 }
