@@ -154,20 +154,20 @@ pub enum Command {
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Ask the server to run missions, or one steward session, on a runner. Nothing runs on
-    /// this machine: the server queues the request for the next runner that is ready. A
-    /// human gate.
+    /// Ask the server to run missions, or one triage session, on a runner. Nothing runs on
+    /// this machine: the server releases the job it holds and says where it waits; the
+    /// next runner that is free takes it. A human gate.
     Run {
         #[arg(
             value_name = "MIS-ID",
-            required_unless_present = "steward",
+            required_unless_present = "triage",
             num_args = 1..
         )]
         ids: Vec<String>,
-        /// Ask for one steward session, bound to the project and not to a mission
-        /// (DEC-0051).
+        /// Ask for one triage session, bound to the project and not to a mission
+        /// (DEC-0114).
         #[arg(long, conflicts_with = "ids")]
-        steward: bool,
+        triage: bool,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep

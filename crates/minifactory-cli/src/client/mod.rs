@@ -24,8 +24,8 @@ use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
     EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
     ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, SaveInfo, Saved as WireSaved, SettingsRead, SyncId, Version,
-    Versioned, Written,
+    Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
+    SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -549,6 +549,12 @@ impl Client {
     pub fn change_settings(&self, setting: Setting, actor: Role) -> Result<(), ClientError> {
         let _: Written = self.post("change_settings", &ChangeSettings { actor, setting })?;
         Ok(())
+    }
+
+    /// Asks the server to release the held jobs of these missions, or the triage job, and
+    /// say where each waits. Nothing is started by the answer.
+    pub fn release(&self, release: &Release) -> Result<Released, ClientError> {
+        self.post("release", release)
     }
 
     /// Cleans the drive read at `head`: the server checks the rules of DEC-0014 again.

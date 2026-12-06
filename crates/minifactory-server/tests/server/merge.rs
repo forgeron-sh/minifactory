@@ -24,9 +24,9 @@ use crate::common::*;
 use crate::github::{drive_to_review, drive_to_review_of, state};
 use crate::writer::{human, opened};
 
-const HEAD: &str = "head1";
+pub(crate) const HEAD: &str = "head1";
 
-struct Fake {
+pub(crate) struct Fake {
     state: Mutex<RunState>,
     mergeability: Mutex<Mergeability>,
     merged: Mutex<Vec<Head>>,
@@ -35,7 +35,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(RunState::Passed),
             mergeability: Mutex::new(Mergeability::Clean),
@@ -44,7 +44,7 @@ impl Fake {
         })
     }
 
-    fn merges(&self) -> usize {
+    pub(crate) fn merges(&self) -> usize {
         self.merged.lock().unwrap().len()
     }
 }
@@ -137,7 +137,7 @@ async fn board(project: &Project) -> Board {
 }
 
 /// Writes `declaration` on mission 1 as `actor`, through `caller`.
-async fn declare(
+pub(crate) async fn declare(
     project: &Project,
     caller: minifactory_server::Caller,
     actor: Role,
@@ -217,7 +217,7 @@ async fn look(project: &Project, backend: &Arc<dyn CodeBackend>) -> Merging {
         .unwrap()
 }
 
-async fn merged_events(project: &Project) -> usize {
+pub(crate) async fn merged_events(project: &Project) -> usize {
     project
         .history(EntityId::Mission(mis(1)))
         .await

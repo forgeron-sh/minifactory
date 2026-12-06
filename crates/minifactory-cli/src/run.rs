@@ -6,12 +6,14 @@ use std::ffi::OsStr;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
+use crate::actor::{Actor, require_human};
 use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::review::{DefectRuns, Stage};
 use minifactory_model::{
     Difficulty, HumanForm, MissionId, ModelName, Question, QuestionState, Role, Session, SessionId,
 };
+use minifactory_protocol::{Release, Waiting};
 use minifactory_store::StoreError;
 use minifactory_store::layout::LOCAL_DIR;
 
@@ -22,31 +24,76 @@ mod named;
 
 pub use named::AgentFile;
 
-/// `run MIS-ID...` and `run --steward` (DEC-0110): the request for a runner of the server.
-/// Nothing runs on this machine. The server has no queue to take it yet, so the request is
-/// refused, and nothing is written.
-pub fn request(ids: &[String], steward: bool) -> Result<Output> {
+/// `run MIS-ID...` and `run --triage` (DEC-0110): the request for a runner of the server.
+/// Nothing runs on this machine. The server releases the jobs it holds for these missions
+/// (under `dispatch = manual`, or any job still waiting) and says where each one waits; a
+/// runner that is free takes it from there.
+pub fn request(ids: &[String], triage: bool) -> Result<Output> {
+    let mut missions = Vec::new();
     for id in ids {
-        id.parse::<MissionId>().map_err(|err| {
+        missions.push(id.parse::<MissionId>().map_err(|err| {
             Failure::new(
                 format!("cannot ask for a run of {id}"),
                 err,
                 Some("minifactory run <MIS-ID>".to_owned()),
             )
             .usage_error()
-        })?;
+        })?);
     }
-    let what = if steward {
-        "cannot ask for a steward session".to_owned()
+    let what = if triage {
+        "cannot ask for a triage session".to_owned()
     } else {
         format!("cannot ask for a run of {}", ids.join(", "))
     };
-    Err(Failure::new(
-        &what,
-        "queue not available yet: the server takes no run request",
-        Some("minifactory list missions".to_owned()),
-    )
-    .into())
+    require_human(Actor::from_env()?, "run")?;
+    let released = crate::init::open()?
+        .client()
+        .map_err(|err| Failure::store(&what, &err))?
+        .release(&Release { missions, triage })
+        .map_err(|err| Failure::new(&what, err, Some("minifactory list missions".to_owned())))?;
+    if !released.none.is_empty() {
+        let none: Vec<String> = released.none.iter().map(ToString::to_string).collect();
+        return Err(Failure::new(
+            &what,
+            format!("the flow calls for no session on {} now", none.join(", ")),
+            Some(format!("minifactory show {}", none.join(" "))),
+        )
+        .into());
+    }
+    let lines: Vec<String> = released.waiting.iter().map(waits).collect();
+    let jobs: Vec<serde_json::Value> = released
+        .waiting
+        .iter()
+        .map(|job| {
+            serde_json::json!({
+                "job": job.job,
+                "mission": job.mission.map(|mission| mission.to_string()),
+                "role": job.role,
+                "state": job.state,
+                "ahead": job.ahead,
+            })
+        })
+        .collect();
+    if lines.is_empty() {
+        return Ok(Output::new(
+            vec!["no job waits for a runner".to_owned()],
+            serde_json::json!({ "jobs": jobs }),
+        ));
+    }
+    Ok(Output::new(lines, serde_json::json!({ "jobs": jobs })))
+}
+
+/// One line of where a job waits.
+fn waits(job: &Waiting) -> String {
+    let who = job
+        .mission
+        .map_or_else(|| "project".to_owned(), |mission| mission.to_string());
+    let place = match job.state.as_str() {
+        "leased" => "a runner has it".to_owned(),
+        _ if job.ahead == 0 => "next for a runner".to_owned(),
+        _ => format!("{} jobs ahead", job.ahead),
+    };
+    format!("{who} {} job {} {}: {place}", job.role, job.job, job.state)
 }
 
 /// The variable that gives the agent its session's identifier, beside the role marker.
