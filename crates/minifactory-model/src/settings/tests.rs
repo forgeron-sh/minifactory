@@ -266,8 +266,22 @@ fn a_batch_of_no_ticket_or_a_settle_beyond_a_day_is_out_of_range() {
 
 #[test]
 fn settings_stored_before_the_triage_keys_read_with_their_defaults() {
-    let old = r#"{"flow":{"fix_rounds":2,"merge_method":"merge","gating_workflow":null,"pull_request_label":"minifactory","sessions_at_once":1,"inspection_every":50,"monthly_budget":null,"budget_warning":80,"transcript_days":90,"question_delay_days":2}}"#;
+    let old = r#"{"flow":{"fix_rounds":2,"merge_method":"merge","gating_workflow":null,"pull_request_label":"minifactory","sessions_at_once":1,"inspection_every":50,"monthly_budget":null,"budget_warning":80,"transcript_days":90,"question_delay_days":2,"pool_margin_seconds":600}}"#;
     let settings: Settings = serde_json::from_str(old).unwrap();
     assert_eq!(settings.flow.triage, Dispatch::Auto);
     assert_eq!(settings.flow.triage_batch, 5);
+}
+
+#[test]
+fn the_pool_margin_is_in_seconds_defaults_to_ten_minutes_and_is_the_humans_to_set() {
+    let settings = Settings::default();
+    assert_eq!(settings.flow.pool_margin_seconds, 600);
+    let set = settings
+        .apply(&change(human(), Setting::PoolMargin(60)))
+        .unwrap();
+    assert_eq!(set.flow.pool_margin_seconds, 60);
+    assert!(matches!(
+        settings.apply(&change(Role::Coder, Setting::PoolMargin(60))),
+        Err(SettingsRefusal::NotHuman { .. })
+    ));
 }

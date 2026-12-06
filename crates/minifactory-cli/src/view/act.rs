@@ -52,6 +52,15 @@ pub enum Act {
         id: String,
         reason: String,
     },
+    /// `y` on a recommended ticket: the advice shown, through the human's own gate.
+    ConfirmRecommendation {
+        id: String,
+        advice: minifactory_model::Advice,
+    },
+    /// `n` on a recommended ticket: the human refuses it.
+    RefuseRecommendation {
+        id: String,
+    },
     /// `l` on a backlog ticket: a draft mission that closes it.
     WriteMission {
         ticket: String,
@@ -111,6 +120,18 @@ impl Act {
             Self::WontDoTicket { id, reason } => {
                 format!("minifactory ticket wontdo {id} {}", quoted(reason))
             }
+            Self::ConfirmRecommendation { id, advice } => match advice {
+                minifactory_model::Advice::Accept { .. } => {
+                    format!("minifactory ticket accept {id}")
+                }
+                minifactory_model::Advice::WontDo { reason } => {
+                    format!("minifactory ticket wontdo {id} {}", quoted(reason))
+                }
+                minifactory_model::Advice::Duplicate { of } => {
+                    format!("minifactory ticket duplicate {id} {of}")
+                }
+            },
+            Self::RefuseRecommendation { id } => format!("minifactory ticket refuse {id}"),
             Self::WriteMission { ticket } => {
                 format!(
                     "minifactory mission new --from <plan written from {ticket}> --closes {ticket}"
@@ -151,6 +172,10 @@ impl Act {
             }
             Self::AcceptTicket { id } => crate::ticket::accept_in(store, actor, id),
             Self::WontDoTicket { id, reason } => crate::ticket::wontdo_in(store, actor, id, reason),
+            Self::ConfirmRecommendation { id, advice } => {
+                crate::ticket::confirm_in(store, actor, id, advice)
+            }
+            Self::RefuseRecommendation { id } => crate::ticket::refuse_in(store, actor, id),
             Self::WriteMission { ticket } => crate::mission::new_closing_in(store, actor, ticket),
             Self::Rerun { mission, run } => {
                 let id: minifactory_model::MissionId = mission.parse().map_err(|err| {
@@ -231,7 +256,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 12] = [
+pub const ACTS: [ActKey; 14] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -253,9 +278,18 @@ pub const ACTS: [ActKey; 12] = [
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
-    row(Record::Ticket, &["triage"], 'v', "accept"),
+    // `recommended` is a ticket in triage with the triage agent's advice: `v` and `x` stay the
+    // human's own choice, `y` and `n` confirm or refuse the advice (DEC-0114).
+    row(Record::Ticket, &["triage", "recommended"], 'v', "accept"),
+    row(Record::Ticket, &["recommended"], 'y', "confirm"),
+    row(Record::Ticket, &["recommended"], 'n', "refuse"),
     row(Record::Ticket, &["backlog"], 'l', "plan"),
-    row(Record::Ticket, &["triage", "backlog"], 'x', "won't do"),
+    row(
+        Record::Ticket,
+        &["triage", "backlog", "recommended"],
+        'x',
+        "won't do",
+    ),
 ];
 
 /// The rows of the table for a record of `record` in `state`.

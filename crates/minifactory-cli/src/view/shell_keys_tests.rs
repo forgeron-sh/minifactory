@@ -258,6 +258,20 @@ fn read_only_binds_no_act_of_the_table_on_any_record() {
         "Waits in triage",
         true,
     );
+    // And one the triage agent recommended on, whose keys are `y` and `n` too.
+    let recommended = super::tickets_tests::ticket(
+        &running,
+        minifactory_model::TicketType::Request,
+        "Recommended in triage",
+        true,
+    );
+    super::recommend_tests::recommend(
+        &running,
+        recommended,
+        minifactory_model::Advice::Accept {
+            priority: minifactory_model::note::Priority::High,
+        },
+    );
     let mut walked = Vec::new();
     for f in [running, super::ledger_tests::ledger()] {
         walk_read_only(&f, &mut walked);
