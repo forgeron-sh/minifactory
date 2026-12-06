@@ -342,7 +342,6 @@ pub fn refs(path: &Path) -> Vec<String> {
     of::<minifactory_model::DeliveryId>(&store, &mut out);
     of::<minifactory_model::TicketId>(&store, &mut out);
     of::<minifactory_model::TrapId>(&store, &mut out);
-    of::<minifactory_model::NoteId>(&store, &mut out);
     out.push(format!(
         "sync {}",
         store.client().unwrap().sync_id().unwrap()
@@ -580,7 +579,7 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
 fn is_note(line: &str) -> bool {
     line.starts_with("next ")
         || line.starts_with("unsent ")
-        || (line.starts_with("note ") && !line.starts_with("note NTE-"))
+        || line.starts_with("note ")
         // What `init` says of the rules file, and nothing else that starts with the word.
         || line == "rules written .minifactory/rules.toml"
         || line == "rules kept .minifactory/rules.toml"
