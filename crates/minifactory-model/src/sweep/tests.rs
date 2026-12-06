@@ -1,8 +1,12 @@
 //! MIS-0251 milestone 1: what is due, and nothing twice.
 
 use super::*;
+use crate::note::{NoteAuthor, NoteLink, NoteScope, Priority};
 use crate::progress::Snapshot;
-use crate::{MissionId, Policy, SessionId};
+use crate::{
+    Advice, MissionId, Policy, Properties, SessionId, Source, Ticket, TicketEvent, TicketId,
+    TicketType,
+};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 10 * DAY;
@@ -46,7 +50,7 @@ fn settings() -> Settings {
 fn assumed_at(write: &Due) -> QuestionEvent {
     match write {
         Due::AssumeQuestion { at, .. } => assumed(*at),
-        Due::PassGate { .. } => unreachable!("no gate is open"),
+        Due::PassGate { .. } | Due::AcceptTicket { .. } => unreachable!("no gate is open"),
     }
 }
 
@@ -54,7 +58,7 @@ fn ids(due: &[Due]) -> Vec<QuestionId> {
     due.iter()
         .map(|due| match due {
             Due::AssumeQuestion { question, .. } => *question,
-            Due::PassGate { .. } => unreachable!("no gate is open"),
+            Due::PassGate { .. } | Due::AcceptTicket { .. } => unreachable!("no gate is open"),
         })
         .collect()
 }
@@ -173,4 +177,210 @@ fn a_fixed_gate_is_never_due_and_the_policy_is_never_the_human() {
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].actor(), Role::Policy);
     assert!(!due[0].actor().is_human());
+}
+
+const RECOMMENDED: u64 = 5_000;
+
+fn ticket_of(ticket_type: TicketType, number: u32) -> Ticket {
+    let properties = match ticket_type {
+        TicketType::Risk => Properties::Risk {
+            severity: crate::note::Severity::Low,
+            actor: crate::note::Actor::Crafted,
+        },
+        TicketType::Task => Properties::Task {
+            effort: crate::note::Effort::S,
+        },
+        TicketType::Request => Properties::Request,
+        TicketType::Bug | TicketType::Incident | TicketType::Debt => {
+            unreachable!("the tests use risk, task and request")
+        }
+    };
+    Ticket::write(
+        TicketId::new(ticket_type, number),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        NoteAuthor {
+            role: Role::Reviewer,
+            session: Some(SessionId::new(3)),
+        },
+        None,
+        vec![NoteLink::Entity(EntityId::Mission(MissionId::new(9)))],
+        Priority::High,
+        Source::Agent {
+            role: Role::Reviewer,
+            session: SessionId::new(3),
+        },
+        properties,
+        at(1_000),
+    )
+    .unwrap()
+}
+
+fn recommended(ticket_type: TicketType, number: u32, advice: Advice) -> Ticket {
+    ticket_of(ticket_type, number)
+        .apply(&TicketEvent::Recommended {
+            by: Role::Triage,
+            at: at(RECOMMENDED),
+            advice,
+        })
+        .unwrap()
+}
+
+fn accept_low() -> Advice {
+    Advice::Accept {
+        priority: Priority::Low,
+    }
+}
+
+fn triage_policy(policy: Policy) -> Settings {
+    with_policy(Gate::TriageTicket, policy)
+}
+
+fn accepted(due: &[Due]) -> Vec<(TicketId, Timestamp)> {
+    due.iter()
+        .map(|due| match due {
+            Due::AcceptTicket { ticket, at, .. } => (*ticket, *at),
+            Due::AssumeQuestion { .. } | Due::PassGate { .. } => unreachable!("only tickets"),
+        })
+        .collect()
+}
+
+#[test]
+fn under_auto_a_recommended_ticket_is_due_at_once() {
+    let ticket = recommended(TicketType::Task, 1, accept_low());
+    let due = tickets_due(
+        std::slice::from_ref(&ticket),
+        &triage_policy(Policy::Auto),
+        at(RECOMMENDED + 1),
+    );
+    assert_eq!(accepted(&due), [(ticket.id, at(RECOMMENDED + 1))]);
+    assert_eq!(due[0].actor(), Role::Policy);
+}
+
+#[test]
+fn under_veto_a_recommended_ticket_is_due_at_its_deadline_and_not_before() {
+    let ticket = recommended(TicketType::Task, 1, accept_low());
+    let settings = triage_policy(Policy::Veto { delay: 3_600 });
+    assert!(
+        tickets_due(
+            std::slice::from_ref(&ticket),
+            &settings,
+            at(RECOMMENDED + 3_599)
+        )
+        .is_empty()
+    );
+    let due = tickets_due(
+        std::slice::from_ref(&ticket),
+        &settings,
+        at(RECOMMENDED + 9_000),
+    );
+    assert_eq!(accepted(&due), [(ticket.id, at(RECOMMENDED + 3_600))]);
+}
+
+#[test]
+fn under_human_the_sweep_never_accepts() {
+    let ticket = recommended(TicketType::Task, 1, accept_low());
+    assert!(
+        tickets_due(
+            std::slice::from_ref(&ticket),
+            &Settings::default(),
+            at(RECOMMENDED + 90 * DAY)
+        )
+        .is_empty()
+    );
+    assert!(
+        tickets_due(
+            &[ticket],
+            &triage_policy(Policy::Human),
+            at(RECOMMENDED + 90 * DAY)
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_risk_is_never_due_whatever_the_policy() {
+    let risk = recommended(TicketType::Risk, 1, accept_low());
+    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 1 }] {
+        let due = tickets_due(
+            std::slice::from_ref(&risk),
+            &triage_policy(policy),
+            at(RECOMMENDED + 90 * DAY),
+        );
+        assert!(due.is_empty(), "{policy}");
+    }
+}
+
+#[test]
+fn a_ticket_with_no_recommendation_or_out_of_triage_is_not_due() {
+    let plain = ticket_of(TicketType::Task, 1);
+    let accepted_already = recommended(TicketType::Task, 2, accept_low())
+        .apply(&TicketEvent::Accepted {
+            by: Role::Policy,
+            at: at(RECOMMENDED + 1),
+        })
+        .unwrap();
+    let due = tickets_due(
+        &[plain, accepted_already],
+        &triage_policy(Policy::Auto),
+        at(RECOMMENDED + 9),
+    );
+    assert!(due.is_empty());
+}
+
+#[test]
+fn each_advice_becomes_the_event_that_passes_it_as_the_policy() {
+    let of = TicketId::new(TicketType::Request, 7);
+    for (advice, expected) in [
+        (
+            accept_low(),
+            TicketEvent::Accepted {
+                by: Role::Policy,
+                at: at(RECOMMENDED + 1),
+            },
+        ),
+        (
+            Advice::WontDo {
+                reason: "out of scope".to_owned(),
+            },
+            TicketEvent::WontDo {
+                by: Role::Policy,
+                at: at(RECOMMENDED + 1),
+                reason: "out of scope".to_owned(),
+            },
+        ),
+        (
+            Advice::Duplicate { of },
+            TicketEvent::Duplicated {
+                by: Role::Policy,
+                at: at(RECOMMENDED + 1),
+                of,
+            },
+        ),
+    ] {
+        let ticket = recommended(TicketType::Request, 1, advice);
+        let due = tickets_due(
+            std::slice::from_ref(&ticket),
+            &triage_policy(Policy::Auto),
+            at(RECOMMENDED + 1),
+        );
+        let event = due[0].ticket_event().unwrap();
+        assert_eq!(event, expected);
+        // Applied, the ticket is no longer due: a sweep that runs twice writes it once.
+        let next = ticket.apply(&event).unwrap();
+        assert!(tickets_due(&[next], &triage_policy(Policy::Auto), at(RECOMMENDED + 2)).is_empty());
+    }
+}
+
+#[test]
+fn a_ticket_the_human_refused_is_not_due_under_veto() {
+    let ticket = recommended(TicketType::Task, 1, accept_low())
+        .apply(&TicketEvent::Refused {
+            by: Role::Human(crate::role::HumanForm::Terminal),
+            at: at(RECOMMENDED + 10),
+        })
+        .unwrap();
+    let settings = triage_policy(Policy::Veto { delay: 3_600 });
+    assert!(tickets_due(&[ticket], &settings, at(RECOMMENDED + 9_000)).is_empty());
 }

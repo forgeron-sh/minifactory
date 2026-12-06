@@ -13,7 +13,8 @@ use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
     ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
     EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId, Settings,
-    SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus, Timestamp,
+    SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus, TicketType,
+    Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
@@ -882,7 +883,21 @@ impl State<'_> {
             return Ok(());
         };
         let by = match event {
-            TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
+            TicketEvent::Accepted { by, .. }
+            | TicketEvent::WontDo { by, .. }
+            | TicketEvent::Duplicated { by, .. } => *by,
+            // Advice moves nothing: the gate passes it later, or the human does.
+            TicketEvent::Recommended { by, .. } => {
+                return if *by == append.actor {
+                    Ok(())
+                } else {
+                    Err(Refusal::forbidden(format!(
+                        "the event names {by} but {} writes it",
+                        append.actor
+                    )))
+                };
+            }
+            TicketEvent::Refused { by, .. } => *by,
             TicketEvent::Followed { .. } => return Ok(()),
         };
         let same = by == append.actor || (by.is_human() && append.actor.is_human());
@@ -894,6 +909,14 @@ impl State<'_> {
         }
         if by.is_human() {
             return Ok(());
+        }
+        // A risk is accepted by the human alone, whatever the policy (DEC-0074, DEC-0114):
+        // an agent may only recommend on it.
+        if ticket.ticket_type() == TicketType::Risk {
+            return Err(Refusal::forbidden(format!(
+                "{} is a risk: {by} may recommend on it, the human passes it (DEC-0074)",
+                ticket.id
+            )));
         }
         let settings = self.settings()?;
         let policy = settings.policy(Gate::TriageTicket);
