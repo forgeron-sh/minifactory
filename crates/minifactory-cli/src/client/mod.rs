@@ -23,7 +23,7 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
     EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
-    ExportState, ExportedEvent, ExportedSave, ExportedSetting, GroupWrite, Kind,
+    ExportState, ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, GroupWrite, Kind,
     Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
     SyncId, Version, Versioned, Written,
 };
@@ -697,6 +697,20 @@ impl Client {
         self.get(&format!("export/saves?until={until}"))
     }
 
+    /// The live files of every drive as of `until`, each at its version.
+    pub fn export_files(&self, until: u64) -> Result<Vec<ExportedFile>, ClientError> {
+        self.get(&format!("export/files?until={until}"))
+    }
+
+    /// The content of `drive`'s files that [`Self::export_files`] lists, under their paths.
+    pub fn export_file_bundle(&self, drive: DriveId, until: u64) -> Result<Bundle, ClientError> {
+        let bytes = self.http.bytes(
+            &self.path(&format!("export/files/{drive}?until={until}")),
+            None,
+        )?;
+        Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
+    }
+
     /// Every Settings event written up to `until`.
     pub fn export_settings(&self, until: u64) -> Result<Vec<ExportedSetting>, ClientError> {
         self.get(&format!("export/settings?until={until}"))
@@ -736,6 +750,29 @@ impl Client {
             .map_err(|err| ClientError::bad(err.to_string()))?;
         self.http
             .json::<Value>(&self.path("import/save"), Some(body))
+            .map(drop)
+    }
+
+    /// The live files of a drive, each under the version it had.
+    pub fn import_files(
+        &self,
+        drive: DriveId,
+        files: &[ExportedFile],
+        content: &Bundle,
+    ) -> Result<(), ClientError> {
+        let mut sent = vec![BundleFile {
+            path: "meta".to_owned(),
+            bytes: serde_json::to_vec(files).map_err(|err| ClientError::bad(err.to_string()))?,
+        }];
+        sent.extend(content.files.iter().map(|file| BundleFile {
+            path: format!("files/{}", file.path),
+            bytes: file.bytes.clone(),
+        }));
+        let body = Bundle { files: sent }
+            .encode()
+            .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http
+            .json::<Value>(&self.path(&format!("import/files/{drive}")), Some(body))
             .map(drop)
     }
 

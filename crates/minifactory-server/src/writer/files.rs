@@ -9,8 +9,8 @@ use minifactory_model::{
     conflict_path, resolve,
 };
 use minifactory_protocol::{
-    Entity, FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
-    FilesDelta, Refusal,
+    Bundle, Entity, ExportManifest, ExportedFile, FileChange, FileConflict, FileOutcome,
+    FileResult, FileState, FilesAnswer, FilesBatch, FilesDelta, Refusal,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -149,6 +149,96 @@ impl State<'_> {
             answer,
             written: sync_id.is_some(),
         }))
+    }
+
+    /// The files of one drive from an export, at the versions they had. A version is a
+    /// `syncId` the export already holds, so none may be past its end, and the bundle holds
+    /// exactly the content of the files listed.
+    pub(super) fn import_files(
+        &self,
+        manifest: &ExportManifest,
+        drive: DriveId,
+        files: &[ExportedFile],
+        bundle: &Bundle,
+    ) -> Result<Done, Refusal> {
+        let id = EntityId::Drive(drive);
+        if self.load(id)?.is_none() {
+            return Err(Refusal::model(format!(
+                "{id} was not imported: no files for it"
+            )));
+        }
+        let held: u64 = self
+            .tx
+            .query_row(
+                "SELECT COUNT(*) FROM drive_file_versions WHERE drive = ?1",
+                [drive.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if held != 0 {
+            return Err(Refusal::model(format!("{id} has its files already")));
+        }
+        let mut content: BTreeMap<&str, &[u8]> = BTreeMap::new();
+        for file in &bundle.files {
+            content.insert(file.path.as_str(), file.bytes.as_slice());
+        }
+        if content.len() != bundle.files.len() {
+            return Err(Refusal::model(format!(
+                "{id}: the bundle holds a path twice"
+            )));
+        }
+        if files.len() != content.len() {
+            return Err(Refusal::model(format!(
+                "{id}: {} files are listed and the bundle holds {}",
+                files.len(),
+                content.len()
+            )));
+        }
+        for file in files {
+            if file.drive != drive {
+                return Err(Refusal::model(format!(
+                    "{}: {} is listed for {id}",
+                    file.drive, file.path
+                )));
+            }
+            if file.version == 0 || file.version > manifest.last_sync_id {
+                return Err(Refusal::model(format!(
+                    "{id}: {} is at version {}, which is not one of the export's (1 to {})",
+                    file.path, file.version, manifest.last_sync_id
+                )));
+            }
+            let Some(bytes) = content.get(file.path.as_str()) else {
+                return Err(Refusal::model(format!(
+                    "{id}: the bundle holds no content for {}",
+                    file.path
+                )));
+            };
+            let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            if size != file.size {
+                return Err(Refusal::model(format!(
+                    "{id}: {} holds {size} bytes and the export says {}",
+                    file.path, file.size
+                )));
+            }
+            // The row and the content are written together, the content last so a path the
+            // disk refuses leaves no row.
+            self.blobs
+                .write_file(drive, file.version, &file.path, bytes)
+                .map_err(|err| Refusal::model(format!("{id}: {:?}: {err}", file.path)))?;
+            self.written_files
+                .borrow_mut()
+                .push((drive, file.version, file.path.clone()));
+            self.tx
+                .execute(
+                    "INSERT INTO drive_file_versions (drive, path, version, deleted, size)
+                     VALUES (?1, ?2, ?3, 0, ?4)",
+                    params![drive.to_string(), file.path, file.version, file.size],
+                )
+                .map_err(sql)?;
+        }
+        Ok(Done::Imported {
+            accepted: u64::try_from(files.len()).unwrap_or(u64::MAX),
+        })
     }
 
     /// The live files of a drive with their sizes.
