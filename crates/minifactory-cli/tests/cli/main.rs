@@ -63,8 +63,6 @@ mod logs;
 #[cfg(test)]
 mod marker;
 #[cfg(test)]
-mod notes;
-#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod pipe;

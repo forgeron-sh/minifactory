@@ -3103,15 +3103,6 @@ fn an_unfinished_merge_item_after_the_review_is_not_a_board_whole_groups_make() 
 }
 
 #[test]
-fn a_note_has_the_states_open_and_archived() {
-    assert_eq!(state_names(EntityKind::Note), ["open", "archived"]);
-    for name in ["open", "archived"] {
-        assert_eq!(parse_state(EntityKind::Note, name), Ok(name));
-    }
-    assert!(parse_state(EntityKind::Note, "fixed").is_err());
-}
-
-#[test]
 fn a_trap_has_the_states_active_and_obsolete() {
     assert_eq!(state_names(EntityKind::Trap), ["active", "obsolete"]);
     for name in ["active", "obsolete"] {

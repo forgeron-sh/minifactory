@@ -83,9 +83,13 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         to: Option<usize>,
     },
-    /// The notes of every type (debt, defect, risk, note, trap, alert), with filters: the
-    /// live ones by default.
-    Notes(NotesArgs),
+    /// Retired (DEC-0067): fails naming `ticket`, `architecture pitfalls` and `research`.
+    #[command(hide = true, disable_help_flag = true)]
+    Notes {
+        /// Whatever the retired command took, ignored.
+        #[arg(num_args = 0.., allow_hyphen_values = true, trailing_var_arg = true)]
+        words: Vec<String>,
+    },
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]
@@ -221,7 +225,7 @@ pub enum Command {
     /// Pose a problem for a rational decision, read a bench or drop it (DEC-0075).
     #[command(subcommand)]
     Bench(BenchCommand),
-    /// Write a note, or move its status (DEC-0046).
+    /// Write a trap or a ticket, or move a trap's status (DEC-0046, DEC-0067).
     #[command(subcommand)]
     Note(NoteCommand),
     /// List, show, write and triage tickets (DEC-0065).
@@ -517,7 +521,7 @@ impl Command {
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
-            | Command::Notes(_)
+            | Command::Notes { .. }
             | Command::Log { .. }
             | Command::Logs { .. }
             | Command::Start { .. }
@@ -613,7 +617,6 @@ impl Command {
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
                 | NoteCommand::Obsolete { .. }
-                | NoteCommand::Archive { .. }
                 | NoteCommand::MoveToProject { .. } => true,
             },
             Command::Ticket(command) => match command {
@@ -647,7 +650,7 @@ impl Command {
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
-            | Command::Notes(_)
+            | Command::Notes { .. }
             | Command::Log { .. }
             | Command::Logs { .. }
             | Command::Start { .. }
@@ -750,7 +753,6 @@ impl Command {
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
                 | NoteCommand::Obsolete { .. }
-                | NoteCommand::Archive { .. }
                 | NoteCommand::MoveToProject { .. } => false,
             },
             // The steward leaves triage only where the gate's policy lets it, which the
@@ -766,28 +768,27 @@ impl Command {
     }
 }
 
-/// What `note write` takes: the two notes that remain, and the tickets (DEC-0065) the four
-/// retired note types became, which it keeps writing until `ticket` does (MIS-0184).
+/// What `note write` takes: the trap that remains until the Architecture holds pitfalls
+/// (DEC-0067), and the tickets (DEC-0065) the four retired note types became, which it
+/// keeps writing beside `ticket new`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum NoteType {
     Debt,
     Defect,
     Risk,
-    Note,
     Trap,
     Alert,
     Task,
     Request,
 }
 
-/// The types `notes` reads: those of `note write`, and the question (DEC-0049),
-/// which is asked with `question ask`.
+/// The types the ticket listing reads: those of `note write`, and the question
+/// (DEC-0049), which is asked with `question ask`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ListedType {
     Debt,
     Defect,
     Risk,
-    Note,
     Trap,
     Alert,
     Question,
@@ -802,7 +803,6 @@ impl ListedType {
             ListedType::Debt => Some(NoteType::Debt),
             ListedType::Defect => Some(NoteType::Defect),
             ListedType::Risk => Some(NoteType::Risk),
-            ListedType::Note => Some(NoteType::Note),
             ListedType::Trap => Some(NoteType::Trap),
             ListedType::Alert => Some(NoteType::Alert),
             ListedType::Task => Some(NoteType::Task),
@@ -857,7 +857,7 @@ pub struct NotesArgs {
 /// What `note write` takes. Each type requires exactly its own property options.
 #[derive(Debug, Args)]
 pub struct NoteWrite {
-    /// debt, defect, risk, alert, task, request, note or trap.
+    /// debt, defect, risk, alert, task, request or trap.
     #[arg(value_name = "TYPE")]
     pub kind: NoteType,
     /// One line, at most 120 characters.
@@ -894,7 +894,7 @@ pub struct NoteWrite {
 
 #[derive(Debug, Subcommand)]
 pub enum NoteCommand {
-    /// Write a note or a ticket, at a scope, from an agent session or as the human.
+    /// Write a trap or a ticket, at a scope, from an agent session or as the human.
     Write(NoteWrite),
     /// Set a trap obsolete, with the reason.
     Obsolete {
@@ -903,12 +903,7 @@ pub enum NoteCommand {
         #[arg(value_name = "REASON", allow_hyphen_values = true)]
         reason: String,
     },
-    /// Archive a note.
-    Archive {
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Move any note to the project scope.
+    /// Move a trap to the project scope.
     MoveToProject {
         #[arg(value_name = "ID")]
         id: String,

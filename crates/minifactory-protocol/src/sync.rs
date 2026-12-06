@@ -33,7 +33,6 @@ impl SyncGroup {
             | Entity::Drive(_)
             | Entity::Session(_)
             | Entity::Question(_)
-            | Entity::Note(_)
             | Entity::Trap(_)
             | Entity::Delivery(_)
             | Entity::Initiative(_)

@@ -1,4 +1,4 @@
-//! `minifactory note`: the two notes that remain (note and trap, DEC-0046), written from an
+//! `minifactory note`: the trap that remains until pitfalls move (DEC-0067), written from an
 //! agent session or by the human, and moved through their statuses; and the tickets the
 //! other four note types became (DEC-0065), which it writes until `ticket` does. Every
 //! subcommand writes under the store lock (DEC-0034) and after the role marker check
@@ -7,7 +7,6 @@
 use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteLink, NoteScope, Priority, SessionPlace};
-use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
     Decision, Delivery, DeliveryId, DeliveryStatus, Drive, DriveId, EntityId, FixSnapshot,
@@ -36,7 +35,6 @@ const WRITE_FIX: &str = "minifactory note write --help";
 /// The status moves of DEC-0046 that notes keep, one per subcommand.
 enum Move {
     Obsolete(String),
-    Archive,
     ToProject,
 }
 
@@ -45,7 +43,6 @@ impl Move {
     const fn name(&self) -> &'static str {
         match self {
             Move::Obsolete(_) => "obsolete",
-            Move::Archive => "archive",
             Move::ToProject => "move-to-project",
         }
     }
@@ -108,19 +105,6 @@ trait Kind: Stored<Definition = Self> + Noted + Sized {
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<Self::Event>;
 }
 
-impl Kind for Note {
-    const WORD: &'static str = "note";
-    const TAKES: &'static [&'static str] = &["archive", "move-to-project"];
-
-    fn event(mv: &Move, by: Role, at: Timestamp) -> Option<NoteEvent> {
-        match mv {
-            Move::Archive => Some(NoteEvent::Archived { by, at }),
-            Move::ToProject => Some(NoteEvent::MovedToProject { by, at }),
-            Move::Obsolete(_) => None,
-        }
-    }
-}
-
 impl Kind for Trap {
     const WORD: &'static str = "trap";
     const TAKES: &'static [&'static str] = &["obsolete", "move-to-project"];
@@ -133,7 +117,6 @@ impl Kind for Trap {
                 reason: reason.clone(),
             }),
             Move::ToProject => Some(TrapEvent::MovedToProject { by, at }),
-            Move::Archive => None,
         }
     }
 }
@@ -226,7 +209,6 @@ pub(crate) fn word_of(kind: NoteType) -> &'static str {
         NoteType::Debt => "debt",
         NoteType::Defect => "defect",
         NoteType::Risk => "risk",
-        NoteType::Note => Note::WORD,
         NoteType::Trap => Trap::WORD,
         NoteType::Alert => "alert",
         NoteType::Task => "task",
@@ -236,7 +218,6 @@ pub(crate) fn word_of(kind: NoteType) -> &'static str {
 
 /// A type's own properties, parsed by the model's types.
 enum Properties {
-    Note,
     Trap,
     /// A ticket: its priority, which every type has, and the properties of its type.
     Ticket {
@@ -254,7 +235,7 @@ impl Properties {
             NoteType::Debt | NoteType::Task => &["priority", "effort"],
             NoteType::Defect => &["priority", "severity", "effort", "evidence", "actor"],
             NoteType::Risk => &["priority", "severity", "actor"],
-            NoteType::Note | NoteType::Trap => &[],
+            NoteType::Trap => &[],
             NoteType::Alert => &["priority", "level"],
             NoteType::Request => &["priority"],
         };
@@ -305,7 +286,6 @@ impl Properties {
                 level: required(kind, "level", &args.level)?,
             }),
             NoteType::Request => ticket(minifactory_model::Properties::Request),
-            NoteType::Note => Ok(Properties::Note),
             NoteType::Trap => Ok(Properties::Trap),
         }
     }
@@ -395,7 +375,6 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Drive(id) => present::<Drive>(store, id),
         EntityId::Session(id) => present::<Session>(store, id),
         EntityId::Question(id) => present::<Question>(store, id),
-        EntityId::Note(id) => present::<Note>(store, id),
         EntityId::Trap(id) => present::<Trap>(store, id),
         EntityId::Delivery(id) => present::<Delivery>(store, id),
         EntityId::Initiative(id) => present::<minifactory_model::Initiative>(store, id),
@@ -648,18 +627,6 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
             priority,
             properties,
         } => create_ticket(&store, actor, session, &draft, *priority, properties),
-        Properties::Note => create::<Note>(&store, actor, session, &draft, |id, author, place| {
-            Note::write(
-                id,
-                title,
-                body,
-                scope,
-                author,
-                place,
-                links.clone(),
-                written_at,
-            )
-        }),
         Properties::Trap => create::<Trap>(&store, actor, session, &draft, |id, author, place| {
             Trap::write(
                 id,
@@ -716,11 +683,11 @@ fn apply_in<K: Kind>(
     })
 }
 
-/// The identifier a move names, which must be a note or a trap.
+/// The identifier a move names, which must be a trap.
 fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
     let entity = shown::parse_any(input)?;
     match entity {
-        EntityId::Note(_) | EntityId::Trap(_) => Ok(entity),
+        EntityId::Trap(_) => Ok(entity),
         EntityId::Mission(_)
         | EntityId::Milestone(_)
         | EntityId::Fix(_)
@@ -736,7 +703,7 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Bench(_)
         | EntityId::Architecture(_) => Err(Failure::new(
             format!("{what} {entity}"),
-            "it is not a note: a note is a note or a trap",
+            "it is not a trap: only a trap moves",
             Some("minifactory note --help".to_owned()),
         )),
     }
@@ -759,7 +726,6 @@ fn checked(actor: Actor, input: &str, mv: &Move, gate: bool) -> Result<EntityId>
 
 fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<Output> {
     let view = match entity {
-        EntityId::Note(id) => apply::<Note>(store, actor, id, mv),
         EntityId::Trap(id) => apply::<Trap>(store, actor, id, mv),
         EntityId::Mission(_)
         | EntityId::Milestone(_)
@@ -785,10 +751,6 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
 
 pub fn obsolete(id: &str, reason: &str) -> Result<Output> {
     moved(id, &Move::Obsolete(reason.to_owned()), false)
-}
-
-pub fn archive(id: &str) -> Result<Output> {
-    moved(id, &Move::Archive, false)
 }
 
 pub fn move_to_project(id: &str) -> Result<Output> {
