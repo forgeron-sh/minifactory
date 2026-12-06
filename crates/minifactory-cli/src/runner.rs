@@ -12,6 +12,7 @@ use crate::machine::Machine;
 
 mod launch;
 pub mod order;
+mod project;
 mod serve;
 mod session;
 pub mod start;

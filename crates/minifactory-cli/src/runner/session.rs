@@ -53,7 +53,7 @@ fn now() -> u64 {
 }
 
 /// A random identifier for the agent's own session, shaped as a UUID.
-fn agent_session() -> String {
+pub(super) fn agent_session() -> String {
     let mut bytes = [0_u8; 16];
     // A failure leaves zeros, which still names a session: the job's id is the real one.
     getrandom::fill(&mut bytes).ok();
@@ -92,7 +92,7 @@ pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
 }
 
 /// What a job is for, in a message: its mission, or the project for the triage job.
-fn label(job: &Job) -> String {
+pub(super) fn label(job: &Job) -> String {
     job.mission
         .map_or_else(|| "the project".to_owned(), |mission| mission.to_string())
 }
@@ -101,11 +101,7 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     let role = job.needs.role;
     let what = format!("cannot prepare {}", label(job));
     let Some(mission_id) = job.mission else {
-        return Err(Failure::new(
-            &what,
-            "the runner does not run a triage job yet",
-            None,
-        ));
+        return super::project::run(ctx, job, own, token);
     };
     let code = ctx
         .target
@@ -130,7 +126,7 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     crate::start::prepare(
         &saver,
         &tree.path,
-        job.mission,
+        mission_id,
         role,
         Some(ctx.agent),
         false,
@@ -163,16 +159,62 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     let effort = job.needs.effort.map_or("", launch::effort_word);
     let agent_session = agent_session();
     let fill = Fill {
-        mission: mission_id,
+        mission: &mission_id.to_string(),
         role,
         difficulty: &difficulty,
         model: &model,
         effort,
         agent_session: &agent_session,
     };
-    let mut command = launch::command(ctx.agent, &fill, token, job.session, &tree.path)
+    let command = launch::command(ctx.agent, &fill, token, job.session, &tree.path)
         .ok_or_else(|| Failure::new(&what, "the agent has no command", None))?;
 
+    let (ending, outcome, mut bytes, heard) =
+        execute(ctx, job, own, command, Some(&mut watcher), &mut say, &what)?;
+    // An agent with no receiver exported nothing as far as the runner can tell.
+    settle(ctx, job, own, role, heard, &mut bytes);
+    let (ending, outcome) = if outcome == Outcome::Done {
+        held_to_finish(
+            &reader,
+            own,
+            job,
+            &mut watcher,
+            &tree.path,
+            &mut say,
+            (ending, outcome),
+        )
+    } else {
+        // Whatever the agent left in its drives still goes, but the job has failed already.
+        flush(&mut watcher, &mut say);
+        (ending, outcome)
+    };
+    for note in &notes {
+        bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
+    }
+    end(ctx, own, job, role, ending, outcome, &bytes)
+}
+
+/// Runs `command` as the job's agent: its output kept as the session's log, its telemetry
+/// received, the lease renewed and the drives kept in step while it runs. Returns how it
+/// ended, the log, and what the telemetry heard. A second request to stop ends it and gives
+/// the job back.
+pub(super) fn execute(
+    ctx: &Context<'_>,
+    job: &Job,
+    own: &Client,
+    mut command: std::process::Command,
+    mut watcher: Option<&mut Watcher<FilesLink>>,
+    say: &mut dyn FnMut(&str),
+    what: &str,
+) -> Result<
+    (
+        Ending,
+        Outcome,
+        Vec<u8>,
+        Option<minifactory_events::otlp::Received>,
+    ),
+    Failure,
+> {
     // A counter, not the job's number: two projects of one runner can both hand out job 1.
     static LOGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let log_path = std::env::temp_dir().join(format!(
@@ -201,43 +243,19 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
             ));
             Ok((Ending::Failed, Outcome::Failed))
         }
-        Ok(child) => watch(ctx, job, own, &mut watcher, &mut say, child, started),
+        Ok(child) => watch(ctx, job, own, watcher.as_deref_mut(), say, child, started),
     };
     // Closed whatever the watch said, so no port outlives its session.
     let heard = receiver.map(Receiver::finish);
     let (ending, outcome) = watched?;
-    let mut bytes = std::fs::read(&log_path).unwrap_or_default();
+    let bytes = std::fs::read(&log_path).unwrap_or_default();
     std::fs::remove_file(&log_path).ok();
     let Some(ending) = ending_of(ending, ctx.stop) else {
         // Ended by the second request to stop: the work goes back to the queue, and the
         // next session of the job exports its own events, so what this one heard is dropped.
-        return Err(Failure::new(
-            &what,
-            "stopped before the session ended",
-            None,
-        ));
+        return Err(Failure::new(what, "stopped before the session ended", None));
     };
-    // An agent with no receiver exported nothing as far as the runner can tell.
-    settle(ctx, job, own, role, heard, &mut bytes);
-    let (ending, outcome) = if outcome == Outcome::Done {
-        held_to_finish(
-            &reader,
-            own,
-            job,
-            &mut watcher,
-            &tree.path,
-            &mut say,
-            (ending, outcome),
-        )
-    } else {
-        // Whatever the agent left in its drives still goes, but the job has failed already.
-        flush(&mut watcher, &mut say);
-        (ending, outcome)
-    };
-    for note in &notes {
-        bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
-    }
-    end(ctx, own, job, role, ending, outcome, &bytes)
+    Ok((ending, outcome, bytes, heard))
 }
 
 /// Starts the receiver of a session when its agent is Claude Code, and points the agent's
@@ -262,7 +280,7 @@ fn start_receiver(command: &mut std::process::Command, session: SessionId) -> Op
 /// Sends what the agent exported through the spool and records the session's cost, the
 /// sums of those events. Telemetry never fails a session: what goes wrong is said in the
 /// log, which the end keeps.
-fn settle(
+pub(super) fn settle(
     ctx: &Context<'_>,
     job: &Job,
     own: &Client,
@@ -419,7 +437,7 @@ fn watch(
     ctx: &Context<'_>,
     job: &Job,
     own: &Client,
-    watcher: &mut Watcher<FilesLink>,
+    mut watcher: Option<&mut Watcher<FilesLink>>,
     say: &mut dyn FnMut(&str),
     mut child: Child,
     started: Instant,
@@ -463,14 +481,16 @@ fn watch(
                 warn_now(&format!("cannot renew the lease of job {}: {err}", job.id));
             }
         }
-        if let Err(err) = watcher.step(at, &mut |line: &str| say(line)) {
+        if let Some(watcher) = watcher.as_deref_mut()
+            && let Err(err) = watcher.step(at, &mut |line: &str| say(line))
+        {
             say(&format!("the drives cannot be kept in step: {err}"));
         }
         std::thread::sleep(ctx.tuning.tick);
     }
 }
 
-fn end(
+pub(super) fn end(
     ctx: &Context<'_>,
     own: &Client,
     job: &Job,

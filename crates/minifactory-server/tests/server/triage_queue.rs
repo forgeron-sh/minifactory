@@ -6,8 +6,7 @@
 use minifactory_model::note::Priority;
 use minifactory_model::schedule::JobKind;
 use minifactory_model::{
-    Advice, Dispatch, Ending, EntityId, Role, SessionEvent, Setting, TicketEvent, TicketId,
-    Timestamp,
+    Advice, Dispatch, Ending, EntityId, Role, SessionEvent, Setting, TicketEvent, Timestamp,
 };
 use minifactory_protocol::{
     Append, ChangeSettings, Command, EndSession, Event, Finish, Job, Outcome, Release, TokenKind,

@@ -305,7 +305,11 @@ fn a_triage_pack_holds_a_file_per_ticket_of_the_batch_and_none_outside_it() {
     });
     assert!(file(&files, "tickets/DBT-0001.md").contains("The body of the ticket."));
     assert!(file(&files, "tickets/DBT-0001.md").contains("First"));
-    assert!(!paths(&files).contains(&"tickets/DBT-0002.md"), "{:?}", paths(&files));
+    assert!(
+        !paths(&files).contains(&"tickets/DBT-0002.md"),
+        "{:?}",
+        paths(&files)
+    );
     assert!(files.iter().all(|file| file.read_only));
 }
 
@@ -343,13 +347,19 @@ fn a_triage_pack_lists_the_open_missions_and_deliveries_and_the_titles_of_accept
         decisions: &[accepted, proposed],
     });
     let missions = file(&files, "missions.md");
-    assert!(missions.contains("MIS-0001") && missions.contains("Still open"), "{missions}");
+    assert!(
+        missions.contains("MIS-0001") && missions.contains("Still open"),
+        "{missions}"
+    );
     assert!(!missions.contains("Long done"), "{missions}");
     let deliveries = file(&files, "deliveries.md");
     assert!(deliveries.contains("A draft delivery"), "{deliveries}");
     assert!(!deliveries.contains("A finished delivery"), "{deliveries}");
     let decisions = file(&files, "decisions.md");
-    assert!(decisions.contains("DEC-0007") && decisions.contains("Accepted title"), "{decisions}");
+    assert!(
+        decisions.contains("DEC-0007") && decisions.contains("Accepted title"),
+        "{decisions}"
+    );
     assert!(!decisions.contains("Proposed title"), "{decisions}");
     assert!(!decisions.contains("long reasoning"), "{decisions}");
 }

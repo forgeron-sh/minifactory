@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use minifactory_model::workspace::{self, Facts};
+use minifactory_model::workspace::{self, Facts, TriageFacts};
 use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, BundleFile, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent,
@@ -380,6 +380,100 @@ impl Project {
             ));
         }
         self.workspace(mission, role).await
+    }
+
+    /// The pack of the triage job's session (DEC-0114): the tickets of its batch and the
+    /// project's lists. The token of a triage job reads its own job's; the human's tokens
+    /// read the one of the open triage job, to look at it; no other token reads it.
+    pub async fn triage_workspace_for(&self, caller: &Caller) -> Result<Workspace, Refusal> {
+        let job = match caller.scope {
+            Some(scope) if scope.mission.is_none() => Some(scope.job),
+            Some(_) => {
+                return Err(Refusal::forbidden(
+                    "only a triage job reads the project's workspace",
+                ));
+            }
+            None if caller.kind.may_act_as_human() => None,
+            None => {
+                return Err(Refusal::forbidden(format!(
+                    "a {} token cannot read the project's workspace: only a triage job's or the human's",
+                    caller.kind.as_str()
+                )));
+            }
+        };
+        self.read(move |connection| {
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let sync_id: u64 = tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            let listed: Option<String> = match job {
+                Some(job) => tx
+                    .query_row(
+                        "SELECT batch FROM jobs WHERE id = ?1 AND kind = 'triage'",
+                        [job],
+                        |row| row.get(0),
+                    )
+                    .optional(),
+                None => tx
+                    .query_row(
+                        "SELECT batch FROM jobs WHERE kind = 'triage' AND state IN ('queued', 'leased')
+                         ORDER BY id DESC LIMIT 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional(),
+            }
+            .map_err(sql)?;
+            let batch: Vec<minifactory_model::TicketId> = parse(
+                "a job's batch",
+                &listed.ok_or_else(|| Refusal::not_found("no triage job is open"))?,
+            )?;
+            let rows: Vec<String> = tx
+                .prepare_cached("SELECT snapshot FROM entities ORDER BY kind, number")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let (mut tickets, mut missions, mut deliveries, mut decisions) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            for row in rows {
+                match parse::<Entity>("an entity", &row)? {
+                    Entity::Ticket(found) => tickets.push(found),
+                    Entity::Mission(found) => missions.push(found),
+                    Entity::Delivery(found) => deliveries.push(found),
+                    Entity::Decision(found) => decisions.push(found),
+                    Entity::Milestone(_)
+                    | Entity::Fix(_)
+                    | Entity::Session(_)
+                    | Entity::Question(_)
+                    | Entity::Drive(_)
+                    | Entity::Trap(_)
+                    | Entity::Initiative(_)
+                    | Entity::Product(_)
+                    | Entity::Research(_)
+                    | Entity::Bench(_)
+                    | Entity::Architecture(_) => {}
+                }
+            }
+            let files = workspace::triage_pack(&TriageFacts {
+                batch: &batch,
+                tickets: &tickets,
+                missions: &missions,
+                deliveries: &deliveries,
+                decisions: &decisions,
+            })
+            .into_iter()
+            .map(|file| WorkspaceFile {
+                path: file.path,
+                content: file.content,
+                read_only: file.read_only,
+            })
+            .collect();
+            Ok(Workspace { sync_id, files })
+        })
+        .await
     }
 
     /// `workspace`, running `between` after the `syncId` is read and before the entities

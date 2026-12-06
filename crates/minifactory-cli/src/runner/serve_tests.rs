@@ -996,8 +996,11 @@ fn a_triage_job_runs_in_a_scratch_folder_with_the_project_pack_and_ends() {
         .expect("the triage session");
     assert_eq!(session.snapshot.mission, None);
     assert!(matches!(
-        session.snapshot.end.as_ref().map(|end| end.how),
-        Some(Ending::Exited { code: 0 })
+        session.snapshot.end,
+        Some(SessionEnd::Ended {
+            how: Ending::Exited { code: 0 },
+            ..
+        })
     ));
     // The scratch folder is gone with the session.
     assert!(!std::path::Path::new(cwd.trim()).exists(), "{cwd}");

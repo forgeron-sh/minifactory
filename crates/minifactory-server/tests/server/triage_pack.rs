@@ -18,9 +18,15 @@ fn paths(files: &[minifactory_protocol::WorkspaceFile]) -> Vec<&str> {
 async fn the_pack_of_a_triage_job_holds_its_batch_and_the_open_missions_and_deliveries() {
     let opened = opened();
     let project = &opened.project;
-    ready(project, 1, |mission| mission.title = "Open mission".to_owned()).await;
-    let delivery = Delivery::new(DeliveryId::new(1), "A draft", "Goal", Origin::Human, None).unwrap();
-    create(project, Definition::Delivery(delivery)).await.unwrap();
+    ready(project, 1, |mission| {
+        mission.title = "Open mission".to_owned()
+    })
+    .await;
+    let delivery =
+        Delivery::new(DeliveryId::new(1), "A draft", "Goal", Origin::Human, None).unwrap();
+    create(project, Definition::Delivery(delivery))
+        .await
+        .unwrap();
     let job = claimed(project, 2).await;
     // Written after the batch was made: it is not in the pack.
     create(project, written(9)).await.unwrap();
@@ -53,7 +59,10 @@ async fn only_a_triage_job_reads_the_project_pack() {
         .unwrap()
         .expect("the mission's job");
     assert!(job.mission.is_some());
-    let refused = project.triage_workspace_for(&scoped(&job)).await.unwrap_err();
+    let refused = project
+        .triage_workspace_for(&scoped(&job))
+        .await
+        .unwrap_err();
     assert!(
         matches!(refused, minifactory_protocol::Refusal::Forbidden { .. }),
         "{refused:?}"
@@ -66,7 +75,10 @@ async fn only_a_triage_job_reads_the_project_pack() {
         missions: Vec::new(),
         triage: true,
     };
-    project.write(human(), Work::Release(release)).await.unwrap();
+    project
+        .write(human(), Work::Release(release))
+        .await
+        .unwrap();
     let pack = project.triage_workspace_for(&human()).await.unwrap();
     assert!(paths(&pack.files).contains(&"tickets/DEF-0001.md"));
 }

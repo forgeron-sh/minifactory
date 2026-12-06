@@ -80,8 +80,37 @@ pub(crate) fn prepare(
     }
     fill_context(root, &mut pack);
     exclude(root, &format!("/{FOLDER}/"), what)?;
-    let skill = load_method(root, role, &method, what)?;
+    let skill = load_method(root, role, &method, true, what)?;
     let changes = write(&folder, &pack, refresh)
+        .map_err(|why| Failure::new(what, format!("{}: {why}", folder.display()), None))?;
+    Ok(Prepared {
+        readme: folder.join("README.md"),
+        sync_id: pack.sync_id,
+        written: changes.written,
+        removed: changes.removed,
+        skill,
+    })
+}
+
+/// The workspace of the triage agent's session in `root`, which is no worktree: the project
+/// pack the server composes for the job's token, and the role's method as `agent` loads it.
+/// Nothing is kept out of git, since the folder holds no repository.
+pub(crate) fn prepare_project(
+    client: &minifactory_cli::client::Client,
+    root: &Path,
+    agent: Option<&crate::run::AgentConfig>,
+    what: &str,
+) -> Result<Prepared, Failure> {
+    let mut pack = client
+        .triage_workspace()
+        .map_err(|err| Failure::new(what, err, None))?;
+    let folder = root.join(FOLDER);
+    let method = method_of(Role::Triage, agent, what)?;
+    if let Method::File(text) = &method {
+        point_to_file(&mut pack, text);
+    }
+    let skill = load_method(root, Role::Triage, &method, false, what)?;
+    let changes = write(&folder, &pack, false)
         .map_err(|why| Failure::new(what, format!("{}: {why}", folder.display()), None))?;
     Ok(Prepared {
         readme: folder.join("README.md"),
@@ -249,6 +278,7 @@ fn load_method(
     root: &Path,
     role: Role,
     method: &Method,
+    tracked: bool,
     what: &str,
 ) -> Result<Option<String>, Failure> {
     let Method::Skill(folder) = method else {
@@ -274,7 +304,9 @@ fn load_method(
     std::fs::create_dir_all(&own).map_err(|err| failed(&own, err))?;
     let file = own.join("SKILL.md");
     std::fs::write(&file, skill.file()).map_err(|err| failed(&file, err))?;
-    exclude(root, &format!("/{folder}/{}/", skill.name), what)?;
+    if tracked {
+        exclude(root, &format!("/{folder}/{}/", skill.name), what)?;
+    }
     Ok(Some(file.display().to_string()))
 }
 
