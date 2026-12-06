@@ -34,6 +34,7 @@ fn every_global_identifier_round_trips_through_text() {
     round_trips::<FixId>(&["FIX-0001", "FIX-0099"]);
     round_trips::<DecisionId>(&["DEC-0001", "DEC-0009"]);
     round_trips::<DriveId>(&["DRV-0001", "DRV-0002"]);
+    round_trips::<PitchId>(&["PIT-0001", "PIT-0012"]);
     round_trips::<EntityId>(&["MIS-0001", "MIL-0002", "FIX-0003", "DEC-0004", "DRV-0005"]);
     round_trips::<WorkItemId>(&["MIL-0002", "FIX-0003"]);
 }
@@ -418,4 +419,11 @@ fn tickets_of_two_types_with_one_number_are_two_identifiers() {
         TicketId::new(TicketType::Bug, 1),
         TicketId::new(TicketType::Debt, 1)
     );
+}
+
+#[test]
+fn a_pitch_identifier_is_read_as_an_entity() {
+    let id: EntityId = "PIT-0003".parse().unwrap();
+    assert_eq!(id, EntityId::Pitch(PitchId::new(3)));
+    assert_eq!(id.kind(), EntityKind::Pitch);
 }

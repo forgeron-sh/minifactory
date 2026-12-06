@@ -461,3 +461,51 @@ fn only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate() {
         }
     }
 }
+
+// MIS-0209: a request a pitch answers goes to shaping, and to planned once the pitch is bet.
+
+fn shaping_event() -> TicketEvent {
+    TicketEvent::Shaping {
+        pitch: crate::id::PitchId::new(1),
+        at: at(2_500),
+    }
+}
+
+fn bet_event() -> TicketEvent {
+    TicketEvent::Bet {
+        pitch: crate::id::PitchId::new(1),
+        delivery: crate::id::DeliveryId::new(2),
+        at: at(3_500),
+    }
+}
+
+#[test]
+fn a_backlog_ticket_goes_to_shaping_and_a_shaping_one_to_planned() {
+    let ticket = with_status(TicketType::Request, TicketStatus::Backlog);
+    let shaping = ticket.apply(&shaping_event()).unwrap();
+    assert_eq!(shaping.status, TicketStatus::Shaping);
+    let planned = shaping.apply(&bet_event()).unwrap();
+    assert_eq!(planned.status, TicketStatus::Planned);
+}
+
+#[test]
+fn only_the_expected_status_takes_these_moves() {
+    for status in TicketStatus::ALL {
+        let into = with_status(TicketType::Request, status).apply(&shaping_event());
+        assert_eq!(into.is_ok(), status == TicketStatus::Backlog, "{status}");
+        let out = with_status(TicketType::Request, status).apply(&bet_event());
+        assert_eq!(out.is_ok(), status == TicketStatus::Shaping, "{status}");
+    }
+}
+
+#[test]
+fn a_pitch_move_is_never_written_by_hand() {
+    for role in Role::ALL {
+        for event in [shaping_event(), bet_event()] {
+            assert!(
+                <Ticket as Stored>::refused_for(&Record::Event(event), role).is_some(),
+                "{role}"
+            );
+        }
+    }
+}
