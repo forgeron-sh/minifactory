@@ -531,6 +531,20 @@ fn lt_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Decisions);
     app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Tickets);
+    // The pages of the types show under Tickets once it is open, so they come next.
+    for page in [
+        Page::Bugs,
+        Page::Incidents,
+        Page::Risks,
+        Page::Debt,
+        Page::Tasks,
+        Page::Requests,
+    ] {
+        app.press(key(KeyCode::Down));
+        assert_eq!(app.page, page);
+    }
+    app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Product);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));

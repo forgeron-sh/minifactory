@@ -43,6 +43,19 @@ pub enum Act {
     ChangeSetting {
         setting: minifactory_model::Setting,
     },
+    /// `v` on a ticket in triage: it goes to the backlog (DEC-0065).
+    AcceptTicket {
+        id: String,
+    },
+    /// `x` on a ticket in triage or the backlog, with the reason typed.
+    WontDoTicket {
+        id: String,
+        reason: String,
+    },
+    /// `l` on a backlog ticket: a draft mission that closes it.
+    WriteMission {
+        ticket: String,
+    },
     /// `r` on a failed run: its failed jobs run again, asked of the code host by the server.
     Rerun {
         mission: String,
@@ -94,6 +107,13 @@ impl Act {
             Self::Rerun { mission, run } => {
                 format!("rerun the failed jobs of run #{run} of {mission}")
             }
+            Self::AcceptTicket { id } => format!("minifactory ticket accept {id}"),
+            Self::WontDoTicket { id, reason } => {
+                format!("minifactory ticket wontdo {id} {}", quoted(reason))
+            }
+            Self::WriteMission { ticket } => {
+                format!("minifactory mission new --from <draft of {ticket}> --closes {ticket}")
+            }
         }
     }
 
@@ -127,6 +147,9 @@ impl Act {
                     serde_json::json!({ "setting": setting }),
                 ))
             }
+            Self::AcceptTicket { id } => crate::ticket::accept_in(store, actor, id),
+            Self::WontDoTicket { id, reason } => crate::ticket::wontdo_in(store, actor, id, reason),
+            Self::WriteMission { ticket } => crate::mission::new_closing_in(store, actor, ticket),
             Self::Rerun { mission, run } => {
                 let id: minifactory_model::MissionId = mission.parse().map_err(|err| {
                     Failure::new(
@@ -172,11 +195,12 @@ pub enum Record {
     Mission,
     Decision,
     Question,
+    Ticket,
 }
 
 impl Record {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Mission, Self::Decision, Self::Question];
+    pub const ALL: [Self; 4] = [Self::Mission, Self::Decision, Self::Question, Self::Ticket];
 }
 
 /// One row of the act table: a key that acts on a record of `record` in one of `states`.
@@ -205,7 +229,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 9] = [
+pub const ACTS: [ActKey; 12] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -227,6 +251,9 @@ pub const ACTS: [ActKey; 9] = [
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
+    row(Record::Ticket, &["triage"], 'v', "accept"),
+    row(Record::Ticket, &["backlog"], 'l', "plan"),
+    row(Record::Ticket, &["triage", "backlog"], 'x', "won't do"),
 ];
 
 /// The rows of the table for a record of `record` in `state`.

@@ -26,6 +26,8 @@ pub(crate) mod settings;
 pub(crate) mod theme;
 pub(crate) mod ticket;
 mod ticket_draw;
+pub(crate) mod tickets;
+mod tickets_draw;
 pub(crate) mod views;
 mod views_draw;
 
@@ -85,6 +87,8 @@ mod ticket_draw_tests;
 mod ticket_facts_tests;
 #[cfg(test)]
 mod ticket_tests;
+#[cfg(test)]
+mod tickets_tests;
 #[cfg(test)]
 mod views_tests;
 

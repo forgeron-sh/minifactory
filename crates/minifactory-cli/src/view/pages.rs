@@ -3,11 +3,12 @@
 //! functions of a [`Snapshot`], so they are tested without a terminal.
 
 use minifactory_model::{
-    Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, Timestamp,
+    Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, TicketType, Timestamp,
 };
 
 use super::icons::Icon;
 use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
+use super::tickets::{Scope, open_count};
 
 /// The pages that are built, in the order of the sidebar (DEC-0076). A page of DEC-0076
 /// whose records do not exist yet has no variant: its slot in [`SLOTS`] says so, and the
@@ -18,6 +19,13 @@ pub enum Page {
     Inbox,
     Deliveries,
     Decisions,
+    Tickets,
+    Bugs,
+    Incidents,
+    Risks,
+    Debt,
+    Tasks,
+    Requests,
     Product,
     Missions,
     Checks,
@@ -28,11 +36,18 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 18] = [
         Self::Home,
         Self::Inbox,
         Self::Deliveries,
         Self::Decisions,
+        Self::Tickets,
+        Self::Bugs,
+        Self::Incidents,
+        Self::Risks,
+        Self::Debt,
+        Self::Tasks,
+        Self::Requests,
         Self::Product,
         Self::Missions,
         Self::Checks,
@@ -41,6 +56,30 @@ impl Page {
         Self::Settings,
         Self::Preferences,
     ];
+
+    /// What a Tickets page lists, none for the other pages.
+    pub const fn ticket_scope(self) -> Option<Scope> {
+        match self {
+            Self::Tickets => Some(Scope::All),
+            Self::Bugs => Some(Scope::Type(TicketType::Bug)),
+            Self::Incidents => Some(Scope::Type(TicketType::Incident)),
+            Self::Risks => Some(Scope::Type(TicketType::Risk)),
+            Self::Debt => Some(Scope::Type(TicketType::Debt)),
+            Self::Tasks => Some(Scope::Type(TicketType::Task)),
+            Self::Requests => Some(Scope::Type(TicketType::Request)),
+            Self::Home
+            | Self::Inbox
+            | Self::Deliveries
+            | Self::Decisions
+            | Self::Product
+            | Self::Missions
+            | Self::Checks
+            | Self::Sessions
+            | Self::Drives
+            | Self::Settings
+            | Self::Preferences => None,
+        }
+    }
 
     /// The slot that declares the page.
     pub fn slot(self) -> Option<&'static Slot> {
@@ -58,6 +97,13 @@ impl Page {
             Self::Inbox => Icon::Needs,
             Self::Deliveries => Icon::Delivery,
             Self::Decisions => Icon::Decision,
+            Self::Tickets
+            | Self::Bugs
+            | Self::Incidents
+            | Self::Risks
+            | Self::Debt
+            | Self::Tasks
+            | Self::Requests => Icon::Note,
             Self::Product => Icon::File,
             Self::Missions => Icon::Running,
             Self::Checks => Icon::Check,
@@ -70,7 +116,15 @@ impl Page {
     /// Whether the page can be a board and a list (`t`, DEC-0081).
     pub const fn has_layouts(self) -> bool {
         match self {
-            Self::Missions | Self::Sessions => true,
+            Self::Missions
+            | Self::Sessions
+            | Self::Tickets
+            | Self::Bugs
+            | Self::Incidents
+            | Self::Risks
+            | Self::Debt
+            | Self::Tasks
+            | Self::Requests => true,
             Self::Home
             | Self::Inbox
             | Self::Deliveries
@@ -95,6 +149,13 @@ impl Page {
                 .product
                 .as_ref()
                 .map(|product| product.features.len()),
+            Self::Tickets => Some(open_count(snapshot, Scope::All)),
+            Self::Bugs => Some(open_count(snapshot, Scope::Type(TicketType::Bug))),
+            Self::Incidents => Some(open_count(snapshot, Scope::Type(TicketType::Incident))),
+            Self::Risks => Some(open_count(snapshot, Scope::Type(TicketType::Risk))),
+            Self::Debt => Some(open_count(snapshot, Scope::Type(TicketType::Debt))),
+            Self::Tasks => Some(open_count(snapshot, Scope::Type(TicketType::Task))),
+            Self::Requests => Some(open_count(snapshot, Scope::Type(TicketType::Request))),
             Self::Missions => Some(snapshot.missions.len()),
             Self::Checks => Some(super::checks::count(snapshot)),
             Self::Sessions => Some(snapshot.sessions.len()),
@@ -153,12 +214,23 @@ const fn slot(name: &'static str, group: Group, key: Option<char>, page: Option<
     }
 }
 
-const fn ticket_type(name: &'static str) -> Slot {
+/// A ticket type whose records have no page yet.
+const fn ticket_type_unbuilt(name: &'static str) -> Slot {
     Slot {
         name,
         group: Group::Steer,
         key: None,
         page: None,
+        ticket_type: true,
+    }
+}
+
+const fn ticket_type(name: &'static str, page: Page) -> Slot {
+    Slot {
+        name,
+        group: Group::Steer,
+        key: None,
+        page: Some(page),
         ticket_type: true,
     }
 }
@@ -176,14 +248,14 @@ pub const SLOTS: [Slot; 29] = [
         Some(Page::Deliveries),
     ),
     slot("Decisions", Group::Steer, None, Some(Page::Decisions)),
-    slot("Tickets", Group::Steer, Some('4'), None),
-    ticket_type("Questions"),
-    ticket_type("Bugs"),
-    ticket_type("Incidents"),
-    ticket_type("Risks"),
-    ticket_type("Debt"),
-    ticket_type("Tasks"),
-    ticket_type("Requests"),
+    slot("Tickets", Group::Steer, Some('4'), Some(Page::Tickets)),
+    ticket_type_unbuilt("Questions"),
+    ticket_type("Bugs", Page::Bugs),
+    ticket_type("Incidents", Page::Incidents),
+    ticket_type("Risks", Page::Risks),
+    ticket_type("Debt", Page::Debt),
+    ticket_type("Tasks", Page::Tasks),
+    ticket_type("Requests", Page::Requests),
     slot("Product", Group::Knowledge, Some('5'), Some(Page::Product)),
     slot("Architecture", Group::Knowledge, None, None),
     slot("Shaping", Group::Discovery, Some('6'), None),
