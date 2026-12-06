@@ -210,7 +210,7 @@ impl State<'_> {
                 |row| row.get(0),
             )
             .map_err(sql)?;
-        if failed == 0 || failed % MAX_JOB_FAILURES != 0 {
+        if failed == 0 || !failed.is_multiple_of(MAX_JOB_FAILURES) {
             return Ok(None);
         }
         let board = self.board(scope.mission)?;
