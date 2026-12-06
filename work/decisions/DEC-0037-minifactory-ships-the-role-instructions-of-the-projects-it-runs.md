@@ -2,6 +2,7 @@
 id = "DEC-0037"
 title = "The binary ships one instruction text per agent role, written for a project that runs on Minifactory, printed by minifactory instructions"
 status = "accepted"
+amended_by = ["DEC-0115", "DEC-0116"]
 kind = "architecture"
 +++
 

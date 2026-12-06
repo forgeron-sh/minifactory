@@ -15,7 +15,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, Claim, Claimed, Command, CreateProject, EventsBatch, EventsQuery, EventsTable, Finish,
     Kind, MintToken, PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId,
@@ -88,6 +88,9 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/events", post(events))
         .route("/p/{slug}/events/query", post(events_query))
         .route("/p/{slug}/github", post(github_webhook))
+        .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
+        .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
+        .route("/p/{slug}/rerun", post(rerun))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/export/state", get(export_state))
@@ -617,16 +620,111 @@ async fn github_webhook(
     let Some(repository) = repository else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    let gate = server
-        .checks()
-        .gates
-        .get(&slug)
-        .cloned()
-        .unwrap_or_default();
-    checks_flow::refresh_waiting(&project, &backend, &repository, &gate, Some(&notice))
+    checks_flow::refresh_waiting(&project, &backend, &repository, Some(&notice))
         .await
         .map_err(|err| Refusal::internal(err.to_string()))?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// The project's code host and repository, for a request that reads or writes a run.
+async fn host(
+    server: &Arc<Server>,
+    slug: &str,
+) -> Result<(Arc<dyn crate::code::CodeBackend>, String), Refusal> {
+    let (backend, repository) = {
+        let server = Arc::clone(server);
+        let slug = slug.to_owned();
+        blocking(move || Ok((server.code().cloned(), server.repository(&slug)?))).await?
+    };
+    match (backend, repository) {
+        (Some(backend), Some(repository)) => Ok((backend, repository)),
+        (None, _) | (_, None) => Err(Refusal::not_found(
+            "this project has no code host to read runs from",
+        )),
+    }
+}
+
+fn flow_refusal(err: crate::change_flow::FlowError) -> Refusal {
+    match err {
+        crate::change_flow::FlowError::Refused(refusal) => refusal,
+        crate::change_flow::FlowError::Code(_) | crate::change_flow::FlowError::Join(_) => {
+            Refusal::internal(err.to_string())
+        }
+    }
+}
+
+/// A window of a job's log: `?job=<name>&start=<line>&limit=<lines>`, the end of the log
+/// without `start`.
+async fn run_log(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, run)): Path<(String, String, u64)>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug.clone()).await?;
+    let mission: MissionId = parsed("mission", &mission)?;
+    let job = query
+        .get("job")
+        .ok_or_else(|| Refusal::bad_request("name the job: ?job=<name>"))?;
+    let number = |name: &str, default: usize| -> Result<usize, Refusal> {
+        query
+            .get(name)
+            .map_or(Ok(default), |text| parsed(name, text))
+    };
+    let limit = number("limit", 200)?;
+    let start = query
+        .get("start")
+        .map(|text| parsed("start", text))
+        .transpose()?;
+    let (backend, repository) = host(&server, &slug).await?;
+    let window = crate::runs_flow::log(
+        &project,
+        &backend,
+        &repository,
+        crate::runs_flow::Window {
+            mission,
+            run,
+            job,
+            start,
+            limit,
+        },
+    )
+    .await
+    .map_err(flow_refusal)?;
+    Ok(Json(window).into_response())
+}
+
+async fn run_workflow(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, run)): Path<(String, String, u64)>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug.clone()).await?;
+    let mission: MissionId = parsed("mission", &mission)?;
+    let (backend, repository) = host(&server, &slug).await?;
+    let file = crate::runs_flow::workflow(&project, &backend, &repository, mission, run)
+        .await
+        .map_err(flow_refusal)?;
+    Ok(Json(file).into_response())
+}
+
+/// Runs the failed jobs of a run again. The human's alone: a job's token cannot ask it.
+async fn rerun(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug.clone()).await?;
+    let asked: minifactory_protocol::Rerun = body(&bytes)?;
+    if !caller.kind.may_act_as_human() || !matches!(asked.actor, Role::Human(_)) {
+        return Err(Refusal::forbidden("only the human reruns the checks of a change").into());
+    }
+    let (backend, repository) = host(&server, &slug).await?;
+    crate::runs_flow::rerun(&project, &backend, &repository, asked.mission, asked.run)
+        .await
+        .map_err(flow_refusal)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn sync_id(

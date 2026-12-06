@@ -34,6 +34,13 @@ pub struct OpenChange<'a> {
     pub text: &'a ChangeText,
 }
 
+/// The workflow file of a run, as it was at the run's head.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowText {
+    pub path: String,
+    pub text: String,
+}
+
 pub trait CodeBackend: Send + Sync {
     /// Opens the change of `branch`, or returns the one already open for it, so a retry
     /// after a crash opens nothing twice.
@@ -62,10 +69,23 @@ pub trait CodeBackend: Send + Sync {
     /// head are not listed (DEC-0085).
     fn runs(&self, repository: &str, change: &ChangeId) -> Result<ChangeRuns, CodeError>;
 
+    /// The whole log of the job called `job` in run `run`, as the host keeps it.
+    fn job_log(&self, repository: &str, run: u64, job: &str) -> Result<String, CodeError>;
+
+    /// The workflow file run `run` ran, read at the run's head.
+    fn workflow(&self, repository: &str, run: u64) -> Result<WorkflowText, CodeError>;
+
+    /// Asks the host to run the failed jobs of run `run` again.
+    fn rerun_failed(&self, repository: &str, run: u64) -> Result<(), CodeError>;
+
     /// Merges the change by squash, only if its branch still is at `head`.
     fn merge(&self, repository: &str, change: &ChangeId, head: &Head) -> Result<(), CodeError>;
 
     fn mergeability(&self, repository: &str, change: &ChangeId) -> Result<Mergeability, CodeError>;
+
+    /// Closes an issue of `repository` by its number, as completed. Closing a closed
+    /// issue is not an error.
+    fn close_issue(&self, repository: &str, number: u64) -> Result<(), CodeError>;
 
     /// The branch changes are merged into.
     fn base(&self, repository: &str) -> Result<String, CodeError>;

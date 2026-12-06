@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
+use crate::gate::ReviewRoute;
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
@@ -3186,7 +3187,10 @@ fn an_opened_change_puts_the_mission_in_checks_and_passing_checks_in_review() {
         change: change_id(),
     });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Checks);
-    events.push(MissionEvent::ChecksPassed { mission: id });
+    events.push(MissionEvent::ChecksPassed {
+        mission: id,
+        route: None,
+    });
     assert_eq!(snapshot_after(&events).unwrap().state, MissionState::Review);
 }
 
@@ -3259,7 +3263,13 @@ fn checks_and_human_accept_neither_a_verdict_nor_each_others_events() {
         (&checks, verdict.clone()),
         (&checks, MissionEvent::HumanApproved { mission: id }),
         (&human, verdict),
-        (&human, MissionEvent::ChecksPassed { mission: id }),
+        (
+            &human,
+            MissionEvent::ChecksPassed {
+                mission: id,
+                route: None,
+            },
+        ),
     ] {
         let mut events = path.clone();
         events.push(refused);
@@ -3456,6 +3466,7 @@ fn a_fixed_round_of_a_mission_with_a_change_is_checked_again_after_a_review_roun
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
@@ -3594,7 +3605,10 @@ fn gated_in_review() -> Board {
         &board,
         vec![
             change_opened(),
-            Change::Mission(MissionEvent::ChecksPassed { mission: mission() }),
+            Change::Mission(MissionEvent::ChecksPassed {
+                mission: mission(),
+                route: None,
+            }),
         ],
     )
     .unwrap()
@@ -3641,6 +3655,7 @@ fn a_mission_with_no_human_gate_goes_from_a_valid_review_to_done() {
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
@@ -3659,10 +3674,79 @@ fn a_merge_is_only_of_a_done_mission_and_leaves_it_done() {
         &board,
         vec![Change::Mission(MissionEvent::ChecksPassed {
             mission: mission(),
+            route: None,
         })],
     )
     .unwrap();
     let board = board.declare(&Declaration::Valid).unwrap().1;
     let board = apply_raw(&board, vec![merged()]).unwrap();
     assert_eq!(state(&board), MissionState::Done);
+}
+
+fn reviewed_under(human_gate: bool, route: Option<ReviewRoute>) -> Board {
+    let mut of = Mission::new(mission(), "Model");
+    of.human_gate = human_gate;
+    of.milestones = vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")];
+    let board = Board::new(
+        of,
+        vec![
+            definition("MIL-0001"),
+            definition("MIL-0002"),
+            definition("MIL-0003"),
+        ],
+    )
+    .unwrap();
+    let board = [Declaration::Validate]
+        .into_iter()
+        .chain(after_milestones())
+        .fold(board, |board, step| board.declare(&step).unwrap().1);
+    let board = apply_raw(
+        &board,
+        vec![
+            change_opened(),
+            Change::Mission(MissionEvent::ChecksPassed {
+                mission: mission(),
+                route,
+            }),
+        ],
+    )
+    .unwrap();
+    board.declare(&Declaration::Valid).unwrap().1
+}
+
+#[test]
+fn the_route_settled_with_the_checks_decides_where_a_valid_review_goes() {
+    use crate::Gate;
+    assert_eq!(
+        state(&reviewed_under(false, Some(ReviewRoute::Merge))),
+        MissionState::Done
+    );
+    assert_eq!(
+        state(&reviewed_under(
+            false,
+            Some(ReviewRoute::Human(Gate::MergeOnValidReview))
+        )),
+        MissionState::Human
+    );
+    // A route that lets a mission through wins over its own request for a human.
+    assert_eq!(
+        state(&reviewed_under(true, Some(ReviewRoute::Merge))),
+        MissionState::Done
+    );
+    // With no route the mission's own request decides, as before routes existed.
+    assert_eq!(state(&reviewed_under(true, None)), MissionState::Human);
+    assert_eq!(state(&reviewed_under(false, None)), MissionState::Done);
+}
+
+#[test]
+fn a_round_that_asks_for_a_review_again_forgets_the_route_of_the_last_checks() {
+    use crate::Gate;
+    let mut snapshot = MissionSnapshot::new(Mission::new(mission(), "Model"));
+    snapshot.state = MissionState::Running;
+    snapshot.route = Some(ReviewRoute::Human(Gate::MergeOnValidReview));
+    let after = snapshot
+        .apply(&MissionEvent::ReviewRequested { mission: mission() })
+        .unwrap();
+    assert_eq!(after.state, MissionState::Review);
+    assert_eq!(after.route, None);
 }

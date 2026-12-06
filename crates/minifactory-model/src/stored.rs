@@ -6,6 +6,7 @@ use crate::architecture::Architecture;
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
 use crate::research::Research;
+use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
@@ -195,7 +196,14 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::Conflicted { .. } => false,
             },
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of a gate stands in for the human on the two passages Settings may
+        // loosen (DEC-0074); every other gate of a mission stays the human's.
+        let by_policy = actor == Role::Policy
+            && matches!(
+                record,
+                Record::Event(MissionEvent::Validated { .. } | MissionEvent::HumanApproved { .. })
+            );
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
         )
     }
@@ -371,7 +379,10 @@ impl Stored for Delivery {
                 | DeliveryEvent::Abandoned { .. },
             ) => true,
         };
-        (gate && !actor.is_human()).then_some(
+        // The policy of the gate that starts a delivery (DEC-0074) stands in for the human.
+        let by_policy = actor == Role::Policy
+            && matches!(record, Record::Event(DeliveryEvent::Activated { .. }));
+        (gate && !actor.is_human() && !by_policy).then_some(
             "a delivery is moved on by the human alone, once the draft exists (DEC-0010)",
         )
     }
@@ -634,9 +645,13 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
-            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => (!actor
-                .is_human())
-            .then_some("a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)"),
+            // The steward and the policy pass it only when the gate's policy says so, which
+            // the server reads before it writes (DEC-0074).
+            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => {
+                (!may_pass_triage(actor)).then_some(
+                    "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
+                )
+            }
         }
     }
 }

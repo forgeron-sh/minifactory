@@ -13,15 +13,41 @@ use crate::output::Output;
 /// command calls. `ChangeSetting` is Enter on a row of the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
-    Answer { id: String, text: String },
-    Ready { id: String },
-    Accept { id: String },
-    Reject { id: String },
-    Release { id: String },
-    Resolve { id: String, resolution: Resolution },
-    Hold { id: String, reason: String },
-    AbandonMission { id: String },
-    ChangeSetting { setting: minifactory_model::Setting },
+    Answer {
+        id: String,
+        text: String,
+    },
+    Ready {
+        id: String,
+    },
+    Accept {
+        id: String,
+    },
+    Reject {
+        id: String,
+    },
+    Release {
+        id: String,
+    },
+    Resolve {
+        id: String,
+        resolution: Resolution,
+    },
+    Hold {
+        id: String,
+        reason: String,
+    },
+    AbandonMission {
+        id: String,
+    },
+    ChangeSetting {
+        setting: minifactory_model::Setting,
+    },
+    /// `r` on a failed run: its failed jobs run again, asked of the code host by the server.
+    Rerun {
+        mission: String,
+        run: u64,
+    },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
@@ -65,6 +91,9 @@ impl Act {
             Self::ChangeSetting { setting } => {
                 format!("settings: {}", super::factory::said(setting))
             }
+            Self::Rerun { mission, run } => {
+                format!("rerun the failed jobs of run #{run} of {mission}")
+            }
         }
     }
 
@@ -96,6 +125,22 @@ impl Act {
                 Ok(Output::new(
                     vec![super::factory::said(setting)],
                     serde_json::json!({ "setting": setting }),
+                ))
+            }
+            Self::Rerun { mission, run } => {
+                let id: minifactory_model::MissionId = mission.parse().map_err(|err| {
+                    Failure::new(
+                        "cannot rerun",
+                        format!("{mission} is no mission: {err}"),
+                        None,
+                    )
+                })?;
+                store
+                    .client()?
+                    .rerun(crate::drive::role_of(actor), id, *run)?;
+                Ok(Output::new(
+                    vec![format!("asked to run the failed jobs of run #{run} again")],
+                    serde_json::json!({ "mission": mission, "run": run }),
                 ))
             }
         }

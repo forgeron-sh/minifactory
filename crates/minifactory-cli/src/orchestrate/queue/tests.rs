@@ -21,6 +21,7 @@ fn candidate(number: u32, state: MissionState, validated: Option<Timestamp>) -> 
             merge_rounds: 0,
             merge_fix: None,
             change_open: false,
+            route: None,
         },
         validated,
         merged: false,

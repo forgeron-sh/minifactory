@@ -48,7 +48,10 @@ pub use catalog::{
 pub use change::{
     CHANGE_LABEL, ChangeId, ChangeIdError, ChangeReport, ChangeRuns, ChangeText, CheckJob,
     CheckRun, Checks, ChecksOutcome, FailedJob, Head, Mergeability, Rounds, RunState, change_text,
-    failure_findings, mission_branch, round_causes,
+    failure_findings,
+    logs::{LogWindow, WINDOW_MAX, first_failing_line, is_failing, strip_escapes},
+    mission_branch, round_causes,
+    runs::{Led, RunRecord, runs_of},
 };
 pub use delivery::{Delivery, DeliveryEvent, DeliveryStatus, Origin};
 pub use drive::content::{
@@ -68,7 +71,7 @@ pub use flow::{
     MissionSnapshot, MissionState, MissionStep, Resolution, StateError, Verdict, parse_state,
     state_names,
 };
-pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
+pub use gate::{Gate, GateError, Passage, Policy, PolicyError, ReviewRoute, decide, review_route};
 pub use id::{
     ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
     IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, ProductId, QuestionId,
@@ -97,4 +100,5 @@ pub use settings::{
 };
 pub use ticket::{
     Dismissal, Properties, Source, Ticket, TicketError, TicketEvent, TicketStatus, TicketType,
+    may_pass_triage,
 };

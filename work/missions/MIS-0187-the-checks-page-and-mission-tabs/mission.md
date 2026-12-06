@@ -1,7 +1,7 @@
 +++
 id = "MIS-0187"
 title = "View: the Checks page, a run's tabs and logs, rerun, and the PR and Checks tabs of a mission"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0078", "DEC-0064", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084", "DEC-0106", "DEC-0107", "DEC-0109"]
@@ -18,7 +18,10 @@ touches = [
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",
+  "crates/minifactory-cli/src/view.rs",
   "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-model/src/lib.rs",
   "crates/minifactory-cli/src/status.rs",
   "crates/minifactory-cli/tests/**",
 ]

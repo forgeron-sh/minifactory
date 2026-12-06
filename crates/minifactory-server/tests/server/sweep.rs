@@ -189,3 +189,101 @@ async fn a_failing_sweep_is_said_once_and_the_next_tick_runs() {
     assert!(*runs.lock().unwrap() >= 5);
     assert_eq!(said.lock().unwrap().len(), 1);
 }
+
+/// MIS-0181: the policies of the gates that start a delivery and validate a mission.
+mod gates {
+    use minifactory_model::{
+        DecisionId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Gate, HumanForm,
+        MissionState, Origin, Policy, Setting,
+    };
+    use minifactory_protocol::ChangeSettings;
+
+    use super::*;
+
+    async fn set_policy(project: &Project, gate: Gate, policy: Policy) {
+        let work = Work::Command(Command::ChangeSettings(ChangeSettings {
+            actor: Role::Human(HumanForm::Terminal),
+            setting: Setting::Gate(gate, policy),
+        }));
+        project.write(human(), work).await.unwrap();
+    }
+
+    async fn mission_state(project: &Project) -> MissionState {
+        match project.entity(EntityId::Mission(mis(1))).await.unwrap() {
+            Some(minifactory_protocol::Versioned {
+                entity: Entity::Mission(snapshot),
+                ..
+            }) => snapshot.state,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_draft_mission_is_validated_by_the_policy_only_when_the_gate_says_so() {
+        let opened = opened();
+        let project = &opened.project;
+        create(project, Definition::Mission(mission(1, &[])))
+            .await
+            .unwrap();
+        let since = project
+            .history(EntityId::Mission(mis(1)))
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .time;
+
+        // `human` is the default: the sweep leaves the draft alone.
+        assert_eq!(sweep(project, at(since + 90 * DAY)).await.unwrap(), 0);
+        assert_eq!(mission_state(project).await, MissionState::Draft);
+
+        set_policy(project, Gate::ValidateMission, Policy::Veto { delay: 600 }).await;
+        assert_eq!(sweep(project, at(since + 599)).await.unwrap(), 0);
+        assert_eq!(sweep(project, at(since + 600)).await.unwrap(), 1);
+        assert_eq!(mission_state(project).await, MissionState::Ready);
+        let validated = project
+            .history(EntityId::Mission(mis(1)))
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(validated.actor, Role::Policy);
+        assert_eq!(validated.token, "");
+    }
+
+    #[tokio::test]
+    async fn a_planned_delivery_is_started_by_the_policy_on_auto() {
+        let opened = opened();
+        let project = &opened.project;
+        let id = DeliveryId::new(1);
+        create(
+            project,
+            Definition::Delivery(
+                Delivery::new(id, "Title", "Goal", Origin::Steward, None).unwrap(),
+            ),
+        )
+        .await
+        .unwrap();
+        crate::writer::append(
+            project,
+            EntityId::Delivery(id),
+            1,
+            Event::Delivery(DeliveryEvent::Planned {
+                delivery: id,
+                decision: DecisionId::new(3),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sweep(project, at(NOW)).await.unwrap(), 0);
+        set_policy(project, Gate::StartDelivery, Policy::Auto).await;
+        assert_eq!(sweep(project, at(NOW)).await.unwrap(), 1);
+        match project.entity(EntityId::Delivery(id)).await.unwrap() {
+            Some(minifactory_protocol::Versioned {
+                entity: Entity::Delivery(delivery),
+                ..
+            }) => assert_eq!(delivery.status, DeliveryStatus::Active),
+            other => panic!("{other:?}"),
+        }
+    }
+}

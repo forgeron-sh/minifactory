@@ -21,6 +21,7 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::issues_flow;
 use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
@@ -57,9 +58,7 @@ listen = "127.0.0.1:8080"
 # Seconds between reads of the checks, for a server GitHub cannot reach.
 # poll = 30
 
-# The jobs that gate a project's changes; without this section every job does.
-# [projects.<slug>]
-# gate = ["check"]
+# What a project's changes are gated on is a Setting of the project (`gating_workflow`).
 "#;
 
 /// A token the server knows, as a request presents it.
@@ -556,7 +555,6 @@ impl Server {
                     Arc::clone(&project),
                     Arc::clone(backend),
                     repository.clone(),
-                    self.checks.gates.get(slug).cloned().unwrap_or_default(),
                     every,
                 );
             }
@@ -564,10 +562,14 @@ impl Server {
                 Arc::clone(&project),
                 Arc::clone(backend),
                 repository.clone(),
-                self.checks.gates.get(slug).cloned().unwrap_or_default(),
                 self.checks.poll,
             );
-            change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
+            change_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+            );
+            issues_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));
         Ok(project)
