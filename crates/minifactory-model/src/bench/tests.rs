@@ -16,7 +16,7 @@ fn asked() -> Bench {
         ben(),
         "Pick a queue",
         BenchKind::Tech,
-        Role::Steward,
+        Role::Triage,
         None,
         "Which queue carries the jobs?",
         at(0),
@@ -367,10 +367,10 @@ fn the_human_chooses_a_recommended_bench_and_it_is_decided() {
 #[test]
 fn an_agent_cannot_choose_or_answer_the_workshop() {
     let mut events = recommended_bench();
-    events.push(chose(Role::Steward, "alpha"));
+    events.push(chose(Role::Triage, "alpha"));
     assert_eq!(
         error(fold(&events)),
-        BenchError::NotHuman { by: Role::Steward }
+        BenchError::NotHuman { by: Role::Triage }
     );
     let BenchEvent::Feedback { bench, mut round } = feedback() else {
         panic!("not feedback");

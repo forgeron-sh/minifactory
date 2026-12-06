@@ -21,8 +21,8 @@ pub enum Role {
     Coder,
     Reviewer,
     Fixer,
-    /// Launched by `run --steward`, bound to the project and not to a mission (DEC-0051).
-    Steward,
+    /// Launched by `run --triage`, bound to the project and not to a mission (DEC-0114).
+    Triage,
     Human(HumanForm),
     /// The project's own policy acting when a delay has passed (DEC-0074): not a person
     /// and not an agent, so a human gate never counts it as the human (DEC-0010). Only the
@@ -36,7 +36,7 @@ impl Role {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
         Role::Human(HumanForm::Terminal),
         Role::Policy,
     ];
@@ -48,7 +48,7 @@ impl Role {
             | Role::Coder
             | Role::Reviewer
             | Role::Fixer
-            | Role::Steward
+            | Role::Triage
             | Role::Policy => false,
         }
     }
@@ -59,7 +59,7 @@ impl Role {
             Role::Coder => "coder",
             Role::Reviewer => "reviewer",
             Role::Fixer => "fixer",
-            Role::Steward => "steward",
+            Role::Triage => "triage",
             Role::Human(HumanForm::Terminal) => "human",
             Role::Policy => "policy",
         }

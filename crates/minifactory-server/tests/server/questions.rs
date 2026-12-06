@@ -51,7 +51,7 @@ fn only_the_author_answers_from_the_record_or_declines() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
         HUMAN,
     ] {
         for event in [from_record(), declined()] {
@@ -115,7 +115,7 @@ fn no_role_assumes_a_question_by_hand() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
         HUMAN,
     ] {
         let error = judge::append(&entity, &event, role)
@@ -148,7 +148,7 @@ fn only_the_human_contradicts_and_only_an_assumption() {
         at: at(20),
         text: "drop it".to_owned(),
     });
-    for role in [Role::Author, Role::Coder, Role::Steward] {
+    for role in [Role::Author, Role::Coder, Role::Triage] {
         assert!(judge::append(&assumed, &event, role).is_err(), "{role}");
     }
     let Entity::Question(contradicted) = judge::append(&assumed, &event, HUMAN).unwrap() else {

@@ -35,7 +35,7 @@ fn written(delivery: &Delivery) -> Output {
             "goal": delivery.goal,
             "origin": match delivery.origin {
                 Origin::Human => "human",
-                Origin::Steward => "steward",
+                Origin::Triage => "triage",
             },
         }),
     )
@@ -51,10 +51,10 @@ pub fn new(title: &str, goal: &str, initiative: Option<&str>) -> Result<Output> 
         .map(|input| shown::parse::<InitiativeId>(input, EntityKind::Initiative))
         .transpose()?;
     // Open to every role (DEC-0010): a draft waits on the human, which is the gate. What
-    // the steward writes is a proposal, so it says so (DEC-0063).
+    // the triage agent writes is a proposal, so it says so (DEC-0063).
     let actor = Actor::from_env()?;
     let origin = match actor {
-        Actor::Agent(Role::Steward) => Origin::Steward,
+        Actor::Agent(Role::Triage) => Origin::Triage,
         Actor::Human | Actor::Agent(_) => Origin::Human,
     };
     let actor = role_of(actor);

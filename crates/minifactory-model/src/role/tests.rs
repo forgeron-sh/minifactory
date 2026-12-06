@@ -14,7 +14,7 @@ fn role_texts_are_the_documented_ones() {
     assert_eq!(
         texts,
         [
-            "author", "coder", "reviewer", "fixer", "steward", "human", "policy"
+            "author", "coder", "reviewer", "fixer", "triage", "human", "policy"
         ]
     );
 }
@@ -50,20 +50,17 @@ fn human_via_mcp_is_no_role() {
 
 // MIS-0091 milestone 1.
 #[test]
-fn the_steward_parses_prints_follows_the_fixer_and_is_no_human() {
-    assert_eq!("steward".parse::<Role>().unwrap(), Role::Steward);
-    assert_eq!(Role::Steward.to_string(), "steward");
-    assert!(!Role::Steward.is_human());
+fn the_triage_parses_prints_follows_the_fixer_and_is_no_human() {
+    assert_eq!("triage".parse::<Role>().unwrap(), Role::Triage);
+    assert_eq!(Role::Triage.to_string(), "triage");
+    assert!(!Role::Triage.is_human());
     assert_eq!(Role::ALL.len(), 7);
     let fixer = Role::ALL.iter().position(|role| *role == Role::Fixer);
-    let steward = Role::ALL.iter().position(|role| *role == Role::Steward);
-    assert_eq!(steward, fixer.map(|index| index + 1));
+    let triage = Role::ALL.iter().position(|role| *role == Role::Triage);
+    assert_eq!(triage, fixer.map(|index| index + 1));
+    assert_eq!(serde_json::to_string(&Role::Triage).unwrap(), "\"triage\"");
     assert_eq!(
-        serde_json::to_string(&Role::Steward).unwrap(),
-        "\"steward\""
-    );
-    assert_eq!(
-        serde_json::from_str::<Role>("\"steward\"").unwrap(),
-        Role::Steward
+        serde_json::from_str::<Role>("\"triage\"").unwrap(),
+        Role::Triage
     );
 }

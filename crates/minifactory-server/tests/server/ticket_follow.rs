@@ -1,4 +1,4 @@
-//! MIS-0184: a ticket follows the missions that close it, and the steward leaves triage
+//! MIS-0184: a ticket follows the missions that close it, and the triage agent leaves triage
 //! only when the policy of the gate lets it. A mission names the tickets it closes; the
 //! server moves each one in the write that moves the mission, as the policy and never by
 //! hand (DEC-0065), and closes the GitHub issue of a ticket that is done.
@@ -352,11 +352,11 @@ async fn set_policy(project: &Project, policy: Policy) {
     project.write(human(), work).await.unwrap();
 }
 
-fn steward() -> Caller {
-    Caller::new("tok-steward", TokenKind::Runner)
+fn triage() -> Caller {
+    Caller::new("tok-triage", TokenKind::Runner)
 }
 
-async fn steward_accepts(project: &Project) -> Result<(), Refusal> {
+async fn triage_accepts(project: &Project) -> Result<(), Refusal> {
     let sequence = project
         .entity(EntityId::Ticket(def(1)))
         .await
@@ -364,22 +364,22 @@ async fn steward_accepts(project: &Project) -> Result<(), Refusal> {
         .unwrap()
         .sequence;
     let work = Work::Command(Command::Append(minifactory_protocol::Append {
-        actor: Role::Steward,
+        actor: Role::Triage,
         id: EntityId::Ticket(def(1)),
         sequence,
         event: Event::Ticket(TicketEvent::Accepted {
-            by: Role::Steward,
+            by: Role::Triage,
             at: Timestamp::from_unix_seconds(20),
         }),
     }));
-    match project.write(steward(), work).await? {
+    match project.write(triage(), work).await? {
         Done::Written(_) => Ok(()),
         other => panic!("{other:?}"),
     }
 }
 
 #[tokio::test]
-async fn the_steward_accepts_a_ticket_under_auto_and_is_refused_under_human() {
+async fn the_triage_accepts_a_ticket_under_auto_and_is_refused_under_human() {
     let opened = opened();
     create(
         &opened.project,
@@ -394,17 +394,17 @@ async fn the_steward_accepts_a_ticket_under_auto_and_is_refused_under_human() {
     .await
     .unwrap();
 
-    let refusal = steward_accepts(&opened.project).await.unwrap_err();
+    let refusal = triage_accepts(&opened.project).await.unwrap_err();
     assert!(refusal.to_string().contains("triage-ticket"), "{refusal}");
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Triage);
 
     set_policy(&opened.project, Policy::Auto).await;
-    steward_accepts(&opened.project).await.unwrap();
+    triage_accepts(&opened.project).await.unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Backlog);
 }
 
 #[tokio::test]
-async fn the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto() {
+async fn the_triage_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto() {
     let opened = opened();
     create(
         &opened.project,
@@ -420,7 +420,7 @@ async fn the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto() 
     .unwrap();
     // Written at second 10 of 1970: any delay has long gone by.
     set_policy(&opened.project, Policy::Veto { delay: 86_400 }).await;
-    steward_accepts(&opened.project).await.unwrap();
+    triage_accepts(&opened.project).await.unwrap();
 
     let other = opened_with_fresh_ticket().await;
     set_policy(&other.project, Policy::Auto).await;
@@ -440,7 +440,7 @@ async fn the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto() 
             at: Timestamp::from_unix_seconds(20),
         }),
     }));
-    let refusal = other.project.write(steward(), work).await.unwrap_err();
+    let refusal = other.project.write(triage(), work).await.unwrap_err();
     assert!(refusal.to_string().contains("gate"), "{refusal}");
 }
 
