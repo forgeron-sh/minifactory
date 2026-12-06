@@ -281,3 +281,34 @@ async fn the_token_of_a_triage_job_is_refused_on_a_mission_and_on_anything_else(
     }));
     assert!(opened.project.write(scoped(&job), work).await.is_err());
 }
+
+#[tokio::test]
+async fn a_ticket_the_human_moved_while_the_job_waited_is_no_longer_the_jobs_to_treat() {
+    let opened = opened();
+    let job = claimed(&opened.project, 2).await;
+    let sequence = opened
+        .project
+        .entity(EntityId::Ticket(bug(1)))
+        .await
+        .unwrap()
+        .unwrap()
+        .sequence;
+    let work = Work::Command(Command::Append(Append {
+        actor: HUMAN,
+        id: EntityId::Ticket(bug(1)),
+        sequence,
+        event: Event::Ticket(TicketEvent::WontDo {
+            by: HUMAN,
+            at: at(T),
+            reason: "no".to_owned(),
+        }),
+    }));
+    opened.project.write(human(), work).await.unwrap();
+    let refused = send(&opened.project, &job, bug(1), recommends())
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, Refusal::Forbidden { .. }), "{refused:?}");
+    send(&opened.project, &job, bug(2), recommends())
+        .await
+        .unwrap();
+}

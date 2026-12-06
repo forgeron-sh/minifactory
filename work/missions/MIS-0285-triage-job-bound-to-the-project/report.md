@@ -60,3 +60,7 @@ None.
 ## Dependencies
 
 None added.
+
+## Review fix round
+
+The one-pass review found that a held job could keep tickets the human had since moved. The token is now refused on a ticket no longer in `triage`, the pack leaves such tickets out (`triage_job::a_ticket_the_human_moved_while_the_job_waited_is_no_longer_the_jobs_to_treat`), and any job that does not end `done` gives its tickets back. Left as is: a triage token cannot append to a delivery it created (it writes the draft, the human moves it), and project drives and the server-side refusal of a flow job with no mission rest on `triage_entity` and the migration CHECK without a test of their own.

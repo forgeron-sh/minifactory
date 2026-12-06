@@ -317,7 +317,7 @@ impl State<'_> {
                 params![scope.job, outcome],
             )
             .map_err(sql)?;
-        if outcome == "failed" {
+        if outcome != "done" {
             // A job that failed treated nothing for sure: its tickets wait for the next.
             self.tx
                 .execute("DELETE FROM triage_seen WHERE job = ?1", [scope.job])
@@ -1106,7 +1106,14 @@ impl State<'_> {
     fn triage_entity(&self, id: EntityId, scope: JobScope) -> Result<(), Refusal> {
         let belongs = match id {
             EntityId::Session(session) => session == scope.session,
-            EntityId::Ticket(ticket) => self.job_batch(scope.job)?.contains(&ticket),
+            // A ticket the human moved while the job waited is no longer the job's to treat.
+            EntityId::Ticket(ticket) => {
+                self.job_batch(scope.job)?.contains(&ticket)
+                    && matches!(
+                        self.load(id)?,
+                        Some((_, Entity::Ticket(found))) if found.status == minifactory_model::TicketStatus::Triage
+                    )
+            }
             EntityId::Question(_) => matches!(
                 self.load(id)?,
                 Some((_, Entity::Question(question))) if question.session == Some(scope.session)

@@ -457,6 +457,16 @@ impl Project {
                     | Entity::Architecture(_) => {}
                 }
             }
+            // Tickets moved or decided since the job was made are no longer its to treat.
+            let batch: Vec<minifactory_model::TicketId> = batch
+                .into_iter()
+                .filter(|id| {
+                    tickets.iter().any(|ticket| {
+                        ticket.id == *id
+                            && ticket.status == minifactory_model::TicketStatus::Triage
+                    })
+                })
+                .collect();
             let files = workspace::triage_pack(&TriageFacts {
                 batch: &batch,
                 tickets: &tickets,
