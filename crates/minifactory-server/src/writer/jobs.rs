@@ -3,8 +3,10 @@
 //! session. A job token writes for its own job's mission and session and for nothing
 //! else; the checks of that scope run before any write is judged.
 
+use minifactory_model::catalog::Catalog;
 use minifactory_model::schedule::{
-    HEARTBEAT_SECONDS, LEASE_SECONDS, Needs, budget_micros, job_for, month_start,
+    HEARTBEAT_SECONDS, LEASE_SECONDS, Needs, Pick, Pool, budget_micros, job_for, missing,
+    month_start,
 };
 use minifactory_model::{
     Change, Dispatch, EntityId, Mission, MissionId, Session, SessionEvent, SessionId, Settings,
@@ -370,6 +372,80 @@ impl State<'_> {
         Ok(true)
     }
 
+    /// Keeps the pools of an offer, and says once, in the inbox, of each queued job that no
+    /// pool kept could ever run what is missing. Nothing is said while no pool is known,
+    /// since a runner may simply not have come yet.
+    fn register_pools(&self, claim: &Claim, catalog: &Catalog, at: u64) -> Result<(), Refusal> {
+        if claim.offer.pools.is_empty() {
+            return Ok(());
+        }
+        for pool in &claim.offer.pools {
+            self.tx
+                .execute(
+                    "INSERT INTO pools (key, pool, seen) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (key) DO UPDATE SET pool = ?2, seen = ?3",
+                    params![
+                        format!("{}:{}", self.caller.token, pool.name),
+                        json(pool)?,
+                        at
+                    ],
+                )
+                .map_err(sql)?;
+        }
+        let known: Vec<Pool> = self
+            .tx
+            .prepare_cached("SELECT pool FROM pools")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(sql)?
+            .iter()
+            .map(|text| parse("a registered pool", text))
+            .collect::<Result<_, _>>()?;
+        let queued: Vec<(u64, String)> = self
+            .tx
+            .prepare_cached("SELECT id, needs FROM jobs WHERE state = 'queued'")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        for (id, needs) in queued {
+            let needs: Needs = parse("a job's needs", &needs)?;
+            let Some(lacking) = missing(&needs, &known, catalog) else {
+                continue;
+            };
+            self.tx
+                .execute(
+                    "INSERT OR IGNORE INTO inbox (key, text, created) VALUES (?1, ?2, ?3)",
+                    params![
+                        format!("unmeetable:{id}"),
+                        format!(
+                            "Job {id} ({}) cannot run on any pool a runner has offered: {lacking}.",
+                            needs.role
+                        ),
+                        at
+                    ],
+                )
+                .map_err(sql)?;
+        }
+        Ok(())
+    }
+
+    /// The sessions an account holds now, over every runner.
+    fn account_used(&self, account: &str) -> Result<u32, Refusal> {
+        self.tx
+            .query_row(
+                "SELECT COUNT(*) FROM jobs WHERE state = 'leased' AND account = ?1",
+                [account],
+                |row| row.get(0),
+            )
+            .map_err(sql)
+    }
+
     /// One claim: the oldest job of the highest priority the offer meets, in one
     /// transaction, so no two runners get the same job.
     pub(super) fn claim(&self, claim: Claim, at: u64) -> Result<Done, Refusal> {
@@ -390,6 +466,13 @@ impl State<'_> {
         }
         // Under `manual` a runner takes only the jobs released by `run`.
         let auto = settings.flow.dispatch == Dispatch::Auto;
+        let catalog = Catalog::bundled().map_err(|err| Refusal::internal(err.to_string()))?;
+        self.register_pools(&claim, &catalog, at)?;
+        let mut used = std::collections::BTreeMap::new();
+        for pool in &claim.offer.pools {
+            let count = self.account_used(&pool.account.name)?;
+            used.insert(pool.account.name.clone(), count);
+        }
         let queued: Vec<(u64, String, String)> = self
             .tx
             .prepare_cached(
@@ -405,9 +488,14 @@ impl State<'_> {
             .map_err(sql)?;
         for (id, mission, needs) in queued {
             let needs: Needs = parse("a job's needs", &needs)?;
-            if !claim.offer.meets(&needs) {
+            let used_by = |account: &str| used.get(account).copied().unwrap_or(0);
+            let Some(pick) = claim.offer.pick(&needs, &catalog, used_by) else {
                 continue;
-            }
+            };
+            let account = match pick {
+                Pick::Legacy => None,
+                Pick::Pool(pool) => Some(pool.account.name.clone()),
+            };
             let mission: MissionId = mission
                 .parse()
                 .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))?;
@@ -443,14 +531,15 @@ impl State<'_> {
             self.tx
                 .execute(
                     "UPDATE jobs SET state = 'leased', runner = ?2, session = ?3, claimed = ?4,
-                         lease_expires = ?5
+                         lease_expires = ?5, account = ?6
                      WHERE id = ?1",
                     params![
                         id,
                         self.caller.token,
                         session_id.to_string(),
                         at,
-                        lease_expires
+                        lease_expires,
+                        account
                     ],
                 )
                 .map_err(sql)?;

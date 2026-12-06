@@ -12,10 +12,10 @@ fn before(first: &str, second: &str) -> bool {
 }
 
 #[test]
-fn the_version_is_4_1_0_and_its_changelog_entry_stands_above_4_0_0() {
-    assert_eq!(VERSION.trim(), "4.1.0");
-    assert!(CHANGELOG.contains("## 4.1.0 ("));
-    assert!(before("## 4.1.0", "## 4.0.0"));
+fn the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0() {
+    assert_eq!(VERSION.trim(), "4.2.0");
+    assert!(CHANGELOG.contains("## 4.2.0 ("));
+    assert!(before("## 4.2.0", "## 4.1.0"));
 }
 
 #[test]

@@ -145,6 +145,10 @@ pub fn said(setting: &Setting) -> String {
         Setting::Gate(gate, policy) => format!("gate {gate} is now {policy}"),
         Setting::ResearchPeriod(kind, days) => format!("research {kind} is trusted {days} days"),
         Setting::Effort(role, effort) => format!("{role} effort {effort:?}").to_lowercase(),
+        Setting::Billing(role, _)
+        | Setting::Fallback(role, _)
+        | Setting::Isolation(role, _)
+        | Setting::Tags(role, _) => format!("what {role} needs from a runner changed"),
         Setting::FixRounds(_)
         | Setting::MergeMethod(_)
         | Setting::GatingWorkflow(_)

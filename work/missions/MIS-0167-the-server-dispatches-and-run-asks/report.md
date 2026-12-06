@@ -4,7 +4,7 @@
 
 The server now decides by itself when a job can go to a runner, and `run` only asks.
 
-**Setting `dispatch`.** `auto` (default) or `manual`, in the model's Flow (`Setting::Dispatch`), settable with `minifactory settings set dispatch manual` and shown by `settings show` and the factory view. Under `auto` a runner that is free takes the next job it can run, which is what the pull claim of MIS-0166 already does, so no command is needed. Under `manual` every job made is `held`: migration 9 adds a `released` column to `jobs` (a column and not a state, so the one-open-job index still counts a waiting job as open). Under `manual` a claim takes only released jobs, so a job queued before a flip to `manual` is held too; under `auto` every queued job is takeable. The claim and the `jobs` read compare the column with the setting at read time, so a flip needs no write.
+**Setting `dispatch`.** `auto` (default) or `manual`, in the model's Flow (`Setting::Dispatch`), settable with `minifactory settings set dispatch manual` and shown by `settings show` and the factory view. Under `auto` a runner that is free takes the next job it can run, which is what the pull claim of MIS-0166 already does, so no command is needed. Under `manual` every job made is `held`: migration 10 adds a `released` column to `jobs` (a column and not a state, so the one-open-job index still counts a waiting job as open). Under `manual` a claim takes only released jobs, so a job queued before a flip to `manual` is held too; under `auto` every queued job is takeable. The claim and the `jobs` read compare the column with the setting at read time, so a flip needs no write.
 
 **Release.** `Work::Release` and `POST /p/<slug>/release` take the missions named by the human, plus the project-bound triage job when asked. They set `released` on those missions' queued jobs, and refuse the whole request, releasing nothing, if one named mission has no open job and answer where each open job waits: its state, and how many queued jobs a runner takes before it (priority, then age). A mission the flow calls for no session on comes back in `none`. Only a human token may release; a runner or job token is refused. The request writes no entity and starts nothing.
 
@@ -27,10 +27,9 @@ The one-pass review found that a job queued under `auto` stayed takeable after a
 Ely widened the touches for this mission (his message of 2026-12-05, "J'autorise"). The files outside the original list, now added to `mission.md`:
 
 - `crates/minifactory-model/src/settings.rs` (the `Dispatch` type and `Setting::Dispatch`)
-- `crates/minifactory-model/src/change/runs.rs` (one test of main stopped compiling after MIS-0181 added `route` to `ChecksPassed`: `route: None`)
 - `crates/minifactory-cli/src/cli.rs`, `main.rs` (`--triage`), `settings.rs` (the key), `client/mod.rs` (`release`), `view/factory.rs` (the row and an exhaustive match)
 
-Test helpers in `crates/minifactory-server/tests/server/jobs.rs` and `merge.rs` became `pub(crate)` so the new test reuses them, and `SCHEMA` in `import.rs` is 9. Three tests of main did not compile against main's own new signatures (`checks.rs`, `ticket_follow.rs`, and `runs.rs` above); they follow them, with no assertion changed.
+Test helpers in `crates/minifactory-server/tests/server/jobs.rs` and `merge.rs` became `pub(crate)` so the new test reuses them, and `SCHEMA` in `import.rs` is 10.
 
 ## Tests removed
 

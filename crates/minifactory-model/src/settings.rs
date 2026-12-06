@@ -14,6 +14,7 @@ use crate::gate::{Gate, Policy};
 use crate::progress::{MAX_FIX_ROUNDS, Timestamp};
 use crate::research::{Periods, ResearchKind};
 use crate::role::Role;
+use crate::schedule::{Billing, Isolation};
 
 /// The roles whose model and effort Settings holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -138,6 +139,17 @@ pub struct AgentSetting {
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// Pins the role to subscription or metered accounts; absent means either (DEC-0111).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing: Option<Billing>,
+    /// Models tried in order when no pool offers the role's model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback: Vec<ModelName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<Isolation>,
+    /// Words every pool running the role must offer; the factory does not read them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// The flow's numbers.
@@ -205,6 +217,12 @@ pub struct Settings {
 pub enum Setting {
     Model(AgentRole, ModelName),
     Effort(AgentRole, Effort),
+    /// None lifts the pin.
+    Billing(AgentRole, Option<Billing>),
+    Fallback(AgentRole, Vec<ModelName>),
+    /// None lifts the need.
+    Isolation(AgentRole, Option<Isolation>),
+    Tags(AgentRole, Vec<String>),
     FixRounds(u8),
     MergeMethod(MergeMethod),
     GatingWorkflow(Option<String>),
@@ -300,6 +318,25 @@ impl Settings {
             }
             Setting::Effort(role, effort) => {
                 next.agents.entry(*role).or_default().effort = Some(*effort);
+            }
+            Setting::Billing(role, billing) => {
+                next.agents.entry(*role).or_default().billing = *billing;
+            }
+            Setting::Fallback(role, models) => {
+                next.agents
+                    .entry(*role)
+                    .or_default()
+                    .fallback
+                    .clone_from(models);
+            }
+            Setting::Isolation(role, isolation) => {
+                next.agents.entry(*role).or_default().isolation = *isolation;
+            }
+            Setting::Tags(role, tags) => {
+                for tag in tags {
+                    nonblank("tag", tag)?;
+                }
+                next.agents.entry(*role).or_default().tags.clone_from(tags);
             }
             Setting::FixRounds(rounds) => {
                 if *rounds > MAX_FIX_ROUNDS {

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0244"
 title = "Queue: a job states its model, isolation, billing and tags, and a claim is matched on the runner's accounts and pools, with account slots counted by the server"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0111", "DEC-0102", "DEC-0110", "DEC-0074"]
@@ -22,6 +22,14 @@ touches = [
   "crates/minifactory-cli/src/runner.rs",
   "crates/minifactory-cli/src/runner/**",
   "crates/minifactory-cli/src/view/settings.rs",
+  "crates/minifactory-model/src/schedule.rs",
+  "crates/minifactory-model/src/schedule/job.rs",
+  "crates/minifactory-model/src/schedule/job/**",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/change/runs.rs",
+  "crates/minifactory-cli/src/settings.rs",
+  "crates/minifactory-cli/src/view/factory.rs",
+  "crates/minifactory-server/migrations/project/0009-pools.sql",
   "Cargo.lock"
 ]
 drives = []

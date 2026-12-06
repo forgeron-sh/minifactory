@@ -468,7 +468,7 @@ struct Issues {
 
 impl CodeBackend for Issues {
     fn job_log(&self, _: &str, _: u64, _: &str) -> Result<String, CodeError> {
-        unreachable!("the issues flow reads no log")
+        unreachable!("the issues flow reads no job log")
     }
     fn workflow(
         &self,
@@ -478,7 +478,7 @@ impl CodeBackend for Issues {
         unreachable!("the issues flow reads no workflow")
     }
     fn rerun_failed(&self, _: &str, _: u64) -> Result<(), CodeError> {
-        unreachable!("the issues flow reruns nothing")
+        unreachable!("the issues flow reruns no job")
     }
     fn open_change(
         &self,
