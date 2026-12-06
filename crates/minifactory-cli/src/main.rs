@@ -38,6 +38,7 @@ mod replay;
 mod report;
 mod research;
 mod review;
+mod runner;
 mod rules;
 mod run;
 mod search;
