@@ -27,3 +27,7 @@ Beyond the listed ones: `watch.rs` and `watch/tests.rs` (the mission asks for `W
 ## Tests removed
 
 None.
+
+## Review round
+
+One pass by a fresh reviewer, nothing blocking. Fixed: the skill is removed only after the end is written, and an agent can end only a session of its own role. Left as they are: a coder with no mission folder under `work/missions/` asks for no report; every open milestone of the mission holds a coder (milestones are not bound to a session); a refused file is listed as not synced; `finish` opens its own watcher beside the runner's, which write the same record file without a lock (MIS-0272 should run the checks in the runner's watcher).

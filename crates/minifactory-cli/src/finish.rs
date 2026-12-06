@@ -38,6 +38,18 @@ pub fn run(session: Option<&str>) -> Result<Output> {
     if record.end.is_some() {
         return Err(Failure::new(what, format!("{id} has already ended"), None).into());
     }
+    // An agent ends its own session only; a human may end any.
+    if let crate::actor::Actor::Agent(caller) = crate::actor::Actor::from_env()?
+        && caller != record.role
+    {
+        return Err(Failure::new(
+            what,
+            format!("{id} is a {} session and this is a {caller}", record.role),
+            None,
+        )
+        .refused()
+        .into());
+    }
     let root = crate::start::worktree_root(what)?;
     let folder = root.join(crate::start::FOLDER);
     let role = record.role;
@@ -76,7 +88,6 @@ pub fn run(session: Option<&str>) -> Result<Output> {
         .refused()
         .into());
     }
-    crate::start::unload_method(&root, role, what)?;
     // The log stays with the runner, which keeps it: a path that is not there keeps none.
     store
         .end_session_with_log(
@@ -91,6 +102,8 @@ pub fn run(session: Option<&str>) -> Result<Output> {
             role,
         )
         .map_err(|err| Failure::store(what, &err))?;
+    // After the end is written: a failed end leaves the session loaded and alive.
+    crate::start::unload_method(&root, role, what)?;
     Ok(Output::new(
         vec![format!("{id} finished")],
         json!({ "session": id.to_string(), "finished": true }),
