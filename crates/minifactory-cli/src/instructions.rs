@@ -28,6 +28,29 @@ pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
 pub const STEWARD: &str = include_str!("../instructions/steward.md");
 
+/// One role's method as a skill (DEC-0116): the folder `start` writes into the skills
+/// folder of the agent tool.
+#[derive(Debug, Clone, Copy)]
+pub struct Skill {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub body: &'static str,
+}
+
+/// The skill of `role`, none for a role with no method of its own.
+pub fn skill_of(role: Role) -> Option<Skill> {
+    let _ = role;
+    None
+}
+
+/// Every skill the binary embeds.
+pub fn all_skills() -> Vec<Skill> {
+    [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer]
+        .into_iter()
+        .filter_map(skill_of)
+        .collect()
+}
+
 /// Prints the text of an agent role. It reads nothing and needs no repository.
 pub fn run(role: Role) -> Result<Output> {
     let text = match role {
@@ -155,6 +178,76 @@ mod tests {
             ("steward", STEWARD),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
+        }
+    }
+
+    #[test]
+    fn each_working_role_has_a_skill_named_after_its_method() {
+        let names: Vec<_> = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer]
+            .into_iter()
+            .map(|role| skill_of(role).map(|skill| skill.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                Some("minifactory-write-mission"),
+                Some("minifactory-implement-mission"),
+                Some("minifactory-review-mission"),
+                Some("minifactory-apply-fixes"),
+            ]
+        );
+        assert!(skill_of(Role::Steward).is_none());
+        assert!(skill_of(Role::Policy).is_none());
+    }
+
+    #[test]
+    fn a_skill_body_is_the_text_the_instructions_command_prints() {
+        for (role, text) in [
+            (Role::Author, AUTHOR),
+            (Role::Coder, CODER),
+            (Role::Reviewer, REVIEWER),
+            (Role::Fixer, FIXER),
+        ] {
+            assert_eq!(skill_of(role).map(|skill| skill.body), Some(text));
+        }
+    }
+
+    #[test]
+    fn no_skill_asks_the_agent_to_fetch_its_instructions_or_to_show_what_the_pack_holds() {
+        let skills = all_skills();
+        assert_eq!(skills.len(), 4);
+        for skill in skills {
+            for banned in [
+                "minifactory instructions",
+                "minifactory show <MIS-ID>",
+                "minifactory show <MIL-ID>",
+                "minifactory notes --for",
+                "minifactory notes --scope",
+            ] {
+                assert!(!skill.body.contains(banned), "{}: {banned}", skill.name);
+            }
+            assert!(
+                skill.body.contains(".minifactory/"),
+                "{} reads the workspace",
+                skill.name
+            );
+        }
+    }
+
+    #[test]
+    fn each_command_a_skill_names_exists_in_the_binary() {
+        for skill in all_skills() {
+            assert_eq!(wrong(skill.body), Vec::<String>::new(), "{}", skill.name);
+        }
+    }
+
+    /// A skill name cannot collide with a skill the project already has: this
+    /// repository's own `.claude/skills/` has none that starts with `minifactory-`.
+    #[test]
+    fn a_skill_name_carries_the_prefix_and_matches_its_description() {
+        for skill in all_skills() {
+            assert!(skill.name.starts_with("minifactory-"), "{}", skill.name);
+            assert!(!skill.description.is_empty() && !skill.description.contains('\n'));
         }
     }
 

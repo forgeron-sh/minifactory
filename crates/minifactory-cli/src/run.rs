@@ -350,6 +350,8 @@ pub struct AgentConfig {
     pub prompt: String,
     /// How often a running session writes its heartbeat.
     pub heartbeat_seconds: NonZeroU64,
+    /// The folder, inside a worktree, where the agent tool reads skills from.
+    pub skills: Option<String>,
 }
 
 /// The heartbeat interval when `agent.toml` names none (DEC-0016).
@@ -519,6 +521,7 @@ impl AgentConfig {
             resume,
             prompt,
             heartbeat_seconds,
+            skills: None,
         })
     }
 }
