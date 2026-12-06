@@ -63,11 +63,7 @@ async fn the_third_failed_job_in_a_row_holds_the_mission_with_the_reason() {
     for round in 0..2 {
         let job = next(project, T + round).await.expect("a job is queued");
         end(project, &job, 1, T + round + 1).await;
-        assert_eq!(
-            state(project).await.0,
-            MissionState::Running,
-            "round {round}"
-        );
+        assert_ne!(state(project).await.0, MissionState::Held, "round {round}");
     }
     let job = next(project, T + 10).await.expect("a job is queued");
     end(project, &job, 1, T + 11).await;

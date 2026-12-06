@@ -69,7 +69,7 @@ fn agent_session() -> String {
 }
 
 /// Runs the job `claimed`. Every way out ends the job or gives its lease back.
-pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
+pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<Outcome, Failure> {
     let Claimed { job, token } = claimed;
     let what = format!("cannot run job {} of {}", job.id, job.mission);
     let own = ctx
@@ -77,7 +77,7 @@ pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
         .client_with(&token)
         .map_err(|err| Failure::new(&what, err, None))?;
     match run_with(ctx, &job, &own, &token) {
-        Ok(()) => Ok(()),
+        Ok(outcome) => Ok(outcome),
         Err(failure) => {
             // The lease is still held: another runner takes the job from the queue.
             if let Err(err) = own.give_back(job.id) {
@@ -91,7 +91,7 @@ pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
     }
 }
 
-fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(), Failure> {
+fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<Outcome, Failure> {
     let role = job.needs.role;
     let what = format!("cannot prepare {}", job.mission);
     let code = ctx
@@ -224,7 +224,8 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     for note in &notes {
         bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
     }
-    end(ctx, own, job, role, ending, outcome, &bytes)
+    end(ctx, own, job, role, ending, outcome, &bytes)?;
+    Ok(outcome)
 }
 
 /// Starts the receiver of a session when its agent is Claude Code, and points the agent's

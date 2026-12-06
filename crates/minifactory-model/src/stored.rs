@@ -195,11 +195,16 @@ impl Stored for MissionSnapshot {
             },
         };
         // The policy of a gate stands in for the human on the two passages Settings may
-        // loosen (DEC-0074); every other gate of a mission stays the human's.
+        // loosen (DEC-0074), and the server holds a mission whose jobs keep failing
+        // (MIS-0287); every other gate of a mission stays the human's.
         let by_policy = actor == Role::Policy
             && matches!(
                 record,
-                Record::Event(MissionEvent::Validated { .. } | MissionEvent::HumanApproved { .. })
+                Record::Event(
+                    MissionEvent::Validated { .. }
+                        | MissionEvent::HumanApproved { .. }
+                        | MissionEvent::Held { .. }
+                )
             );
         (gate && !actor.is_human() && !by_policy).then_some(
             "a mission is validated, resolved, held, released, abandoned or sent back by a contradiction by the human alone (DEC-0010)",
