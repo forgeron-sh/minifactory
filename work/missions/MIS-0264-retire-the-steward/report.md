@@ -67,6 +67,9 @@ Renamed, same assertions, because the role is `triage` (listed because `check mi
 - `the_steward_accepts_only_under_a_policy_that_lets_it` is `the_triage_accepts_only_under_a_policy_that_lets_it`.
 - `the_steward_and_the_policy_may_pass_the_gate_the_human_passes` is `the_triage_and_the_policy_may_pass_the_gate_the_human_passes`.
 - `the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto` is `the_triage_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto`.
+- `a_stored_ticket_dismissed_by_the_steward_or_the_policy_reads_back` is `a_stored_ticket_dismissed_by_the_triage_or_the_policy_reads_back`.
+- `only_the_human_the_steward_and_the_policy_are_asked_to_pass_the_gate` is `only_the_human_the_triage_and_the_policy_are_asked_to_pass_the_gate`.
+- `the_steward_accepts_a_ticket_under_auto_and_is_refused_under_human` is `the_triage_accepts_a_ticket_under_auto_and_is_refused_under_human`.
 
 Changed, not removed: `instructions::tests::the_triage_asks_a_non_blocking_project_question_only` and the required-commands list of the triage text now fit the placeholder (the delivery and decision commands left the list, since MIS-0265 writes the procedure); the Settings `show` test no longer expects `steward-every`.
 
