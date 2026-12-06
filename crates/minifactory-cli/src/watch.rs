@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use minifactory_model::{Drive, DriveId, Role, SessionId};
 use minifactory_protocol::{
-    FileChange, FileConflict, FileResult, FilesAnswer, FilesBatch, FilesDelta, PAGE_BYTES,
+    FileChange, FileConflict, FileResult, FilesAnswer, FilesBatch, FilesDelta, PAGE_BYTES, Refusal,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -812,14 +812,32 @@ impl<L: Link> Watcher<L> {
     /// Loads every drive from the server and makes the session a holder of each, so what
     /// others change reaches it. Files with unsent changes are kept as they are.
     pub fn attach(&mut self, log: &mut dyn FnMut(&str)) -> Result<(), WatchError> {
+        let mut out_of_reach = Vec::new();
         for folder in &mut self.folders {
             folder.scan(Instant::now());
-            let load = self.link.load(
+            let load = match self.link.load(
                 folder.held.drive,
                 self.session,
                 self.role,
                 folder.record.since,
-            )?;
+            ) {
+                Ok(load) => load,
+                // A job's token reaches the drives of its own mission only: another drive
+                // the role may read is not this session's to keep, and must not hold back
+                // the ones that are.
+                Err(LoadError::Page {
+                    cause: ClientError::Refused(Refusal::Forbidden { message }),
+                    ..
+                }) => {
+                    log(&format!(
+                        "drives/{} is not kept: {message}",
+                        folder.held.dir
+                    ));
+                    out_of_reach.push(folder.held.drive);
+                    continue;
+                }
+                Err(err) => return Err(err.into()),
+            };
             let files = load
                 .files
                 .into_iter()
@@ -855,6 +873,8 @@ impl<L: Link> Watcher<L> {
             catch_up(&mut self.link, folder, self.session, self.role)?;
             folder.save_record()?;
         }
+        self.folders
+            .retain(|folder| !out_of_reach.contains(&folder.held.drive));
         self.online = true;
         self.write_conflicts()
     }
