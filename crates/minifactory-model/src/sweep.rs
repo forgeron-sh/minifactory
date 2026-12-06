@@ -2,6 +2,7 @@
 //! snapshots and Settings, asks what is due, and writes each answer as the policy
 //! (DEC-0074): a delay that passes is the project's rule acting, not a person.
 
+use crate::schedule::LEASE_SECONDS;
 use crate::{
     EntityId, Gate, Passage, Question, QuestionEvent, QuestionId, Role, Settings, Timestamp, decide,
 };
@@ -65,6 +66,34 @@ pub fn gates_due(open: &[Open], settings: &Settings, now: Timestamp) -> Vec<Due>
                 at,
             })
         })
+        .collect()
+}
+
+/// A registered pool, as the server read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolSeen {
+    pub key: String,
+    /// The last claim or heartbeat of the runner that offered it.
+    pub seen: Timestamp,
+    /// The runner still holds a lease, so it has not gone whatever `seen` says.
+    pub holds_lease: bool,
+}
+
+/// The pools to forget at `now`: those unseen for the lease expiry plus the margin, whose
+/// runner holds no lease. Dropping one is safe because a runner that comes back registers
+/// again on its next claim.
+pub fn lapsed_pools(pools: &[PoolSeen], now: Timestamp, margin_seconds: u64) -> Vec<String> {
+    let keep = LEASE_SECONDS.saturating_add(margin_seconds);
+    pools
+        .iter()
+        .filter(|pool| {
+            !pool.holds_lease
+                && now
+                    .as_unix_seconds()
+                    .saturating_sub(pool.seen.as_unix_seconds())
+                    >= keep
+        })
+        .map(|pool| pool.key.clone())
         .collect()
 }
 

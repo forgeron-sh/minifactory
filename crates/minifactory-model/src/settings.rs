@@ -174,6 +174,9 @@ pub struct Flow {
     pub transcript_days: u32,
     /// Days a question that does not block waits before it is assumed (DEC-0066).
     pub question_delay_days: u32,
+    /// Seconds a pool stays registered after its runner's lease expiry without a claim or
+    /// heartbeat (MIS-0278).
+    pub pool_margin_seconds: u32,
 }
 
 impl Default for Flow {
@@ -190,6 +193,7 @@ impl Default for Flow {
             budget_warning: 80,
             transcript_days: 90,
             question_delay_days: 2,
+            pool_margin_seconds: 600,
         }
     }
 }
@@ -231,6 +235,7 @@ pub enum Setting {
     BudgetWarning(u8),
     TranscriptDays(u32),
     QuestionDelayDays(u32),
+    PoolMargin(u32),
     Gate(Gate, Policy),
     /// The days a finding of this kind is trusted, at least 1.
     ResearchPeriod(ResearchKind, u32),
@@ -381,6 +386,7 @@ impl Settings {
                 positive("question delay", u64::from(*days))?;
                 next.flow.question_delay_days = *days;
             }
+            Setting::PoolMargin(seconds) => next.flow.pool_margin_seconds = *seconds,
             Setting::ResearchPeriod(kind, days) => {
                 positive("research period", u64::from(*days))?;
                 match kind {

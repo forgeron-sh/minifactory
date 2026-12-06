@@ -1029,9 +1029,12 @@ async fn a_job_that_waited_only_for_a_dropped_pool_shows_its_inbox_entry() {
         .await
         .unwrap();
     assert!(project.inbox().await.unwrap().is_empty());
-    sweep(project, minifactory_model::Timestamp::from_unix_seconds(later))
-        .await
-        .unwrap();
+    sweep(
+        project,
+        minifactory_model::Timestamp::from_unix_seconds(later),
+    )
+    .await
+    .unwrap();
     assert_eq!(project.machines().await.unwrap().len(), 1);
     let inbox = project.inbox().await.unwrap();
     assert_eq!(inbox.len(), 1, "{inbox:?}");
@@ -1060,9 +1063,12 @@ async fn a_pool_unseen_is_dropped_but_a_runner_with_a_live_lease_keeps_its_pools
         now += 200;
         heartbeat(project, &job, 0, now).await.unwrap();
     }
-    sweep(project, minifactory_model::Timestamp::from_unix_seconds(now + 1))
-        .await
-        .unwrap();
+    sweep(
+        project,
+        minifactory_model::Timestamp::from_unix_seconds(now + 1),
+    )
+    .await
+    .unwrap();
     assert_eq!(project.machines().await.unwrap().len(), 1);
 }
 
@@ -1075,9 +1081,12 @@ async fn a_runner_that_claims_again_registers_its_pools_again() {
     let offer = with_pools(vec![pool("a", "max", None, Billing::Subscription, &[])]);
     claim(project, &runner(1), offer.clone(), T).await.unwrap();
     let later = T + LEASE_SECONDS + 601;
-    sweep(project, minifactory_model::Timestamp::from_unix_seconds(later))
-        .await
-        .unwrap();
+    sweep(
+        project,
+        minifactory_model::Timestamp::from_unix_seconds(later),
+    )
+    .await
+    .unwrap();
     assert!(project.machines().await.unwrap().is_empty());
     claim(project, &runner(1), offer, later + 1).await.unwrap();
     assert_eq!(project.machines().await.unwrap().len(), 1);
