@@ -23,9 +23,9 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
     EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable, ExportManifest, ExportPage,
-    ExportState, ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, GroupWrite, Kind,
-    Logged as WireLogged, Numbering, Release, Released, SaveInfo, Saved as WireSaved, SettingsRead,
-    SyncId, Version, Versioned, Written,
+    ExportState, ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesAnswer,
+    FilesRestore, GroupWrite, Kind, Logged as WireLogged, Numbering, Release, Released, SaveInfo,
+    Saved as WireSaved, SettingsRead, SyncId, Version, Versioned, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -654,6 +654,44 @@ impl Client {
             .http
             .bytes(&self.path(&format!("drives/{id}/saves/{save}")), None)?;
         Bundle::decode(&bytes).map_err(|err| ClientError::bad(err.to_string()))
+    }
+
+    /// Saves the files the drive holds on the server now as its next save (DEC-0117).
+    pub fn save_drive_files(
+        &self,
+        id: DriveId,
+        actor: Role,
+        message: &str,
+    ) -> Result<SaveInfo, ClientError> {
+        let saved: WireSaved = self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/save?actor={actor}&message={}",
+                http::encode(message)
+            )),
+            Some(Vec::new()),
+        )?;
+        Ok(saved.save)
+    }
+
+    /// Brings the drive back to save `save` as ordinary file changes. `since` is the
+    /// `syncId` this session last applied: a file changed by someone else after it is
+    /// merged or kept as a copy, never overwritten. `batch` makes a retry write once.
+    pub fn restore_drive_files(
+        &self,
+        id: DriveId,
+        restore: &FilesRestore,
+    ) -> Result<FilesAnswer, ClientError> {
+        self.http.json(
+            &self.path(&format!(
+                "drives/{id}/files/restore?actor={}&batch={}&session={}&save={}&since={}",
+                restore.actor,
+                http::encode(&restore.batch),
+                restore.session,
+                restore.save,
+                restore.since
+            )),
+            Some(Vec::new()),
+        )
     }
 
     /// Saves `files` as the next save of a drive, written as `actor`. With `expected`, the

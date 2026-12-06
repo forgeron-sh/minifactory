@@ -21,7 +21,7 @@ pub use export::{
 };
 pub use files::{
     FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
-    FilesDelta,
+    FilesDelta, FilesRestore,
 };
 pub use job::{
     Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Release, Released, Usage,
