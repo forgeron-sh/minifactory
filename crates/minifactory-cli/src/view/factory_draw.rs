@@ -1,4 +1,4 @@
-//! The Settings page drawn (DEC-0074, DEC-0081): three titled blocks, the selected row
+//! The Settings page drawn (DEC-0074, DEC-0081): four titled blocks, the selected row
 //! on a grey bar, and the value of each row on the right.
 
 use ratatui::Frame;

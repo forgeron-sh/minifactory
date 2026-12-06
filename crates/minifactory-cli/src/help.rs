@@ -31,6 +31,10 @@ const WORK: Circle = Circle {
             "Set up or show this machine's projects and pools of runners",
         ),
         (
+            "runner",
+            "Claim the jobs of this machine's projects and run them",
+        ),
+        (
             "decision",
             "Propose a decision, or accept, reject or supersede one",
         ),

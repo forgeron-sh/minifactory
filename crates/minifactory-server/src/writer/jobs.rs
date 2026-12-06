@@ -185,7 +185,7 @@ impl State<'_> {
         for (job, session) in &due {
             self.tx
                 .execute(
-                    "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL,
+                    "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL, pool = NULL,
                          lease_expires = NULL, cost_before = cost_before + cost_micros,
                          cost_micros = 0
                      WHERE id = ?1",
@@ -492,9 +492,9 @@ impl State<'_> {
             let Some(pick) = claim.offer.pick(&needs, &catalog, used_by) else {
                 continue;
             };
-            let account = match pick {
-                Pick::Legacy => None,
-                Pick::Pool(pool) => Some(pool.account.name.clone()),
+            let (account, pool) = match pick {
+                Pick::Legacy => (None, None),
+                Pick::Pool(pool) => (Some(pool.account.name.clone()), Some(pool.name.clone())),
             };
             let mission: MissionId = mission
                 .parse()
@@ -531,7 +531,7 @@ impl State<'_> {
             self.tx
                 .execute(
                     "UPDATE jobs SET state = 'leased', runner = ?2, session = ?3, claimed = ?4,
-                         lease_expires = ?5, account = ?6
+                         lease_expires = ?5, account = ?6, pool = ?7
                      WHERE id = ?1",
                     params![
                         id,
@@ -539,7 +539,8 @@ impl State<'_> {
                         session_id.to_string(),
                         at,
                         lease_expires,
-                        account
+                        account,
+                        pool
                     ],
                 )
                 .map_err(sql)?;
@@ -657,6 +658,43 @@ impl State<'_> {
         Ok(done)
     }
 
+    /// A runner that stops gives its job back: the job is queued again at once, and its
+    /// session ends as interrupted, since it was stopped and did not get lost.
+    pub(super) fn give_back(&self, job: u64, at: u64) -> Result<Done, Refusal> {
+        let scope = self.scope_of(job)?;
+        self.leased(scope, None)?;
+        self.tx
+            .execute(
+                "UPDATE jobs SET state = 'queued', runner = NULL, session = NULL, pool = NULL,
+                     lease_expires = NULL, cost_before = cost_before + cost_micros,
+                     cost_micros = 0
+                 WHERE id = ?1",
+                [job],
+            )
+            .map_err(sql)?;
+        let mut batch = Batch::new();
+        let id = EntityId::Session(scope.session);
+        if let Some((sequence, current)) = self.load(id)?
+            && let Entity::Session(session) = &current
+            && session.end.is_none()
+        {
+            let role = session.role;
+            let event = Event::Session(SessionEvent::Ended {
+                at: timestamp(at.max(session.last_heartbeat.as_unix_seconds())),
+                how: minifactory_model::Ending::Interrupted,
+            });
+            let ended = judge::append(&current, &event, role).map_err(super::refused)?;
+            let sync_id = self.batch_sync(&mut batch)?;
+            let sequence = sequence.saturating_add(1);
+            self.put(sync_id, sequence, &ended, &Recorded::Event(event), role, at)?;
+            batch.entities.push(Versioned {
+                sequence,
+                entity: ended,
+            });
+        }
+        Ok(Done::Expired(batch.written()))
+    }
+
     /// The scope of the job token, for a call that names `job`: only that token's own job.
     fn scope_of(&self, job: u64) -> Result<JobScope, Refusal> {
         match self.caller.scope {
@@ -698,7 +736,7 @@ impl State<'_> {
             Work::EndSession { command, .. } => {
                 self.entity_in_scope(EntityId::Session(command.id), scope)
             }
-            Work::Heartbeat { .. } | Work::Finish { .. } => Ok(()),
+            Work::Heartbeat { .. } | Work::Finish { .. } | Work::GiveBack { .. } => Ok(()),
             Work::Claim { .. } | Work::Expire { .. } | Work::Release(_) | Work::Import(_) => {
                 Err(Refusal::forbidden("a job token cannot do that"))
             }

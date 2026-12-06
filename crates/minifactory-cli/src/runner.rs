@@ -5,21 +5,22 @@
 //! The server counts the same limit across machines, since it hands out the leases; this
 //! is the machine's own check, which holds even when the server cannot be reached.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`runner start` (MIS-0170) is the caller; until it lands only the tests use the module"
-    )
-)]
-
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::machine::Machine;
 
+mod drives;
+mod launch;
 pub mod order;
+mod serve;
+mod session;
+pub mod start;
 
+pub use serve::{Serve, Stop, Target, Tuning};
+
+#[cfg(test)]
+mod serve_tests;
 #[cfg(test)]
 mod tests;
 
@@ -126,6 +127,10 @@ impl Slots {
     }
 
     /// Sessions running on `account`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the tests read the sessions an account holds")
+    )]
     pub fn used(&self, account: &str) -> u32 {
         self.lock().accounts.get(account).copied().unwrap_or(0)
     }

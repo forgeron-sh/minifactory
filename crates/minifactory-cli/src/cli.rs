@@ -44,6 +44,11 @@ pub enum Command {
         #[command(subcommand)]
         command: MachineCommand,
     },
+    /// The runner of this machine: it claims the jobs of its projects and runs them.
+    Runner {
+        #[command(subcommand)]
+        command: RunnerCommand,
+    },
     /// List the entities of one type. With --json, one JSON object per line.
     List {
         #[arg(value_name = "TYPE")]
@@ -489,6 +494,13 @@ pub enum MachineCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum RunnerCommand {
+    /// Claim jobs for the free slots of machine.toml and run them until interrupted: the
+    /// first interrupt stops claiming and lets sessions end, the second ends them now.
+    Start,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum RulesCommand {
     /// What each rule would do now, one line for each proposal; writes nothing.
     Check,
@@ -514,6 +526,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Replay { .. }
             | Command::Worktree { .. }
+            | Command::Runner { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
@@ -643,6 +656,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Replay { .. }
             | Command::Worktree { .. }
+            | Command::Runner { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => !writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Show),

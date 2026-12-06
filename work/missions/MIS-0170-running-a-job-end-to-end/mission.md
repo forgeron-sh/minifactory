@@ -1,7 +1,7 @@
 +++
 id = "MIS-0170"
 title = "Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and returns its lease on stop"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0103", "DEC-0102", "DEC-0104", "DEC-0013", "DEC-0097", "DEC-0045"]
@@ -21,12 +21,16 @@ touches = [
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/run/**",
   "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/client/**",
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/help.rs",
-  "crates/minifactory-cli/src/view/settings.rs",
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/src/overview/**",
+  "crates/minifactory-server/migrations/**",
   "crates/minifactory-cli/tests/**",
   "crates/minifactory-cli/Cargo.toml",
   "docs/getting-started.md",
+  "work/missions/MIS-0170-running-a-job-end-to-end/**",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",

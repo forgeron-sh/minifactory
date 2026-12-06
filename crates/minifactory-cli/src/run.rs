@@ -103,17 +103,7 @@ pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and steward, a model name";
-
-/// What `[models]` of `agent.toml` holds (DEC-0029).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Models {
-    author: Option<ModelEntry>,
-    reviewer: Option<ModelEntry>,
-    fixer: Option<ModelEntry>,
-    /// A model name only: the steward has no mission, so no difficulty to choose by.
-    steward: Option<ModelName>,
-}
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {difficulty}, {model} and {agent_session}>\"; the models and the effort of a session come from the job, set with minifactory settings";
 
 /// One model for every difficulty, or one for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,66 +161,6 @@ impl ModelEntry {
             medium: level("medium")?,
             high: level("high")?,
         })
-    }
-}
-
-/// The `[models]` entry of the steward: one model name. A table by difficulty is refused,
-/// since the steward works on no mission and has none.
-fn steward_model(key: &str, value: &toml::Value) -> Result<ModelName, ConfigIssue> {
-    match value {
-        toml::Value::String(text) => text
-            .parse::<ModelName>()
-            .map_err(|err| ConfigIssue::key(key, format!("is not a model name: {err}"))),
-        toml::Value::Table(_) => Err(ConfigIssue::key(
-            key,
-            "is a table, and the steward has no mission, hence no difficulty to choose a model by: give one model name",
-        )),
-        other => Err(ConfigIssue::key(
-            key,
-            format!("must be a model name, not a {}", other.type_str()),
-        )),
-    }
-}
-
-impl Models {
-    fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
-        let mut models = Models::default();
-        for (role, value) in table {
-            let key = format!("models.{role}");
-            if role == "steward" {
-                models.steward = Some(steward_model(&key, value)?);
-                continue;
-            }
-            let slot = match role.as_str() {
-                "author" => &mut models.author,
-                "reviewer" => &mut models.reviewer,
-                "fixer" => &mut models.fixer,
-                "coder" => {
-                    return Err(ConfigIssue::key(
-                        &key,
-                        "is refused: the coder runs on the mission's model",
-                    ));
-                }
-                _ => {
-                    return Err(ConfigIssue::key(
-                        &key,
-                        "is unknown: only author, reviewer, fixer and steward are read",
-                    ));
-                }
-            };
-            *slot = Some(ModelEntry::parse(&key, value)?);
-        }
-        Ok(models)
-    }
-
-    /// The entry of a role; the coder's model is the mission's, so it has none.
-    const fn entry(&self, role: Role) -> Option<&ModelEntry> {
-        match role {
-            Role::Author => self.author.as_ref(),
-            Role::Reviewer => self.reviewer.as_ref(),
-            Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Steward | Role::Policy | Role::Human(HumanForm::Terminal) => None,
-        }
     }
 }
 
@@ -337,8 +267,6 @@ fn defect_runs(key: &str, value: &toml::Value) -> Result<DefectRuns, ConfigIssue
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
-    /// The model of the roles whose model is not the mission's.
-    pub models: Models,
     /// The stages of the review.
     pub review: ReviewConfig,
     /// The program, then its arguments; never empty.
@@ -462,21 +390,21 @@ impl AgentConfig {
     /// The configuration a table holds: the whole file in the top-level form, or one
     /// `[agents.<name>]` table.
     fn from_table(table: &toml::Table) -> Result<Self, ConfigIssue> {
+        if table.contains_key("models") {
+            return Err(ConfigIssue::key(
+                "models",
+                "is no longer read: the model and the effort of a session come from its job, set with minifactory settings",
+            ));
+        }
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command"
-                    | "resume"
-                    | "prompt"
-                    | "heartbeat_seconds"
-                    | "skills"
-                    | "models"
-                    | "review"
+                "command" | "resume" | "prompt" | "heartbeat_seconds" | "skills" | "review"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, resume, prompt, heartbeat_seconds, skills, models and review are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds, skills and review are read",
             ));
         }
         let command = match table.get("command") {
@@ -531,16 +459,6 @@ impl AgentConfig {
                 ));
             }
         };
-        let models = match table.get("models") {
-            None => Models::default(),
-            Some(toml::Value::Table(models)) => Models::parse(models)?,
-            Some(other) => {
-                return Err(ConfigIssue::key(
-                    "models",
-                    format!("must be a table, not a {}", other.type_str()),
-                ));
-            }
-        };
         let review = match table.get("review") {
             None => ReviewConfig::default(),
             Some(toml::Value::Table(review)) => ReviewConfig::parse(review)?,
@@ -552,7 +470,6 @@ impl AgentConfig {
             }
         };
         Ok(Self {
-            models,
             review,
             command,
             resume,
@@ -711,6 +628,19 @@ pub(crate) fn declared_agents(what: &str) -> Result<Vec<String>, Failure> {
     };
     let file = AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))?;
     Ok(file.names().map(str::to_owned).collect())
+}
+
+/// Every agent `agent.toml` declares, read for a runner.
+pub(crate) fn agent_file(what: &str) -> Result<AgentFile, Failure> {
+    let path = crate::overview::projects::path_of(CONFIG)?;
+    let text = std::fs::read_to_string(&path).map_err(|err| {
+        Failure::new(
+            what,
+            format!("cannot read {}: {err}", path.display()),
+            Some(format!("{CONFIG_FORMAT} in {}", path.display())),
+        )
+    })?;
+    AgentFile::parse(&text).map_err(|issue| config_failure(what, &path, &issue))
 }
 
 /// The agent `run` uses, as `agent.toml` declares it. None when the file is missing or
@@ -903,11 +833,9 @@ fn config_for(store: &Store, file: &Path) -> Result<AgentConfig, CannotLaunch> {
     read_config(file, what, planted.as_deref()).map_err(|failure| CannotLaunch::refused(&failure))
 }
 
-/// Whether `run` could launch each role now, judged as `run --dry-run` judges a launch,
-/// by the configuration at `file`: the file `run` refuses refuses every role with the
-/// same reason. The coder always can, its model is the mission's (DEC-0029); the others
-/// need their `[models]` entry. The fixer is judged on the last fix round, the only one
-/// that reads `[models]`, and an entry by difficulty counts: a mission has a difficulty.
+/// Whether a runner could launch each role now, judged by the configuration at `file`: a
+/// file that is refused refuses every role with the same reason. Models come from the job,
+/// so a readable file launches every role.
 pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadiness {
     let config = match file {
         Ok(path) => config_for(store, path),
@@ -921,7 +849,7 @@ pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadine
         .map(|role| {
             let launch = match &config {
                 Err(refused) => Err(refused.clone()),
-                Ok(config) => launchable(&config.models, role, file.ok()),
+                Ok(_) => launchable(role),
             };
             (role, launch)
         })
@@ -932,24 +860,10 @@ pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadine
     }
 }
 
-/// Whether `models` lets `run` launch `role`.
-fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), CannotLaunch> {
-    let missing = || CannotLaunch {
-        why: format!("agent.toml has no [models] entry for the {role}"),
-        fix: Some(match file {
-            Some(file) => format!(
-                "add {role} = \"<model>\" under [models] in {}",
-                file.display()
-            ),
-            None => format!("add {role} = \"<model>\" under [models]"),
-        }),
-    };
+/// Whether a runner can launch `role`.
+fn launchable(role: Role) -> Result<(), CannotLaunch> {
     match role {
-        Role::Coder => Ok(()),
-        Role::Author | Role::Reviewer | Role::Fixer => {
-            models.entry(role).map(drop).ok_or_else(missing)
-        }
-        Role::Steward => models.steward.as_ref().map(drop).ok_or_else(missing),
+        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Steward => Ok(()),
         Role::Policy | Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
             why: format!("the {role} is not an agent role"),
             fix: None,
