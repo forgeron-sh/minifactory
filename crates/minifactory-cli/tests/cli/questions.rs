@@ -6,7 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use minifactory_cli::state::Store;
 use minifactory_model::{
-    Ending, MissionId, Question, QuestionId, QuestionState, Role, Session, SessionEvent, SessionId,
+    Ending, MissionId, Question, QuestionId, QuestionState, Refusal, Role, Session, SessionEvent,
+    SessionId,
 };
 use minifactory_store::Record;
 
@@ -278,10 +279,22 @@ fn ask_refuses_a_session_that_is_not_live_or_not_its_role() {
         }),
         HUMAN_ACTOR,
     );
+    let refusal = format!("{early:?}");
     assert!(
-        early.is_err(),
-        "a session one second short of stale is not lost"
+        refusal.contains("still runs") && refusal.contains("cannot be recorded as lost"),
+        "a session one second short of stale is not lost: {refusal}"
     );
+    // On the boundary itself the loss is accepted, so the refusal above is the rule and
+    // not any error.
+    let on_boundary = store.append::<Session>(
+        live,
+        head,
+        &Record::Event(SessionEvent::Lost {
+            at: at(started + 3 * 300),
+        }),
+        HUMAN_ACTOR,
+    );
+    assert!(on_boundary.is_ok(), "{on_boundary:?}");
     let args = ["question", "ask", "Which name?"];
     let line = refused(&repo.path, Some("coder"), Some(&ended.to_string()), &args);
     assert!(line.contains(&ended.to_string()), "{line}");
