@@ -650,6 +650,9 @@ impl Stored for Ticket {
             // the server reads before it writes (DEC-0074).
             Record::Event(TicketEvent::Recommended { .. }) => (actor != Role::Triage)
                 .then_some("only the triage agent recommends on a ticket (DEC-0114)"),
+            Record::Event(TicketEvent::Refused { .. }) => {
+                (!actor.is_human()).then_some("only the human refuses a recommendation (DEC-0074)")
+            }
             Record::Event(
                 TicketEvent::Accepted { .. }
                 | TicketEvent::WontDo { .. }

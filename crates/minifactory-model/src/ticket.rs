@@ -476,6 +476,9 @@ pub enum TicketEvent {
         at: Timestamp,
         advice: Advice,
     },
+    /// The human refuses the recommendation: it is cleared and remembered, so the agent
+    /// does not make it again.
+    Refused { by: Role, at: Timestamp },
     /// `triage` or `backlog` → `won't do` as a duplicate of another ticket.
     Duplicated {
         by: Role,
@@ -491,6 +494,7 @@ impl TicketEvent {
             | TicketEvent::WontDo { at, .. }
             | TicketEvent::Followed { at, .. }
             | TicketEvent::Recommended { at, .. }
+            | TicketEvent::Refused { at, .. }
             | TicketEvent::Duplicated { at, .. } => *at,
         }
     }
@@ -501,6 +505,7 @@ impl TicketEvent {
             TicketEvent::WontDo { .. } => "set a ticket to won't do",
             TicketEvent::Followed { .. } => "move a ticket along its missions",
             TicketEvent::Recommended { .. } => "recommend on a ticket",
+            TicketEvent::Refused { .. } => "refuse a recommendation",
             TicketEvent::Duplicated { .. } => "set a ticket aside as a duplicate",
         }
     }
@@ -604,6 +609,22 @@ impl Snapshot for Ticket {
                     at,
                     reason: format!("duplicate of {of}"),
                 });
+            }
+            TicketEvent::Refused { by, .. } => {
+                if !by.is_human() {
+                    return Err(Refusal::NoteRole {
+                        note,
+                        role: *by,
+                        event: event.action(),
+                    });
+                }
+                let Some(recommendation) = next.recommendation.take() else {
+                    return Err(Refusal::TicketAdvice {
+                        note,
+                        why: "there is no recommendation to refuse",
+                    });
+                };
+                next.refused.push(recommendation.advice);
             }
             TicketEvent::Recommended { by, advice, .. } => {
                 if *by != Role::Triage {

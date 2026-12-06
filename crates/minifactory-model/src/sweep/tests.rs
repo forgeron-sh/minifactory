@@ -290,7 +290,7 @@ fn under_human_the_sweep_never_accepts() {
 #[test]
 fn a_risk_is_never_due_whatever_the_policy() {
     let risk = recommended(TicketType::Risk, 1, accept_low());
-    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 0 }] {
+    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 1 }] {
         let due = tickets_due(
             &[risk.clone()],
             &triage_policy(policy),

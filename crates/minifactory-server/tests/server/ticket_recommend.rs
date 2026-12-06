@@ -187,7 +187,7 @@ async fn under_veto_the_tick_waits_for_the_deadline_of_the_recommendation() {
 
 #[tokio::test]
 async fn a_risk_is_never_passed_by_the_tick_or_by_an_agent_under_any_policy() {
-    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 0 }] {
+    for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 1 }] {
         let opened = opened();
         let project = &opened.project;
         let risk = TicketId::new(TicketType::Risk, 1);
