@@ -1,7 +1,7 @@
 +++
 id = "MIS-0146"
 title = "Server: the minifactory-server binary, one writer and one SQLite database per project judging every write with the model, tokens and the gate rule, files on disk, and the protocol crate"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0105", "DEC-0108", "DEC-0009", "DEC-0010", "DEC-0018"]

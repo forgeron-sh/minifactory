@@ -1,7 +1,7 @@
 +++
 id = "MIS-0274"
 title = "Drives: the first load of a drive comes in pages and a file larger than a message crosses in chunks"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

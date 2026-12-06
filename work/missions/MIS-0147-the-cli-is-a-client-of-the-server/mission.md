@@ -1,7 +1,7 @@
 +++
 id = "MIS-0147"
 title = "Client: every CLI command reads and writes the factory's state on the project server through the protocol, project add and login, CLI tests against an in-process server, and the git-refs state code removed"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0109", "DEC-0104", "DEC-0105", "DEC-0108", "DEC-0013", "DEC-0030"]

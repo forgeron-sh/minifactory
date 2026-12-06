@@ -1,7 +1,7 @@
 +++
 id = "MIS-0240"
 title = "Tickets: the notes of kinds `DEF`, `DBT`, `RSK` and `ALR` are removed from the CLI and the model, each ticket type gets its own id prefix, and the commands read tickets"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0109", "DEC-0110"]

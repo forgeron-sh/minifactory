@@ -1,7 +1,7 @@
 +++
 id = "MIS-0198"
 title = "Review: the context pack from the base and the gate that starts a review only on a changed diff"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0086", "DEC-0085", "DEC-0064", "DEC-0065", "DEC-0002", "DEC-0021", "DEC-0029", "DEC-0011"]

@@ -28,6 +28,12 @@ touches = [
   "Cargo.lock",
 ]
 drives = []
+# Nanofactory 0.3.0 (migration of 2026-12-06):
+delivery = "DLV-0001"
+mode = "afk"
+review = ["contract", "data"]
+depends_on = ["MIS-0252", "MIS-0166", "MIS-0167"]
+budget = 180
 +++
 
 ## Objective

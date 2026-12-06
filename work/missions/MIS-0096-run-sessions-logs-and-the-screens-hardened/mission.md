@@ -1,7 +1,7 @@
 +++
 id = "MIS-0096"
 title = "Hardening: `run`, sessions, logs, the live screen, `view` and `view --all` close twenty notebook notes"
-status = "problem"
+status = "abandoned"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

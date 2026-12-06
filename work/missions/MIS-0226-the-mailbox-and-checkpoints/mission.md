@@ -1,7 +1,7 @@
 +++
 id = "MIS-0226"
 title = "Friction: the mailbox grouping reports, and checkpoints as files checked by `rules check`"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0091", "DEC-0090", "DEC-0073", "DEC-0086", "DEC-0087", "DEC-0092", "DEC-0065", "DEC-0079"]

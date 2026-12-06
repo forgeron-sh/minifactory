@@ -1,7 +1,7 @@
 +++
 id = "MIS-0170"
 title = "Runners: a claimed job runs as a session with its job token, saves its drives, heartbeats, finishes and returns its lease on stop"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0103", "DEC-0102", "DEC-0104", "DEC-0013", "DEC-0097", "DEC-0045"]

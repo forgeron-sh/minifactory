@@ -1,7 +1,7 @@
 +++
 id = "MIS-0162"
 title = "Sync: the WebSocket at `/p/<slug>/sync` with bootstrap, mutate, delta broadcast and idempotent mutations, on the server"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0183"
 title = "Tickets: the six ticket types with one status line in the model and on the server, note kinds of those types removed"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0065", "DEC-0067", "DEC-0046", "DEC-0050", "DEC-0074", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]

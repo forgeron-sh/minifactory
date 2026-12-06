@@ -1,0 +1,9 @@
+# History before the migration to Nanofactory 0.3.0: exempt from the 0.3-only checks.
+[legacy]
+DBT = 348
+DEC = 118
+DEF = 347
+MIS = 287
+QST = 341
+RSK = 339
+TSK = 346

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0287"
 title = "Lift the traps the first real run found: failing jobs hold the mission, the runner says why it claims nothing, the project drive stops warning, doctor accepts a bare origin, a cost is recorded after the agent finished"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

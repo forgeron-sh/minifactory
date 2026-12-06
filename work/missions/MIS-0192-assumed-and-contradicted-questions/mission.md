@@ -1,7 +1,7 @@
 +++
 id = "MIS-0192"
 title = "Questions: assumed past a delay, contradicted later with the missions that relied on them sent back"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0065", "DEC-0017", "DEC-0049", "DEC-0053", "DEC-0010", "DEC-0083"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0209"
 title = "Shaping: pitches with appetite and product delta, and a bet that is a decision creating or extending a delivery"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0072", "DEC-0068", "DEC-0063", "DEC-0065", "DEC-0047", "DEC-0014", "DEC-0092", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]

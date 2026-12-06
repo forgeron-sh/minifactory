@@ -1,7 +1,7 @@
 +++
 id = "MIS-0191"
 title = "Questions: `QST` tickets routed to the agent that can answer before the human, blocking runs while open"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0065", "DEC-0017", "DEC-0049", "DEC-0053", "DEC-0010", "DEC-0083"]

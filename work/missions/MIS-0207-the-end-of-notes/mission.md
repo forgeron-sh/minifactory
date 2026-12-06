@@ -1,7 +1,7 @@
 +++
 id = "MIS-0207"
 title = "Notes: the note family and `minifactory notes` removed, rules counting pitfalls"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0067", "DEC-0089", "DEC-0076", "DEC-0082", "DEC-0084"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0150"
 title = "View: the bare `minifactory` view and its project list read a server project from the cache and redraw on each delta, with pending actions shown as pending"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0030", "DEC-0082"]

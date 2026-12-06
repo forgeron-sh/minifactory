@@ -151,6 +151,10 @@ jobs:
             timeout -k 15 120 cargo test -q -p minifactory-cli --test cli -- race::
           done
 
+      # The work/ folder against the Nanofactory method (DEC-0119).
+      - name: Work
+        run: python3 .nanofactory/check.py
+
       # DEC-0086 stage 2: the branch against its mission's touches, milestone order,
       # tests and dependencies. HEAD is the merge commit, so its first parent is the base.
       - name: Mission check

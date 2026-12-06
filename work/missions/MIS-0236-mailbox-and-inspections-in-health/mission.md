@@ -17,6 +17,12 @@ touches = [
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
+# Nanofactory 0.3.0 (migration of 2026-12-06):
+delivery = "DLV-0001"
+mode = "afk"
+review = []
+depends_on = ["MIS-0227", "MIS-0214"]
+budget = 240
 +++
 
 ## Objective

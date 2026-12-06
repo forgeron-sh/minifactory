@@ -1,7 +1,7 @@
 +++
 id = "MIS-0232"
 title = "Improvements: `minifactory replay` of a frozen mission under a given instructions version and model"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0088", "DEC-0073", "DEC-0091", "DEC-0074", "DEC-0011", "DEC-0089", "DEC-0079"]

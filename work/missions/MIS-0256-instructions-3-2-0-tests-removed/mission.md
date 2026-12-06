@@ -1,7 +1,7 @@
 +++
 id = "MIS-0256"
 title = "Instructions: version 3.2.0, which names the report section \"Tests removed\" in the report format and in the changelog"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0011", "DEC-0085", "DEC-0086"]

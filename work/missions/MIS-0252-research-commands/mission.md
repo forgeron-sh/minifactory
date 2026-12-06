@@ -1,7 +1,7 @@
 +++
 id = "MIS-0252"
 title = "Research: `minifactory research list`, `show` and `new` on the client"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0110", "DEC-0109"]

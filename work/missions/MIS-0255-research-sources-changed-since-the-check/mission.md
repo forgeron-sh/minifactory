@@ -1,7 +1,7 @@
 +++
 id = "MIS-0255"
 title = "Research: the server reads from the code backend which cited paths changed since an entry was checked, so a source that moved makes the entry stale"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0107"]

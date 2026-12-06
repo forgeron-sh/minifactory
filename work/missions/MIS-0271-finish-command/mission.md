@@ -1,7 +1,7 @@
 +++
 id = "MIS-0271"
 title = "Workspace: `minifactory finish` ends a session and refuses with its reasons while something is unsynced, unpushed or missing"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

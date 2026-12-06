@@ -1,7 +1,7 @@
 +++
 id = "MIS-0254"
 title = "Settings: the staleness period of each research kind is a key of the Settings record"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0074"]

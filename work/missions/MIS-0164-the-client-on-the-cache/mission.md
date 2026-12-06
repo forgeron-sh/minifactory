@@ -1,7 +1,7 @@
 +++
 id = "MIS-0164"
 title = "Sync: every command reads the cache and writes pending mutations, confirmed or undone by the server, queued while offline"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0272"
 title = "Runners: the runner runs `start` and the watcher before the agent and the `finish` checks at its end, in place of its own drive saves"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

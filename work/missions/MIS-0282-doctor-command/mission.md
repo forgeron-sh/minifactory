@@ -1,7 +1,7 @@
 +++
 id = "MIS-0282"
 title = "CLI: `minifactory doctor` checks that a machine can run the factory and says what is missing"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

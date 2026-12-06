@@ -1,7 +1,7 @@
 +++
 id = "MIS-0247"
 title = "Usage: the runner writes each session's usage records and the account they were drawn on"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0112", "DEC-0111", "DEC-0110"]

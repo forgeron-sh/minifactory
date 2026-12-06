@@ -1,7 +1,7 @@
 +++
 id = "MIS-0246"
 title = "Usage: the `claude-code` adapter says, for each span, whether a subscription covered it, with fast mode and extra usage as metered spans"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0112", "DEC-0090", "DEC-0087"]

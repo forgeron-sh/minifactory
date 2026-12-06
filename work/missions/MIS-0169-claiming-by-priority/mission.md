@@ -1,7 +1,7 @@
 +++
 id = "MIS-0169"
 title = "Runners: `runner start` claims for several projects by weighted priority within its pools' free slots"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0103", "DEC-0102", "DEC-0104", "DEC-0013", "DEC-0097", "DEC-0045"]

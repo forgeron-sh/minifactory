@@ -1,7 +1,7 @@
 +++
 id = "MIS-0259"
 title = "Alerts: the server runs the alert rules of the project over the events it receives"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

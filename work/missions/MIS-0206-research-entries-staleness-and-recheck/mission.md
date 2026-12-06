@@ -1,7 +1,7 @@
 +++
 id = "MIS-0206"
 title = "Research: `RES` entries with kinds and sources, current or stale, and `research recheck`"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0071", "DEC-0067", "DEC-0089", "DEC-0076", "DEC-0082", "DEC-0084"]

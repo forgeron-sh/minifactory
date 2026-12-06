@@ -17,6 +17,12 @@ touches = [
   "docs/getting-started.md",
 ]
 drives = []
+# Nanofactory 0.3.0 (migration of 2026-12-06):
+delivery = "DLV-0001"
+mode = "afk"
+review = []
+depends_on = ["MIS-0184", "MIS-0207"]
+budget = 120
 +++
 
 ## Objective

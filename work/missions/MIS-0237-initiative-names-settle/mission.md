@@ -1,7 +1,7 @@
 +++
 id = "MIS-0237"
 title = "Deliveries: the DEC-0048 initiative is removed from the CLI and the model, the strategic initiative takes the name `Initiative` and the id `INI`, and the drive and note scope `initiative` becomes `delivery`"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0109", "DEC-0110"]

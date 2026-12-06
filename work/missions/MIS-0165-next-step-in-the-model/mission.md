@@ -1,7 +1,7 @@
 +++
 id = "MIS-0165"
 title = "Queue: `next_step` moved from `next_step.rs` to the model, unchanged in behaviour"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0110", "DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0242"
 title = "Events: the runner starts the OTLP receiver for each session it launches, sends its events through the spool, and records the session's model, tokens and cost"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0087", "DEC-0090", "DEC-0106", "DEC-0110"]

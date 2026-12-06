@@ -1,7 +1,7 @@
 +++
 id = "MIS-0199"
 title = "Review: findings merged, the four tests, tickets for the rest, verdicts as data"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0086", "DEC-0085", "DEC-0064", "DEC-0065", "DEC-0002", "DEC-0021", "DEC-0029", "DEC-0011"]

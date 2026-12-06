@@ -1,7 +1,7 @@
 +++
 id = "MIS-0280"
 title = "Skills: `review-contract`, `review-defects` and `verify-finding` carry the Debrief section the skills test requires"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = [

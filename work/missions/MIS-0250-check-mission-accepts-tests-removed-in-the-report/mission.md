@@ -1,7 +1,7 @@
 +++
 id = "MIS-0250"
 title = "Check: `check mission` accepts a removed test that the report's section \"Tests removed\" names with its justification, and still fails on any other removed test"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0085", "DEC-0086", "DEC-0094"]

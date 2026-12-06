@@ -1,7 +1,7 @@
 +++
 id = "MIS-0265"
 title = "Triage: the server queues a `triage` job when tickets wait in triage, and the agent treats them through the gate"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = [

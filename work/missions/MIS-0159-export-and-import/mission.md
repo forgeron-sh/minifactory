@@ -1,7 +1,7 @@
 +++
 id = "MIS-0159"
 title = "Self-hosting: export a project to JSONL and files, and import that export into an empty project"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]

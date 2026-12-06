@@ -1,7 +1,7 @@
 +++
 id = "MIS-0155"
 title = "Flow: states `checks` and `human`, the change in the model, the code backend with GitHub behind it, and the pull request the server opens"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]

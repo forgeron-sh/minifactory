@@ -1,7 +1,7 @@
 +++
 id = "MIS-0225"
 title = "Friction: `minifactory report` and the debrief at the end of every skill and instructions file"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0091", "DEC-0090", "DEC-0073", "DEC-0086", "DEC-0087", "DEC-0092", "DEC-0065", "DEC-0079"]

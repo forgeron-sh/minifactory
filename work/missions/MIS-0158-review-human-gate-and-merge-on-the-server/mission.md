@@ -1,7 +1,7 @@
 +++
 id = "MIS-0158"
 title = "Flow: the reviewer starts on a passing head, a valid verdict merges by squash or waits at `human`, conflicts are merge rounds, and the local merge goes"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0219"
 title = "Bench: the bench entity and its pipeline run by the `bench` agent, with feedback"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0075", "DEC-0068", "DEC-0071", "DEC-0072", "DEC-0092", "DEC-0010", "DEC-0083", "DEC-0084"]
