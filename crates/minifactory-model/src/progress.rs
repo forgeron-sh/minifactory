@@ -432,6 +432,8 @@ pub enum Refusal {
     NoteLinkRefused { note: EntityId, error: NoteError },
     #[error("{note}: the reason is refused: {error}")]
     NoteReason { note: EntityId, error: NoteError },
+    #[error("{note}: the recommendation is refused: {why}")]
+    TicketAdvice { note: EntityId, why: &'static str },
     #[error("{session} still runs at {} (Unix seconds): it cannot be recorded as lost", .at.as_unix_seconds())]
     SessionRunning { session: SessionId, at: Timestamp },
 }

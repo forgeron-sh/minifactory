@@ -57,6 +57,8 @@ mod sync;
 #[cfg(test)]
 mod ticket_follow;
 #[cfg(test)]
+mod ticket_recommend;
+#[cfg(test)]
 mod tickets;
 #[cfg(test)]
 mod tokens;

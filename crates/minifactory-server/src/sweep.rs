@@ -8,7 +8,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use minifactory_model::sweep::{Due, Open, assumed, due, gates_due};
+use minifactory_model::sweep::{Due, Open, assumed, due, gates_due, tickets_due};
 use minifactory_model::{
     Change, DeliveryEvent, DeliveryStatus, EntityId, Gate, Group, MissionEvent, MissionId,
     MissionSnapshot, MissionState, Question, ReviewRoute, Role, Timestamp,
@@ -204,6 +204,28 @@ pub async fn sweep(project: &Project, now: Timestamp) -> Result<usize, Refusal> 
                 writes.push(work);
             }
         }
+    }
+    let mut tickets = Vec::new();
+    let mut ticket_sequences = std::collections::HashMap::new();
+    for item in project.entities(Kind::Ticket).await? {
+        if let Entity::Ticket(ticket) = item.entity {
+            ticket_sequences.insert(ticket.id, item.sequence);
+            tickets.push(ticket);
+        }
+    }
+    for write in tickets_due(&tickets, &settings, now) {
+        let (Due::AcceptTicket { ticket, .. }, Some(event)) = (&write, write.ticket_event()) else {
+            continue;
+        };
+        let Some(sequence) = ticket_sequences.get(ticket).copied() else {
+            continue;
+        };
+        writes.push(Work::Command(Command::Append(Append {
+            actor: write.actor(),
+            id: EntityId::Ticket(*ticket),
+            sequence,
+            event: Event::Ticket(event),
+        })));
     }
     let mut written = 0;
     let mut first_failure = None;
