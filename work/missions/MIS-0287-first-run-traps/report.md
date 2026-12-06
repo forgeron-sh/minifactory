@@ -20,6 +20,12 @@ Say why, and the quiet warnings (milestone 3). `doctor` has an `agent` line that
 - `Costed` after the end: `session::tests::a_cost_is_recorded_while_the_session_runs_and_still_after_it_ended` and `failures::the_runner_records_the_cost_of_a_session_the_agent_ended_itself`.
 - Tests of the touched crates (model, server `jobs` and `failures`, cli bins) pass except two that depend on the machine: `events::tests::every_builtin_view_answers_on_an_empty_warehouse` and `checks::a_run_with_four_jobs_enters_the_warehouse_as_five_events_once` need the `duckdb` binary, absent here. `runner::serve_tests::a_session_the_agent_ended_itself_is_not_ended_twice_and_still_gets_the_runners_log` failed once under the load of the full run and passed three times alone.
 
+## Tests removed
+
+Renamed, not lost: its last assertion, that a cost after the end is refused, is the behaviour this mission changes (trap 5). `a_cost_is_recorded_while_the_session_runs_and_still_after_it_ended` asserts the cost is kept after the end, the end and last heartbeat do not move, and a heartbeat after the end is still refused.
+
+- `a_cost_is_recorded_while_the_session_runs_and_once_it_ends_no_more`: renamed to say what it now shows, since a cost is accepted after the end.
+
 ## Notes
 
 The runner's inbox read has no test against a real server, only the filter is tested. Not run end to end: a runner that hits the hold on a real agent. The touches were widened by me in `mission.md` before the work (the stored rules of the model were not listed: `crates/minifactory-model/src/stored.rs` and `crates/minifactory-cli/src/client/mod.rs`, added below).
