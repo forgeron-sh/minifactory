@@ -87,7 +87,7 @@ const fn works_milestones(role: Role) -> bool {
         Role::Author
         | Role::Reviewer
         | Role::Fixer
-        | Role::Steward
+        | Role::Triage
         | Role::Human(_)
         | Role::Policy => false,
     }

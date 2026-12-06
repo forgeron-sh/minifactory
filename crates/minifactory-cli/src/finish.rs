@@ -127,7 +127,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 const fn pushes(role: Role) -> bool {
     match role {
         Role::Coder | Role::Fixer => true,
-        Role::Author | Role::Reviewer | Role::Steward | Role::Human(_) | Role::Policy => false,
+        Role::Author | Role::Reviewer | Role::Triage | Role::Human(_) | Role::Policy => false,
     }
 }
 
