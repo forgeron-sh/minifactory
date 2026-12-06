@@ -18,6 +18,10 @@ Server side: a job token can give its lease back (`POST /jobs/{n}/return`, `Work
 - The worktree is made by `add_mission_worktree` from the branch the clone has checked out. Fetching the mission's GitHub branch first is not done; it is for the coder's push of MIS-0241.
 - A machine heartbeat that re-registers the pools while every slot is busy is not sent: a claim registers the pools, and nothing in the server reads their age yet. The notes of MIS-0169 asked for it; it needs a registration call on the server that is not part of this slice.
 
+## Review
+
+The one-pass review asked for two fixes, made in the fix round: the agent of a pool is looked up before the claim so no lease is held for an agent that cannot launch, and no claim is made once a stop was requested mid-round. The log file of a session now has a counter in its name, since two projects can hand out the same job number. Not changed: the busy count of two machines sharing one runner token and pool name is one row, as `register_pools` already keys it.
+
 ## Checklist
 
 - The agent receives the model and effort of its job: `runner::serve_tests::the_agent_gets_the_model_and_effort_of_its_job_and_the_job_token_not_the_human_one` (args file reads `opus high coder of MIS-0001`). A `[models]` table is refused naming `minifactory settings`: `run::tests::a_models_table_is_refused_naming_settings` and `run::tests::readiness::a_file_that_still_holds_models_refuses_every_role_naming_settings`.

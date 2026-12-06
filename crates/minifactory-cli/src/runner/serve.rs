@@ -182,10 +182,12 @@ impl Serve<'_> {
                             continue;
                         }
                     };
-                    let Some(claimed) = self.claim(pool, served, rotation) else {
-                        continue;
-                    };
-                    let (claimed, target) = claimed;
+                    // A request to stop that came during this round claims nothing more.
+                    if stop.requested() > 0 {
+                        break;
+                    }
+                    // Checked before the claim: a job claimed for an agent that cannot be
+                    // launched would hold its lease for nothing.
                     let Some(agent) = self.agents.get(&pool.agent) else {
                         warn_now(&format!(
                             "pool {} names the agent {}, which agent.toml does not declare",
@@ -193,6 +195,10 @@ impl Serve<'_> {
                         ));
                         continue;
                     };
+                    let Some(claimed) = self.claim(pool, served, rotation) else {
+                        continue;
+                    };
+                    let (claimed, target) = claimed;
                     started = true;
                     scope.spawn(move || {
                         let _permit = permit;

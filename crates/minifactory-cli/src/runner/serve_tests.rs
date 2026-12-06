@@ -382,7 +382,7 @@ fn drives_are_saved_when_writing_stops_and_the_job_ends_with_its_session_and_log
         .human
         .read_log(session.snapshot.id)
         .expect("a log")
-        .expect("the session's log");
+        .unwrap_or_else(|| panic!("the session's log: {sessions:?}"));
     let log = String::from_utf8(log).expect("text");
     assert!(log.contains("working") && log.contains("finished"), "{log}");
 }

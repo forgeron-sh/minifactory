@@ -122,10 +122,12 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     let mut command = launch::command(ctx.agent, &fill, token, job.session, &tree.path)
         .ok_or_else(|| Failure::new(&what, "the agent has no command", None))?;
 
+    // A counter, not the job's number: two projects of one runner can both hand out job 1.
+    static LOGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let log_path = std::env::temp_dir().join(format!(
-        "minifactory-runner-{}-job-{}.log",
+        "minifactory-runner-{}-{}.log",
         std::process::id(),
-        job.id
+        LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let log = File::create(&log_path)
         .and_then(|file| file.try_clone().map(|clone| (file, clone)))
