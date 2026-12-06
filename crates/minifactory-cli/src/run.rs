@@ -22,10 +22,10 @@ mod named;
 
 pub use named::AgentFile;
 
-/// `run MIS-ID...` and `run --steward` (DEC-0110): the request for a runner of the server.
+/// `run MIS-ID...` and `run --triage` (DEC-0110): the request for a runner of the server.
 /// Nothing runs on this machine. The server has no queue to take it yet, so the request is
 /// refused, and nothing is written.
-pub fn request(ids: &[String], steward: bool) -> Result<Output> {
+pub fn request(ids: &[String], triage: bool) -> Result<Output> {
     for id in ids {
         id.parse::<MissionId>().map_err(|err| {
             Failure::new(
@@ -36,8 +36,8 @@ pub fn request(ids: &[String], steward: bool) -> Result<Output> {
             .usage_error()
         })?;
     }
-    let what = if steward {
-        "cannot ask for a steward session".to_owned()
+    let what = if triage {
+        "cannot ask for a triage session".to_owned()
     } else {
         format!("cannot ask for a run of {}", ids.join(", "))
     };
@@ -56,7 +56,7 @@ pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and steward, a model name";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and triage, a model name";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -64,8 +64,8 @@ pub struct Models {
     author: Option<ModelEntry>,
     reviewer: Option<ModelEntry>,
     fixer: Option<ModelEntry>,
-    /// A model name only: the steward has no mission, so no difficulty to choose by.
-    steward: Option<ModelName>,
+    /// A model name only: the triage agent has no mission, so no difficulty to choose by.
+    triage: Option<ModelName>,
 }
 
 /// One model for every difficulty, or one for each.
@@ -127,16 +127,16 @@ impl ModelEntry {
     }
 }
 
-/// The `[models]` entry of the steward: one model name. A table by difficulty is refused,
-/// since the steward works on no mission and has none.
-fn steward_model(key: &str, value: &toml::Value) -> Result<ModelName, ConfigIssue> {
+/// The `[models]` entry of the triage agent: one model name. A table by difficulty is refused,
+/// since the triage agent works on no mission and has none.
+fn triage_model(key: &str, value: &toml::Value) -> Result<ModelName, ConfigIssue> {
     match value {
         toml::Value::String(text) => text
             .parse::<ModelName>()
             .map_err(|err| ConfigIssue::key(key, format!("is not a model name: {err}"))),
         toml::Value::Table(_) => Err(ConfigIssue::key(
             key,
-            "is a table, and the steward has no mission, hence no difficulty to choose a model by: give one model name",
+            "is a table, and the triage agent has no mission, hence no difficulty to choose a model by: give one model name",
         )),
         other => Err(ConfigIssue::key(
             key,
@@ -150,8 +150,8 @@ impl Models {
         let mut models = Models::default();
         for (role, value) in table {
             let key = format!("models.{role}");
-            if role == "steward" {
-                models.steward = Some(steward_model(&key, value)?);
+            if role == "triage" {
+                models.triage = Some(triage_model(&key, value)?);
                 continue;
             }
             let slot = match role.as_str() {
@@ -167,7 +167,7 @@ impl Models {
                 _ => {
                     return Err(ConfigIssue::key(
                         &key,
-                        "is unknown: only author, reviewer, fixer and steward are read",
+                        "is unknown: only author, reviewer, fixer and triage are read",
                     ));
                 }
             };
@@ -182,7 +182,7 @@ impl Models {
             Role::Author => self.author.as_ref(),
             Role::Reviewer => self.reviewer.as_ref(),
             Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Steward | Role::Policy | Role::Human(HumanForm::Terminal) => None,
+            Role::Coder | Role::Triage | Role::Policy | Role::Human(HumanForm::Terminal) => None,
         }
     }
 }
@@ -761,7 +761,7 @@ pub struct CannotLaunch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReadiness {
     pub file: Result<PathBuf, String>,
-    /// Author, coder, reviewer, fixer and steward, in that order.
+    /// Author, coder, reviewer, fixer and triage, in that order.
     pub roles: Vec<(Role, Result<(), CannotLaunch>)>,
 }
 
@@ -772,7 +772,7 @@ const LAUNCHED: [Role; 5] = [
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
-    Role::Steward,
+    Role::Triage,
 ];
 
 impl CannotLaunch {
@@ -842,7 +842,7 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
         Role::Author | Role::Reviewer | Role::Fixer => {
             models.entry(role).map(drop).ok_or_else(missing)
         }
-        Role::Steward => models.steward.as_ref().map(drop).ok_or_else(missing),
+        Role::Triage => models.triage.as_ref().map(drop).ok_or_else(missing),
         Role::Policy | Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
             why: format!("the {role} is not an agent role"),
             fix: None,

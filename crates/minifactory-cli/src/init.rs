@@ -21,10 +21,6 @@ const EXAMPLE_RULES: &str = r##"## Rules of this repository (DEC-0050): `minifac
 ## and they run after a note, a question or a review verdict. They only propose work.
 ## These are examples to set for this repository: take the "# " off a rule to use it.
 
-## A steward (DEC-0051): a steward session is due every `every` done missions.
-# [steward]
-# every = 20
-
 # [[rule]]
 # name = "small-debts-on-one-file"
 # types = ["debt"]

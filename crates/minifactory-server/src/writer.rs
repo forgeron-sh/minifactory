@@ -873,7 +873,7 @@ impl State<'_> {
             (minifactory_model::Scope::Session, _, Some(session)) => {
                 match self.load(EntityId::Session(session))? {
                     Some((_, Entity::Session(entry))) => {
-                        // The steward's session names no mission: its drive reads as bound to nothing.
+                        // The triage agent's session names no mission: its drive reads as bound to nothing.
                         match entry.mission.and_then(|mission| {
                             missions.iter().find(|found| found.mission.id == mission)
                         }) {

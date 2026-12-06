@@ -359,7 +359,7 @@ impl Stored for Delivery {
     }
 
     /// Every move of a delivery is the human's (DEC-0010); creating a draft is open to
-    /// every role, the steward included.
+    /// every role, the triage agent included.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
         let gate = match record {
             Record::Created(_) => false,
@@ -413,10 +413,10 @@ impl Stored for Initiative {
     /// Every move is the human's (DEC-0010); only a reading of the measure is open to an
     /// agent.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
-        // The steward proposes draft deliveries and no initiative (DEC-0063).
-        if matches!(record, Record::Created(_)) && actor == Role::Steward {
+        // The triage agent proposes draft deliveries and no initiative (DEC-0063).
+        if matches!(record, Record::Created(_)) && actor == Role::Triage {
             return Some(
-                "the steward proposes deliveries, never a strategic initiative (DEC-0063)",
+                "the triage agent proposes deliveries, never a strategic initiative (DEC-0063)",
             );
         }
         let gate = match record {
