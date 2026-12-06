@@ -89,6 +89,7 @@ async fn write_flow(
         | Done::Replayed(_)
         | Done::Allocated(_)
         | Done::Saved(_)
+        | Done::Files(_)
         | Done::Logged { .. }
         | Done::Imported { .. }
         | Done::Claimed { .. }

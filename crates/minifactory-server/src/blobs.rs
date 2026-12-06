@@ -21,6 +21,28 @@ pub trait Blobs: Send + Sync {
 
     fn read_save(&self, drive: DriveId, save: u64) -> Result<Option<Bundle>, ServerError>;
 
+    /// Writes one version of one file of a drive (DEC-0117).
+    fn write_file(
+        &self,
+        drive: DriveId,
+        version: u64,
+        path: &str,
+        bytes: &[u8],
+    ) -> Result<(), ServerError>;
+
+    fn read_file(
+        &self,
+        drive: DriveId,
+        version: u64,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, ServerError>;
+
+    /// Removes one version of a file; one that is not there is no error.
+    fn remove_file(&self, drive: DriveId, version: u64, path: &str) -> Result<(), ServerError>;
+
+    /// Removes every version of every file of a drive.
+    fn remove_files(&self, drive: DriveId) -> Result<(), ServerError>;
+
     /// Adds `bytes` at the end of a session's log; returns the log's size after.
     fn append_log(&self, session: SessionId, bytes: &[u8]) -> Result<u64, ServerError>;
 
@@ -30,8 +52,8 @@ pub trait Blobs: Send + Sync {
     fn clear(&self) -> Result<(), ServerError>;
 }
 
-/// `blobs/drives/<DRV-ID>/<save>/` and `blobs/logs/<SES-ID>.log` under a project's
-/// directory.
+/// `blobs/drives/<DRV-ID>/<save>/`, `blobs/files/<DRV-ID>/<version>/<path>` and
+/// `blobs/logs/<SES-ID>.log` under a project's directory.
 pub struct DiskBlobs {
     root: PathBuf,
 }
@@ -46,6 +68,18 @@ impl DiskBlobs {
             .join("drives")
             .join(drive.to_string())
             .join(save.to_string())
+    }
+
+    fn file_path(&self, drive: DriveId, version: u64, path: &str) -> Result<PathBuf, ServerError> {
+        // The writer judged the path already; one that could leave the folder must never
+        // reach the disk, whoever calls this.
+        check_path(path).map_err(|issue| ServerError::Refused(format!("{path:?}: {issue}")))?;
+        Ok(self
+            .root
+            .join("files")
+            .join(drive.to_string())
+            .join(version.to_string())
+            .join(path))
     }
 
     fn log_file(&self, session: SessionId) -> PathBuf {
@@ -137,6 +171,60 @@ impl Blobs for DiskBlobs {
         Ok(Some(Bundle { files }))
     }
 
+    fn write_file(
+        &self,
+        drive: DriveId,
+        version: u64,
+        path: &str,
+        bytes: &[u8],
+    ) -> Result<(), ServerError> {
+        let target = self.file_path(drive, version, path)?;
+        if let Some(folder) = target.parent() {
+            fs::create_dir_all(folder).map_err(ServerError::io(folder))?;
+        }
+        let mut handle = File::create(&target).map_err(ServerError::io(&target))?;
+        handle
+            .write_all(bytes)
+            .and_then(|()| handle.sync_all())
+            .map_err(ServerError::io(&target))?;
+        match target.parent() {
+            Some(folder) => sync_dir(folder),
+            None => Ok(()),
+        }
+    }
+
+    fn read_file(
+        &self,
+        drive: DriveId,
+        version: u64,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, ServerError> {
+        let target = self.file_path(drive, version, path)?;
+        match fs::read(&target) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(ServerError::io(&target)(err)),
+        }
+    }
+
+    fn remove_file(&self, drive: DriveId, version: u64, path: &str) -> Result<(), ServerError> {
+        let target = self.file_path(drive, version, path)?;
+        match fs::remove_file(&target) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(ServerError::io(&target)(err)),
+        }
+    }
+
+    fn remove_files(&self, drive: DriveId) -> Result<(), ServerError> {
+        let target = self.root.join("files").join(drive.to_string());
+        match fs::remove_dir_all(&target) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(ServerError::io(&target)(err)),
+        }
+    }
+
     fn append_log(&self, session: SessionId, bytes: &[u8]) -> Result<u64, ServerError> {
         let path = self.log_file(session);
         if let Some(folder) = path.parent() {
@@ -156,7 +244,7 @@ impl Blobs for DiskBlobs {
     }
 
     fn clear(&self) -> Result<(), ServerError> {
-        for folder in ["drives", "logs"] {
+        for folder in ["drives", "files", "logs"] {
             let path = self.root.join(folder);
             match fs::remove_dir_all(&path) {
                 Ok(()) => {}
