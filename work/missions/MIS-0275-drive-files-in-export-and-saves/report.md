@@ -28,8 +28,12 @@ The CLI commands `drive save` and `drive restore` are not rewired. They still wo
 - A drive of ten files exports and imports with the same files and versions: `drive_export::a_drive_of_ten_files_exports_and_imports_with_the_same_files_and_versions` (nine live after one deletion, edited file at its new version), and `a_project_that_travelled_takes_the_next_change_from_the_version_it_had`.
 - A file missing from an import is refused: `an_import_with_a_drive_missing_its_files_is_refused_and_the_project_stays_importing`, `a_file_whose_content_is_missing_or_whose_version_is_too_new_is_refused`, `files_for_a_drive_the_export_does_not_hold_are_refused`.
 - Save, edits, restore returns the files as changes the other holders receive: `drive_restore::a_save_records_the_files_the_drive_holds_now_and_a_restore_brings_them_back`.
-- A restore over a file edited by someone else keeps both: `a_restore_over_a_file_someone_else_changed_keeps_both_versions`; a file added by someone else is left alone: `a_file_someone_added_after_the_restorer_last_looked_is_left_alone`; missing save: `a_restore_of_a_save_that_does_not_exist_is_refused`. Routes: `http::the_routes_of_a_drives_files_answer_for_a_drive_with_none`.
+- A restore over a file edited by someone else keeps both: `a_restore_over_a_file_someone_else_changed_keeps_both_versions`; a file added by someone else is left alone: `a_file_someone_added_after_the_restorer_last_looked_is_left_alone`; deleted files: `a_restore_brings_back_a_file_deleted_before_it_and_keeps_a_copy_of_one_deleted_after_what_the_session_saw`; missing save: `a_restore_of_a_save_that_does_not_exist_is_refused`. Routes: `http::the_routes_of_a_drives_files_answer_for_a_drive_with_none`.
 - Gates: `cargo fmt`; `cargo test -p minifactory-server`: 228 passed, 16 failed, the 16 that need the `duckdb` binary this machine lacks (the same 16 as in MIS-0269); `cargo test -p minifactory-cli`: 716 passed, 1 failed (`events::tests::every_builtin_view_answers_on_an_empty_warehouse`, needs `duckdb`). Clippy is left to CI.
+
+## Review round
+
+One pass, one fix: a test for restore over deleted files. The review also noted the CLI commands are not rewired (the decision above, accepted by the coordinator under Ely's delegation) and that clippy and the duckdb tests are left to CI.
 
 ## Limits and follow-ups
 

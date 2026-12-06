@@ -251,3 +251,62 @@ async fn a_restore_of_a_save_that_does_not_exist_is_refused() {
     let refused = restore(&opened.project, "r1", 1, 7, 0).await.unwrap_err();
     assert!(matches!(refused, Refusal::NotFound { .. }), "{refused:?}");
 }
+
+#[tokio::test]
+async fn a_restore_brings_back_a_file_deleted_before_it_and_keeps_a_copy_of_one_deleted_after_what_the_session_saw()
+ {
+    let opened = with_drive().await;
+    let project = &opened.project;
+    let first = send(
+        project,
+        batch(
+            "b1",
+            1,
+            None,
+            vec![
+                change("a.md", None, Some("one\n")),
+                change("b.md", None, Some("two\n")),
+            ],
+        ),
+    )
+    .await;
+    save(project, "start").await.unwrap();
+    let a = version(&first, "a.md");
+    let b = version(&first, "b.md");
+    // a.md is deleted and the restoring session sees it; b.md is deleted by someone else
+    // after what the session saw.
+    let seen = send(
+        project,
+        batch(
+            "b2",
+            1,
+            Some(first.sync_id),
+            vec![change("a.md", Some(a), None)],
+        ),
+    )
+    .await;
+    send(
+        project,
+        batch(
+            "b3",
+            2,
+            Some(seen.sync_id),
+            vec![change("b.md", Some(b), None)],
+        ),
+    )
+    .await;
+    let restored = restore(project, "r1", 1, 1, seen.sync_id).await.unwrap();
+    let by_path = |path: &str| {
+        restored
+            .results
+            .iter()
+            .find(|outcome| outcome.path == path)
+            .map(|outcome| outcome.result.clone())
+    };
+    assert!(matches!(by_path("a.md"), Some(FileResult::Applied { .. })));
+    assert_eq!(text(&restored, "a.md").as_deref(), Some("one\n"));
+    assert!(matches!(
+        by_path("b.md"),
+        Some(FileResult::Conflict { copy: Some(_), .. })
+    ));
+}
