@@ -159,7 +159,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
-        Command::Notes(args) => notes::run(&args, json),
+        Command::Notes { .. } => notes::retired(),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         // The words swallow every flag after the first, so the ones this command knows are
@@ -356,7 +356,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
-            NoteCommand::Archive { id } => note::archive(&id),
             NoteCommand::MoveToProject { id } => note::move_to_project(&id),
         },
     }
@@ -395,7 +394,7 @@ fn steward_refusal(command: &str) -> Failure {
 }
 
 /// The refusal of a note type given to `list` or `search --type`, which read the other
-/// types: it names `notes --type` (DEC-0053). Read from the parser's own context, not from
+/// types: it names the command that does (DEC-0053, DEC-0067). Read from the parser's own context, not from
 /// its text; none for any other refusal.
 fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
     use clap::error::{ContextKind, ContextValue};
@@ -417,7 +416,6 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         "debt" | "debts" => "debt",
         "defect" | "defects" => "defect",
         "risk" | "risks" => "risk",
-        "note" | "notes" => "note",
         "trap" | "traps" => "trap",
         "alert" | "alerts" => "alert",
         _ => return None,
@@ -426,7 +424,10 @@ fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
         Failure::new(
             format!("cannot {command} {word}"),
             format!("{word} is a note type, which {command} does not read"),
-            Some(format!("minifactory notes --type {singular}")),
+            Some(match singular {
+                "trap" => "minifactory architecture pitfalls".to_owned(),
+                other => format!("minifactory ticket list --type {other}"),
+            }),
         )
         .usage_error(),
     )

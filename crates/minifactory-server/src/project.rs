@@ -380,7 +380,6 @@ impl Project {
                     | Entity::Milestone(_)
                     | Entity::Fix(_)
                     | Entity::Session(_)
-                    | Entity::Note(_)
                     | Entity::Trap(_)
                     | Entity::Delivery(_)
                     | Entity::Initiative(_)

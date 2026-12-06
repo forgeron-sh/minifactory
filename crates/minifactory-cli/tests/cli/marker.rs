@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 33] = [
+pub(crate) const WRITING: [&[&str]; 32] = [
     &["init"],
     &["agents", "file"],
     &["checks"],
@@ -37,10 +37,9 @@ pub(crate) const WRITING: [&[&str]; 33] = [
     &["question", "ask", "why"],
     &["answer", "QST-0001", "yes"],
     &[
-        "note", "write", "note", "--title", "T", "--scope", "project",
+        "note", "write", "trap", "--title", "T", "--scope", "project",
     ],
     &["note", "obsolete", "DBT-0001", "gone"],
-    &["note", "archive", "NTE-0001"],
     &["note", "move-to-project", "DBT-0001"],
     &[
         "drive", "create", "--name", "other", "--scope", "shared", "--layout", "free",
@@ -187,7 +186,7 @@ fn a_read_command_ignores_a_malformed_marker() {
     // The read commands that derive no actor (DEC-0035).
     let reads: [&[&str]; 8] = [
         &["list", "missions"],
-        &["notes", "--all"],
+        &["ticket", "list", "--all"],
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],

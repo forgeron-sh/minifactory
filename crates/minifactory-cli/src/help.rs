@@ -57,7 +57,7 @@ const WORK: Circle = Circle {
         ),
         ("answer", "Answer an open question, blocking or not"),
         ("settings", "Show the factory's Settings, or set one key"),
-        ("note", "Write a note, or move its status"),
+        ("note", "Write a trap or a ticket, or move a trap"),
         (
             "ticket",
             "Write or list tickets, accept one out of triage or set it aside",
@@ -81,7 +81,6 @@ const READ: Circle = Circle {
             "The entities of one type, with --state and --mission",
         ),
         ("search", "The entities that hold a text"),
-        ("notes", "The notes of every type, with filters"),
         ("diff", "What changed between two saves of a drive"),
         (
             "rules",
@@ -113,9 +112,10 @@ const AGENT: Circle = Circle {
 };
 
 /// Kept for repair and for CI: named in no list, answering `--help` by name. Only the test
-/// that every command is classed reads it.
+/// that every command is classed reads it. `notes` is retired (DEC-0067): it only fails,
+/// naming what replaced it.
 #[cfg(test)]
-const REPAIR: &[&str] = &["worktree", "checks", "check", "agents"];
+const REPAIR: &[&str] = &["worktree", "checks", "check", "agents", "notes"];
 
 /// Every command a circle or the repair list holds, so a test can compare them with the
 /// commands clap knows.

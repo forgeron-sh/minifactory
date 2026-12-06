@@ -3,11 +3,8 @@
 
 use super::*;
 use crate::flow::{MissionSnapshot, MissionState};
-use crate::id::{
-    EntityId, MilestoneId, MissionId, NoteId, QuestionId, SessionId, TicketId, TrapId,
-};
+use crate::id::{EntityId, MilestoneId, MissionId, QuestionId, SessionId, TicketId, TrapId};
 use crate::note::{NoteAuthor, NoteLink};
-use crate::plain_note::Note;
 use crate::progress::Timestamp;
 use crate::question::Question;
 use crate::role::{HumanForm, Role};
@@ -916,39 +913,6 @@ fn a_rule_selects_the_open_tickets_of_its_type_by_the_word_open() {
 }
 
 #[test]
-fn the_facts_of_a_plain_note_hold_no_property() {
-    let note = Note::write(
-        NoteId::new(6),
-        "Remember",
-        "",
-        NoteScope::Project,
-        human(),
-        None,
-        vec![code("n.rs")],
-        at(800),
-    )
-    .unwrap();
-    let facts = NoteFacts::of_note(&note);
-    assert_eq!(facts.id, eid("NTE-0006"));
-    assert_eq!(facts.note_type, NoteType::Note);
-    assert_eq!(facts.status, "open");
-    assert_eq!(
-        (
-            facts.priority,
-            facts.severity,
-            facts.effort,
-            facts.evidence,
-            facts.actor,
-            facts.level,
-            facts.blocking
-        ),
-        (None, None, None, None, None, None, None)
-    );
-    assert_eq!(facts.code_paths, ["n.rs"]);
-    assert_eq!(facts.written_at, at(800));
-}
-
-#[test]
 fn the_facts_of_a_trap_hold_no_property() {
     let trap = Trap::write(
         TrapId::new(9),
@@ -970,6 +934,30 @@ fn the_facts_of_a_trap_hold_no_property() {
         (facts.severity, facts.level, facts.blocking),
         (None, None, None)
     );
+}
+
+#[test]
+fn a_rule_that_counted_notes_of_type_trap_counts_pitfalls_and_note_is_no_type() {
+    let trap = Trap::write(
+        TrapId::new(9),
+        "Careful",
+        "",
+        NoteScope::Project,
+        human(),
+        None,
+        vec![],
+        at(900),
+    )
+    .unwrap();
+    let mut r = rule();
+    r.types = vec![NoteType::Trap];
+    r.status = vec!["active".to_owned()];
+    let counted_ids = counted(r, &facts(vec![NoteFacts::of_trap(&trap)]));
+    assert_eq!(counted_ids, [eid("TRP-0009")]);
+    assert_eq!(NoteType::ALL.len(), 8);
+    assert!("note".parse::<NoteType>().is_err());
+    let refused = parse(&text(&[("types", "[\"note\"]")]));
+    assert!(refused.is_err());
 }
 
 fn question_with(blocking: bool, links: Vec<NoteLink>, rule: Option<&str>) -> Question {
@@ -1160,7 +1148,6 @@ fn written_by_a_person(note_type: NoteType, n: u32) -> NoteFacts {
         NoteType::Debt
         | NoteType::Defect
         | NoteType::Risk
-        | NoteType::Note
         | NoteType::Trap
         | NoteType::Task
         | NoteType::Request => EntityId::Ticket(TicketId::new(TicketType::Debt, n)),

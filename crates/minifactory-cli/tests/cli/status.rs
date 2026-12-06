@@ -463,7 +463,6 @@ fn no_other_note_waits_and_every_raised_alert_does() {
         ],
     );
     note(&repo, "risk", "MIS-0001", "An open risk", &RISK);
-    note(&repo, "note", "MIS-0001", "An open note", &[]);
     note(&repo, "trap", "MIS-0001", "An active trap", &[]);
     note(&repo, "risk", "project", "Another risk", &RISK);
     assert_eq!(items(&repo).len(), before);

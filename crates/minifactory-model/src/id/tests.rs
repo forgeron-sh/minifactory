@@ -292,51 +292,28 @@ fn an_entity_identifier_is_written_as_its_text() {
 }
 
 #[test]
-fn a_note_and_a_trap_are_entity_kinds_of_their_own() {
-    for (kind, prefix, name) in [
-        (EntityKind::Note, "NTE", "note"),
-        (EntityKind::Trap, "TRP", "trap"),
-    ] {
-        assert_eq!(kind.prefix(), prefix);
-        assert_eq!(kind.as_str(), name);
-        assert_eq!(kind.to_string(), name);
-    }
-    assert_eq!(EntityKind::ALL.len(), 16);
-    assert_eq!(<NoteId as NumberedId>::KIND, EntityKind::Note);
+fn a_trap_is_an_entity_kind_of_its_own_and_a_note_is_none() {
+    let kind = EntityKind::Trap;
+    assert_eq!(kind.prefix(), "TRP");
+    assert_eq!(kind.as_str(), "trap");
+    assert_eq!(kind.to_string(), "trap");
+    assert_eq!(EntityKind::ALL.len(), 15);
     assert_eq!(<TrapId as NumberedId>::KIND, EntityKind::Trap);
+    // DEC-0067: no note family is left, so its prefix names nothing.
+    assert!("NTE-0001".parse::<EntityId>().is_err());
 }
 
 #[test]
-fn a_note_and_a_trap_identifier_parse_and_print_back() {
-    round_trips::<NoteId>(&["NTE-0001", "NTE-0042", "NTE-12345"]);
+fn a_trap_identifier_parses_and_prints_back() {
     round_trips::<TrapId>(&["TRP-0001", "TRP-0042", "TRP-12345"]);
-    round_trips::<EntityId>(&["NTE-0042", "TRP-0042"]);
-    assert_eq!(
-        "NTE-0042".parse::<EntityId>().unwrap(),
-        EntityId::Note(NoteId::new(42))
-    );
     assert_eq!(
         "TRP-0042".parse::<EntityId>().unwrap(),
         EntityId::Trap(TrapId::new(42))
     );
     assert_eq!(
-        "NTE-0042".parse::<EntityId>().unwrap().kind(),
-        EntityKind::Note
-    );
-    assert_eq!(
         "TRP-0042".parse::<EntityId>().unwrap().kind(),
         EntityKind::Trap
     );
-    for bad in [
-        "NTE-0000",
-        "NTE-042",
-        "NTE-00042",
-        "nte-0001",
-        "NTE0001",
-        "TRP-0001",
-    ] {
-        assert!(bad.parse::<NoteId>().is_err(), "{bad}");
-    }
     for bad in [
         "TRP-0000",
         "TRP-042",
@@ -352,31 +329,21 @@ fn a_note_and_a_trap_identifier_parse_and_print_back() {
 }
 
 #[test]
-fn a_note_and_a_trap_have_a_counter_each() {
-    assert_eq!(next::<NoteId>(None).unwrap(), NoteId::new(1));
-    assert_eq!(next(Some(NoteId::new(9))).unwrap(), NoteId::new(10));
+fn a_trap_has_a_counter() {
     assert_eq!(next::<TrapId>(None).unwrap(), TrapId::new(1));
     assert_eq!(next(Some(TrapId::new(9))).unwrap(), TrapId::new(10));
-    assert_eq!(NoteId::new(7).number(), 7);
     assert_eq!(TrapId::new(7).number(), 7);
 }
 
 #[test]
-fn a_note_and_a_trap_are_no_work_item() {
-    for text in ["NTE-0001", "TRP-0001", "DEF-0001"] {
+fn a_trap_is_no_work_item() {
+    for text in ["TRP-0001", "DEF-0001"] {
         assert!(text.parse::<WorkItemId>().is_err(), "{text}");
     }
 }
 
 #[test]
-fn a_note_and_a_trap_identifier_are_written_as_their_text() {
-    let json = serde_json::to_string(&NoteId::new(3)).unwrap();
-    assert_eq!(json, "\"NTE-0003\"");
-    assert_eq!(
-        serde_json::from_str::<NoteId>(&json).unwrap(),
-        NoteId::new(3)
-    );
-    assert!(serde_json::from_str::<NoteId>("\"TRP-0001\"").is_err());
+fn a_trap_identifier_is_written_as_its_text() {
     let json = serde_json::to_string(&TrapId::new(3)).unwrap();
     assert_eq!(json, "\"TRP-0003\"");
     assert_eq!(
@@ -384,7 +351,7 @@ fn a_note_and_a_trap_identifier_are_written_as_their_text() {
         TrapId::new(3)
     );
     assert!(serde_json::from_str::<TrapId>("\"NTE-0001\"").is_err());
-    for text in ["NTE-0004", "TRP-0005", "REQ-0006"] {
+    for text in ["TRP-0005", "REQ-0006"] {
         let id: EntityId = text.parse().unwrap();
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(json, format!("\"{text}\""));

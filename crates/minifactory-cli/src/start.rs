@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::actor::Actor;
 use crate::failure::Failure;
+use crate::instructions;
 use crate::output::Output;
 use crate::shown;
 
@@ -23,13 +24,18 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
     let store = crate::init::open()?;
     let (mission, role) = target(&store, id, role)?;
     let what = format!("cannot start {id}");
-    let pack = store
+    let mut pack = store
         .client()
         .and_then(|client| Ok(client.workspace(mission, role)?))
         .map_err(|err| Failure::store(&what, &err))?;
     let root = worktree_root(&what)?;
     let folder = root.join(FOLDER);
-    exclude(&root, &what)?;
+    let method = method_of(role, &what)?;
+    if let Method::File(text) = &method {
+        point_to_file(&mut pack, text);
+    }
+    exclude(&root, &format!("/{FOLDER}/"), &what)?;
+    let skill = load_method(&root, role, &method, &what)?;
     let changes = write(&folder, &pack, refresh)
         .map_err(|why| Failure::new(&what, format!("{}: {why}", folder.display()), None))?;
     let readme = folder.join("README.md");
@@ -40,6 +46,7 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
             "sync_id": pack.sync_id,
             "written": changes.written,
             "removed": changes.removed,
+            "skill": skill,
         }),
     ))
 }
@@ -68,6 +75,89 @@ fn target(store: &crate::state::Store, id: &str, asked: Option<Role>) -> Result<
         },
     };
     Ok((mission, role))
+}
+
+/// Where the role's method goes (DEC-0116).
+enum Method {
+    /// A skill, in this folder of the worktree.
+    Skill(String),
+    /// A tool with no skills folder: the text, in `INSTRUCTIONS.md` of the workspace.
+    File(&'static str),
+}
+
+/// The method file of a tool that reads no skills.
+const INSTRUCTIONS_FILE: &str = "INSTRUCTIONS.md";
+
+/// The folder of Claude Code, the tool a project runs under unless `agent.toml` says
+/// another.
+const CLAUDE_SKILLS: &str = ".claude/skills";
+
+fn method_of(role: Role, what: &str) -> Result<Method, Failure> {
+    let folder = match crate::run::default_agent(what)? {
+        None => Some(CLAUDE_SKILLS.to_owned()),
+        Some(agent) => agent.skills.or_else(|| {
+            let program = agent.command.first().map(Path::new)?;
+            (program.file_stem()? == "claude").then(|| CLAUDE_SKILLS.to_owned())
+        }),
+    };
+    let text = instructions::text_of(role)
+        .ok_or_else(|| Failure::new(what, format!("{role} has no method to load"), None))?;
+    Ok(match (folder, instructions::skill_of(role)) {
+        (Some(folder), Some(_)) => Method::Skill(folder),
+        (Some(_) | None, _) => Method::File(text),
+    })
+}
+
+/// The pack says where to read; for a tool with no skills the README also names the file.
+fn point_to_file(pack: &mut Workspace, text: &str) {
+    for file in &mut pack.files {
+        if file.path == "README.md" {
+            file.content.push_str(&format!(
+                "\n## Your method\n\nThis tool loads no skills: read `{INSTRUCTIONS_FILE}` first.\n"
+            ));
+        }
+    }
+    pack.files.push(minifactory_protocol::WorkspaceFile {
+        path: INSTRUCTIONS_FILE.to_owned(),
+        content: text.to_owned(),
+        read_only: true,
+    });
+}
+
+/// Writes the role's skill into the skills folder, leaves out of commits what it wrote,
+/// and removes the skill of another role a session before left. Returns the path of the
+/// skill, none when the method is a file.
+fn load_method(
+    root: &Path,
+    role: Role,
+    method: &Method,
+    what: &str,
+) -> Result<Option<String>, Failure> {
+    let Method::Skill(folder) = method else {
+        return Ok(None);
+    };
+    let Some(skill) = instructions::skill_of(role) else {
+        return Ok(None);
+    };
+    let failed = |path: &Path, err: std::io::Error| {
+        Failure::new(what, format!("{}: {err}", path.display()), None)
+    };
+    let skills = root.join(folder);
+    for other in instructions::all_skills() {
+        let held = skills.join(other.name);
+        if other.name != skill.name && held.exists() {
+            std::fs::remove_dir_all(&held).map_err(|err| failed(&held, err))?;
+        }
+    }
+    let own = skills.join(skill.name);
+    if own.exists() {
+        std::fs::remove_dir_all(&own).map_err(|err| failed(&own, err))?;
+    }
+    std::fs::create_dir_all(&own).map_err(|err| failed(&own, err))?;
+    let file = own.join("SKILL.md");
+    std::fs::write(&file, skill.file()).map_err(|err| failed(&file, err))?;
+    exclude(root, &format!("/{folder}/{}/", skill.name), what)?;
+    Ok(Some(file.display().to_string()))
 }
 
 fn git(dir: &Path, args: &[&str], what: &str) -> Result<String, Failure> {
@@ -106,12 +196,11 @@ fn worktree_root(what: &str) -> Result<PathBuf, Failure> {
     git(&here, &["rev-parse", "--show-toplevel"], what).map(PathBuf::from)
 }
 
-/// Adds the folder to `info/exclude`, once, so `git status` and `git add -A` leave it
+/// Adds `line` to `info/exclude`, once, so `git status` and `git add -A` leave the path
 /// alone. A worktree shares the file of its repository.
-fn exclude(root: &Path, what: &str) -> Result<(), Failure> {
+fn exclude(root: &Path, line: &str, what: &str) -> Result<(), Failure> {
     let listed = git(root, &["rev-parse", "--git-path", "info/exclude"], what)?;
     let file = root.join(listed);
-    let line = format!("/{FOLDER}/");
     let held = std::fs::read_to_string(&file).unwrap_or_default();
     if held.lines().any(|held| held == line) {
         return Ok(());
