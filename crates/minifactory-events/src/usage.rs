@@ -126,3 +126,42 @@ pub fn usage_event(record: &UsageRecord, source: &str) -> Result<Event, serde_js
     event.data = Some(serde_json::to_value(record)?);
     Ok(event)
 }
+
+/// The events of a session's usage: one per record of `usage_of`, or, when the agent
+/// reported no request, one zero record flagged `reported_nothing` so the session is not
+/// mistaken for one that was never counted (DEC-0112). The flag is a key of the event's data
+/// that [`UsageRecord`] does not carry. `at_ms` dates the zero record.
+pub fn usage_events(
+    events: &[Event],
+    span: &Span,
+    source: &str,
+    at_ms: i64,
+) -> Result<Vec<Event>, serde_json::Error> {
+    let records = usage_of(events, span);
+    if !records.is_empty() {
+        return records
+            .iter()
+            .map(|record| usage_event(record, source))
+            .collect();
+    }
+    let zero = UsageRecord {
+        session: span.session.clone(),
+        job: span.job.clone(),
+        mission: span.mission.clone(),
+        at_ms,
+        account: span.account.clone(),
+        provider: span.provider.clone(),
+        model: String::new(),
+        speed: Speed::Standard,
+        billing: span.billing,
+        billing_source: BillingSource::Account,
+        tokens: Tokens::default(),
+        reported_cost_micros: None,
+        extra: Vec::new(),
+    };
+    let mut event = usage_event(&zero, source)?;
+    if let Some(Value::Object(data)) = event.data.as_mut() {
+        data.insert("reported_nothing".to_owned(), Value::Bool(true));
+    }
+    Ok(vec![event])
+}
