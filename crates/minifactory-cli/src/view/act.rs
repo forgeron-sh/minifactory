@@ -112,7 +112,9 @@ impl Act {
                 format!("minifactory ticket wontdo {id} {}", quoted(reason))
             }
             Self::WriteMission { ticket } => {
-                format!("minifactory mission new --from <draft of {ticket}> --closes {ticket}")
+                format!(
+                    "minifactory mission new --from <plan written from {ticket}> --closes {ticket}"
+                )
             }
         }
     }
