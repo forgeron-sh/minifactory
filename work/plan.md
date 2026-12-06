@@ -74,6 +74,8 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0277 Workspace: the server refuses a pack for a role other than the requesting job |  |
 |  | MIS-0278 Runners: the pools of a runner that has gone expire and release the Inbox entry they held back |  |
 |  | MIS-0279 Tests: the question ask timing test no longer depends on the wall-clock second |  |
+|  | MIS-0280 Skills: `review-contract`, `review-defects` and `verify-finding` carry the Debrief section |  |
+|  | MIS-0282 CLI: `minifactory doctor` checks that a machine can run the factory |  |
 |  | MIS-0266 Workspace: the pack of files a session reads, composed by the server for a mission and a role |  |
 |  | MIS-0269 Drives: the server holds file versions and merges concurrent changes, keeping both when it cannot |  |
 | 2 | MIS-0147 Client: the CLI speaks only to the server, git-refs state removed | 0146 |
@@ -172,6 +174,8 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
 |  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
 |  | MIS-0272 Runners: the runner runs `start` and the watcher before the agent and the `finish` checks at its end | 0170, 0268, 0271, 0275 |
+|  | MIS-0281 End to end: one test drives a ready mission to merged through server, runner, start, watcher, finish, change, checks, review and merge, with fakes | 0272 |
+|  | MIS-0283 Docs: `self-hosting.md` walks from an empty machine to a first mission merged by the factory | 0272, 0282 |
 | 13 | MIS-0218 Context: use counters and proposed ends for entries nobody uses | 0216 |
 |  | MIS-0224 Releases: the human cuts, the factory writes the tag and the release, and the Releases board | 0223, 0181 |
 |  | MIS-0228 Signals: the human's messages judged under a versioned rubric | 0203, 0216 |
@@ -272,6 +276,8 @@ DEC-0115 to DEC-0117 (2026-12-06) change how a session starts: `.minifactory/` i
 DEC-0118 amends DEC-0099: `main` is built and tested whole after each merge and a pull request merges only on a head that contains the current `main`. MIS-0273 does it (workflow and FLOW.md), needs nothing.
 
 Follow-ups of MIS-0266, 0267, 0269 and 0244: MIS-0274 (drive loaded in pages, large files in chunks; MIS-0270 waits for it), MIS-0275 (drive files in the export and in `save` and `restore`; MIS-0272 waits for it), MIS-0276 (context paths in the model and `context/` written by `start`), MIS-0277 (pack role bound to the role of the job), MIS-0278 (pool expiry), and MIS-0279 (the unstable `ask_refuses_a_session_that_is_not_live_or_not_its_role` test). All need nothing.
+
+For the first real test of the factory (2026-12-06): MIS-0280 (the Debrief sections the skills test needs), MIS-0282 (`doctor`), MIS-0281 (the end to end test with fakes, needs MIS-0272) and MIS-0283 (the guide run once for real, needs MIS-0272 and MIS-0282).
 
 MIS-0251 gives the server a tick: MIS-0192's `assume_due` only ran when a session asked a question, since the orchestrator loop went with DEC-0110. The sweep assumes due questions as the policy and is where MIS-0181's `veto` deadlines are read, so MIS-0181 waits for it.
 

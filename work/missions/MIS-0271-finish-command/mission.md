@@ -61,4 +61,5 @@ Each milestone is a commit, tests first.
 ## Notes for the coder
 
 - Needs MIS-0270.
+- `Watcher::unsynced` (the files not yet sent or in conflict) is not in MIS-0270 because it would have been dead code without `finish` (its report): add it here, used by the first reason of the command.
 - Name the branch `claude/mis-0271-...` so CI runs `check mission`.
