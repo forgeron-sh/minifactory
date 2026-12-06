@@ -497,6 +497,11 @@ pub struct Mission {
     /// field, so it reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
+    /// The repository paths its `mission.md` lists under context (DEC-0115), written once
+    /// at creation. The workspace holds each file as it is on the mission's base. A
+    /// mission created before them has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<String>,
     /// Its difficulty and model (DEC-0029), written once at creation. A mission created
     /// before them has none, and its snapshot does not write them, so it reads back the
     /// same. A snapshot written while missions had a lane still reads: serde skips the
@@ -542,6 +547,7 @@ impl Mission {
             drives: Vec::new(),
             drive: None,
             touches: Vec::new(),
+            context: Vec::new(),
             difficulty: None,
             model: None,
             delivery: None,
@@ -601,6 +607,12 @@ impl Mission {
             }
         }
         own.sort_by_key(|m| m.position);
+
+        for path in &self.context {
+            if !is_repository_path(path) {
+                issues.push(PlanIssue::ContextPath { path: path.clone() });
+            }
+        }
 
         // Two records of one milestone would make two snapshots of one entity, and the
         // flow would only ever advance the first.
@@ -687,6 +699,18 @@ pub enum Unsettled {
     Missing { decision: DecisionId },
 }
 
+/// Whether `path` names a file inside the repository: relative, with `/` between plain
+/// segments, so it cannot reach a file the workspace does not own.
+fn is_repository_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && !segment.contains(['\\', ':'])
+        })
+}
+
 /// One thing wrong with a mission's plan.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlanIssue {
@@ -711,6 +735,8 @@ pub enum PlanIssue {
     Missing { milestone: MilestoneId },
     #[error("{milestone} is not listed by its mission")]
     NotListed { milestone: MilestoneId },
+    #[error("the context path {path:?} is not a path inside the repository")]
+    ContextPath { path: String },
     #[error("the list has {listed} at position {position}, expected {expected}")]
     ListOrder {
         position: NonZeroU32,
