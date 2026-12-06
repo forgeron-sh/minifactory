@@ -225,7 +225,10 @@ impl Cache {
                 }
             },
             // The files of a drive are the watcher's (DEC-0117), not the entity cache's.
-            ServerMessage::Files(_) | ServerMessage::FilesDelta(_) => Applied::Updated {
+            ServerMessage::Files(_)
+            | ServerMessage::FilesDelta(_)
+            | ServerMessage::FilesPage(_)
+            | ServerMessage::FileChunk(_) => Applied::Updated {
                 sync_id: last.unwrap_or(0),
                 settled: None,
             },

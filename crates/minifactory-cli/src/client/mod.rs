@@ -8,6 +8,7 @@
 mod cache;
 mod error;
 mod http;
+mod load;
 mod sync;
 mod types;
 mod ws;
@@ -33,6 +34,7 @@ use serde_json::{Value, json};
 
 pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
+pub use load::{Load, LoadError, Loaded, Remote, load_drive};
 pub use sync::{Changes, Mutation, Outcome, Sync, SyncConfig, SyncError, cache_path};
 pub use types::{BoardRead, Entry, Head, Logged};
 
