@@ -865,6 +865,9 @@ impl State<'_> {
             Work::Save { drive, .. } | Work::SaveFiles { drive, .. } => {
                 self.entity_in_scope(EntityId::Drive(*drive), scope)
             }
+            // A batch that changes nothing only pulls: the drives of the project are read by
+            // the job's role as they are by its other calls, so the watcher may ask for them.
+            Work::Files(batch) if batch.changes.is_empty() => Ok(()),
             Work::Files(batch) => self.entity_in_scope(EntityId::Drive(batch.drive), scope),
             Work::RestoreFiles(restore) => {
                 self.entity_in_scope(EntityId::Drive(restore.drive), scope)

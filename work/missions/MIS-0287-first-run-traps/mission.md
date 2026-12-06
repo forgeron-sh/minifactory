@@ -39,12 +39,11 @@ drives = []
 
 ## Objective
 
-Running the guide of MIS-0283 found five traps. After this mission: (1) a job that fails three times in a row holds its mission with the reason and the next command, instead of being queued again forever, and a runner whose session fails waits longer after each failure; (2) the runner says at start when no pool runs the agent the jobs ask for, and says what the server's inbox holds about a job no pool can take, and `doctor` flags the same; (3) a job token's drive sync no longer warns about the project drive; (4) `doctor` passes on an `origin` that has no `HEAD`; (5) the cost of a session is recorded even when the agent ended the session itself.
+Running the guide of MIS-0283 found five traps. After this mission: (1) a job that fails three times in a row holds its mission with the reason and the next command, instead of being queued again forever, and a runner whose session fails waits longer after each failure; (2) the runner says at start when no pool runs the agent the jobs ask for, and says what the server's inbox holds about a job no pool can take, and `doctor` flags the same; (3) a job token's drive sync no longer warns about the project drive, since a batch that only pulls is accepted for any drive; (4) `doctor` passes on an `origin` that has no `HEAD`; (5) the cost of a session is recorded even when the agent ended the session itself.
 
 ## Scope
 
 **Out of scope.**
-- Reading the project drive from a session: the session workspace does not hold it, as before.
 - Changing how a mission leaves `held`: `release` already does.
 
 **Accepted risks.**
@@ -60,14 +59,14 @@ Each milestone is a commit, tests first.
 
 1. **Failing jobs.** The hold after three failures and the runner's backoff.
 2. **Cost after the end.** `Costed` accepted on an ended session, from the session's own job token.
-3. **Say why, and the quiet warnings.** The runner's and `doctor`'s agent-name line, the inbox echoed, the project drive left out of a job's sync, `doctor` on a bare origin, and the guide.
+3. **Say why, and the quiet warnings.** The runner's and `doctor`'s agent-name line, the inbox echoed, a pulling batch accepted outside the job's mission, `doctor` on a bare origin, and the guide.
 
 ## Checklist
 
 - [ ] Three failed jobs of one mission and role hold the mission; a done job between resets the count; shown by server tests.
 - [ ] A pool pauses longer after each failed session and starts again after a good one, shown by runner tests.
 - [ ] `doctor` and `runner start` name a machine with no pool of the agent `claude`, shown by tests.
-- [ ] A job token's watcher holds only its mission's drives, shown by a test.
+- [ ] A job token's batch that changes nothing is accepted for a drive outside its mission and one that changes a file is refused, shown by a test.
 - [ ] `doctor` passes on a bare origin, shown by a test with a real bare repository.
 - [ ] `Costed` is accepted after the end for the session's own job, and still refused for another session, shown by tests.
 - [ ] `cargo fmt` and the tests of the touched crates pass, and the code rules of `CLAUDE.md` hold.

@@ -141,13 +141,13 @@ async fn a_job_token_pulls_a_drive_outside_its_mission_but_writes_only_its_own()
     let opened = opened();
     let project = &opened.project;
     ready(project, 1, |_| {}).await;
-    crate::writer::create(project, minifactory_protocol::Definition::Drive(drive(5)))
+    crate::writer::create(project, minifactory_protocol::Definition::Drive(drive(1)))
         .await
         .unwrap();
     let job = next(project, T).await.expect("a job is queued");
     let batch = |id: &str, changes| minifactory_protocol::FilesBatch {
         batch: id.to_owned(),
-        drive: minifactory_model::DriveId::new(5),
+        drive: minifactory_model::DriveId::new(1),
         session: job.session,
         actor: Role::Coder,
         since: None,
