@@ -223,7 +223,7 @@ fn the_agent_gets_the_model_and_effort_of_its_job_and_the_job_token_not_the_huma
     world.ready();
     let records = world.records();
     let script = format!(
-        "echo \"$1 $2 $3\" > {r}/args; echo \"$MINIFACTORY_TOKEN\" > {r}/token; echo \"$MINIFACTORY_ROLE\" > {r}/role; echo \"$MINIFACTORY_SESSION\" > {r}/session; pwd > {r}/cwd",
+        "echo \"$1 $2 $3\" > {r}/args; echo \"$MINIFACTORY_TOKEN\" > {r}/token; echo \"$MINIFACTORY_ROLE\" > {r}/role; echo \"$MINIFACTORY_SESSION\" >> {r}/session; pwd > {r}/cwd",
         r = records.display()
     );
     let machine = machine(&world.target().url, 2, "\"opus\", \"sonnet\"");
@@ -544,21 +544,24 @@ fn a_claude_session_spools_its_events_and_records_the_sums_as_its_cost() {
     let bin = tempfile::tempdir().expect("tempdir");
     run_one(&world, &claude(bin.path(), &script));
 
+    // The runner may start a second job of the mission before the test stops it: the first
+    // session is the one whose end the test saw.
     let session = waited(&records.join("session")).expect("a session");
-    let events = spooled(&world);
+    let session = session.lines().next().expect("a first session").to_owned();
+    let all = spooled(&world);
     assert!(
-        !events.is_empty(),
+        !all.is_empty(),
         "nothing was spooled: {:?}",
         waited(&records.join("curl"))
     );
-    assert!(
-        events
-            .iter()
-            .all(|event| event.session.as_deref() == Some(session.trim()))
-    );
+    let events: Vec<_> = all
+        .into_iter()
+        .filter(|event| event.session.as_deref() == Some(session.as_str()))
+        .collect();
+    assert!(!events.is_empty(), "no event of {session}");
     let sums = minifactory_events::session_cost::cost_of(&events).expect("a cost");
     assert!(sums.input_tokens + sums.output_tokens > 0, "{sums:?}");
-    let id: minifactory_model::SessionId = session.trim().parse().expect("a session id");
+    let id: minifactory_model::SessionId = session.parse().expect("a session id");
     let recorded = world
         .human
         .read::<Session>(id)
