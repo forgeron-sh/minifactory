@@ -587,12 +587,14 @@ impl Project {
                         .collect::<Result<_, _>>()
                 })
                 .map_err(sql)?;
-            let auto = crate::judge::fold_settings(&settings_rows)?.flow.dispatch
-                == minifactory_model::Dispatch::Auto;
+            let settings = crate::judge::fold_settings(&settings_rows)?;
+            let auto = settings.flow.dispatch == minifactory_model::Dispatch::Auto;
+            let auto_triage = settings.flow.triage == minifactory_model::Dispatch::Auto;
             rows.into_iter()
                 .map(
                     |(id, mission, role, state, needs, session, cost_micros_usd, kind)| {
-                        let state = if auto && state == "held" {
+                        let automatic = if kind == "triage" { auto_triage } else { auto };
+                        let state = if automatic && state == "held" {
                             "queued".to_owned()
                         } else {
                             state

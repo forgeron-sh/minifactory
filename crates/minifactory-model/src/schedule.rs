@@ -4,9 +4,9 @@
 mod job;
 
 pub use job::{
-    Account, Billing, DEFAULT_AGENT_TOOL, DEFAULT_TRIAGE_BATCH, HEARTBEAT_SECONDS, Isolation,
-    JobKind, JobKindError, LEASE_SECONDS, Needs, Offer, Pick, Pool, budget_micros, job_for,
-    missing, month_start, triage_batch, triage_job,
+    Account, Billing, DEFAULT_AGENT_TOOL, HEARTBEAT_SECONDS, Isolation, JobKind, JobKindError,
+    LEASE_SECONDS, Needs, Offer, Pick, Pool, budget_micros, job_for, missing, month_start,
+    triage_batch, triage_due, triage_job,
 };
 
 use crate::{MissionId, MissionSnapshot, MissionState, Role};

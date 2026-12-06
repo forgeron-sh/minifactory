@@ -6,8 +6,8 @@
 use minifactory_model::note::Priority;
 use minifactory_model::schedule::JobKind;
 use minifactory_model::{
-    Advice, Dispatch, EntityId, Ending, Role, SessionEvent, Setting, Timestamp, TicketEvent,
-    TicketId,
+    Advice, Dispatch, Ending, EntityId, Role, SessionEvent, Setting, TicketEvent, TicketId,
+    Timestamp,
 };
 use minifactory_protocol::{
     Append, ChangeSettings, Command, EndSession, Event, Finish, Job, Outcome, Release, TokenKind,
@@ -75,7 +75,7 @@ async fn tickets(project: &Project, numbers: std::ops::RangeInclusive<u32>) {
 }
 
 fn batch(job: &Job) -> Vec<u32> {
-    job.batch.iter().map(TicketId::number).collect()
+    job.batch.iter().map(|ticket| ticket.number()).collect()
 }
 
 #[tokio::test]
@@ -91,7 +91,9 @@ async fn five_tickets_entering_triage_together_queue_one_job_after_the_settle_ti
     assert_eq!(triage_jobs(project).await.len(), 1);
     // More ticks, and a claim, make no second job.
     tick(project, 500).await;
-    let job = claim_triage(project, 501).await.expect("the job is claimed");
+    let job = claim_triage(project, 501)
+        .await
+        .expect("the job is claimed");
     assert_eq!(batch(&job), vec![1, 2, 3, 4, 5]);
     tick(project, 900).await;
     assert_eq!(triage_jobs(project).await.len(), 1);
@@ -108,20 +110,24 @@ async fn no_second_job_while_one_lives_and_the_next_batch_is_the_next_oldest() {
     assert_eq!(batch(&first), vec![1, 2], "the oldest two");
     // A ticket written while the job runs waits for the job to end.
     create(project, written(6)).await.unwrap();
-    tick(project, 1_000).await;
+    tick(project, 150).await;
     assert_eq!(triage_jobs(project).await.len(), 1);
-    end(project, &first, Outcome::Done, 1_001).await;
+    end(project, &first, Outcome::Done, 160).await;
     // Tickets 1 and 2 stay in triage with no recommendation: they were offered, not again.
-    tick(project, 1_002).await;
-    let second = claim_triage(project, 1_003).await.expect("a second job");
+    tick(project, 161).await;
+    let second = claim_triage(project, 162).await.expect("a second job");
     assert_eq!(batch(&second), vec![3, 4]);
-    end(project, &second, Outcome::Done, 1_004).await;
-    tick(project, 1_005).await;
-    let third = claim_triage(project, 1_006).await.expect("a third job");
+    end(project, &second, Outcome::Done, 170).await;
+    tick(project, 171).await;
+    let third = claim_triage(project, 172).await.expect("a third job");
     assert_eq!(batch(&third), vec![5, 6]);
-    end(project, &third, Outcome::Done, 1_007).await;
-    tick(project, 1_008).await;
-    assert_eq!(triage_jobs(project).await.len(), 3, "nothing is left to offer");
+    end(project, &third, Outcome::Done, 180).await;
+    tick(project, 181).await;
+    assert_eq!(
+        triage_jobs(project).await.len(),
+        3,
+        "nothing is left to offer"
+    );
 }
 
 #[tokio::test]
@@ -186,12 +192,20 @@ async fn under_manual_the_job_waits_held_and_run_triage_releases_it() {
         .unwrap()
         .expect("the mission's job");
     assert_eq!(flow.kind, JobKind::Flow);
-    assert!(claim(project, &runner(2), anything(), 202).await.unwrap().is_none());
+    assert!(
+        claim(project, &runner(2), anything(), 202)
+            .await
+            .unwrap()
+            .is_none()
+    );
     let release = Release {
         missions: Vec::new(),
         triage: true,
     };
-    project.write(human(), Work::Release(release)).await.unwrap();
+    project
+        .write(human(), Work::Release(release))
+        .await
+        .unwrap();
     assert_eq!(triage_jobs(project).await[0].state, "queued");
     let job = claim_triage(project, 203).await.expect("released");
     assert_eq!(batch(&job), vec![1, 2]);
@@ -219,7 +233,10 @@ async fn run_triage_makes_the_job_at_once_whatever_the_settle_time() {
         missions: Vec::new(),
         triage: true,
     };
-    project.write(human(), Work::Release(release)).await.unwrap();
+    project
+        .write(human(), Work::Release(release))
+        .await
+        .unwrap();
     assert_eq!(triage_jobs(project).await.len(), 1);
     // Only the human releases it.
     let refused = project

@@ -4,9 +4,11 @@
 //! else; the checks of that scope run before any write is judged.
 
 use minifactory_model::catalog::Catalog;
+use std::collections::BTreeSet;
+
 use minifactory_model::schedule::{
-    DEFAULT_TRIAGE_BATCH, HEARTBEAT_SECONDS, JobKind, LEASE_SECONDS, Needs, Pick, Pool,
-    budget_micros, job_for, missing, month_start, triage_batch, triage_job,
+    HEARTBEAT_SECONDS, JobKind, LEASE_SECONDS, Needs, Pick, Pool, budget_micros, job_for, missing,
+    month_start, triage_batch, triage_due, triage_job,
 };
 use minifactory_model::{
     Change, Dispatch, EntityId, Mission, MissionId, Origin, Role, Session, SessionEvent, SessionId,
@@ -68,6 +70,23 @@ fn mission_of_key(key: &str) -> Result<Option<MissionId>, Refusal> {
     key.parse()
         .map(Some)
         .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))
+}
+
+/// Whether each kind of job goes to a runner as it is made, from Settings.
+#[derive(Clone, Copy)]
+struct Auto {
+    flow: bool,
+    triage: bool,
+}
+
+impl Auto {
+    fn of(self, kind: &str) -> bool {
+        if kind == JobKind::Triage.as_str() {
+            self.triage
+        } else {
+            self.flow
+        }
+    }
 }
 
 /// A job as the table holds it, as far as a check reads it.
@@ -202,9 +221,30 @@ impl State<'_> {
         Ok(tickets)
     }
 
-    /// The project's triage job, made if none is open and a ticket waits for it. Returns
-    /// whether a job was made.
-    fn queue_triage(&self) -> Result<bool, Refusal> {
+    /// The tickets already offered to a triage job.
+    fn offered(&self) -> Result<BTreeSet<TicketId>, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT ticket FROM triage_seen")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        rows.iter()
+            .map(|row| {
+                row.parse()
+                    .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))
+            })
+            .collect()
+    }
+
+    /// The project's triage job, made if none is open and a ticket waits for it. On a tick
+    /// (`at` is the clock) the oldest waiting ticket must have waited the settle time and
+    /// tickets already offered are left out; the human's `run --triage` (no clock) asks for
+    /// every ticket that waits, now. Returns whether a job was made.
+    fn queue_triage(&self, at: Option<u64>) -> Result<bool, Refusal> {
         let open: u64 = self
             .tx
             .query_row(
@@ -216,11 +256,29 @@ impl State<'_> {
         if open > 0 {
             return Ok(false);
         }
-        let batch = triage_batch(&self.tickets_now()?, DEFAULT_TRIAGE_BATCH);
+        let settings = self.settings_now()?;
+        let tickets = self.tickets_now()?;
+        let offered = if at.is_some() {
+            self.offered()?
+        } else {
+            BTreeSet::new()
+        };
+        if let Some(at) = at
+            && !triage_due(
+                &tickets,
+                &offered,
+                u64::from(settings.flow.triage_settle),
+                at,
+            )
+        {
+            return Ok(false);
+        }
+        let size = usize::try_from(settings.flow.triage_batch).unwrap_or(usize::MAX);
+        let batch = triage_batch(&tickets, &offered, size);
         if batch.is_empty() {
             return Ok(false);
         }
-        let needs = triage_job(&self.settings_now()?);
+        let needs = triage_job(&settings);
         JobKind::Triage
             .check(None)
             .map_err(|err| Refusal::internal(err.to_string()))?;
@@ -237,6 +295,15 @@ impl State<'_> {
                 ],
             )
             .map_err(sql)?;
+        let job = self.tx.last_insert_rowid();
+        for ticket in &batch {
+            self.tx
+                .execute(
+                    "INSERT OR REPLACE INTO triage_seen (ticket, job) VALUES (?1, ?2)",
+                    params![ticket.to_string(), job],
+                )
+                .map_err(sql)?;
+        }
         Ok(true)
     }
 
@@ -250,6 +317,12 @@ impl State<'_> {
                 params![scope.job, outcome],
             )
             .map_err(sql)?;
+        if outcome == "failed" {
+            // A job that failed treated nothing for sure: its tickets wait for the next.
+            self.tx
+                .execute("DELETE FROM triage_seen WHERE job = ?1", [scope.job])
+                .map_err(sql)?;
+        }
         // The triage job has no mission to ask the flow about.
         let Some(mission) = scope.mission else {
             return Ok(());
@@ -313,6 +386,7 @@ impl State<'_> {
     pub(super) fn expire_leases(&self, at: u64) -> Result<Done, Refusal> {
         let mut batch = Batch::new();
         self.expire(at, &mut batch)?;
+        self.queue_triage(Some(at))?;
         Ok(Done::Expired(batch.written()))
     }
 
@@ -326,7 +400,11 @@ impl State<'_> {
                 self.caller.kind.as_str()
             )));
         }
-        let auto = self.settings_now()?.flow.dispatch == Dispatch::Auto;
+        let settings = self.settings_now()?;
+        let auto = Auto {
+            flow: settings.flow.dispatch == Dispatch::Auto,
+            triage: settings.flow.triage == Dispatch::Auto,
+        };
         let mut released = Released::default();
         // A mission with nothing to run refuses the whole request, so that an error never
         // follows a release that was already made.
@@ -356,7 +434,7 @@ impl State<'_> {
                 .map_err(sql)?;
         }
         if release.triage {
-            self.queue_triage()?;
+            self.queue_triage(None)?;
             self.tx
                 .execute(
                     "UPDATE jobs SET released = 1 WHERE role = ?1 AND state = 'queued'",
@@ -378,13 +456,13 @@ impl State<'_> {
         &self,
         filter: &str,
         value: &str,
-        auto: bool,
+        auto: Auto,
         released: &mut Released,
     ) -> Result<(), Refusal> {
-        let rows: Vec<(u64, String, String, String, i64, bool)> = self
+        let rows: Vec<(u64, String, String, String, i64, bool, String)> = self
             .tx
             .prepare_cached(&format!(
-                "SELECT id, mission, role, state, priority, released FROM jobs
+                "SELECT id, mission, role, state, priority, released, kind FROM jobs
                  WHERE {filter} AND state IN ('queued', 'leased') ORDER BY id"
             ))
             .and_then(|mut statement| {
@@ -397,26 +475,28 @@ impl State<'_> {
                             row.get(3)?,
                             row.get(4)?,
                             row.get(5)?,
+                            row.get(6)?,
                         ))
                     })?
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
-        for (job, mission, role, state, priority, was_released) in rows {
+        for (job, mission, role, state, priority, was_released, kind) in rows {
             let queued = state == "queued";
             let ahead: u64 = if queued {
                 self.tx
                     .query_row(
-                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (released = 1 OR ?3)
+                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued'
+                         AND (released = 1 OR (kind = 'flow' AND ?3) OR (kind = 'triage' AND ?4))
                          AND (priority > ?1 OR (priority = ?1 AND id < ?2))",
-                        params![priority, job, auto],
+                        params![priority, job, auto.flow, auto.triage],
                         |row| row.get(0),
                     )
                     .map_err(sql)?
             } else {
                 0
             };
-            let state = if queued && !was_released && !auto {
+            let state = if queued && !was_released && !auto.of(&kind) {
                 "held".to_owned()
             } else {
                 state
@@ -558,7 +638,8 @@ impl State<'_> {
             });
         }
         // Under `manual` a runner takes only the jobs released by `run`.
-        let auto = settings.flow.dispatch == Dispatch::Auto;
+        let auto_flow = settings.flow.dispatch == Dispatch::Auto;
+        let auto_triage = settings.flow.triage == Dispatch::Auto;
         let catalog = Catalog::bundled().map_err(|err| Refusal::internal(err.to_string()))?;
         self.register_pools(&claim, &catalog, at)?;
         let mut used = std::collections::BTreeMap::new();
@@ -570,12 +651,12 @@ impl State<'_> {
             .tx
             .prepare_cached(
                 "SELECT id, mission, needs, kind, batch FROM jobs WHERE state = 'queued'
-                   AND (released = 1 OR ?1)
+                   AND (released = 1 OR (kind = 'flow' AND ?1) OR (kind = 'triage' AND ?2))
                  ORDER BY priority DESC, id ASC",
             )
             .and_then(|mut statement| {
                 statement
-                    .query_map([auto], |row| {
+                    .query_map(params![auto_flow, auto_triage], |row| {
                         Ok((
                             row.get(0)?,
                             row.get(1)?,

@@ -2,6 +2,8 @@
 //! needs. The server creates it after each write on a mission and a runner claims it;
 //! everything here is pure, so the same rule decides in the server and in its tests.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -181,18 +183,46 @@ pub fn triage_job(settings: &Settings) -> Needs {
     needs_of(Role::Triage, settings, None)
 }
 
-/// How many tickets a triage job takes until Settings names a number.
-pub const DEFAULT_TRIAGE_BATCH: usize = 5;
-
-/// The tickets a triage job treats: the oldest in `triage` that carry no standing
-/// recommendation, at most `size`.
-pub fn triage_batch(tickets: &[Ticket], size: usize) -> Vec<TicketId> {
+/// The tickets that wait for a triage job: in `triage`, with no standing recommendation,
+/// and not offered to a job before, oldest first.
+fn waiting<'a>(tickets: &'a [Ticket], offered: &BTreeSet<TicketId>) -> Vec<&'a Ticket> {
     let mut waiting: Vec<&Ticket> = tickets
         .iter()
-        .filter(|ticket| ticket.status == TicketStatus::Triage && ticket.recommendation.is_none())
+        .filter(|ticket| {
+            ticket.status == TicketStatus::Triage
+                && ticket.recommendation.is_none()
+                && !offered.contains(&ticket.id)
+        })
         .collect();
     waiting.sort_by_key(|ticket| (ticket.base.written_at, ticket.id));
-    waiting.into_iter().take(size).map(|t| t.id).collect()
+    waiting
+}
+
+/// The tickets a triage job treats: the oldest of those that wait, at most `size`.
+pub fn triage_batch(
+    tickets: &[Ticket],
+    offered: &BTreeSet<TicketId>,
+    size: usize,
+) -> Vec<TicketId> {
+    waiting(tickets, offered)
+        .into_iter()
+        .take(size)
+        .map(|ticket| ticket.id)
+        .collect()
+}
+
+/// Whether a triage job is called for at second `at`: a ticket waits and the oldest has
+/// waited `settle` seconds. The wait is fixed from that ticket, not renewed by each new
+/// one, so a steady trickle cannot postpone the job for ever.
+pub fn triage_due(tickets: &[Ticket], offered: &BTreeSet<TicketId>, settle: u64, at: u64) -> bool {
+    waiting(tickets, offered).first().is_some_and(|oldest| {
+        oldest
+            .base
+            .written_at
+            .as_unix_seconds()
+            .saturating_add(settle)
+            <= at
+    })
 }
 
 /// The first second of the UTC month `at` falls in: the budget's period.

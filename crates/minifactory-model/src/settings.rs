@@ -164,6 +164,17 @@ pub struct Flow {
     pub sessions_at_once: u16,
     #[serde(default)]
     pub dispatch: Dispatch,
+    /// Whether the triage job goes to a runner as it is made, or waits `held` for
+    /// `minifactory run --triage` (DEC-0114). Its own key: the flow's `dispatch` is not it.
+    #[serde(default)]
+    pub triage: Dispatch,
+    /// Seconds the oldest waiting ticket waits before the triage job is made, so that
+    /// tickets that arrive together make one job.
+    #[serde(default = "default_triage_settle")]
+    pub triage_settle: u32,
+    /// The most tickets one triage job treats, oldest first.
+    #[serde(default = "default_triage_batch")]
+    pub triage_batch: u32,
     /// The inspection runs every this many missions (DEC-0091).
     pub inspection_every: u32,
     /// The monthly budget in cents; none is unlimited.
@@ -176,6 +187,17 @@ pub struct Flow {
     pub question_delay_days: u32,
 }
 
+const fn default_triage_settle() -> u32 {
+    60
+}
+
+const fn default_triage_batch() -> u32 {
+    5
+}
+
+/// The longest settle time: a day, in seconds.
+const MAX_TRIAGE_SETTLE: u32 = 86_400;
+
 impl Default for Flow {
     fn default() -> Self {
         Self {
@@ -185,6 +207,9 @@ impl Default for Flow {
             pull_request_label: "minifactory".to_owned(),
             sessions_at_once: 1,
             dispatch: Dispatch::default(),
+            triage: Dispatch::default(),
+            triage_settle: default_triage_settle(),
+            triage_batch: default_triage_batch(),
             inspection_every: 50,
             monthly_budget: None,
             budget_warning: 80,
@@ -226,6 +251,12 @@ pub enum Setting {
     PullRequestLabel(String),
     SessionsAtOnce(u16),
     Dispatch(Dispatch),
+    /// Whether the triage job is handed out as it is made (DEC-0114).
+    Triage(Dispatch),
+    /// Seconds to wait for tickets that arrive together, from 0 to a day.
+    TriageSettle(u32),
+    /// The most tickets one triage job treats, at least 1.
+    TriageBatch(u32),
     InspectionEvery(u32),
     MonthlyBudget(Option<u64>),
     BudgetWarning(u8),
@@ -359,6 +390,20 @@ impl Settings {
                 next.flow.sessions_at_once = *count;
             }
             Setting::Dispatch(dispatch) => next.flow.dispatch = *dispatch,
+            Setting::Triage(dispatch) => next.flow.triage = *dispatch,
+            Setting::TriageSettle(seconds) => {
+                if *seconds > MAX_TRIAGE_SETTLE {
+                    return Err(SettingsRefusal::OutOfRange {
+                        field: "triage settle",
+                        reason: "at most a day, in seconds",
+                    });
+                }
+                next.flow.triage_settle = *seconds;
+            }
+            Setting::TriageBatch(tickets) => {
+                positive("triage batch", u64::from(*tickets))?;
+                next.flow.triage_batch = *tickets;
+            }
             Setting::InspectionEvery(missions) => {
                 positive("inspection interval", u64::from(*missions))?;
                 next.flow.inspection_every = *missions;

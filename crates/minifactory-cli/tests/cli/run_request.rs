@@ -98,8 +98,21 @@ fn the_triage_settings_are_the_humans_and_run_triage_makes_and_releases_the_proj
         Some("reviewer"),
         Some(&reviewer.to_string()),
         &[
-            "ticket", "new", "bug", "--title", "A defect", "--scope", "project", "--severity",
-            "high", "--effort", "S", "--evidence", "reproduced", "--actor", "crafted",
+            "ticket",
+            "new",
+            "bug",
+            "--title",
+            "A defect",
+            "--scope",
+            "project",
+            "--severity",
+            "high",
+            "--effort",
+            "S",
+            "--evidence",
+            "reproduced",
+            "--actor",
+            "crafted",
         ],
     );
     assert_eq!(written.code, 0, "{}{}", written.stdout, written.stderr);

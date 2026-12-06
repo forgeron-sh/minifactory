@@ -434,7 +434,10 @@ fn a_batch_holds_the_oldest_tickets_in_triage_up_to_its_size() {
         ticket_at(4, 40),
     ];
     assert_eq!(triage_batch(&tickets, &BTreeSet::new(), 3), ids(&[1, 2, 3]));
-    assert_eq!(triage_batch(&tickets, &BTreeSet::new(), 9), ids(&[1, 2, 3, 4]));
+    assert_eq!(
+        triage_batch(&tickets, &BTreeSet::new(), 9),
+        ids(&[1, 2, 3, 4])
+    );
 }
 
 #[test]
