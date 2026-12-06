@@ -35,8 +35,19 @@ pub fn session(
     role: Role,
     events: &[SessionEvent],
 ) -> SessionId {
+    session_from(store, mission, role, now() - 60, events)
+}
+
+/// Like `session`, started at the given second, so a test fixes the clock it measures from.
+fn session_from(
+    store: &Store,
+    mission: MissionId,
+    role: Role,
+    started: u64,
+    events: &[SessionEvent],
+) -> SessionId {
     let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
-    let definition = Session::start(id, mission, role, "laptop", at(now() - 60), 300).unwrap();
+    let definition = Session::start(id, mission, role, "laptop", at(started), 300).unwrap();
     let mut head = store
         .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
@@ -242,14 +253,34 @@ fn ask_refuses_a_session_that_is_not_live_or_not_its_role() {
             how: Ending::Exited { code: 0 },
         }],
     );
-    let lost = session(
+    // One start second for the whole test: the loss is placed from it, never from a
+    // second read of the clock that the second boundary can move.
+    let started = now() - 60;
+    let lost = session_from(
         &store,
         mission,
         Role::Coder,
-        // Lost only from the first stale second: three intervals after its last heartbeat.
+        started,
+        // Several intervals past the stale boundary (three intervals), not on it.
         &[SessionEvent::Lost {
-            at: at(now() - 60 + 3 * 300),
+            at: at(started + 6 * 300),
         }],
+    );
+    // One second before the boundary the session still runs by its own heartbeat, so a
+    // loss recorded then is refused.
+    let live = session_from(&store, mission, Role::Coder, started, &[]);
+    let head = store.head(live).unwrap();
+    let early = store.append::<Session>(
+        live,
+        head,
+        &Record::Event(SessionEvent::Lost {
+            at: at(started + 3 * 300 - 1),
+        }),
+        HUMAN_ACTOR,
+    );
+    assert!(
+        early.is_err(),
+        "a session one second short of stale is not lost"
     );
     let args = ["question", "ask", "Which name?"];
     let line = refused(&repo.path, Some("coder"), Some(&ended.to_string()), &args);
