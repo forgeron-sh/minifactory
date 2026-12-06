@@ -203,7 +203,7 @@ pub(super) fn execute(
     job: &Job,
     own: &Client,
     mut command: std::process::Command,
-    mut watcher: Option<&mut Watcher<FilesLink>>,
+    watcher: Option<&mut Watcher<FilesLink>>,
     say: &mut dyn FnMut(&str),
     what: &str,
 ) -> Result<
@@ -243,7 +243,7 @@ pub(super) fn execute(
             ));
             Ok((Ending::Failed, Outcome::Failed))
         }
-        Ok(child) => watch(ctx, job, own, watcher.as_deref_mut(), say, child, started),
+        Ok(child) => watch(ctx, job, own, watcher, say, child, started),
     };
     // Closed whatever the watch said, so no port outlives its session.
     let heard = receiver.map(Receiver::finish);
