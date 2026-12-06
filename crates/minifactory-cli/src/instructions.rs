@@ -361,11 +361,15 @@ mod tests {
     ];
 
     /// What the triage agent's text names: the commands it reads with, and its one write.
-    const TRIAGE_REQUIRED: [&str; 4] = [
+    const TRIAGE_REQUIRED: [&str; 8] = [
         "minifactory ticket list",
         "minifactory show <ID>",
+        "minifactory ticket accept",
+        "minifactory ticket wontdo",
+        "minifactory delivery new",
         "minifactory question ask",
         "--scope project --blocking false",
+        "gate.triage-ticket",
     ];
 
     fn required(role: &str) -> Vec<&'static str> {
@@ -644,7 +648,7 @@ mod tests {
         assert!(AUTHOR.contains("minifactory ticket list"));
     }
 
-    /// The triage agent's two writes, and no other command of the writing kind in its
+    /// The triage agent's four writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
     fn the_triage_asks_a_non_blocking_project_question_only() {
@@ -667,6 +671,8 @@ mod tests {
             "never move a status of any entity",
             "Every other command is refused to you",
             "End the session",
+            "never yours to move",
+            "never an initiative",
         ] {
             assert!(TRIAGE.contains(word), "the triage agent lacks {word:?}");
         }
