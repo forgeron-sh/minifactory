@@ -748,7 +748,6 @@ impl State<'_> {
             Definition::Mission(_)
             | Definition::Decision(_)
             | Definition::Drive(_)
-            | Definition::Note(_)
             | Definition::Trap(_)
             | Definition::Delivery(_)
             | Definition::Initiative(_)
@@ -786,7 +785,6 @@ impl State<'_> {
                 Some((_, Entity::Question(question))) if question.session == Some(scope.session)
             ),
             EntityId::Decision(_)
-            | EntityId::Note(_)
             | EntityId::Trap(_)
             | EntityId::Delivery(_)
             | EntityId::Initiative(_)

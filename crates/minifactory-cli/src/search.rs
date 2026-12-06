@@ -2,7 +2,6 @@
 
 use crate::state::Store;
 use anyhow::Result;
-use minifactory_model::plain_note::Note;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Delivery, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
@@ -70,7 +69,6 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Decision
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Delivery
         | EntityKind::Initiative
@@ -180,27 +178,13 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Question => {
                 searched::<Question>(&store, query, &mut found, &mut strays)?;
             }
-            EntityKind::Note => {
-                return Err(read::listed_by_notes(
-                    EntityKind::Note,
-                    "cannot search notes".to_owned(),
-                )
-                .into());
-            }
-            EntityKind::Trap => {
-                return Err(read::listed_by_notes(
-                    EntityKind::Trap,
-                    "cannot search traps".to_owned(),
-                )
-                .into());
-            }
+            EntityKind::Trap => searched::<Trap>(&store, query, &mut found, &mut strays)?,
         }
     }
-    // The notes and the tickets are searched with the other entities when no type is
-    // given: the parser takes none of them as a type, `notes` reads them by type.
+    // The pitfalls and the tickets are searched with the other entities when no type is
+    // given: the parser takes none of them as a type.
     if kind.is_none() {
         searched::<minifactory_model::Ticket>(&store, query, &mut found, &mut strays)?;
-        searched::<Note>(&store, query, &mut found, &mut strays)?;
         searched::<Trap>(&store, query, &mut found, &mut strays)?;
     }
     let mut text: Vec<String> = Vec::new();
