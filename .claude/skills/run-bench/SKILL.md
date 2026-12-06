@@ -55,3 +55,15 @@ Only called after the human answered in the workshop. Answer:
 ```
 
 `confidence` is `low`, `medium` or `high`, and `evidence` says which measures and findings the recommendation rests on, and what would change it.
+
+## Debrief
+
+Your answer to a stage is the JSON alone, so send these five fields with `minifactory report` and not in the answer. They are: "Nothing to report" is a valid answer to each, and none blocks or fails the mission. What you write here is a lead, not a fact: say what you observed apart from what you suspect.
+
+- Observed: what slowed you down, in one checkable sentence.
+- Workaround: what you did instead.
+- Cost: files read, commands run, retries, minutes.
+- Evidence: event ids, commands, paths, decision ids.
+- Suspected cause: a hypothesis, kept apart from what you observed.
+
+At any time, `minifactory report --kind <kind> --observed "<text>"` writes the same thing as an event, with `--workaround`, `--cost`, `--evidence` and `--suspected-cause` as options. The kinds are context-missing, instruction-unclear, instruction-conflict, tool-slow, tool-failed, tool-missing, search-cost, environment and other. A failed report prints why and exits 0.

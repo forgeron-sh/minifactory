@@ -19,8 +19,8 @@ use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
     Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
     ExportedEvent, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish, GroupWrite, Job,
-    JobScope, Kind, Lease, Numbering, Recorded, Refusal, SaveInfo, Saved, TokenKind, Usage,
-    Versioned, Written,
+    JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved,
+    TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -124,6 +124,8 @@ pub enum Work {
     Expire {
         at: u64,
     },
+    /// The human releases held jobs and asks where they wait.
+    Release(Release),
 }
 
 /// The steps of an import, in the order the importer takes them.
@@ -216,6 +218,8 @@ pub enum Done {
     },
     /// The sessions marked lost by a pass over the leases, if any.
     Expired(Option<Written>),
+    /// A release: where each job it named waits.
+    Released(Released),
 }
 
 /// The job a claim handed out.
@@ -252,7 +256,11 @@ fn announcement(caller: &Caller, mutation: Option<String>, done: &Done) -> Optio
         },
         Done::Leased { written, .. } => (written.sync_id, written.entities.clone()),
         Done::Files(done) if done.written => (done.answer.sync_id, Vec::new()),
-        Done::Files(_) | Done::Replayed(_) | Done::Logged { .. } | Done::Imported { .. } => {
+        Done::Files(_)
+        | Done::Replayed(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. }
+        | Done::Released(_) => {
             return None;
         }
     };
@@ -333,7 +341,8 @@ impl WriterHandle {
                         | Work::Claim { .. }
                         | Work::Heartbeat { .. }
                         | Work::Finish { .. }
-                        | Work::Expire { .. } => None,
+                        | Work::Expire { .. }
+                        | Work::Release(_) => None,
                     };
                     let answer = writer.run(&job.caller, job.work);
                     // Before the answer, so a client that hears its write was accepted
@@ -513,6 +522,7 @@ impl Writer {
                 at,
             } => (written.finish(job, finish, &log, at)?, None),
             Work::Expire { at } => (written.expire_leases(at)?, None),
+            Work::Release(release) => (written.release(&release)?, None),
             Work::Save {
                 drive,
                 actor,

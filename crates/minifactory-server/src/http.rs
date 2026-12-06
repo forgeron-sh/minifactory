@@ -79,6 +79,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/end_session", post(end_session))
         .route("/p/{slug}/claim", post(claim))
         .route("/p/{slug}/jobs", get(jobs))
+        .route("/p/{slug}/release", post(release))
         .route("/p/{slug}/jobs/{job}/heartbeat", post(heartbeat))
         .route("/p/{slug}/jobs/{job}/finish", post(finish))
         .route("/p/{slug}/inbox", get(inbox))
@@ -91,6 +92,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
         .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
         .route("/p/{slug}/rerun", post(rerun))
+        .route("/p/{slug}/workspace/{mission}/{role}", get(workspace))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/export/state", get(export_state))
@@ -244,6 +246,7 @@ fn done(done: Done) -> Response {
         // A claim is answered by its own route, which adds the job's token.
         Done::Claimed { taken, .. } => Json(taken.map(|taken| taken.job)).into_response(),
         Done::Expired(_) => Json(serde_json::json!({})).into_response(),
+        Done::Released(released) => Json(released).into_response(),
     }
 }
 
@@ -528,6 +531,19 @@ async fn finish(
     Ok(done(project.write(caller, work).await?))
 }
 
+/// The human asks for a run: the held jobs of the named missions are released and the
+/// answer says where each waits. Nothing is started here.
+async fn release(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    let release: minifactory_protocol::Release = body(&bytes)?;
+    Ok(done(project.write(caller, Work::Release(release)).await?))
+}
+
 async fn jobs(
     State(server): State<Arc<Server>>,
     Path(slug): Path<String>,
@@ -726,6 +742,26 @@ async fn rerun(
         .await
         .map_err(flow_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The pack of files a session of a role reads for a mission (DEC-0115).
+async fn workspace(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, role)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let mission: MissionId = parsed("mission", &mission)?;
+    let role: Role = parsed("role", &role)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    // A job's token reads the pack of its own mission only, and no token but a human's
+    // reads as the human.
+    if caller.scope.is_some_and(|scope| scope.mission != mission) {
+        return Err(Refusal::forbidden("a job reads the workspace of its own mission only").into());
+    }
+    if role.is_human() && !caller.kind.may_act_as_human() {
+        return Err(Refusal::forbidden("only the human reads the workspace as the human").into());
+    }
+    Ok(Json(project.workspace(mission, role).await?).into_response())
 }
 
 async fn sync_id(

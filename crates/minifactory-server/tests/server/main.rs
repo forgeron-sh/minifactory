@@ -15,6 +15,8 @@ mod common;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod github;
@@ -54,5 +56,7 @@ mod tickets;
 mod tokens;
 #[cfg(test)]
 mod warehouse;
+#[cfg(test)]
+mod workspace;
 #[cfg(test)]
 mod writer;

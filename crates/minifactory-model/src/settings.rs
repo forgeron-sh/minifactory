@@ -110,6 +110,28 @@ pub enum MergeMethod {
     Rebase,
 }
 
+/// Whether the server hands jobs to runners as they are made (DEC-0110).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dispatch {
+    /// A runner that is free takes the next job it can run, with no command.
+    #[default]
+    Auto,
+    /// Jobs wait `held` until `minifactory run` releases them.
+    Manual,
+}
+
+impl Dispatch {
+    pub const ALL: [Dispatch; 2] = [Dispatch::Auto, Dispatch::Manual];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Dispatch::Auto => "auto",
+            Dispatch::Manual => "manual",
+        }
+    }
+}
+
 /// What one role runs with. Absent means the machine's own choice (`agent.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AgentSetting {
@@ -140,6 +162,8 @@ pub struct Flow {
     pub gating_workflow: Option<String>,
     pub pull_request_label: String,
     pub sessions_at_once: u16,
+    #[serde(default)]
+    pub dispatch: Dispatch,
     /// The steward runs every this many missions.
     pub steward_every: u32,
     /// The inspection runs every this many missions (DEC-0091).
@@ -162,6 +186,7 @@ impl Default for Flow {
             gating_workflow: None,
             pull_request_label: "minifactory".to_owned(),
             sessions_at_once: 1,
+            dispatch: Dispatch::default(),
             steward_every: 10,
             inspection_every: 50,
             monthly_budget: None,
@@ -203,6 +228,7 @@ pub enum Setting {
     GatingWorkflow(Option<String>),
     PullRequestLabel(String),
     SessionsAtOnce(u16),
+    Dispatch(Dispatch),
     StewardEvery(u32),
     InspectionEvery(u32),
     MonthlyBudget(Option<u64>),
@@ -336,6 +362,7 @@ impl Settings {
                 positive("sessions at once", u64::from(*count))?;
                 next.flow.sessions_at_once = *count;
             }
+            Setting::Dispatch(dispatch) => next.flow.dispatch = *dispatch,
             Setting::StewardEvery(missions) => {
                 positive("steward interval", u64::from(*missions))?;
                 next.flow.steward_every = *missions;

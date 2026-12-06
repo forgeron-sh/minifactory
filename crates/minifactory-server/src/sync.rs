@@ -314,7 +314,8 @@ async fn handle(
                     | Done::Imported { .. }
                     | Done::Claimed { .. }
                     | Done::Leased { .. }
-                    | Done::Expired(_),
+                    | Done::Expired(_)
+                    | Done::Released(_),
                 ) => {
                     client.pending.remove(&mutation);
                     let refusal = Refusal::internal("a mutation wrote something else");

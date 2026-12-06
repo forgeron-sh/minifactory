@@ -112,7 +112,8 @@ pub async fn open_change_for(
         | Done::Imported { .. }
         | Done::Claimed { .. }
         | Done::Leased { .. }
-        | Done::Expired(_) => Ok(false),
+        | Done::Expired(_)
+        | Done::Released(_) => Ok(false),
     }
 }
 

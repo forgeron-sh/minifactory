@@ -22,14 +22,17 @@ pub use files::{
     FileChange, FileConflict, FileOutcome, FileResult, FileState, FilesAnswer, FilesBatch,
     FilesDelta,
 };
-pub use job::{Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Usage};
+pub use job::{
+    Claim, Claimed, Finish, InboxEntry, Job, JobScope, Lease, Outcome, Release, Released, Usage,
+    Waiting,
+};
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,
     CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable,
     GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query, Rerun, RevokeToken,
     Revoked, RunWorkflow, SaveInfo, Saved, ServerCommand, SettingsRead, SyncId, TokenKind, Version,
-    Versioned, Written,
+    Versioned, Workspace, WorkspaceFile, Written,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};
