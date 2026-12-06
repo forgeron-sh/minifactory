@@ -40,6 +40,7 @@ pub mod ticket;
 pub mod trap;
 pub mod usage;
 pub mod workflow;
+pub mod workspace;
 
 pub use agent::{AgentDecl, AgentKind, Agents, AgentsError};
 pub use catalog::{

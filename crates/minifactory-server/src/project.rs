@@ -11,11 +11,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use minifactory_model::{DriveId, EntityId, Role, SessionId};
+use minifactory_model::workspace::{self, Facts};
+use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent, ExportedSave,
     ExportedSetting, InboxEntry, Kind, Logged, Recorded, Refusal, SaveInfo, SettingsRead,
-    Versioned,
+    Versioned, Workspace, WorkspaceFile,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -323,6 +324,99 @@ impl Project {
                     })
                 })
                 .collect()
+        })
+        .await
+    }
+
+    /// The pack of files a session of `role` reads for `mission` (DEC-0115), composed in one
+    /// transaction so every file comes from the `syncId` it names.
+    pub async fn workspace(&self, mission: MissionId, role: Role) -> Result<Workspace, Refusal> {
+        self.workspace_pausing(mission, role, || {}).await
+    }
+
+    /// `workspace`, running `between` after the `syncId` is read and before the entities
+    /// are: a test writes there to show the read does not see it.
+    pub async fn workspace_pausing(
+        &self,
+        mission: MissionId,
+        role: Role,
+        between: impl FnOnce() + Send + 'static,
+    ) -> Result<Workspace, Refusal> {
+        self.read(move |connection| {
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let sync_id: u64 = tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            between();
+            let rows: Vec<String> = tx
+                .prepare_cached("SELECT snapshot FROM entities ORDER BY kind, number")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let mut snapshot = None;
+            let mut milestones = Vec::new();
+            let mut decisions = Vec::new();
+            let mut tickets = Vec::new();
+            let mut questions = Vec::new();
+            let mut fixes = Vec::new();
+            let mut drives = Vec::new();
+            for row in rows {
+                match parse::<Entity>("an entity", &row)? {
+                    Entity::Mission(found) if found.mission.id == mission => snapshot = Some(found),
+                    Entity::Milestone(found) if found.milestone.mission == mission => {
+                        milestones.push(found);
+                    }
+                    Entity::Fix(found) if found.item.mission == mission => fixes.push(found),
+                    Entity::Decision(found) => decisions.push(found),
+                    Entity::Ticket(found) => tickets.push(found),
+                    Entity::Question(found) => questions.push(found),
+                    Entity::Drive(found) => drives.push(found),
+                    Entity::Mission(_)
+                    | Entity::Milestone(_)
+                    | Entity::Fix(_)
+                    | Entity::Session(_)
+                    | Entity::Note(_)
+                    | Entity::Trap(_)
+                    | Entity::Delivery(_)
+                    | Entity::Initiative(_)
+                    | Entity::Product(_)
+                    | Entity::Research(_)
+                    | Entity::Bench(_)
+                    | Entity::Architecture(_) => {}
+                }
+            }
+            let snapshot =
+                snapshot.ok_or_else(|| Refusal::not_found(format!("{mission} does not exist")))?;
+            milestones.sort_by_key(|found| found.milestone.position);
+            // The brief of a round is the findings that opened it, and the merge item.
+            fixes.retain(|found| {
+                snapshot.round_fixes.contains(&found.item.id)
+                    || snapshot.merge_fix == Some(found.item.id)
+            });
+            // Context entries are files of the mission's base, which the server does not
+            // hold: the client that writes the pack adds them.
+            let facts = Facts {
+                mission: &snapshot,
+                milestones: &milestones,
+                decisions: &decisions,
+                tickets: &tickets,
+                questions: &questions,
+                fixes: &fixes,
+                drives: &drives,
+                context: &[],
+            };
+            let files = workspace::pack(&facts, role)
+                .into_iter()
+                .map(|file| WorkspaceFile {
+                    path: file.path,
+                    content: file.content,
+                    read_only: file.read_only,
+                })
+                .collect();
+            Ok(Workspace { sync_id, files })
         })
         .await
     }
