@@ -7,3 +7,5 @@ Checklist, line by line:
 - Two pushes to `main` in a row both finish: provable only after the merge, from two run links.
 - A pull request still cancels its own older run: the pull request group stays keyed by ref with cancel-in-progress true; proven by a second push on this pull request.
 - FLOW.md names the rule and the `update-branch` call: shown by the diff.
+
+Outside the touches, under Ely's authorization to widen them: `crates/minifactory-server/tests/server/ticket_follow.rs` held two copies of `job_log`, `workflow` and `rerun_failed` in the `Issues` test backend (a merge of #221 and the issues flow), so the server tests did not compile and `main` was red. The second copy is removed; the server tests build again.
