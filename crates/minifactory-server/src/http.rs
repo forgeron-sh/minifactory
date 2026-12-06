@@ -91,6 +91,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
         .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
         .route("/p/{slug}/rerun", post(rerun))
+        .route("/p/{slug}/workspace/{mission}/{role}", get(workspace))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
         .route("/p/{slug}/export/state", get(export_state))
@@ -725,6 +726,26 @@ async fn rerun(
         .await
         .map_err(flow_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The pack of files a session of a role reads for a mission (DEC-0115).
+async fn workspace(
+    State(server): State<Arc<Server>>,
+    Path((slug, mission, role)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let mission: MissionId = parsed("mission", &mission)?;
+    let role: Role = parsed("role", &role)?;
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    // A job's token reads the pack of its own mission only, and no token but a human's
+    // reads as the human.
+    if caller.scope.is_some_and(|scope| scope.mission != mission) {
+        return Err(Refusal::forbidden("a job reads the workspace of its own mission only").into());
+    }
+    if role.is_human() && !caller.kind.may_act_as_human() {
+        return Err(Refusal::forbidden("only the human reads the workspace as the human").into());
+    }
+    Ok(Json(project.workspace(mission, role).await?).into_response())
 }
 
 async fn sync_id(

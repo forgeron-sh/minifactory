@@ -343,3 +343,20 @@ pub struct RunWorkflow {
     pub path: String,
     pub text: String,
 }
+
+/// One file of a session's workspace (DEC-0115).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFile {
+    /// With `/` between segments, relative to `.minifactory/`.
+    pub path: String,
+    pub content: String,
+    pub read_only: bool,
+}
+
+/// The pack of files a session reads, composed from one read of the project: every file
+/// is as of `sync_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    pub sync_id: u64,
+    pub files: Vec<WorkspaceFile>,
+}
