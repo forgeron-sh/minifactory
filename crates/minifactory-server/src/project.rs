@@ -85,14 +85,25 @@ pub struct Bootstrapped {
 }
 
 /// The columns of a job read for `jobs`: `id`, `mission`, `role`, `state`, `needs`,
-/// `session`, spent.
-type JobRow = (u64, String, String, String, String, Option<String>, u64);
+/// `session`, spent, `kind`.
+type JobRow = (
+    u64,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    u64,
+    String,
+);
 
 /// One job of the queue, as a reader sees it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct JobInfo {
     pub id: u64,
-    pub mission: minifactory_model::MissionId,
+    pub kind: minifactory_model::schedule::JobKind,
+    /// None for the triage job, which belongs to the project.
+    pub mission: Option<minifactory_model::MissionId>,
     pub role: String,
     /// `queued`, `held`, `leased`, `done`, `failed` or `cancelled`.
     pub state: String,
@@ -345,7 +356,7 @@ impl Project {
         role: Role,
     ) -> Result<Workspace, Refusal> {
         if let Some(scope) = caller.scope {
-            if scope.mission != mission {
+            if scope.mission != Some(mission) {
                 return Err(Refusal::forbidden(
                     "a job reads the workspace of its own mission only",
                 ));
@@ -547,7 +558,7 @@ impl Project {
                 .prepare_cached(
                     "SELECT id, mission, role,
                             CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
-                            needs, session, cost_before + cost_micros
+                            needs, session, cost_before + cost_micros, kind
                      FROM jobs ORDER BY id",
                 )
                 .and_then(|mut statement| {
@@ -561,6 +572,7 @@ impl Project {
                                 row.get(4)?,
                                 row.get(5)?,
                                 row.get(6)?,
+                                row.get(7)?,
                             ))
                         })?
                         .collect::<Result<_, _>>()
@@ -579,7 +591,7 @@ impl Project {
                 == minifactory_model::Dispatch::Auto;
             rows.into_iter()
                 .map(
-                    |(id, mission, role, state, needs, session, cost_micros_usd)| {
+                    |(id, mission, role, state, needs, session, cost_micros_usd, kind)| {
                         let state = if auto && state == "held" {
                             "queued".to_owned()
                         } else {
@@ -587,7 +599,14 @@ impl Project {
                         };
                         Ok(JobInfo {
                             id,
-                            mission: parse("a job's mission", &format!("{mission:?}"))?,
+                            kind: minifactory_model::schedule::JobKind::parse(&kind).ok_or_else(
+                                || Refusal::internal(format!("job {id}: kind {kind}")),
+                            )?,
+                            mission: if mission.is_empty() {
+                                None
+                            } else {
+                                Some(parse("a job's mission", &format!("{mission:?}"))?)
+                            },
                             role,
                             state,
                             needs: parse("a job's needs", &needs)?,

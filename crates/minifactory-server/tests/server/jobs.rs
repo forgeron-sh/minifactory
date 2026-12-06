@@ -866,7 +866,11 @@ async fn jobs_needing_a_model_a_billing_and_a_tag_go_to_the_runner_that_offers_e
         got.push(claim(project, &runner(n), offer.clone(), T).await.unwrap());
     }
     let missions: Vec<_> = got.iter().flatten().map(|job| job.mission).collect();
-    assert_eq!(missions, vec![Some(mis(1)), Some(mis(2))], "the gpu job went to nobody");
+    assert_eq!(
+        missions,
+        vec![Some(mis(1)), Some(mis(2))],
+        "the gpu job went to nobody"
+    );
     // A metered pool takes the first job but never the one that needs a subscription.
     let other = crate::writer::opened();
     let project = &other.project;

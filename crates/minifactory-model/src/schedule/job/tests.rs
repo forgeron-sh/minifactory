@@ -359,7 +359,10 @@ fn a_triage_job_has_no_mission_and_a_flow_job_must_have_one() {
         Err(JobKindError::TriageHasMission)
     );
     assert_eq!(JobKind::Flow.check(mission), Ok(()));
-    assert_eq!(JobKind::Flow.check(None), Err(JobKindError::FlowNeedsMission));
+    assert_eq!(
+        JobKind::Flow.check(None),
+        Err(JobKindError::FlowNeedsMission)
+    );
 }
 
 #[test]

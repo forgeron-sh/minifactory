@@ -65,7 +65,7 @@ fn agent_session() -> String {
 /// Runs the job `claimed`. Every way out ends the job or gives its lease back.
 pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
     let Claimed { job, token } = claimed;
-    let what = format!("cannot run job {} of {}", job.id, job.mission);
+    let what = format!("cannot run job {} of {}", job.id, label(&job));
     let own = ctx
         .target
         .client_with(&token)
@@ -85,15 +85,28 @@ pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
     }
 }
 
+/// What a job is for, in a message: its mission, or the project for the triage job.
+fn label(job: &Job) -> String {
+    job.mission
+        .map_or_else(|| "the project".to_owned(), |mission| mission.to_string())
+}
+
 fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(), Failure> {
     let role = job.needs.role;
-    let what = format!("cannot prepare {}", job.mission);
+    let what = format!("cannot prepare {}", label(job));
+    let Some(mission_id) = job.mission else {
+        return Err(Failure::new(
+            &what,
+            "the runner does not run a triage job yet",
+            None,
+        ));
+    };
     let code = ctx
         .target
         .store()
         .map_err(|err| Failure::store(&what, &err))?;
     let tree = code
-        .add_mission_worktree(job.mission)
+        .add_mission_worktree(mission_id)
         .map_err(|err| Failure::store(&what, &err))?;
     let reader = Store::open(&tree.path)
         .map_err(|err| Failure::store(&what, &err))?
@@ -102,7 +115,7 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
         .map_err(|err| Failure::store(&what, &err))?
         .with_client(own.clone());
     let mission = reader
-        .read::<MissionSnapshot>(job.mission)
+        .read::<MissionSnapshot>(mission_id)
         .map_err(|err| Failure::store(&what, &err))?
         .ok_or_else(|| Failure::new(&what, "the mission does not exist", None))?
         .snapshot;
@@ -122,7 +135,7 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     let effort = job.needs.effort.map_or("", launch::effort_word);
     let agent_session = agent_session();
     let fill = Fill {
-        mission: job.mission,
+        mission: mission_id,
         role,
         difficulty: &difficulty,
         model: &model,
@@ -229,7 +242,7 @@ fn settle(
     let span = Span {
         session: job.session.to_string(),
         job: Some(job.id.to_string()),
-        mission: Some(job.mission.to_string()),
+        mission: job.mission.map(|mission| mission.to_string()),
         account: Some(ctx.account.name.clone()),
         provider: ctx.account.provider.clone(),
         billing: ctx.account.billing,

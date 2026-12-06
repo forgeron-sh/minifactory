@@ -3,11 +3,11 @@
 //! the tickets of its batch, its own questions and draft deliveries, and on nothing else.
 
 use minifactory_model::note::{Actor, Effort, Evidence, NoteAuthor, NoteScope, Priority, Severity};
-use minifactory_model::{
-    Advice, Delivery, DeliveryId, EntityId, HumanForm, Origin, Properties, Question,
-    QuestionId, Role, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType, Timestamp,
-};
 use minifactory_model::schedule::JobKind;
+use minifactory_model::{
+    Advice, Delivery, DeliveryId, EntityId, HumanForm, Origin, Properties, Question, QuestionId,
+    Role, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType, Timestamp,
+};
 use minifactory_protocol::{
     Append, ChangeSettings, Command, Create, Definition, Event, Job, JobScope, Numbering, Refusal,
     Release,
@@ -64,7 +64,10 @@ async fn release_triage(project: &Project) {
         missions: Vec::new(),
         triage: true,
     };
-    project.write(human(), Work::Release(release)).await.unwrap();
+    project
+        .write(human(), Work::Release(release))
+        .await
+        .unwrap();
 }
 
 /// The triage job of a project with `tickets` tickets in triage, claimed by a runner.
@@ -73,10 +76,17 @@ async fn claimed(project: &Project, tickets: u32) -> Job {
         create(project, written(number)).await.unwrap();
     }
     release_triage(project).await;
-    claim(project, &runner(1), anything(), T)
-        .await
-        .unwrap()
-        .expect("the triage job is claimed")
+    // A mission's job may go first: priority puts the work nearest to the merge first.
+    for runner_number in 1..=3 {
+        let job = claim(project, &runner(runner_number), anything(), T)
+            .await
+            .unwrap()
+            .expect("a job is claimed");
+        if job.kind == JobKind::Triage {
+            return job;
+        }
+    }
+    panic!("the triage job was not claimed")
 }
 
 fn scoped(job: &Job) -> Caller {
@@ -90,7 +100,12 @@ fn scoped(job: &Job) -> Caller {
     )
 }
 
-async fn send(project: &Project, job: &Job, id: TicketId, event: TicketEvent) -> Result<(), Refusal> {
+async fn send(
+    project: &Project,
+    job: &Job,
+    id: TicketId,
+    event: TicketEvent,
+) -> Result<(), Refusal> {
     let sequence = project
         .entity(EntityId::Ticket(id))
         .await

@@ -372,7 +372,13 @@ impl Server {
         .map_err(sql)?;
         tx.execute(
             "INSERT INTO token_jobs (token, slug, job, mission, session) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, slug, job.id, job.mission.to_string(), job.session.to_string()],
+            params![
+                id,
+                slug,
+                job.id,
+                job.mission.map(|mission| mission.to_string()).unwrap_or_default(),
+                job.session.to_string()
+            ],
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
@@ -462,7 +468,12 @@ impl Server {
                     };
                     Ok::<_, Refusal>(JobScope {
                         job,
-                        mission: mission.parse().map_err(corrupt)?,
+                        // The triage job's token keeps no mission.
+                        mission: if mission.is_empty() {
+                            None
+                        } else {
+                            Some(mission.parse().map_err(corrupt)?)
+                        },
                         session: session.parse().map_err(corrupt)?,
                     })
                 })

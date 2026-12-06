@@ -3,6 +3,7 @@
 //! everything here is pure, so the same rule decides in the server and in its tests.
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 mod pool;
 
@@ -12,7 +13,7 @@ use super::{Step, next_step};
 use crate::entity::ModelName;
 use crate::event::time::{civil_from_days, days_from_civil};
 use crate::settings::{AgentRole, Effort, Settings};
-use crate::{MissionSnapshot, Role};
+use crate::{MissionId, MissionSnapshot, Role, Ticket, TicketId, TicketStatus};
 
 /// How long a claim holds a job without a heartbeat (DEC-0102).
 pub const LEASE_SECONDS: u64 = 300;
@@ -22,6 +23,48 @@ pub const HEARTBEAT_SECONDS: u64 = 60;
 
 /// The agent tool every job asks for until Settings names one per role (MIS-0244).
 pub const DEFAULT_AGENT_TOOL: &str = "claude";
+
+/// What a job is for: a session of the mission's flow, or the triage agent's session, which
+/// belongs to the project (DEC-0114).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    #[default]
+    Flow,
+    Triage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum JobKindError {
+    #[error("a flow job belongs to a mission")]
+    FlowNeedsMission,
+    #[error("a triage job belongs to the project and has no mission")]
+    TriageHasMission,
+}
+
+impl JobKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            JobKind::Flow => "flow",
+            JobKind::Triage => "triage",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        [JobKind::Flow, JobKind::Triage]
+            .into_iter()
+            .find(|kind| kind.as_str() == word)
+    }
+
+    /// A job has a mission exactly when it is a flow job.
+    pub const fn check(self, mission: Option<MissionId>) -> Result<(), JobKindError> {
+        match (self, mission.is_some()) {
+            (JobKind::Flow, true) | (JobKind::Triage, false) => Ok(()),
+            (JobKind::Flow, false) => Err(JobKindError::FlowNeedsMission),
+            (JobKind::Triage, true) => Err(JobKindError::TriageHasMission),
+        }
+    }
+}
 
 /// What a session needs from the runner that takes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,20 +144,15 @@ const fn priority(role: Role) -> u8 {
     }
 }
 
-/// The job the flow calls for on `snapshot`, with the model and effort `settings` names
-/// for its role now: a later change of Settings does not move a job already made. A
-/// mission's own model is the fallback when Settings names none for the role.
-pub fn job_for(snapshot: &MissionSnapshot, settings: &Settings) -> Option<Needs> {
-    let Step::Launch(role) = next_step(snapshot, None) else {
-        return None;
-    };
+/// The needs of a session in `role`, with the model and effort `settings` names for it.
+fn needs_of(role: Role, settings: &Settings, mission_model: Option<ModelName>) -> Needs {
     let named = agent_role(role).map(|agent| settings.agent(agent));
-    Some(Needs {
+    Needs {
         role,
         model: named
             .as_ref()
             .and_then(|setting| setting.model.clone())
-            .or_else(|| snapshot.mission.model.clone()),
+            .or(mission_model),
         effort: named.as_ref().and_then(|setting| setting.effort),
         agent_tool: DEFAULT_AGENT_TOOL.to_owned(),
         builds: matches!(role, Role::Coder | Role::Fixer),
@@ -125,7 +163,36 @@ pub fn job_for(snapshot: &MissionSnapshot, settings: &Settings) -> Option<Needs>
         isolation: named.as_ref().and_then(|setting| setting.isolation),
         billing: named.as_ref().and_then(|setting| setting.billing),
         tags: named.map_or_else(Vec::new, |setting| setting.tags),
-    })
+    }
+}
+
+/// The job the flow calls for on `snapshot`, with the model and effort `settings` names
+/// for its role now: a later change of Settings does not move a job already made. A
+/// mission's own model is the fallback when Settings names none for the role.
+pub fn job_for(snapshot: &MissionSnapshot, settings: &Settings) -> Option<Needs> {
+    let Step::Launch(role) = next_step(snapshot, None) else {
+        return None;
+    };
+    Some(needs_of(role, settings, snapshot.mission.model.clone()))
+}
+
+/// The needs of the triage agent's job, which belongs to no mission and builds nothing.
+pub fn triage_job(settings: &Settings) -> Needs {
+    needs_of(Role::Triage, settings, None)
+}
+
+/// How many tickets a triage job takes until Settings names a number.
+pub const DEFAULT_TRIAGE_BATCH: usize = 5;
+
+/// The tickets a triage job treats: the oldest in `triage` that carry no standing
+/// recommendation, at most `size`.
+pub fn triage_batch(tickets: &[Ticket], size: usize) -> Vec<TicketId> {
+    let mut waiting: Vec<&Ticket> = tickets
+        .iter()
+        .filter(|ticket| ticket.status == TicketStatus::Triage && ticket.recommendation.is_none())
+        .collect();
+    waiting.sort_by_key(|ticket| (ticket.base.written_at, ticket.id));
+    waiting.into_iter().take(size).map(|t| t.id).collect()
 }
 
 /// The first second of the UTC month `at` falls in: the budget's period.
