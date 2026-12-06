@@ -996,3 +996,89 @@ async fn a_job_no_registered_pool_could_meet_makes_one_inbox_entry_naming_what_i
     );
     assert_eq!(project.inbox().await.unwrap().len(), 1);
 }
+
+fn gpu_job_setup_offer() -> Offer {
+    with_pools(vec![pool("local", "max", None, Billing::Subscription, &[])])
+}
+
+/// The Inbox entry of a job that only waited for a pool that has gone shows again.
+#[tokio::test]
+async fn a_job_that_waited_only_for_a_dropped_pool_shows_its_inbox_entry() {
+    use minifactory_server::sweep::sweep;
+    let opened = opened();
+    let project = &opened.project;
+    setting(
+        project,
+        Setting::Tags(AgentRole::Coder, vec!["gpu".to_owned()]),
+    )
+    .await;
+    setting(project, Setting::PoolMargin(600)).await;
+    ready(project, 1, |_| {}).await;
+    let gpu = with_pools(vec![pool(
+        "rig",
+        "max",
+        None,
+        Billing::Subscription,
+        &["gpu"],
+    )]);
+    // The rig takes the job and then goes silent; another runner's pool, which lacks the
+    // tag, stays seen. While the rig's pool is registered no entry is written.
+    claim(project, &runner(3), gpu, T).await.unwrap().unwrap();
+    let later = T + LEASE_SECONDS + 600 + 1;
+    claim(project, &runner(2), gpu_job_setup_offer(), later - 1)
+        .await
+        .unwrap();
+    assert!(project.inbox().await.unwrap().is_empty());
+    sweep(project, minifactory_model::Timestamp::from_unix_seconds(later))
+        .await
+        .unwrap();
+    assert_eq!(project.machines().await.unwrap().len(), 1);
+    let inbox = project.inbox().await.unwrap();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert!(inbox[0].text.contains("gpu"), "{inbox:?}");
+}
+
+#[tokio::test]
+async fn a_pool_unseen_is_dropped_but_a_runner_with_a_live_lease_keeps_its_pools() {
+    use minifactory_server::sweep::sweep;
+    let opened = opened();
+    let project = &opened.project;
+    setting(project, Setting::PoolMargin(600)).await;
+    ready(project, 1, |_| {}).await;
+    let job = claim(
+        project,
+        &runner(1),
+        with_pools(vec![pool("a", "max", None, Billing::Subscription, &[])]),
+        T,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    // Heartbeats keep the lease, and with it the pool, alive far past the margin.
+    let mut now = T;
+    for _ in 0..10 {
+        now += 200;
+        heartbeat(project, &job, 0, now).await.unwrap();
+    }
+    sweep(project, minifactory_model::Timestamp::from_unix_seconds(now + 1))
+        .await
+        .unwrap();
+    assert_eq!(project.machines().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_runner_that_claims_again_registers_its_pools_again() {
+    use minifactory_server::sweep::sweep;
+    let opened = opened();
+    let project = &opened.project;
+    setting(project, Setting::PoolMargin(600)).await;
+    let offer = with_pools(vec![pool("a", "max", None, Billing::Subscription, &[])]);
+    claim(project, &runner(1), offer.clone(), T).await.unwrap();
+    let later = T + LEASE_SECONDS + 601;
+    sweep(project, minifactory_model::Timestamp::from_unix_seconds(later))
+        .await
+        .unwrap();
+    assert!(project.machines().await.unwrap().is_empty());
+    claim(project, &runner(1), offer, later + 1).await.unwrap();
+    assert_eq!(project.machines().await.unwrap().len(), 1);
+}

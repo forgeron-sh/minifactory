@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::progress::Snapshot;
-use crate::{MissionId, Policy, SessionId};
+use crate::{LEASE_SECONDS, MissionId, Policy, SessionId};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 10 * DAY;
@@ -172,4 +172,30 @@ fn a_fixed_gate_is_never_due_and_the_policy_is_never_the_human() {
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].actor(), Role::Policy);
     assert!(!due[0].actor().is_human());
+}
+
+fn seen(key: &str, ago: u64, holds_lease: bool) -> PoolSeen {
+    PoolSeen {
+        key: key.to_owned(),
+        seen: at(NOW - ago),
+        holds_lease,
+    }
+}
+
+/// MIS-0278 milestone 1: a pool is dropped once unseen for the lease expiry plus the margin.
+#[test]
+fn a_pool_unseen_past_the_lease_and_the_margin_is_dropped_and_others_are_not() {
+    let margin = 600;
+    let pools = [
+        seen("old", LEASE_SECONDS + margin, false),
+        seen("recent", LEASE_SECONDS + margin - 1, false),
+        seen("fresh", 0, false),
+    ];
+    assert_eq!(lapsed_pools(&pools, at(NOW), margin), vec!["old".to_owned()]);
+}
+
+#[test]
+fn a_pool_whose_runner_holds_a_live_lease_is_never_dropped() {
+    let pools = [seen("busy", 100 * DAY, true)];
+    assert!(lapsed_pools(&pools, at(NOW), 600).is_empty());
 }
