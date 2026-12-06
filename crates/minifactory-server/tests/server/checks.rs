@@ -833,7 +833,7 @@ async fn served(first: minifactory_model::RunState) -> Served {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let backend: Arc<dyn CodeBackend> = fake.clone();
-    checks_flow::refresh(&project, &backend, "acme/app", &[], mis(1), None)
+    checks_flow::refresh(&project, &backend, "acme/app", mis(1), None)
         .await
         .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

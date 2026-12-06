@@ -19,7 +19,7 @@ Milestone 1 is a commit of tests, then the code, skills and the version bump. Th
 
 Ely authorized widening the touches (message of 2026-12-05 21:43 UTC). Used for `instructions/VERSION` and `instructions/CHANGELOG.md` at the repository root, which the mission's touches only listed under `crates/minifactory-cli/instructions/**`, and for the work files of this mission.
 
-`crates/minifactory-model/src/change/runs.rs` (one test initializer, `route: None`) was also touched: main no longer compiled its tests after a `route` field was added to `MissionEvent::ChecksPassed`.
+`crates/minifactory-model/src/change/runs.rs` (one test initializer, `route: None`) was also touched: main no longer compiled its tests after a `route` field was added to `MissionEvent::ChecksPassed`. Two server test files (`checks.rs`, `ticket_follow.rs`) were also fixed for the same reason: main did not compile them after two merged PRs crossed (`refresh` lost an argument, `CodeBackend` gained three methods).
 
 ## Review round
 
