@@ -188,7 +188,10 @@ mod tests {
         let records = read(&[
             run(1, RunState::Pending),
             run(1, RunState::Passed),
-            MissionEvent::ChecksPassed { mission: mission() },
+            MissionEvent::ChecksPassed {
+                mission: mission(),
+                route: None,
+            },
             run(2, RunState::Pending),
         ]);
         assert_eq!(records.len(), 2);
