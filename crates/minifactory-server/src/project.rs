@@ -336,6 +336,41 @@ impl Project {
         self.workspace_pausing(mission, role, || {}).await
     }
 
+    /// `workspace` for a caller: a job token reads the pack of its own job's role only, and
+    /// only the human's tokens read the pack of the human or of any role to look at it.
+    pub async fn workspace_for(
+        &self,
+        caller: &Caller,
+        mission: MissionId,
+        role: Role,
+    ) -> Result<Workspace, Refusal> {
+        if let Some(scope) = caller.scope {
+            if scope.mission != mission {
+                return Err(Refusal::forbidden(
+                    "a job reads the workspace of its own mission only",
+                ));
+            }
+            let job = self
+                .jobs()
+                .await?
+                .into_iter()
+                .find(|job| job.id == scope.job)
+                .ok_or_else(|| Refusal::forbidden("the job of this token does not exist"))?;
+            if job.role != role.as_str() {
+                return Err(Refusal::forbidden(format!(
+                    "a {} job reads the workspace of the {} only, not of the {role}",
+                    job.role, job.role
+                )));
+            }
+        }
+        if role.is_human() && !caller.kind.may_act_as_human() {
+            return Err(Refusal::forbidden(
+                "only the human reads the workspace as the human",
+            ));
+        }
+        self.workspace(mission, role).await
+    }
+
     /// `workspace`, running `between` after the `syncId` is read and before the entities
     /// are: a test writes there to show the read does not see it.
     pub async fn workspace_pausing(
