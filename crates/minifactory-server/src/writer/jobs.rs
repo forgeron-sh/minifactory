@@ -135,15 +135,14 @@ impl State<'_> {
         if let Some(needs) = wanted {
             self.tx
                 .execute(
-                    "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created, held)
-                     VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?6)",
+                    "INSERT OR IGNORE INTO jobs (mission, role, needs, priority, state, created)
+                     VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
                     params![
                         mission,
                         needs.role.to_string(),
                         json(&needs)?,
                         needs.priority,
-                        super::now(),
-                        settings.flow.dispatch == Dispatch::Manual
+                        super::now()
                     ],
                 )
                 .map_err(sql)?;
@@ -235,11 +234,29 @@ impl State<'_> {
         }
         let auto = self.settings_now()?.flow.dispatch == Dispatch::Auto;
         let mut released = Released::default();
+        // A mission with nothing to run refuses the whole request, so that an error never
+        // follows a release that was already made.
+        for mission in &release.missions {
+            let open: u64 = self
+                .tx
+                .query_row(
+                    "SELECT COUNT(*) FROM jobs WHERE mission = ?1 AND state IN ('queued', 'leased')",
+                    [mission.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            if open == 0 {
+                released.none.push(*mission);
+            }
+        }
+        if !released.none.is_empty() {
+            return Ok(Done::Released(released));
+        }
         // Every release comes first, so that the places answered are the places after it.
         for mission in &release.missions {
             self.tx
                 .execute(
-                    "UPDATE jobs SET held = 0 WHERE mission = ?1 AND state = 'queued'",
+                    "UPDATE jobs SET released = 1 WHERE mission = ?1 AND state = 'queued'",
                     [mission.to_string()],
                 )
                 .map_err(sql)?;
@@ -247,17 +264,13 @@ impl State<'_> {
         if release.triage {
             self.tx
                 .execute(
-                    "UPDATE jobs SET held = 0 WHERE role = ?1 AND state = 'queued'",
+                    "UPDATE jobs SET released = 1 WHERE role = ?1 AND state = 'queued'",
                     [TRIAGE_ROLE],
                 )
                 .map_err(sql)?;
         }
         for mission in &release.missions {
-            let before = released.waiting.len();
             self.waiting("mission = ?1", &mission.to_string(), auto, &mut released)?;
-            if released.waiting.len() == before {
-                released.none.push(*mission);
-            }
         }
         if release.triage {
             self.waiting("role = ?1", TRIAGE_ROLE, auto, &mut released)?;
@@ -276,7 +289,7 @@ impl State<'_> {
         let rows: Vec<(u64, String, String, String, i64, bool)> = self
             .tx
             .prepare_cached(&format!(
-                "SELECT id, mission, role, state, priority, held FROM jobs
+                "SELECT id, mission, role, state, priority, released FROM jobs
                  WHERE {filter} AND state IN ('queued', 'leased') ORDER BY id"
             ))
             .and_then(|mut statement| {
@@ -294,12 +307,12 @@ impl State<'_> {
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
-        for (job, mission, role, state, priority, held) in rows {
+        for (job, mission, role, state, priority, was_released) in rows {
             let queued = state == "queued";
             let ahead: u64 = if queued {
                 self.tx
                     .query_row(
-                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (held = 0 OR ?3)
+                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (released = 1 OR ?3)
                          AND (priority > ?1 OR (priority = ?1 AND id < ?2))",
                         params![priority, job, auto],
                         |row| row.get(0),
@@ -308,7 +321,7 @@ impl State<'_> {
             } else {
                 0
             };
-            let state = if queued && held && !auto {
+            let state = if queued && !was_released && !auto {
                 "held".to_owned()
             } else {
                 state
@@ -375,13 +388,13 @@ impl State<'_> {
                 written: batch.written(),
             });
         }
-        // A job made under `manual` is taken once released, or once the setting is `auto`.
+        // Under `manual` a runner takes only the jobs released by `run`.
         let auto = settings.flow.dispatch == Dispatch::Auto;
         let queued: Vec<(u64, String, String)> = self
             .tx
             .prepare_cached(
                 "SELECT id, mission, needs FROM jobs WHERE state = 'queued'
-                   AND (held = 0 OR ?1)
+                   AND (released = 1 OR ?1)
                  ORDER BY priority DESC, id ASC",
             )
             .and_then(|mut statement| {

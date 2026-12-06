@@ -414,7 +414,7 @@ impl Project {
             let rows: Vec<JobRow> = connection
                 .prepare_cached(
                     "SELECT id, mission, role,
-                            CASE WHEN state = 'queued' AND held = 1 THEN 'held' ELSE state END,
+                            CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
                             needs, session, cost_before + cost_micros
                      FROM jobs ORDER BY id",
                 )

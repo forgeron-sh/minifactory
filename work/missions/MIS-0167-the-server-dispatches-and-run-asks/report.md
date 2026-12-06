@@ -4,9 +4,9 @@
 
 The server now decides by itself when a job can go to a runner, and `run` only asks.
 
-**Setting `dispatch`.** `auto` (default) or `manual`, in the model's Flow (`Setting::Dispatch`), settable with `minifactory settings set dispatch manual` and shown by `settings show` and the factory view. Under `auto` a runner that is free takes the next job it can run, which is what the pull claim of MIS-0166 already does, so no command is needed. Under `manual` every job made is `held`: migration 9 adds a `held` column to `jobs` (a column and not a state, so the one-open-job index still counts a held job as open). A claim skips held jobs while the setting is `manual`. Switching back to `auto` frees them with no write, since the claim and the `jobs` read compare the column with the setting at read time.
+**Setting `dispatch`.** `auto` (default) or `manual`, in the model's Flow (`Setting::Dispatch`), settable with `minifactory settings set dispatch manual` and shown by `settings show` and the factory view. Under `auto` a runner that is free takes the next job it can run, which is what the pull claim of MIS-0166 already does, so no command is needed. Under `manual` every job made is `held`: migration 9 adds a `released` column to `jobs` (a column and not a state, so the one-open-job index still counts a waiting job as open). Under `manual` a claim takes only released jobs, so a job queued before a flip to `manual` is held too; under `auto` every queued job is takeable. The claim and the `jobs` read compare the column with the setting at read time, so a flip needs no write.
 
-**Release.** `Work::Release` and `POST /p/<slug>/release` take the missions named by the human, plus the project-bound triage job when asked. They clear `held` on those missions' queued jobs and answer where each open job waits: its state, and how many queued jobs a runner takes before it (priority, then age). A mission the flow calls for no session on comes back in `none`. Only a human token may release; a runner or job token is refused. The request writes no entity and starts nothing.
+**Release.** `Work::Release` and `POST /p/<slug>/release` take the missions named by the human, plus the project-bound triage job when asked. They set `released` on those missions' queued jobs, and refuse the whole request, releasing nothing, if one named mission has no open job and answer where each open job waits: its state, and how many queued jobs a runner takes before it (priority, then age). A mission the flow calls for no session on comes back in `none`. Only a human token may release; a runner or job token is refused. The request writes no entity and starts nothing.
 
 **CLI.** `minifactory run <MIS-ID>...` and `run --triage` call the release route and print one line per job, such as `MIS-0001 coder job 1 queued: next for a runner`, or `--json`. A mission with no session called for is refused in one line. `run` launches no process: the code of `run.rs` has no spawn, and the test below shows no session appears. The old flag `--steward` is now `--triage` (DEC-0114).
 
@@ -15,7 +15,12 @@ The server now decides by itself when a job can go to a runner, and `run` only a
 - Pull stays the only way a job moves: "the server starts each job by itself" means a queued job is available to the next free runner at once. The server never launches anything (MIS-0170 does).
 - `sessions_at_once` is still not read. Capping claims by it would change the claims of MIS-0166's tests (the default is 1), and each runner already is one slot. Left for MIS-0170, where a machine's slots are known.
 - The triage job is released by role name `triage`, a string in the `jobs` table. No such job exists until MIS-0265 queues it, so `run --triage` answers `no job waits for a runner` today. The `Role::Steward` rename itself is MIS-0264's.
-- A held job made under `manual` stays held after a `settings set dispatch auto` only in the table; every reader treats it as queued.
+- `ahead` counts every queued job a runner may take, whatever its offer: it is a rough place, not a promise.
+- The `jobs.mission` column is `NOT NULL`, so the project-bound triage job needs MIS-0265 to make it nullable or give it a project key; `run --triage` is tested only for the answer with none waiting.
+
+## Review fix round
+
+The one-pass review found that a job queued under `auto` stayed takeable after a flip to `manual` (now decided at claim time, tests `a_job_queued_under_auto_is_held_when_the_setting_flips_to_manual`), and that a release naming a mission with no job released the others before the error (now refuses first, test `a_release_naming_a_mission_with_no_job_releases_nothing`).
 
 ## Touches
 
