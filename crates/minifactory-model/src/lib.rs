@@ -23,6 +23,7 @@ pub mod initiative;
 pub mod knowledge;
 pub mod mission_check;
 pub mod note;
+pub mod pitch;
 pub mod product;
 pub mod progress;
 pub mod question;
@@ -79,10 +80,11 @@ pub use flow::{
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, ReviewRoute, decide, review_route};
 pub use id::{
     ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId, EntityKind, FixId, IdError,
-    IdsExhausted, InitiativeId, MilestoneId, MissionId, NumberedId, ProductId, QuestionId,
+    IdsExhausted, InitiativeId, MilestoneId, MissionId, NumberedId, PitchId, ProductId, QuestionId,
     ResearchId, SessionId, TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeEvent, InitiativeStatus, Reading};
+pub use pitch::{Pitch, PitchEvent, PitchStatus, Shape};
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,

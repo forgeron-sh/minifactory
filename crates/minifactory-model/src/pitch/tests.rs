@@ -3,6 +3,7 @@
 use super::*;
 use crate::role::{HumanForm, Role};
 use crate::stored::{Record, Stored};
+use crate::ticket::TicketType;
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
 
@@ -33,10 +34,7 @@ fn shape() -> Shape {
 }
 
 fn in_status(status: PitchStatus) -> Pitch {
-    Pitch {
-        status,
-        ..idea()
-    }
+    Pitch { status, ..idea() }
 }
 
 fn explored() -> PitchEvent {
@@ -138,7 +136,11 @@ fn a_pitch_is_shaped_only_from_exploring_and_with_an_appetite_and_a_solution() {
 
 #[test]
 fn a_pitch_is_dropped_until_it_is_bet_with_a_reason() {
-    for status in [PitchStatus::Idea, PitchStatus::Exploring, PitchStatus::Shaped] {
+    for status in [
+        PitchStatus::Idea,
+        PitchStatus::Exploring,
+        PitchStatus::Shaped,
+    ] {
         let pitch = in_status(status).apply(&dropped()).unwrap();
         assert_eq!(pitch.status, PitchStatus::Dropped);
     }

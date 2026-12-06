@@ -3,14 +3,15 @@
 //! the server call the same ones (DEC-0104).
 
 use crate::architecture::Architecture;
+use crate::pitch::{Pitch, PitchEvent, PitchStatus};
 use crate::product::Product;
 use crate::research::Research;
 use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
-    InitiativeEvent, InitiativeId, InitiativeStatus, ProductId, ResearchId, Ticket, TicketEvent,
-    TicketId, TrapId,
+    InitiativeEvent, InitiativeId, InitiativeStatus, PitchId, ProductId, ResearchId, Ticket,
+    TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -138,6 +139,7 @@ mod sealed {
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
     impl Sealed for crate::bench::Bench {}
+    impl Sealed for crate::pitch::Pitch {}
     impl Sealed for crate::architecture::Architecture {}
 }
 
@@ -364,6 +366,16 @@ impl Stored for Delivery {
         }
     }
 
+    /// A pitch is added by accepting the bet on it, never by a command.
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Event(DeliveryEvent::PitchAdded { .. }) => {
+                Some("a pitch is added to a delivery by accepting the bet on it, not by a command")
+            }
+            Record::Created(_) | Record::Event(_) => None,
+        }
+    }
+
     /// Every move of a delivery is the human's (DEC-0010); creating a draft is open to
     /// every role, the triage agent included.
     fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
@@ -376,6 +388,7 @@ impl Stored for Delivery {
                 | DeliveryEvent::Done { .. }
                 | DeliveryEvent::Abandoned { .. },
             ) => true,
+            Record::Event(DeliveryEvent::PitchAdded { .. }) => false,
         };
         // The policy of the gate that starts a delivery (DEC-0074) stands in for the human.
         let by_policy = actor == Role::Policy
@@ -643,6 +656,9 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
+            Record::Event(TicketEvent::Shaping { .. } | TicketEvent::Bet { .. }) => Some(
+                "shaping and the bet's planned follow the pitch that answers the ticket, never set by hand (DEC-0072)",
+            ),
             // The triage agent and the policy pass it only when the gate's policy says so, which
             // the server reads before it writes (DEC-0074).
             Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => {
@@ -888,5 +904,55 @@ pub fn change_refused_for(change: &Change, actor: Role) -> Option<&'static str> 
         }
         Change::Fix(event) => FixSnapshot::refused_for(&Record::Event(event.clone()), actor),
         Change::NewFix(item) => FixSnapshot::refused_for(&Record::Created(item.clone()), actor),
+    }
+}
+
+impl Stored for Pitch {
+    type Id = PitchId;
+    type Definition = Pitch;
+
+    fn id(&self) -> PitchId {
+        self.id
+    }
+
+    fn definition_id(definition: &Pitch) -> PitchId {
+        definition.id
+    }
+
+    fn numbered(definition: Pitch, id: PitchId) -> Pitch {
+        Pitch { id, ..definition }
+    }
+
+    /// A pitch is created an idea, whatever its definition says: only events move it.
+    fn create(definition: Pitch) -> Self {
+        Pitch {
+            status: PitchStatus::Idea,
+            appetite: String::new(),
+            solution: String::new(),
+            rabbit_holes: String::new(),
+            no_gos: String::new(),
+            delta: String::new(),
+            bet: None,
+            delivery: None,
+            dropped: None,
+            ..definition
+        }
+    }
+
+    /// A pitch belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// Only accepting the bet decision bets on a pitch.
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Event(PitchEvent::Bet { .. }) => {
+                Some("a pitch is bet by accepting its bet decision, not by a command (DEC-0072)")
+            }
+            Record::Created(_) | Record::Event(_) => None,
+        }
     }
 }

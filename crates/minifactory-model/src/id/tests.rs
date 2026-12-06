@@ -298,7 +298,7 @@ fn a_trap_is_an_entity_kind_of_its_own_and_a_note_is_none() {
     assert_eq!(kind.prefix(), "TRP");
     assert_eq!(kind.as_str(), "trap");
     assert_eq!(kind.to_string(), "trap");
-    assert_eq!(EntityKind::ALL.len(), 15);
+    assert_eq!(EntityKind::ALL.len(), 16);
     assert_eq!(<TrapId as NumberedId>::KIND, EntityKind::Trap);
     // DEC-0067: no note family is left, so its prefix names nothing.
     assert!("NTE-0001".parse::<EntityId>().is_err());
