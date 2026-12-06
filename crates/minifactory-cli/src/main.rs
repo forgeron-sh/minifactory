@@ -11,6 +11,7 @@ mod cli;
 mod decision;
 mod delivery;
 mod diff;
+mod doctor;
 mod drive;
 mod events;
 mod failure;
@@ -152,6 +153,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::MachineCommand::Setup { force } => machine::setup(force),
             cli::MachineCommand::Show => machine::show(),
         },
+        Command::Doctor => doctor::run(),
         Command::Runner { command } => match command {
             cli::RunnerCommand::Start => runner::start::start(),
         },
