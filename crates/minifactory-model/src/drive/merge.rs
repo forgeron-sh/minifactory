@@ -38,7 +38,7 @@ pub enum Base<'a> {
 
 /// What to do with a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Resolution {
+pub enum FileResolution {
     /// The file is unchanged since the sender's version: the change becomes the new version.
     Applied,
     /// The server already holds what the change says: nothing is written.
@@ -54,30 +54,30 @@ pub enum Resolution {
 }
 
 /// Decides one change against the file the server holds, if it holds any.
-pub fn resolve(incoming: &Incoming<'_>, held: Option<&Held<'_>>, base: Base<'_>) -> Resolution {
+pub fn resolve(incoming: &Incoming<'_>, held: Option<&Held<'_>>, base: Base<'_>) -> FileResolution {
     let Some(held) = held else {
-        return Resolution::Applied;
+        return FileResolution::Applied;
     };
     if incoming.base == Some(held.version) {
         return if incoming.bytes == held.bytes {
-            Resolution::Unchanged
+            FileResolution::Unchanged
         } else {
-            Resolution::Applied
+            FileResolution::Applied
         };
     }
     if incoming.bytes == held.bytes {
-        return Resolution::Unchanged;
+        return FileResolution::Unchanged;
     }
     match (held.bytes, incoming.bytes) {
-        (Some(_), None) => Resolution::KeepServer,
-        (None, Some(_)) => Resolution::KeepBoth,
+        (Some(_), None) => FileResolution::KeepServer,
+        (None, Some(_)) => FileResolution::KeepBoth,
         (Some(ours), Some(theirs)) => merged(base, ours, theirs),
         // Equal bytes were settled above.
-        (None, None) => Resolution::Unchanged,
+        (None, None) => FileResolution::Unchanged,
     }
 }
 
-fn merged(base: Base<'_>, ours: &[u8], theirs: &[u8]) -> Resolution {
+fn merged(base: Base<'_>, ours: &[u8], theirs: &[u8]) -> FileResolution {
     let base = match base {
         Base::Empty => Some(""),
         Base::Bytes(bytes) => text(bytes),
@@ -88,8 +88,8 @@ fn merged(base: Base<'_>, ours: &[u8], theirs: &[u8]) -> Resolution {
         .zip(text(theirs))
         .and_then(|((base, ours), theirs)| merge_lines(base, ours, theirs));
     match merged {
-        Some(text) => Resolution::Merged(text.into_bytes()),
-        None => Resolution::KeepBoth,
+        Some(text) => FileResolution::Merged(text.into_bytes()),
+        None => FileResolution::KeepBoth,
     }
 }
 

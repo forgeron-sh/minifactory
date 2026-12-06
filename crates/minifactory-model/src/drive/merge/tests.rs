@@ -82,7 +82,7 @@ fn a_change_on_an_unchanged_file_applies() {
     let held = held(7, Some("a\n"));
     assert_eq!(
         resolve(&incoming(Some(7), Some("b\n")), Some(&held), Base::Unknown),
-        Resolution::Applied
+        FileResolution::Applied
     );
 }
 
@@ -90,7 +90,7 @@ fn a_change_on_an_unchanged_file_applies() {
 fn a_new_file_applies_when_the_server_has_none() {
     assert_eq!(
         resolve(&incoming(None, Some("a\n")), None, Base::Empty),
-        Resolution::Applied
+        FileResolution::Applied
     );
 }
 
@@ -99,7 +99,7 @@ fn a_deletion_of_an_unchanged_file_applies() {
     let held = held(7, Some("a\n"));
     assert_eq!(
         resolve(&incoming(Some(7), None), Some(&held), Base::Unknown),
-        Resolution::Applied
+        FileResolution::Applied
     );
 }
 
@@ -112,7 +112,7 @@ fn a_change_equal_to_what_the_server_holds_writes_nothing() {
             Some(&held),
             Base::Bytes(b"old\n")
         ),
-        Resolution::Unchanged
+        FileResolution::Unchanged
     );
 }
 
@@ -124,7 +124,7 @@ fn non_overlapping_text_changes_merge_from_the_common_version() {
         Some(&held),
         Base::Bytes(b"a\nb\nc\n"),
     );
-    assert_eq!(resolved, Resolution::Merged(b"A\nb\nC\n".to_vec()));
+    assert_eq!(resolved, FileResolution::Merged(b"A\nb\nC\n".to_vec()));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn overlapping_text_changes_keep_both() {
         Some(&held),
         Base::Bytes(b"a\nb\nc\n"),
     );
-    assert_eq!(resolved, Resolution::KeepBoth);
+    assert_eq!(resolved, FileResolution::KeepBoth);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn text_changes_without_a_known_common_version_keep_both() {
         Some(&held),
         Base::Unknown,
     );
-    assert_eq!(resolved, Resolution::KeepBoth);
+    assert_eq!(resolved, FileResolution::KeepBoth);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_binary_file_changed_twice_keeps_both() {
         Some(&held),
         Base::Bytes(b"\x89PNG\r\n\x1a\n\x00zero"),
     );
-    assert_eq!(resolved, Resolution::KeepBoth);
+    assert_eq!(resolved, FileResolution::KeepBoth);
 }
 
 #[test]
@@ -176,14 +176,14 @@ fn a_file_deleted_here_and_changed_there_keeps_the_changed_one_as_a_copy() {
         Some(&held),
         Base::Bytes(b"old\n"),
     );
-    assert_eq!(resolved, Resolution::KeepBoth);
+    assert_eq!(resolved, FileResolution::KeepBoth);
 }
 
 #[test]
 fn a_file_deleted_by_the_sender_and_changed_on_the_server_stays() {
     let held = held(9, Some("edited\n"));
     let resolved = resolve(&incoming(Some(7), None), Some(&held), Base::Bytes(b"old\n"));
-    assert_eq!(resolved, Resolution::KeepServer);
+    assert_eq!(resolved, FileResolution::KeepServer);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_file_deleted_on_both_sides_writes_nothing() {
     let held = held(9, None);
     assert_eq!(
         resolve(&incoming(Some(7), None), Some(&held), Base::Unknown),
-        Resolution::Unchanged
+        FileResolution::Unchanged
     );
 }
 

@@ -266,6 +266,7 @@ async fn handle(
                 Ok(
                     Done::Allocated(_)
                     | Done::Saved(_)
+                    | Done::Files(_)
                     | Done::Logged { .. }
                     | Done::Imported { .. }
                     | Done::Claimed { .. }
