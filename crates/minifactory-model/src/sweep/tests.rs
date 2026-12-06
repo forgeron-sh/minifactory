@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::progress::Snapshot;
-use crate::{LEASE_SECONDS, MissionId, Policy, SessionId};
+use crate::schedule::LEASE_SECONDS;
+use crate::{MissionId, Policy, SessionId};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 10 * DAY;
@@ -191,11 +192,14 @@ fn a_pool_unseen_past_the_lease_and_the_margin_is_dropped_and_others_are_not() {
         seen("recent", LEASE_SECONDS + margin - 1, false),
         seen("fresh", 0, false),
     ];
-    assert_eq!(lapsed_pools(&pools, at(NOW), margin), vec!["old".to_owned()]);
+    assert_eq!(
+        lapsed_pools(&pools, at(NOW), margin),
+        vec!["old".to_owned()]
+    );
 }
 
 #[test]
 fn a_pool_whose_runner_holds_a_live_lease_is_never_dropped() {
-    let pools = [seen("busy", 100 * DAY, true)];
+    let pools = [seen("busy", 5 * DAY, true)];
     assert!(lapsed_pools(&pools, at(NOW), 600).is_empty());
 }
