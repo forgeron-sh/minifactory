@@ -13,7 +13,7 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     Authorizes, Board, Change, Decision, DecisionEvent, Delivery, DeliveryEvent, Drive, EntityId,
     FixSnapshot, Group, Initiative, InitiativeEvent, MilestoneSnapshot, MissionSnapshot,
-    NumberedId, Question, Refusal, Role, Session, Snapshot, SnapshotIssue, Ticket,
+    NumberedId, Pitch, Question, Refusal, Role, Session, Snapshot, SnapshotIssue, Ticket,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -99,6 +99,7 @@ macro_rules! by_kind {
             Research: Research,
             Bench: Bench,
             Architecture: Architecture,
+            Pitch: Pitch,
         }
     };
 }
@@ -225,6 +226,8 @@ pub fn plan_move(decision: &Decision, event: &Event) -> Option<(EntityId, Event)
             initiative,
             decision: decision.id,
         }),
+        // A bet is more than one move: the writer makes them (DEC-0072).
+        Authorizes::Bet { .. } => return None,
     };
     Some((authorizes.entity(), moved))
 }
@@ -402,7 +405,8 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Product(_)
         | Definition::Research(_)
         | Definition::Bench(_)
-        | Definition::Architecture(_) => {
+        | Definition::Architecture(_)
+        | Definition::Pitch(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",

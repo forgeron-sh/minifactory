@@ -41,6 +41,8 @@ mod merge;
 #[cfg(test)]
 mod pages;
 #[cfg(test)]
+mod pitches;
+#[cfg(test)]
 mod plans;
 #[cfg(test)]
 mod product;

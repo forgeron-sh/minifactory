@@ -71,10 +71,11 @@ pub enum EntityKind {
     Research,
     Bench,
     Architecture,
+    Pitch,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 15] = [
+    pub const ALL: [EntityKind; 16] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -90,6 +91,7 @@ impl EntityKind {
         EntityKind::Research,
         EntityKind::Bench,
         EntityKind::Architecture,
+        EntityKind::Pitch,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -111,6 +113,7 @@ impl EntityKind {
             EntityKind::Research => "RES",
             EntityKind::Bench => "BEN",
             EntityKind::Architecture => "ARC",
+            EntityKind::Pitch => "PIT",
         }
     }
 
@@ -131,6 +134,7 @@ impl EntityKind {
             EntityKind::Research => "research",
             EntityKind::Bench => "bench",
             EntityKind::Architecture => "architecture",
+            EntityKind::Pitch => "pitch",
         }
     }
 }
@@ -293,6 +297,12 @@ numbered_id!(
     DeliveryId,
     EntityKind::Delivery
 );
+numbered_id!(
+    /// `PIT-0001`. A pitch holds a problem, an appetite and a solution tried on paper
+    /// before any mission (DEC-0072).
+    PitchId,
+    EntityKind::Pitch
+);
 /// `DEF-0001`, `ALR-0001`, `RSK-0001`, `DBT-0001`, `TSK-0001` or `REQ-0001`. A ticket is
 /// work to do (DEC-0065); its type gives its prefix and its own counter, so `DEF-0001` and
 /// `DBT-0001` are two tickets.
@@ -426,6 +436,7 @@ pub enum EntityId {
     Research(ResearchId),
     Bench(BenchId),
     Architecture(ArchitectureId),
+    Pitch(PitchId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -460,6 +471,7 @@ impl EntityId {
             EntityId::Research(_) => EntityKind::Research,
             EntityId::Bench(_) => EntityKind::Bench,
             EntityId::Architecture(_) => EntityKind::Architecture,
+            EntityId::Pitch(_) => EntityKind::Pitch,
         }
     }
 }
@@ -482,6 +494,7 @@ impl fmt::Display for EntityId {
             EntityId::Research(id) => id.fmt(f),
             EntityId::Bench(id) => id.fmt(f),
             EntityId::Architecture(id) => id.fmt(f),
+            EntityId::Pitch(id) => id.fmt(f),
         }
     }
 }
@@ -517,6 +530,7 @@ impl FromStr for EntityId {
             EntityKind::Bench => EntityId::Bench(BenchId(number)),
             EntityKind::Product => EntityId::Product(ProductId(number)),
             EntityKind::Architecture => EntityId::Architecture(ArchitectureId(number)),
+            EntityKind::Pitch => EntityId::Pitch(PitchId(number)),
         })
     }
 }
@@ -569,7 +583,8 @@ impl FromStr for WorkItemId {
                 | EntityId::Product(_)
                 | EntityId::Research(_)
                 | EntityId::Bench(_)
-                | EntityId::Architecture(_),
+                | EntityId::Architecture(_)
+                | EntityId::Pitch(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

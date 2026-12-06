@@ -385,6 +385,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Architecture(id) => {
             present::<minifactory_model::architecture::Architecture>(store, id)
         }
+        EntityId::Pitch(id) => present::<minifactory_model::Pitch>(store, id),
     }
 }
 
@@ -701,7 +702,8 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Product(_)
         | EntityId::Research(_)
         | EntityId::Bench(_)
-        | EntityId::Architecture(_) => Err(Failure::new(
+        | EntityId::Architecture(_)
+        | EntityId::Pitch(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a trap: only a trap moves",
             Some("minifactory note --help".to_owned()),
@@ -740,7 +742,8 @@ fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<O
         | EntityId::Product(_)
         | EntityId::Research(_)
         | EntityId::Bench(_)
-        | EntityId::Architecture(_) => Err(Failure::new(
+        | EntityId::Architecture(_)
+        | EntityId::Pitch(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
             None,

@@ -144,6 +144,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "decided",
             "dropped",
         ],
+        EntityKind::Pitch => &["idea", "exploring", "shaped", "bet", "dropped"],
     }
 }
 

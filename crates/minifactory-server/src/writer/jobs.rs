@@ -939,7 +939,8 @@ impl State<'_> {
             | Definition::Product(_)
             | Definition::Research(_)
             | Definition::Bench(_)
-            | Definition::Architecture(_) => false,
+            | Definition::Architecture(_)
+            | Definition::Pitch(_) => false,
         };
         if belongs {
             Ok(())
@@ -976,7 +977,8 @@ impl State<'_> {
             | EntityId::Product(_)
             | EntityId::Research(_)
             | EntityId::Bench(_)
-            | EntityId::Architecture(_) => false,
+            | EntityId::Architecture(_)
+            | EntityId::Pitch(_) => false,
         };
         if belongs { Ok(()) } else { Err(outside(id)) }
     }

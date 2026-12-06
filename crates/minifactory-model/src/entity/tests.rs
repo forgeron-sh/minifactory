@@ -858,6 +858,14 @@ fn a_plan_decision_keeps_the_record_it_authorizes() {
     for authorizes in [
         Authorizes::Delivery(DeliveryId::new(2)),
         Authorizes::Initiative(InitiativeId::new(3)),
+        Authorizes::Bet {
+            pitch: crate::id::PitchId::new(4),
+            into: None,
+        },
+        Authorizes::Bet {
+            pitch: crate::id::PitchId::new(4),
+            into: Some(DeliveryId::new(5)),
+        },
     ] {
         let proposed = Decision::new(dec(1), "Plan").authorizing(authorizes);
         let text = serde_json::to_string(&proposed).unwrap();
@@ -1054,4 +1062,16 @@ fn a_context_path_outside_the_repository_is_a_plan_issue() {
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn a_bet_authorizes_its_pitch() {
+    let bet = Authorizes::Bet {
+        pitch: crate::id::PitchId::new(4),
+        into: None,
+    };
+    assert_eq!(
+        bet.entity(),
+        crate::id::EntityId::Pitch(crate::id::PitchId::new(4))
+    );
 }

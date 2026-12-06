@@ -44,6 +44,23 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/shape-pitch/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/entity.rs",
+  "crates/minifactory-model/src/entity/**",
+  "crates/minifactory-model/src/event/**",
+  "crates/minifactory-model/src/id/**",
+  "crates/minifactory-model/schemas/**",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-cli/src/client/cache.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/search.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-cli/src/note.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/delivery.rs",
 ]
 drives = []
 +++
