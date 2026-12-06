@@ -33,6 +33,8 @@ struct Server {
     announced: Vec<FilesDelta>,
     /// The next batch is written and its answer lost on the way.
     lose_answer: bool,
+    /// The server refuses whole batches.
+    refuse_batches: bool,
     /// The id of every batch that reached `exchange`, applied or not.
     calls: Vec<String>,
 }
@@ -74,6 +76,11 @@ impl Link for Server {
     fn exchange(&mut self, batch: &FilesBatch) -> Result<FilesAnswer, ClientError> {
         if self.down {
             return Err(unreachable());
+        }
+        if self.refuse_batches && !batch.changes.is_empty() {
+            return Err(ClientError::Refused(
+                minifactory_protocol::Refusal::bad_request("a batch it will not take"),
+            ));
         }
         // A batch with no change only holds the drive: not what the tests count.
         if !batch.changes.is_empty() {
@@ -507,4 +514,26 @@ fn a_drive_the_role_cannot_write_is_read_only_and_its_files_are_never_sent() {
             .iter()
             .all(|batch| batch.changes.is_empty())
     );
+}
+
+#[test]
+fn a_batch_the_server_refuses_whole_is_listed_and_does_not_hold_back_the_drive() {
+    let mut fixture = Fixture::new(Server::default());
+    fixture.step(0);
+    fixture.server().refuse_batches = true;
+    fixture.write("a.md", "one");
+    fixture.step(1);
+    fixture.step(5);
+    assert!(fixture.conflicts_file().contains("a.md"));
+    let before = fixture.log.len();
+    fixture.step(6);
+    fixture.step(7);
+    // Not sent again while it stays as it is; the next file goes.
+    assert_eq!(fixture.log.len(), before);
+    fixture.server().refuse_batches = false;
+    fixture.write("b.md", "two");
+    fixture.step(8);
+    fixture.step(12);
+    assert!(fixture.server().files.contains_key("b.md"));
+    assert!(!fixture.server().files.contains_key("a.md"));
 }

@@ -16,6 +16,10 @@ Large files (the point MIS-0274 left): a file over a page (256 KiB) is sent as `
 - Large files: `cargo test -p minifactory-server --lib staged` (6 tests: order, hash, missing chunk, disagreeing chunks, cap) and the CLI test `a_file_larger_than_a_message_goes_to_the_server_in_chunks_and_comes_back_whole` (2 MB each way).
 - `cargo fmt` done; `cargo clippy -p minifactory-cli -p minifactory-server -p minifactory-protocol --all-targets -- -D warnings` clean. Tests: `minifactory-cli` unit binary 733 passed, `cli` 556 and then 557 with the large file test, `client`, `sync`, `cache`, `load`, `report`, `instructions_version` pass; `minifactory-protocol` passes. Failures that are not this mission's: the tests that need the `duckdb` binary (warehouse, events, checks runs; 16 in the server crate, 3 in the CLI crate) because it is not on PATH here and CI installs it, and `debrief::each_ends_with_the_debrief_in_its_five_fields`, which says `.claude/skills/review-contract/SKILL.md` has no Debrief section (a file this mission does not touch).
 
+## Review round
+
+One pass by a fresh reviewer, nothing blocking, five points fixed in one round: a batch the server refuses whole is dropped and its files listed (it was resent forever), the staging requires whole-page chunks and a size under its cap and leaves nothing behind for a refused chunk, a file from the server is written beside and renamed (the temporary name is skipped by the pass), and a merged file is read again on every pass until it is on disk. Tests: `a_batch_the_server_refuses_whole_is_listed_and_does_not_hold_back_the_drive`, `a_file_cannot_be_spread_over_chunks_smaller_than_a_page`.
+
 ## Choices and limits
 
 - Files are found by polling, not by a file watcher library: a drive is capped and a pass reads only changed files, so the tree gains no dependency.

@@ -93,3 +93,14 @@ fn a_connection_cannot_stage_more_than_the_cap() {
     }
     assert!(refused, "no cap on what a connection stages");
 }
+
+#[test]
+fn a_file_cannot_be_spread_over_chunks_smaller_than_a_page() {
+    let whole = content(PAGE_BYTES * 2);
+    let mut staging = Staging::default();
+    let mut tiny = chunk("b1", "big.bin", &whole, 0);
+    tiny.content.truncate(1);
+    assert!(staging.add(tiny).is_err());
+    // A refused chunk leaves nothing behind.
+    assert!(staging.take("b1").unwrap().is_empty());
+}

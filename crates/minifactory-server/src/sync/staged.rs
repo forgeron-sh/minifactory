@@ -52,14 +52,42 @@ impl Staging {
     pub fn add(&mut self, chunk: UploadChunk) -> Result<(), Refusal> {
         let path = chunk.path.clone();
         let bad = |why: &str| Refusal::bad_request(format!("{path}: {why}"));
+        // Every chunk but the last is a whole page, and the last is what remains: a client
+        // cannot spread a file over millions of tiny chunks, each a map entry of its own.
+        let last = chunk.chunks.saturating_sub(1);
+        let expected = if chunk.index == last {
+            usize::try_from(chunk.size).ok().and_then(|size| {
+                size.checked_sub(PAGE_BYTES.saturating_mul(usize::try_from(last).ok()?))
+            })
+        } else {
+            Some(PAGE_BYTES)
+        };
         if chunk.chunks == 0
+            || chunk.size > u64::try_from(MAX_STAGED).unwrap_or(u64::MAX)
             || chunk.chunks != chunks_of(chunk.size)
             || chunk.index >= chunk.chunks
-            || chunk.content.len() > PAGE_BYTES
+            || expected != Some(chunk.content.len())
         {
             return Err(bad("a chunk that does not fit the file it names"));
         }
         let key = (chunk.batch.clone(), chunk.path.clone());
+        if let Some(partial) = self.files.get(&key)
+            && (partial.base != chunk.base
+                || partial.chunks != chunk.chunks
+                || partial.size != chunk.size
+                || partial.hash != chunk.hash)
+        {
+            return Err(bad("chunks that disagree on the file they belong to"));
+        }
+        let before = self
+            .files
+            .get(&key)
+            .and_then(|partial| partial.parts.get(&chunk.index))
+            .map_or(0, Vec::len);
+        if self.held - before + chunk.content.len() > MAX_STAGED {
+            return Err(bad("more is staged on this connection than it may hold"));
+        }
+        self.held = self.held - before + chunk.content.len();
         let partial = self.files.entry(key.clone()).or_insert_with(|| Partial {
             base: chunk.base,
             chunks: chunk.chunks,
@@ -67,18 +95,6 @@ impl Staging {
             hash: chunk.hash.clone(),
             parts: BTreeMap::new(),
         });
-        if partial.base != chunk.base
-            || partial.chunks != chunk.chunks
-            || partial.size != chunk.size
-            || partial.hash != chunk.hash
-        {
-            return Err(bad("chunks that disagree on the file they belong to"));
-        }
-        let before = partial.parts.get(&chunk.index).map_or(0, Vec::len);
-        if self.held - before + chunk.content.len() > MAX_STAGED {
-            return Err(bad("more is staged on this connection than it may hold"));
-        }
-        self.held = self.held - before + chunk.content.len();
         partial.parts.insert(chunk.index, chunk.content);
         let complete = u32::try_from(partial.parts.len()).ok() == Some(partial.chunks);
         if complete && let Err(refusal) = partial.assemble(&path) {

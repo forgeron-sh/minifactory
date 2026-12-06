@@ -198,6 +198,7 @@ fn walk(root: &Path, at: &Path, found: &mut BTreeMap<String, (u64, SystemTime)>)
         if meta.is_dir() {
             walk(root, &path, found);
         } else if meta.is_file()
+            && !path.to_string_lossy().ends_with(".minifactory-tmp")
             && let Ok(name) = path.strip_prefix(root)
         {
             let parts: Vec<String> = name
@@ -431,16 +432,22 @@ impl Folder {
         content: Option<&[u8]>,
     ) -> Result<(), WatchError> {
         let file = self.dir.join(relative);
-        if file.exists() {
-            make_writable(&file);
-            std::fs::remove_file(&file).map_err(|err| io_error(&file, &err))?;
-        }
         let signature = match content {
             Some(bytes) => {
                 if let Some(parent) = file.parent() {
                     std::fs::create_dir_all(parent).map_err(|err| io_error(parent, &err))?;
                 }
-                std::fs::write(&file, bytes).map_err(|err| io_error(&file, &err))?;
+                // Written beside and renamed, so a reader never sees half of it and a
+                // watcher that dies mid-write leaves no half file to be sent as an edit.
+                let mut name = file.as_os_str().to_owned();
+                name.push(".minifactory-tmp");
+                let temporary = PathBuf::from(name);
+                std::fs::write(&temporary, bytes).map_err(|err| io_error(&temporary, &err))?;
+                if file.exists() {
+                    make_writable(&file);
+                    std::fs::remove_file(&file).map_err(|err| io_error(&file, &err))?;
+                }
+                std::fs::rename(&temporary, &file).map_err(|err| io_error(&file, &err))?;
                 if !self.held.writable {
                     seal(&file);
                 }
@@ -452,6 +459,10 @@ impl Folder {
                 })
             }
             None => {
+                if file.exists() {
+                    make_writable(&file);
+                    std::fs::remove_file(&file).map_err(|err| io_error(&file, &err))?;
+                }
                 prune(&self.dir, file.parent());
                 None
             }
@@ -831,6 +842,19 @@ impl<L: Link> Watcher<L> {
             };
             let answer = match self.link.exchange(&inflight.batch) {
                 Ok(answer) => answer,
+                Err(ClientError::Refused(refusal)) => {
+                    // The whole batch was refused: sending it again would be refused
+                    // again and hold back the rest of the drive. Its files are listed.
+                    let reason = refusal.to_string();
+                    for (path, sent) in &inflight.sent {
+                        folder.refused.insert(path.clone(), (*sent, reason.clone()));
+                    }
+                    log(&format!(
+                        "drive sync: a batch of drives/{} was refused: {reason}",
+                        folder.held.dir
+                    ));
+                    continue;
+                }
                 Err(err) => {
                     // Sent again as it is, so a batch the server took is written once.
                     folder.inflight = Some(inflight);
@@ -850,18 +874,25 @@ impl<L: Link> Watcher<L> {
                     ));
                 }
             }
-            if !folder.refetch.is_empty() {
-                let load = self
-                    .link
-                    .load(folder.held.drive, self.session, self.role, None)?;
-                let files = load
-                    .files
-                    .into_iter()
-                    .map(|(path, file)| (path, file.version, file.content));
-                folder.apply_files(files)?;
-                folder.refetch.clear();
-                folder.save_record()?;
+        }
+        // Whether or not a batch went this pass: a file the server merged is read again
+        // until it is on disk, or the next change would be based on a version never read.
+        for folder in &mut self.folders {
+            if folder.refetch.is_empty() {
+                continue;
             }
+            let load = self
+                .link
+                .load(folder.held.drive, self.session, self.role, None)?;
+            let on_server: BTreeSet<String> = load.files.keys().cloned().collect();
+            let files = load
+                .files
+                .into_iter()
+                .map(|(path, file)| (path, file.version, file.content));
+            folder.apply_files(files)?;
+            // A file the server no longer has is not waited for.
+            folder.refetch.retain(|path| on_server.contains(path));
+            folder.save_record()?;
         }
         Ok(())
     }
