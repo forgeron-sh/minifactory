@@ -43,6 +43,20 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   "crates/minifactory-cli/tests/**",
   "docs/getting-started.md",
+  "crates/minifactory-cli/src/client/cache.rs",
+  "crates/minifactory-cli/src/help.rs",
+  "crates/minifactory-cli/src/instructions.rs",
+  "crates/minifactory-cli/src/logs.rs",
+  "crates/minifactory-cli/src/read.rs",
+  "crates/minifactory-cli/src/shown.rs",
+  "crates/minifactory-events/src/cli_source.rs",
+  "crates/minifactory-model/src/event/registry.rs",
+  "crates/minifactory-model/src/flow.rs",
+  "crates/minifactory-model/src/flow/tests.rs",
+  "crates/minifactory-model/src/id/tests.rs",
+  "crates/minifactory-model/src/stored.rs",
+  "instructions/CHANGELOG.md",
+  "instructions/VERSION",
 ]
 drives = []
 +++
