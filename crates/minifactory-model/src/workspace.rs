@@ -65,7 +65,13 @@ pub fn pack(facts: &Facts<'_>, role: Role) -> Vec<PackFile> {
         };
         files.push(file(format!("decisions/{id}.md"), content));
     }
+    let mut listed: Vec<&String> = Vec::new();
     for path in &mission.context {
+        // A path listed twice is one file.
+        if listed.contains(&path) {
+            continue;
+        }
+        listed.push(path);
         // A decision the mission lists as decided is already in `decisions/`.
         if names_a_decision_of(path, &mission.decided) {
             continue;
@@ -109,9 +115,11 @@ pub fn pack(facts: &Facts<'_>, role: Role) -> Vec<PackFile> {
     files
 }
 
-/// Whether the file name of `path` is a decision of `decided` (`DEC-0115-name.md`).
+/// Whether `path` is the file of a decision of `decided` (`work/decisions/DEC-0115-name.md`).
 fn names_a_decision_of(path: &str, decided: &[crate::DecisionId]) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let Some(name) = path.strip_prefix("work/decisions/") else {
+        return false;
+    };
     decided
         .iter()
         .any(|id| name.starts_with(&format!("{id}-")) || name == format!("{id}.md"))

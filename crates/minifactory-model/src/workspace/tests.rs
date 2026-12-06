@@ -211,14 +211,23 @@ fn a_decision_listed_as_context_is_not_repeated() {
     world.mission.mission.context = vec![
         "work/decisions/DEC-0115-a-session-starts-in-a-workspace.md".to_owned(),
         "work/decisions/DEC-0042-another.md".to_owned(),
+        "docs/DEC-0115-notes.md".to_owned(),
+        "docs/DEC-0115-notes.md".to_owned(),
     ];
     let files = pack(&world.facts(), Role::Coder);
     let listed: Vec<&str> = paths(&files)
         .into_iter()
         .filter(|path| path.starts_with("context/"))
         .collect();
-    // DEC-0115 is decided by the mission, so `decisions/` holds it; DEC-0042 is not.
-    assert_eq!(listed, ["context/work/decisions/DEC-0042-another.md"]);
+    // DEC-0115 is decided by the mission, so `decisions/` holds it; DEC-0042 is not, and a
+    // file of another folder that only looks like a decision stays, once.
+    assert_eq!(
+        listed,
+        [
+            "context/work/decisions/DEC-0042-another.md",
+            "context/docs/DEC-0115-notes.md"
+        ]
+    );
     assert!(paths(&files).contains(&"decisions/DEC-0115.md"));
 }
 
