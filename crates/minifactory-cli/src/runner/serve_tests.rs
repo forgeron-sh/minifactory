@@ -567,11 +567,22 @@ fn a_session_the_agent_ended_itself_is_not_ended_twice_and_still_gets_the_runner
             std::fs::write(records.join("go"), "").expect("go");
             return None;
         }
-        world
-            .job_states()
+        // The job is done when the agent ends its own session; the runner's log comes after
+        // the agent exits, so the test waits for it rather than racing the stop requests.
+        let done = world.job_states().iter().any(|(_, state)| state == "done");
+        let logged = world
+            .human
+            .read_all::<Session>()
+            .expect("sessions")
             .iter()
-            .any(|(_, state)| state == "done")
-            .then_some(())
+            .filter(|entry| entry.snapshot.mission == Some(mission))
+            .any(|entry| {
+                world
+                    .human
+                    .read_log(entry.snapshot.id)
+                    .is_ok_and(|log| log.is_some())
+            });
+        (done && logged).then_some(())
     });
     let sessions = world.human.read_all::<Session>().expect("sessions");
     let session = sessions

@@ -27,6 +27,8 @@ touches = [
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/settings.rs",
   "crates/minifactory-cli/src/view/factory.rs",
+  "crates/minifactory-cli/src/start.rs",
+  "crates/minifactory-cli/src/client/mod.rs",
   "crates/minifactory-cli/tests/**",
 ]
 drives = []
