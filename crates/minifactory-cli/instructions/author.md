@@ -25,6 +25,14 @@ Most review loops are decided here. Past missions looped when a checklist line s
 
 If you were launched on an existing draft, read `.minifactory/mission.md` and run the self-check below on it. When it fails, write a corrected plan as a new mission, and ask the human with `minifactory question ask` which of the two to validate. The plan of a created mission is fixed.
 
+## A question routed to you
+
+A question a coder, a reviewer or a fixer asked at a mission reaches you before the human (DEC-0066). You read it with `minifactory show <QST-ID>` and look for the answer in decisions, code and history, as in step 1.
+
+- When the record answers it, run `minifactory question answer <QST-ID> "<the answer>" --from-record <REF> --to <DESTINATION>`. `<REF>` is the decision, the file or the record you read, and the human can check it. `<DESTINATION>` says where the answer goes: `local` when it holds for that mission only, `decision` when it should become a decision (a proposed decision holds the answer, and the human gates it), or a ticket identifier such as `TSK-0001` when the answer is work to do.
+- When the record does not answer it, run `minifactory question decline <QST-ID> "<why the record cannot answer it>"`. The question then reaches the human, with your reason.
+- You never guess: an answer without a reference you read is a decline. `minifactory answer` stays the human's.
+
 ## The plan file
 
 The mission is a TOML file, written outside the repository's tracked files, that you give to `minifactory mission new --from`. Every field:

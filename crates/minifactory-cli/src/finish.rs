@@ -55,26 +55,8 @@ pub fn run(session: Option<&str>) -> Result<Output> {
     let role = record.role;
     let (unsynced, conflicts) = crate::watch::left_after_flush(&store, &folder, id, role, PATIENCE)
         .map_err(|err| Failure::new(what, format!("the drives: {err}"), None))?;
-    let milestones = match record.mission {
-        Some(mission) => store
-            .client()
-            .and_then(|client| Ok(client.read_all::<MilestoneSnapshot>()?))
-            .map_err(|err| Failure::store(what, &err))?
-            .into_iter()
-            .map(|entry| entry.snapshot)
-            .filter(|snapshot| snapshot.milestone.mission == mission)
-            .map(|snapshot| (snapshot.milestone.id, snapshot.state))
-            .collect(),
-        None => Vec::new(),
-    };
-    let facts = FinishFacts {
-        role,
-        unsynced,
-        conflicts,
-        milestones,
-        branch: branch_of(&root, role),
-        report: report_of(&root, role, record.mission),
-    };
+    let facts = facts_of(&store, &root, role, record.mission, unsynced, conflicts)
+        .map_err(|err| Failure::store(what, &err))?;
     let reasons = check_finish(&facts);
     if !reasons.is_empty() {
         for reason in &reasons {
@@ -108,6 +90,38 @@ pub fn run(session: Option<&str>) -> Result<Output> {
         vec![format!("{id} finished")],
         json!({ "session": id.to_string(), "finished": true }),
     ))
+}
+
+/// What the rules of `check_finish` read for a session of `role`, whose worktree is `root`.
+/// The runner calls it for a session that ended without `finish`, with what its own watcher
+/// left.
+pub(crate) fn facts_of(
+    store: &crate::state::Store,
+    root: &Path,
+    role: Role,
+    mission: Option<MissionId>,
+    unsynced: Vec<String>,
+    conflicts: Vec<String>,
+) -> Result<FinishFacts, crate::state::StoreError> {
+    let milestones = match mission {
+        Some(mission) => store
+            .client()
+            .and_then(|client| Ok(client.read_all::<MilestoneSnapshot>()?))?
+            .into_iter()
+            .map(|entry| entry.snapshot)
+            .filter(|snapshot| snapshot.milestone.mission == mission)
+            .map(|snapshot| (snapshot.milestone.id, snapshot.state))
+            .collect(),
+        None => Vec::new(),
+    };
+    Ok(FinishFacts {
+        role,
+        unsynced,
+        conflicts,
+        milestones,
+        branch: branch_of(root, role),
+        report: report_of(root, role, mission),
+    })
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {

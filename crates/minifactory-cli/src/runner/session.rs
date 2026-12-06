@@ -1,12 +1,15 @@
 //! One claimed job, run as a session: its worktree and drives, the agent launched with the
 //! job's model, effort and token, the lease renewed while it runs, and the end written
-//! with its log. When the session cannot end, the lease is given back instead.
+//! with its log. The workspace is loaded before the agent starts and the drives are kept in
+//! step by the watcher while it runs; a session that ends without `finish` is held to the
+//! same rules (DEC-0117). When the session cannot end, the lease is given back instead.
 
 use std::fs::File;
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use minifactory_cli::client::FilesLink;
 use minifactory_events::otlp::{Receiver, wants_receiver};
 use minifactory_events::session_cost::cost_of;
 use minifactory_events::usage::{Span, usage_events};
@@ -16,7 +19,6 @@ use minifactory_model::{
 };
 use minifactory_protocol::{Claimed, EndSession, Finish, Job, Outcome, Usage};
 
-use super::drives::Drives;
 use super::launch::{self, Fill};
 use super::serve::{Stop, Target, Tuning};
 use crate::events::host;
@@ -25,7 +27,11 @@ use crate::machine::{Account, Pool};
 use crate::output::warn_now;
 use crate::run::AgentConfig;
 use crate::state::Store;
+use crate::watch::Watcher;
 use minifactory_cli::client::Client;
+
+/// How long the watcher gets to send what is left when the agent has ended, as for `finish`.
+const PATIENCE: Duration = Duration::from_secs(15);
 
 /// What a session needs besides its job.
 pub struct Context<'a> {
@@ -106,7 +112,29 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
         .map_err(|err| Failure::store(&what, &err))?
         .ok_or_else(|| Failure::new(&what, "the mission does not exist", None))?
         .snapshot;
-    let mut drives = Drives::restore(&reader, &mission, role, ctx.tuning.quiet)?;
+    // The workspace is written before the agent starts, the way `minifactory start` would
+    // write it for the session, and the watcher takes the drives from there.
+    crate::start::prepare(
+        &saver,
+        &tree.path,
+        job.mission,
+        role,
+        Some(ctx.agent),
+        false,
+        &what,
+    )?;
+    let folder = tree.path.join(crate::start::FOLDER);
+    let mut notes: Vec<String> = Vec::new();
+    let mut say = |line: &str| {
+        warn_now(line);
+        notes.push(line.to_owned());
+    };
+    let mut watcher = crate::watch::open(&saver, &folder, job.session, role, ctx.tuning.quiet)
+        .map_err(|err| Failure::new(&what, format!("the drives: {err}"), None))?;
+    // A server that cannot be reached now is tried again by the watcher's own passes.
+    if let Err(err) = watcher.attach(&mut say) {
+        say(&format!("the drives are not loaded yet: {err}"));
+    }
 
     let model = job
         .needs
@@ -160,12 +188,11 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
             ));
             Ok((Ending::Failed, Outcome::Failed))
         }
-        Ok(child) => watch(ctx, job, own, &saver, &mut drives, child, started),
+        Ok(child) => watch(ctx, job, own, &mut watcher, &mut say, child, started),
     };
     // Closed whatever the watch said, so no port outlives its session.
     let heard = receiver.map(Receiver::finish);
     let (ending, outcome) = watched?;
-    drives.finish(&saver);
     let mut bytes = std::fs::read(&log_path).unwrap_or_default();
     std::fs::remove_file(&log_path).ok();
     let Some(ending) = ending_of(ending, ctx.stop) else {
@@ -179,7 +206,25 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     };
     // An agent with no receiver exported nothing as far as the runner can tell.
     settle(ctx, job, own, role, heard, &mut bytes);
-    end(own, job, role, ending, outcome, &bytes)
+    let (ending, outcome) = if outcome == Outcome::Done {
+        held_to_finish(
+            &reader,
+            own,
+            job,
+            &mut watcher,
+            &tree.path,
+            &mut say,
+            (ending, outcome),
+        )
+    } else {
+        // Whatever the agent left in its drives still goes, but the job has failed already.
+        flush(&mut watcher, &mut say);
+        (ending, outcome)
+    };
+    for note in &notes {
+        bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
+    }
+    end(ctx, own, job, role, ending, outcome, &bytes)
 }
 
 /// Starts the receiver of a session when its agent is Claude Code, and points the agent's
@@ -290,14 +335,79 @@ fn ending_of(ending: Ending, stop: &Stop) -> Option<Ending> {
     }
 }
 
-/// Waits for the agent, renewing the lease and saving the drives, until it ends or the
-/// second request to stop ends it.
+/// Sends what the agent left in its drives. A watcher that fails is a note, not a failure
+/// of the job: the checks that follow say what is still unsent.
+fn flush(watcher: &mut Watcher<FilesLink>, say: &mut dyn FnMut(&str)) {
+    // A reborrow of `say` for each call: the watcher takes it as a plain closure.
+    let mut log = |line: &str| say(line);
+    if let Err(err) = watcher.flush(PATIENCE, &mut log) {
+        say(&format!("the drives cannot be sent: {err}"));
+    }
+}
+
+/// The end of a session whose agent exited cleanly, held to the rules of `finish` unless the
+/// agent ran `finish` itself, which wrote its end after the same checks. A reason that
+/// stands fails the job, and the reasons go to the log, which is the job's failure reason.
+fn held_to_finish(
+    reader: &Store,
+    own: &Client,
+    job: &Job,
+    watcher: &mut Watcher<FilesLink>,
+    root: &Path,
+    say: &mut dyn FnMut(&str),
+    ended: (Ending, Outcome),
+) -> (Ending, Outcome) {
+    flush(watcher, say);
+    let role = job.needs.role;
+    let session = match own.read::<Session>(job.session) {
+        Ok(Some(entry)) => entry.snapshot,
+        // Without the session the rules cannot be read, and a job is not done on a guess.
+        Ok(None) => {
+            say(&format!(
+                "cannot finish {}: the session does not exist",
+                job.session
+            ));
+            return (Ending::Failed, Outcome::Failed);
+        }
+        Err(err) => {
+            say(&format!(
+                "cannot finish {}: cannot read it: {err}",
+                job.session
+            ));
+            return (Ending::Failed, Outcome::Failed);
+        }
+    };
+    if session.end.is_some() {
+        return ended;
+    }
+    let now = Instant::now();
+    let (unsynced, conflicts) = (watcher.unsynced(now), watcher.conflicts(now));
+    let facts =
+        match crate::finish::facts_of(reader, root, role, session.mission, unsynced, conflicts) {
+            Ok(facts) => facts,
+            Err(err) => {
+                say(&format!("cannot finish {}: {err}", job.session));
+                return (Ending::Failed, Outcome::Failed);
+            }
+        };
+    let reasons = minifactory_model::check_finish(&facts);
+    if reasons.is_empty() {
+        return ended;
+    }
+    for reason in &reasons {
+        say(&format!("cannot finish {}: {reason}", job.session));
+    }
+    (Ending::Failed, Outcome::Failed)
+}
+
+/// Waits for the agent, renewing the lease and passing the watcher over the drives, until
+/// it ends or the second request to stop ends it.
 fn watch(
     ctx: &Context<'_>,
     job: &Job,
     own: &Client,
-    saver: &Store,
-    drives: &mut Drives,
+    watcher: &mut Watcher<FilesLink>,
+    say: &mut dyn FnMut(&str),
     mut child: Child,
     started: Instant,
 ) -> Result<(Ending, Outcome), Failure> {
@@ -340,12 +450,15 @@ fn watch(
                 warn_now(&format!("cannot renew the lease of job {}: {err}", job.id));
             }
         }
-        drives.tick(saver, at);
+        if let Err(err) = watcher.step(at, &mut |line: &str| say(line)) {
+            say(&format!("the drives cannot be kept in step: {err}"));
+        }
         std::thread::sleep(ctx.tuning.tick);
     }
 }
 
 fn end(
+    ctx: &Context<'_>,
     own: &Client,
     job: &Job,
     role: Role,
@@ -354,13 +467,27 @@ fn end(
     log: &[u8],
 ) -> Result<(), Failure> {
     let what = format!("cannot end job {}", job.id);
-    let session = own_session(own, job.session)?;
+    let found = own
+        .read::<Session>(job.session)
+        .map_err(|err| Failure::new(&what, err, None))?
+        .ok_or_else(|| Failure::new(&what, "the session does not exist", None))?;
+    if found.snapshot.end.is_some() {
+        // `minifactory finish` wrote the end, and the server closed the job with it: the
+        // job's token is spent, so the log goes by the runner's own, and no second end is
+        // written.
+        if !log.is_empty()
+            && let Err(err) = ctx.target.client.append_log(job.session, log, role)
+        {
+            warn_now(&format!("cannot keep the log of job {}: {err}", job.id));
+        }
+        return Ok(());
+    }
     let finish = Finish {
         outcome,
         end: EndSession {
             actor: role,
             id: job.session,
-            sequence: session,
+            sequence: found.head.sequence(),
             event: SessionEvent::Ended {
                 at: Timestamp::from_unix_seconds(now()),
                 how,
@@ -370,15 +497,6 @@ fn end(
     };
     own.finish(job.id, &finish, log)
         .map_err(|err| Failure::new(&what, err, None))
-}
-
-/// The sequence of the session now: the lease's heartbeats have written to it.
-fn own_session(own: &Client, id: SessionId) -> Result<u64, Failure> {
-    let what = format!("cannot read {id}");
-    own.read::<Session>(id)
-        .map_err(|err| Failure::new(&what, err, None))?
-        .map(|entry| entry.head.sequence())
-        .ok_or_else(|| Failure::new(&what, "the session does not exist", None))
 }
 
 #[cfg(unix)]
