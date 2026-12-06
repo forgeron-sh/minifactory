@@ -2,6 +2,7 @@
 id = "DEC-0099"
 title = "CI is one job on GitHub-hosted runners, scoped to the crates a change touches, with a full Rust cache"
 status = "accepted"
+amended_by = ["DEC-0118"]
 kind = "architecture"
 +++
 
