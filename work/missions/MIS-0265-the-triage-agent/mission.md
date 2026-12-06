@@ -62,6 +62,7 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
+- [ ] A ticket in `triage` whose recommendation (or whose gate under `veto`) is past its deadline is accepted by the server's sweep with no session running, and one that is `auto` passes at once, through the `Due::PassGate` of `sweep.rs` or a new `Due::AcceptTicket` if the gate is not there yet, shown by sweep and server tests; MIS-0184 left this undone.
 - [ ] A ticket entering `triage` queues one `triage` job once, and five tickets entering together queue one, shown by server tests with a fake clock.
 - [ ] Under `human` the agent's accept leaves the ticket in `triage` with a recommendation; under `auto` it moves to `backlog`; under `veto` it moves at the deadline unless refused, shown by one test each.
 - [ ] A ticket of type risk is only recommended under every policy, shown by a test.
@@ -74,5 +75,6 @@ Each milestone is a commit, tests first.
 ## Notes for the coder
 
 - Needs MIS-0264 (the role), MIS-0181 (gate policies) and MIS-0167 (the server starts jobs by itself).
+- MIS-0184's report ("Not done") says the sweep does not accept tickets by itself under `auto` or `veto`: the item above is that work, in `crates/minifactory-model/src/sweep.rs` and `crates/minifactory-server/src/sweep.rs`, which the touches cover through `minifactory-model/**` and `minifactory-server/**`.
 - Read DEC-0114 before the first line: it says what the agent is and is not.
 - Name the branch `claude/mis-0265-...` so CI runs `check mission`.
