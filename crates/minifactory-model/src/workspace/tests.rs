@@ -180,21 +180,46 @@ fn a_drive_a_role_may_not_read_is_left_out() {
 #[test]
 fn a_listed_context_path_missing_on_the_base_is_a_placeholder_naming_it() {
     let mut world = world();
-    world.context = vec![
-        ContextEntry {
-            path: "docs/here.md".to_owned(),
-            content: Some("present".to_owned()),
-        },
-        ContextEntry {
-            path: "docs/gone.md".to_owned(),
-            content: None,
-        },
-    ];
+    world.mission.mission.context = vec!["docs/here.md".to_owned(), "docs/gone.md".to_owned()];
+    world.context = vec![ContextEntry {
+        path: "docs/here.md".to_owned(),
+        content: Some("present".to_owned()),
+    }];
     let files = pack(&world.facts(), Role::Coder);
     assert_eq!(file(&files, "context/docs/here.md"), "present");
     let placeholder = file(&files, "context/docs/gone.md");
     assert!(placeholder.contains("docs/gone.md"));
     assert!(placeholder.contains("base"));
+}
+
+#[test]
+fn the_pack_lists_the_context_paths_of_the_mission_before_any_content_is_read() {
+    let mut world = world();
+    world.mission.mission.context = vec!["CLAUDE.md".to_owned(), "docs/a/b.md".to_owned()];
+    let files = pack(&world.facts(), Role::Coder);
+    let listed: Vec<&str> = paths(&files)
+        .into_iter()
+        .filter(|path| path.starts_with("context/"))
+        .collect();
+    assert_eq!(listed, ["context/CLAUDE.md", "context/docs/a/b.md"]);
+    assert!(file(&files, "README.md").contains("`context/`"));
+}
+
+#[test]
+fn a_decision_listed_as_context_is_not_repeated() {
+    let mut world = world();
+    world.mission.mission.context = vec![
+        "work/decisions/DEC-0115-a-session-starts-in-a-workspace.md".to_owned(),
+        "work/decisions/DEC-0042-another.md".to_owned(),
+    ];
+    let files = pack(&world.facts(), Role::Coder);
+    let listed: Vec<&str> = paths(&files)
+        .into_iter()
+        .filter(|path| path.starts_with("context/"))
+        .collect();
+    // DEC-0115 is decided by the mission, so `decisions/` holds it; DEC-0042 is not.
+    assert_eq!(listed, ["context/work/decisions/DEC-0042-another.md"]);
+    assert!(paths(&files).contains(&"decisions/DEC-0115.md"));
 }
 
 #[test]
