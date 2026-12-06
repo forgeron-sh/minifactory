@@ -534,7 +534,10 @@ fn lt_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.page, Page::Product);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Checks);
+    app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);
+    app.press(key(KeyCode::Up));
     app.press(key(KeyCode::Up));
     assert_eq!(app.page, Page::Missions);
     // In the sidebar no act key is bound, on whatever the content selects.

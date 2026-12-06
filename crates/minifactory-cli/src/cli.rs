@@ -209,6 +209,9 @@ pub enum Command {
     /// Write a note, or move its status (DEC-0046).
     #[command(subcommand)]
     Note(NoteCommand),
+    /// List, show, write and triage tickets (DEC-0065).
+    #[command(subcommand)]
+    Ticket(TicketCommand),
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
@@ -543,7 +546,11 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Bench(command) => match command {
-                BenchCommand::New { .. } | BenchCommand::Drop { .. } => true,
+                BenchCommand::New { .. }
+                | BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => true,
                 BenchCommand::List { .. } | BenchCommand::Show { .. } => false,
             },
             Command::Question(command) => match command {
@@ -592,6 +599,12 @@ impl Command {
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
                 | NoteCommand::MoveToProject { .. } => true,
+            },
+            Command::Ticket(command) => match command {
+                TicketCommand::List(_) | TicketCommand::Show { .. } => false,
+                TicketCommand::New(_)
+                | TicketCommand::Accept { .. }
+                | TicketCommand::Wontdo { .. } => true,
             },
         }
     }
@@ -666,7 +679,10 @@ impl Command {
                 BenchCommand::New { .. }
                 | BenchCommand::List { .. }
                 | BenchCommand::Show { .. } => true,
-                BenchCommand::Drop { .. } => false,
+                BenchCommand::Drop { .. }
+                | BenchCommand::Feedback { .. }
+                | BenchCommand::Workshop { .. }
+                | BenchCommand::Choose { .. } => false,
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
@@ -719,6 +735,15 @@ impl Command {
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
                 | NoteCommand::MoveToProject { .. } => false,
+            },
+            // The steward leaves triage only where the gate's policy lets it, which the
+            // server reads (DEC-0074, DEC-0065); it writes no ticket.
+            Command::Ticket(command) => match command {
+                TicketCommand::List(_)
+                | TicketCommand::Show { .. }
+                | TicketCommand::Accept { .. }
+                | TicketCommand::Wontdo { .. } => true,
+                TicketCommand::New(_) => false,
             },
         }
     }
@@ -873,6 +898,190 @@ pub enum NoteCommand {
     },
 }
 
+/// The six ticket types (DEC-0065), as `ticket new` and `ticket list` name them. The words
+/// `defect` and `alert` are the ones `note write` said, which still work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TicketKind {
+    #[value(alias = "defect")]
+    Bug,
+    #[value(alias = "alert")]
+    Incident,
+    Risk,
+    Debt,
+    Task,
+    Request,
+}
+
+impl TicketKind {
+    /// The type of `note write` and `notes` it is.
+    pub const fn listed(self) -> ListedType {
+        match self {
+            TicketKind::Bug => ListedType::Defect,
+            TicketKind::Incident => ListedType::Alert,
+            TicketKind::Risk => ListedType::Risk,
+            TicketKind::Debt => ListedType::Debt,
+            TicketKind::Task => ListedType::Task,
+            TicketKind::Request => ListedType::Request,
+        }
+    }
+
+    pub const fn note(self) -> NoteType {
+        match self {
+            TicketKind::Bug => NoteType::Defect,
+            TicketKind::Incident => NoteType::Alert,
+            TicketKind::Risk => NoteType::Risk,
+            TicketKind::Debt => NoteType::Debt,
+            TicketKind::Task => NoteType::Task,
+            TicketKind::Request => NoteType::Request,
+        }
+    }
+}
+
+/// What `ticket list` takes: the filters of `notes`, on tickets only.
+#[derive(Debug, Args)]
+pub struct TicketList {
+    /// Every status, not only the live ones.
+    #[arg(long, conflicts_with = "status")]
+    pub all: bool,
+    /// Only the tickets in this status: triage, backlog, shaping, planned, in_progress,
+    /// done or wont_do.
+    #[arg(long, value_name = "STATUS", allow_hyphen_values = true)]
+    pub status: Option<String>,
+    /// Only the tickets of this type.
+    #[arg(long = "type", value_name = "TYPE")]
+    pub kind: Option<TicketKind>,
+    /// Only the tickets at this scope: project, or the identifier of a mission or of a
+    /// delivery.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: Option<String>,
+    /// Only the tickets with a code link that one of this mission's touches matches.
+    #[arg(long = "for", value_name = "MIS-ID", allow_hyphen_values = true)]
+    pub mission: Option<String>,
+    /// Urgent, high, medium or low.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Bug, debt and task: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Bug and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Bug: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Bug and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Incident: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
+}
+
+impl TicketList {
+    /// The filters as `notes` takes them.
+    pub fn notes(&self) -> NotesArgs {
+        NotesArgs {
+            all: self.all,
+            status: self.status.clone(),
+            kind: self.kind.map(TicketKind::listed),
+            scope: self.scope.clone(),
+            mission: self.mission.clone(),
+            priority: self.priority.clone(),
+            effort: self.effort.clone(),
+            severity: self.severity.clone(),
+            evidence: self.evidence.clone(),
+            actor: self.actor.clone(),
+            level: self.level.clone(),
+            blocking: None,
+        }
+    }
+}
+
+/// What `ticket new` takes: the options of `note write` for a ticket.
+#[derive(Debug, Args)]
+pub struct TicketNew {
+    /// bug, incident, risk, debt, task or request.
+    #[arg(value_name = "TYPE")]
+    pub kind: TicketKind,
+    /// One line, at most 120 characters.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub title: String,
+    /// Several lines, at most 2048 bytes.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub body: Option<String>,
+    /// project, or the identifier of a mission or of an active delivery.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: String,
+    /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
+    #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
+    pub links: Vec<String>,
+    /// Urgent, high, medium or low; medium when it is not given.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Bug, debt and task: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Bug and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Bug: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Bug and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Incident: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
+}
+
+impl TicketNew {
+    /// The write `note write` makes of it.
+    pub fn note(&self) -> NoteWrite {
+        NoteWrite {
+            kind: self.kind.note(),
+            title: self.title.clone(),
+            body: self.body.clone(),
+            scope: self.scope.clone(),
+            links: self.links.clone(),
+            priority: self.priority.clone(),
+            effort: self.effort.clone(),
+            severity: self.severity.clone(),
+            evidence: self.evidence.clone(),
+            actor: self.actor.clone(),
+            level: self.level.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TicketCommand {
+    /// The tickets, with filters: the live ones by default.
+    List(TicketList),
+    /// One ticket, as `show` prints it.
+    Show {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Write a ticket: in the backlog when the human writes it, in triage when an agent
+    /// does.
+    New(TicketNew),
+    /// Move a ticket out of triage into the backlog. The human's gate; the steward passes
+    /// it where the policy of `gate.triage-ticket` lets it (DEC-0074).
+    Accept {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Set a ticket in triage or in the backlog to won't do, with the reason. The same gate
+    /// as `accept`.
+    Wontdo {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
+    },
+}
+
 /// What a bench decides about.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum BenchKindArg {
@@ -925,6 +1134,40 @@ pub enum BenchCommand {
         id: String,
         #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
         reason: String,
+    },
+    /// Answer the workshop as the human, from the shell: what you said, and what it changed.
+    /// A change sends the bench back to try; with none the agent recommends.
+    Feedback {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// A criterion, an option or a must that changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Read a bench in the workshop, and with `--said` answer it: for the human's own Claude.
+    Workshop {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The human's answer.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        said: Option<String>,
+        /// What the answer changed, in a line.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        changed: Option<String>,
+    },
+    /// Choose an option of a recommended bench, as the human: writes a proposed decision whose
+    /// gain, risk and size come from the measures. A tech bench with no delta given drafts the
+    /// chosen library as adopted.
+    Choose {
+        #[arg(value_name = "BEN-ID")]
+        id: String,
+        /// The option to choose; the recommended one by default.
+        #[arg(long, value_name = "NAME", allow_hyphen_values = true)]
+        option: Option<String>,
+        #[command(flatten)]
+        delta: DeltaArgs,
     },
 }
 
@@ -1270,6 +1513,10 @@ pub enum MissionCommand {
         /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,
+        /// A ticket the mission closes (DEC-0065); repeat it for more. The ticket follows
+        /// the mission: planned, in progress, done.
+        #[arg(long = "closes", value_name = "ID", allow_hyphen_values = true)]
+        closes: Vec<String>,
     },
     /// Validate a draft mission so the coder may start. A human gate.
     Ready {

@@ -12,8 +12,8 @@ use minifactory_model::architecture::{Architecture, ArchitectureDraft, Architect
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
     ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
-    EntityId, MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent,
-    SettingsRefusal, Snapshot, TicketId, Timestamp,
+    EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId, Settings,
+    SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
@@ -494,6 +494,12 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
         };
+        // An import writes the records it was given, and the follows are among them.
+        let done = if imports {
+            done
+        } else {
+            written.followed(done)?
+        };
         if !imports {
             written.after_write(&done)?;
         }
@@ -718,7 +724,190 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id} already exists")));
         }
         let entity = judge::create(&definition, actor).map_err(refused)?;
+        self.check_closes(&definition)?;
         Ok((definition, entity))
+    }
+
+    /// A mission closes tickets that exist and still wait for work: one that is done or
+    /// won't do has nothing left to close (DEC-0065).
+    fn check_closes(&self, definition: &Definition) -> Result<(), Refusal> {
+        let Definition::Mission(mission) = definition else {
+            return Ok(());
+        };
+        for (index, id) in mission.closes.iter().enumerate() {
+            if mission
+                .closes
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == id)
+            {
+                return Err(Refusal::model(format!("it closes {id} twice")));
+            }
+            let Some((_, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(*id))? else {
+                return Err(Refusal::model(format!(
+                    "it closes {id}, which does not exist"
+                )));
+            };
+            let gone = match ticket.status {
+                TicketStatus::Done => Some("done"),
+                TicketStatus::WontDo => Some("won't do"),
+                TicketStatus::Triage
+                | TicketStatus::Backlog
+                | TicketStatus::Shaping
+                | TicketStatus::Planned
+                | TicketStatus::InProgress => None,
+            };
+            if let Some(status) = gone {
+                return Err(Refusal::model(format!("it closes {id}, which is {status}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The Settings the rows of the project fold to.
+    fn settings(&self) -> Result<Settings, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        judge::fold_settings(&rows)
+    }
+
+    /// The steward and the policy pass the triage gate only where its policy lets them
+    /// (DEC-0074): `auto` at once, `veto` once its delay went by since the ticket was
+    /// written, `human` never. The event names the one who passes it.
+    fn check_triage_gate(&self, ticket: &Entity, append: &Append) -> Result<(), Refusal> {
+        let (Entity::Ticket(ticket), Event::Ticket(event)) = (ticket, &append.event) else {
+            return Ok(());
+        };
+        let by = match event {
+            TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
+            TicketEvent::Followed { .. } => return Ok(()),
+        };
+        let same = by == append.actor || (by.is_human() && append.actor.is_human());
+        if !same {
+            return Err(Refusal::forbidden(format!(
+                "the event names {by} but {} writes it",
+                append.actor
+            )));
+        }
+        if by.is_human() {
+            return Ok(());
+        }
+        let settings = self.settings()?;
+        let policy = settings.policy(Gate::TriageTicket);
+        let passage = minifactory_model::decide(
+            Gate::TriageTicket,
+            policy,
+            ticket.base.written_at,
+            false,
+            Timestamp::from_unix_seconds(now()),
+        );
+        match passage {
+            Passage::Passes | Passage::Due(_) => Ok(()),
+            Passage::Waits | Passage::PassesAt(_) => Err(Refusal::forbidden(format!(
+                "the {} gate is under policy {policy}: {by} does not pass it, the human does (DEC-0074)",
+                Gate::TriageTicket
+            ))),
+        }
+    }
+
+    /// The tickets that follow the missions that close them, moved in the write that moved
+    /// a mission or accepted a ticket: each one's status says what its missions say, as the
+    /// policy (DEC-0065). The ticket after the move is added to what the write answers, so
+    /// the sync sends it with the mission.
+    fn followed(&self, done: Done) -> Result<Done, Refusal> {
+        let Done::Written(mut written) = done else {
+            return Ok(done);
+        };
+        let mut tickets: Vec<TicketId> = Vec::new();
+        let mut moved: Vec<minifactory_model::MissionId> = Vec::new();
+        for versioned in &written.entities {
+            match &versioned.entity {
+                Entity::Mission(snapshot) => {
+                    moved.push(snapshot.mission.id);
+                    tickets.extend(snapshot.mission.closes.iter().copied());
+                }
+                Entity::Ticket(ticket) if ticket.status == TicketStatus::Backlog => {
+                    tickets.push(ticket.id);
+                }
+                Entity::Ticket(_)
+                | Entity::Milestone(_)
+                | Entity::Fix(_)
+                | Entity::Decision(_)
+                | Entity::Drive(_)
+                | Entity::Session(_)
+                | Entity::Question(_)
+                | Entity::Note(_)
+                | Entity::Trap(_)
+                | Entity::Delivery(_)
+                | Entity::Initiative(_)
+                | Entity::Product(_)
+                | Entity::Research(_)
+                | Entity::Bench(_)
+                | Entity::Architecture(_) => {}
+            }
+        }
+        tickets.sort();
+        tickets.dedup();
+        if tickets.is_empty() {
+            return Ok(Done::Written(written));
+        }
+        let missions = self.missions()?;
+        let time = now();
+        for id in tickets {
+            let Some((sequence, Entity::Ticket(ticket))) = self.load(EntityId::Ticket(id))? else {
+                continue;
+            };
+            let closing: Vec<_> = missions
+                .iter()
+                .filter(|snapshot| snapshot.mission.closes.contains(&id))
+                .collect();
+            let Some(last) = closing
+                .iter()
+                .find(|snapshot| moved.contains(&snapshot.mission.id))
+                .or_else(|| closing.last())
+            else {
+                continue;
+            };
+            let states: Vec<_> = closing.iter().map(|snapshot| snapshot.state).collect();
+            // Never before the ticket was written, whatever the clock of its author said.
+            let at = ticket
+                .base
+                .written_at
+                .max(Timestamp::from_unix_seconds(time));
+            let Some(event) = ticket.follow(last.mission.id, &states, at) else {
+                continue;
+            };
+            let record = Recorded::Event(Event::Ticket(event));
+            let entity =
+                judge::replay(EntityId::Ticket(id), Some(&Entity::Ticket(ticket)), &record)
+                    .map_err(refused)?;
+            let sequence = sequence.saturating_add(1);
+            self.put(
+                written.sync_id,
+                sequence,
+                &entity,
+                &record,
+                Role::Policy,
+                time,
+            )?;
+            let versioned = Versioned { sequence, entity };
+            match written
+                .entities
+                .iter_mut()
+                .find(|known| known.entity.id() == EntityId::Ticket(id))
+            {
+                Some(known) => *known = versioned,
+                None => written.entities.push(versioned),
+            }
+        }
+        Ok(Done::Written(written))
     }
 
     fn create(&self, create: Create) -> Result<Done, Refusal> {
@@ -1009,6 +1198,7 @@ impl State<'_> {
             });
         }
         let entity = judge::append(&current, &append.event, append.actor).map_err(refused)?;
+        self.check_triage_gate(&current, &append)?;
         // Accepting a decision that carries a delta applies it to the Product in this
         // write; a delta written on a version that moved since sends the decision back to
         // draft instead (DEC-0068).

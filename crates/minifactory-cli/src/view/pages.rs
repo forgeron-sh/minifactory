@@ -20,6 +20,7 @@ pub enum Page {
     Decisions,
     Product,
     Missions,
+    Checks,
     Sessions,
     Drives,
     Settings,
@@ -27,13 +28,14 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Home,
         Self::Inbox,
         Self::Deliveries,
         Self::Decisions,
         Self::Product,
         Self::Missions,
+        Self::Checks,
         Self::Sessions,
         Self::Drives,
         Self::Settings,
@@ -58,6 +60,7 @@ impl Page {
             Self::Decisions => Icon::Decision,
             Self::Product => Icon::File,
             Self::Missions => Icon::Running,
+            Self::Checks => Icon::Check,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
             Self::Settings | Self::Preferences => Icon::Preferences,
@@ -73,6 +76,7 @@ impl Page {
             | Self::Deliveries
             | Self::Decisions
             | Self::Product
+            | Self::Checks
             | Self::Drives
             | Self::Settings
             | Self::Preferences => false,
@@ -92,6 +96,7 @@ impl Page {
                 .as_ref()
                 .map(|product| product.features.len()),
             Self::Missions => Some(snapshot.missions.len()),
+            Self::Checks => Some(super::checks::count(snapshot)),
             Self::Sessions => Some(snapshot.sessions.len()),
             Self::Drives => Some(snapshot.ledger.drives.len()),
         }
@@ -187,7 +192,7 @@ pub const SLOTS: [Slot; 29] = [
     slot("Bench", Group::Discovery, None, None),
     slot("Deliveries", Group::Build, None, None),
     slot("Missions", Group::Build, Some('7'), Some(Page::Missions)),
-    slot("Checks", Group::Build, None, None),
+    slot("Checks", Group::Build, None, Some(Page::Checks)),
     slot("Releases", Group::Build, None, None),
     slot("Production", Group::Factory, Some('8'), None),
     slot("Health", Group::Factory, Some('9'), None),
@@ -461,7 +466,29 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
         age: String::new(),
         mission: Some(mission.mission.id.to_string()),
     });
-    waiting.chain(orphans).collect()
+    let mut rows: Vec<InboxRow> = waiting.chain(orphans).collect();
+    // A failed run that did not go back to a coder is the human's to look at (DEC-0078). A
+    // mission already listed says so on its own row, so it is not listed twice.
+    for record in snapshot.runs.iter().filter(|run| run.needs_the_human()) {
+        let id = record.mission.to_string();
+        let said = format!("run #{} failed and nothing went back", record.run.run);
+        match rows.iter_mut().find(|row| row.id == id) {
+            Some(row) => row.reason = format!("{} · {said}", row.reason),
+            None => rows.push(InboxRow {
+                id: id.clone(),
+                title: snapshot
+                    .missions
+                    .get(&id)
+                    .map(|mission| mission.mission.title.clone())
+                    .unwrap_or_default(),
+                reason: said,
+                short: format!("run #{} failed", record.run.run),
+                age: span(at.saturating_sub(record.at.as_unix_seconds())),
+                mission: Some(id),
+            }),
+        }
+    }
+    rows
 }
 
 /// The glyph of a mission's own state, in every column, row, card and ticket (DEC-0060).

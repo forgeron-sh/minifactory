@@ -2,6 +2,7 @@
 id = "DEC-0011"
 title = "Each role follows a versioned skill; a finding blocks only when it passes four tests"
 status = "accepted"
+amended_by = ["DEC-0116"]
 kind = "process"
 +++
 

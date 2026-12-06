@@ -30,6 +30,9 @@ touches = [
   "crates/minifactory-cli/instructions/**",
   ".claude/skills/run-bench/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/main.rs",
+  "crates/minifactory-model/src/stored.rs",
 ]
 drives = []
 +++
@@ -47,7 +50,7 @@ The feature as a whole, of which this slice does only its own milestones:
 **Out of scope.**
 - The entity and its pipeline: MIS-0219.
 - The page: MIS-0221.
-- Comparing benches across projects. Launching benches automatically from tickets: a human or the product role or the triage agent asks.
+- Comparing benches across projects. Launching benches automatically from tickets: a human or the product role or the steward asks.
 
 **Accepted risks.**
 - The try stage's measures are only as good as the script the frame names. Bounded: the script is stored with the bench and shown in Options.

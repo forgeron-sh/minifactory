@@ -38,8 +38,27 @@ pub struct ChecksSettings {
     /// How often to read the checks of every change in `checks`, if the host cannot
     /// reach this server.
     pub poll: Option<Duration>,
-    /// Per project, the names of the jobs that gate it: none means every job does.
-    pub gates: std::collections::HashMap<String, Vec<String>>,
+}
+
+/// The names of the jobs that gate a project's changes, from its Settings (DEC-0074): the
+/// gating workflow is one name or several separated by commas, and none means every job
+/// does. Read at each use, so a change of Settings applies to the next look.
+pub async fn gating_jobs(project: &Project) -> Result<Vec<String>, Refusal> {
+    Ok(project
+        .settings()
+        .await?
+        .settings
+        .flow
+        .gating_workflow
+        .map(|names| {
+            names
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// Whether `header` is the host's signature of `body` under `secret`, in constant time.
@@ -197,10 +216,10 @@ pub async fn refresh(
     project: &Project,
     backend: &Arc<dyn CodeBackend>,
     repository: &str,
-    gate: &[String],
     mission: MissionId,
     seen: Option<&Head>,
 ) -> Result<Seen, FlowError> {
+    let gate = gating_jobs(project).await?;
     let id = EntityId::Mission(mission);
     let Some(Versioned {
         sequence,
@@ -258,7 +277,18 @@ pub async fn refresh(
         Seen::Passed
     };
     if seen_state == Seen::Passed {
-        changes.push(Change::Mission(MissionEvent::ChecksPassed { mission }));
+        // Where a valid review sends the mission is settled now, under the policies of
+        // this moment (DEC-0074).
+        let settings = project.settings().await?.settings;
+        let route = minifactory_model::review_route(
+            snapshot.mission.human_gate,
+            settings.policy(minifactory_model::Gate::HumanBeforeMerge),
+            settings.policy(minifactory_model::Gate::MergeOnValidReview),
+        );
+        changes.push(Change::Mission(MissionEvent::ChecksPassed {
+            mission,
+            route: Some(route),
+        }));
     }
     if seen_state == Seen::Failed {
         let failed = failed_jobs(backend, repository, &change, &head, &runs).await?;
@@ -544,7 +574,6 @@ pub async fn refresh_waiting(
     project: &Project,
     backend: &Arc<dyn CodeBackend>,
     repository: &str,
-    gate: &[String],
     notice: Option<&Notice>,
 ) -> Result<usize, FlowError> {
     let numbers = notice.map(|notice| notice.changes.as_slice());
@@ -553,7 +582,7 @@ pub async fn refresh_waiting(
     // One mission's failure must not hide the others' checks from this delivery.
     let mut first_failure = None;
     for mission in &missions {
-        if let Err(err) = refresh(project, backend, repository, gate, *mission, head).await {
+        if let Err(err) = refresh(project, backend, repository, *mission, head).await {
             first_failure.get_or_insert(err);
         }
     }
@@ -569,14 +598,13 @@ pub fn poll(
     project: Arc<Project>,
     backend: Arc<dyn CodeBackend>,
     repository: String,
-    gate: Vec<String>,
     every: Duration,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(every);
         loop {
             ticks.tick().await;
-            if let Err(err) = refresh_waiting(&project, &backend, &repository, &gate, None).await {
+            if let Err(err) = refresh_waiting(&project, &backend, &repository, None).await {
                 eprintln!("checks: {err}");
             }
         }

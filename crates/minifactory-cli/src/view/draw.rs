@@ -414,6 +414,9 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
         draw_warning(frame, area, nw, app, pal);
         draw_status(frame, area, app, pal);
     }
+    if let Some(run) = &app.run {
+        super::checks_draw::draw_run(frame, area, run, pal);
+    }
     if let Some(panel) = &app.panel {
         draw_panel(frame, area, nw, app, panel, pal);
     }
@@ -655,6 +658,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.product_shown().iter().map(product_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
+        Page::Checks => super::checks_draw::draw_checks(frame, win, app, pal),
         Page::Settings => super::factory_draw::draw_settings(frame, win, app, pal),
         Page::Preferences => super::preferences_draw::draw_preferences(frame, win, app, pal),
         Page::Sessions => {
@@ -1384,13 +1388,13 @@ fn draw_card(
 }
 
 /// A row of a list: its glyph, identifier and title, the pills on the right and the age.
-struct ListRow {
-    glyph: Mark,
-    glyph_tone: Tone,
-    id: String,
-    title: String,
-    pills: Vec<(Mark, Tone, String)>,
-    age: String,
+pub(super) struct ListRow {
+    pub(super) glyph: Mark,
+    pub(super) glyph_tone: Tone,
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) pills: Vec<(Mark, Tone, String)>,
+    pub(super) age: String,
 }
 
 fn mission_row(card: &MissionCard) -> ListRow {
@@ -1561,7 +1565,7 @@ pub(super) fn capitalised(word: &str) -> String {
     })
 }
 
-fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
+pub(super) fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
     let top = rows_top(app);
     if rows.is_empty() {
         put(frame, win, 2, top, "Nothing here yet.", pal.dim());

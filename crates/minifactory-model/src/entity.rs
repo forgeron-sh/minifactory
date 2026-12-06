@@ -12,6 +12,7 @@ use crate::architecture::ArchitectureDraft;
 use crate::decision::Template;
 use crate::id::{
     DecisionId, DeliveryId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId,
+    TicketId,
 };
 use crate::product::ProductDraft;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
@@ -522,6 +523,10 @@ pub struct Mission {
     /// a mission created before it has none, and its snapshot does not write the field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub human_gate: bool,
+    /// The tickets it closes (DEC-0065), written once at creation: each follows the
+    /// mission's state. A mission stored before them has none and does not write the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closes: Vec<TicketId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -543,6 +548,7 @@ impl Mission {
             rule: None,
             links: Vec::new(),
             human_gate: false,
+            closes: Vec::new(),
             milestones: Vec::new(),
             body: String::new(),
         }
