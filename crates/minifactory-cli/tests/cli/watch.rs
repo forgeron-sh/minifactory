@@ -310,3 +310,27 @@ fn with_the_server_cut_the_write_succeeds_and_goes_in_order_when_it_returns() {
         server_has(&client, "second.md").is_some() && server_has(&client, "third.md").is_some()
     });
 }
+
+#[test]
+fn a_file_larger_than_a_message_goes_to_the_server_in_chunks_and_comes_back_whole() {
+    let repo = repo();
+    let client = repo.store().client().unwrap().clone();
+    start(&repo);
+    let _watch = watch(&repo.path, &repo.token);
+    let folder = drive_folder(&repo.path);
+    let big: String = (0..2_000_000_u32)
+        .map(|n| char::from(b'a' + u8::try_from(n % 26).unwrap()))
+        .collect();
+    std::fs::write(folder.join("big.txt"), &big).unwrap();
+    std::fs::write(folder.join("small.md"), "small\n").unwrap();
+    eventually("the large file and the small one reach the server", || {
+        server_has(&client, "big.txt").as_deref() == Some(big.as_str())
+            && server_has(&client, "small.md").is_some()
+    });
+    // Another session's large file comes down in chunks, as a load does.
+    let other: String = big.chars().rev().collect();
+    server_writes(&client, 2, None, vec![("other.txt", None, &other)]);
+    eventually("the large file of another session reaches the disk", || {
+        std::fs::read_to_string(folder.join("other.txt")).is_ok_and(|text| text == other)
+    });
+}
