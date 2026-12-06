@@ -29,6 +29,10 @@ A mission has no lane (DEC-0085). The checks run the code; the review reads it. 
 
 DEC-0021's three rounds (the coder for rounds 1 and 2, a fresh `fixer` for round 3) are the rule for projects Minifactory runs. This repository stops after one round and returns to the human.
 
+## The workspace of a session in a project Minifactory runs
+
+This repository does not run on Minifactory (DEC-0001), so none of this applies to the sessions that build it. In a project that does, a session starts with `minifactory start` (DEC-0115): `.minifactory/` holds its mission, milestones, decisions, context, tickets and drives as read-only files made for its role, never committed. Its role's method is a skill loaded into the worktree (DEC-0116). Drives are loaded by default and kept in sync by a watcher, the server merging concurrent changes and keeping both versions when it cannot (DEC-0117). The agent reads files, writes with the CLI, and ends with `minifactory finish`, which refuses with its reasons while a drive file is unsynced or in conflict, a milestone is open, the branch is not pushed or the report is missing.
+
 ## Model
 
 The author writes `difficulty` and `model` (DEC-0008). The mission's `model` is the coder's.
