@@ -23,7 +23,7 @@ use crate::shown::{self, Row, Shown};
 use crate::time::utc;
 
 const WHAT: &str = "cannot list notes";
-const FIX: &str = "minifactory notes --help";
+const FIX: &str = "minifactory ticket list --help";
 
 /// A refusal of the command line: exit 2.
 fn usage(why: impl std::fmt::Display) -> Failure {
