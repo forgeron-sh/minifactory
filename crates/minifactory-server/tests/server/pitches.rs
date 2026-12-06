@@ -117,7 +117,9 @@ async fn shaped(project: &Project, tickets: Vec<TicketId>) -> u64 {
 
 fn bet(into: Option<DeliveryId>) -> Definition {
     Definition::Decision(
-        Decision::new(dec(), "Bet").authorizing(Authorizes::Bet { pitch: pit(), into }),
+        Decision::new(dec(), "Bet")
+            .with_template(template())
+            .authorizing(Authorizes::Bet { pitch: pit(), into }),
     )
 }
 
@@ -330,4 +332,53 @@ async fn a_pitch_answers_a_request_that_waits_in_the_backlog_only() {
     .await
     .unwrap_err();
     assert!(err.to_string().contains("exist"), "{err}");
+}
+
+fn template() -> minifactory_model::decision::Template {
+    minifactory_model::decision::Template {
+        kind: minifactory_model::decision::DecisionKind::Product,
+        decided: "Bet".to_owned(),
+        gain: "g".to_owned(),
+        risk: "r".to_owned(),
+        size: minifactory_model::decision::Size::M,
+        size_means: String::new(),
+        review_if: "x".to_owned(),
+        from: "PIT-0001".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_pitch_gives_its_requests_back_to_the_backlog() {
+    let opened = opened();
+    let project = &opened.project;
+    create(project, request(true)).await.unwrap();
+    let sequence = shaped(project, vec![req()]).await;
+    assert_eq!(ticket_status(project).await, TicketStatus::Shaping);
+    append(
+        project,
+        EntityId::Pitch(pit()),
+        sequence,
+        event(PitchEvent::Dropped {
+            pitch: pit(),
+            reason: "Not now.".to_owned(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ticket_status(project).await, TicketStatus::Backlog);
+}
+
+#[tokio::test]
+async fn a_bet_decision_must_be_of_kind_product_and_a_request_is_named_once() {
+    let opened = opened();
+    let project = &opened.project;
+    create(project, request(true)).await.unwrap();
+    assert!(create(project, pitch(vec![req(), req()])).await.is_err());
+    shaped(project, vec![req()]).await;
+    let plain = Definition::Decision(Decision::new(dec(), "Bet").authorizing(Authorizes::Bet {
+        pitch: pit(),
+        into: None,
+    }));
+    let err = create(project, plain).await.unwrap_err();
+    assert!(err.to_string().contains("product"), "{err}");
 }

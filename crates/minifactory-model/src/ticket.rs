@@ -422,6 +422,8 @@ pub enum TicketEvent {
     },
     /// `backlog → shaping`: a pitch took the request on (DEC-0072).
     Shaping { pitch: PitchId, at: Timestamp },
+    /// `shaping → backlog`: the pitch that took the request on was dropped.
+    Unshaped { pitch: PitchId, at: Timestamp },
     /// `shaping → planned`: the bet on the pitch created or extended `delivery`.
     Bet {
         pitch: PitchId,
@@ -437,6 +439,7 @@ impl TicketEvent {
             | TicketEvent::WontDo { at, .. }
             | TicketEvent::Followed { at, .. }
             | TicketEvent::Shaping { at, .. }
+            | TicketEvent::Unshaped { at, .. }
             | TicketEvent::Bet { at, .. } => *at,
         }
     }
@@ -447,6 +450,7 @@ impl TicketEvent {
             TicketEvent::WontDo { .. } => "set a ticket to won't do",
             TicketEvent::Followed { .. } => "move a ticket along its missions",
             TicketEvent::Shaping { .. } => "move a ticket into shaping",
+            TicketEvent::Unshaped { .. } => "move a ticket out of a dropped pitch",
             TicketEvent::Bet { .. } => "move a ticket along the bet on its pitch",
         }
     }
@@ -540,6 +544,12 @@ impl Snapshot for Ticket {
                     return Err(out_of_order(TicketStatus::Shaping));
                 }
                 next.status = TicketStatus::Shaping;
+            }
+            TicketEvent::Unshaped { .. } => {
+                if self.status != TicketStatus::Shaping {
+                    return Err(out_of_order(TicketStatus::Backlog));
+                }
+                next.status = TicketStatus::Backlog;
             }
             TicketEvent::Bet { .. } => {
                 if self.status != TicketStatus::Shaping {

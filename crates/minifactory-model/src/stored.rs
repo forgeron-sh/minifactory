@@ -656,7 +656,11 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
-            Record::Event(TicketEvent::Shaping { .. } | TicketEvent::Bet { .. }) => Some(
+            Record::Event(
+                TicketEvent::Shaping { .. }
+                | TicketEvent::Unshaped { .. }
+                | TicketEvent::Bet { .. },
+            ) => Some(
                 "shaping and the bet's planned follow the pitch that answers the ticket, never set by hand (DEC-0072)",
             ),
             // The triage agent and the policy pass it only when the gate's policy says so, which

@@ -41,7 +41,10 @@ impl State<'_> {
     pub(super) fn check_pitch_links(&self, definition: &Definition) -> Result<(), Refusal> {
         match definition {
             Definition::Pitch(pitch) => {
-                for id in &pitch.tickets {
+                for (at, id) in pitch.tickets.iter().enumerate() {
+                    if pitch.tickets.iter().take(at).any(|seen| seen == id) {
+                        return Err(Refusal::model(format!("{id} is named twice")));
+                    }
                     match self.load(EntityId::Ticket(*id))? {
                         Some((_, Entity::Ticket(ticket)))
                             if ticket.status == TicketStatus::Backlog => {}
@@ -62,6 +65,14 @@ impl State<'_> {
                 let Some(Authorizes::Bet { pitch, into }) = decision.authorizes else {
                     return Ok(());
                 };
+                if decision.template.as_ref().map(|template| template.kind)
+                    != Some(minifactory_model::decision::DecisionKind::Product)
+                {
+                    return Err(Refusal::model(format!(
+                        "{}: a bet is a decision of kind product",
+                        decision.id
+                    )));
+                }
                 let (_, found) = self.pitch(pitch)?;
                 if found.status != PitchStatus::Shaped {
                     return Err(Refusal::model(format!(
@@ -134,6 +145,25 @@ impl State<'_> {
             sequence: sequence.saturating_add(1),
             actor: Role::Policy,
         })
+    }
+
+    /// The requests a dropped pitch answered that are still in shaping, back to the backlog.
+    pub(super) fn drop_steps(&self, pitch: &Pitch) -> Result<Vec<Step>, Refusal> {
+        let at = Timestamp::from_unix_seconds(now());
+        let mut steps = Vec::new();
+        for id in &pitch.tickets {
+            let in_shaping = matches!(
+                self.load(EntityId::Ticket(*id))?,
+                Some((_, Entity::Ticket(ticket))) if ticket.status == TicketStatus::Shaping
+            );
+            if in_shaping {
+                steps.push(self.ticket_step(*id, |_| TicketEvent::Unshaped {
+                    pitch: pitch.id,
+                    at,
+                })?);
+            }
+        }
+        Ok(steps)
     }
 
     pub(super) fn put_steps(

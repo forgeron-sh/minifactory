@@ -12,9 +12,9 @@ use minifactory_model::architecture::{Architecture, ArchitectureDraft, Architect
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
     ArchitectureId, Authorizes, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry,
-    DriveId, EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId,
-    Settings, SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus,
-    Timestamp,
+    DriveId, EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, PitchEvent, ProductId, Role,
+    SessionId, Settings, SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId,
+    TicketStatus, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
@@ -888,6 +888,7 @@ impl State<'_> {
             TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
             TicketEvent::Followed { .. }
             | TicketEvent::Shaping { .. }
+            | TicketEvent::Unshaped { .. }
             | TicketEvent::Bet { .. } => return Ok(()),
         };
         let same = by == append.actor || (by.is_human() && append.actor.is_human());
@@ -1350,6 +1351,13 @@ impl State<'_> {
             Some(self.bet_steps(decision.id, pitch, into, append.actor)?)
         } else {
             None
+        };
+        // Dropping a pitch gives the requests it answered back to the backlog.
+        let bet = match (&current, &event) {
+            (Entity::Pitch(pitch), Event::Pitch(PitchEvent::Dropped { .. })) => {
+                Some(self.drop_steps(pitch)?)
+            }
+            _ => bet,
         };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);

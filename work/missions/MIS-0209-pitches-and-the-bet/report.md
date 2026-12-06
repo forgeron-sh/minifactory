@@ -30,3 +30,7 @@
 ## Tests removed
 
 None. `a_trap_is_an_entity_kind_of_its_own_and_a_note_is_none` now expects 16 kinds, and `only_the_life_cycle_pairs_are_allowed` reads the status as an option.
+
+## Fix round
+
+The review found that dropping a pitch left its requests in shaping for good. A drop now sends them back to the backlog in the same write (`TicketEvent::Unshaped`). The server also refuses a bet decision that is not of kind product and a pitch that names a request twice. Tests: `dropping_a_pitch_gives_its_requests_back_to_the_backlog`, `a_bet_decision_must_be_of_kind_product_and_a_request_is_named_once`, `a_shaping_ticket_goes_back_to_the_backlog_when_its_pitch_is_dropped`. A pitch cannot be created with a drive, so the single creation path is the only one that moves requests.

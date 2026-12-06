@@ -509,3 +509,18 @@ fn a_pitch_move_is_never_written_by_hand() {
         }
     }
 }
+
+#[test]
+fn a_shaping_ticket_goes_back_to_the_backlog_when_its_pitch_is_dropped() {
+    let event = TicketEvent::Unshaped {
+        pitch: crate::id::PitchId::new(1),
+        at: at(2_600),
+    };
+    for status in TicketStatus::ALL {
+        let moved = with_status(TicketType::Request, status).apply(&event);
+        assert_eq!(moved.is_ok(), status == TicketStatus::Shaping, "{status}");
+    }
+    for role in Role::ALL {
+        assert!(<Ticket as Stored>::refused_for(&Record::Event(event.clone()), role).is_some());
+    }
+}
