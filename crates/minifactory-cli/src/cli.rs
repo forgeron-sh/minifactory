@@ -739,7 +739,10 @@ impl Command {
                 TicketCommand::List(_) | TicketCommand::Show { .. } => false,
                 TicketCommand::New(_)
                 | TicketCommand::Accept { .. }
-                | TicketCommand::Wontdo { .. } => true,
+                | TicketCommand::Wontdo { .. }
+                | TicketCommand::Recommend { .. }
+                | TicketCommand::Refuse { .. }
+                | TicketCommand::Duplicate { .. } => true,
             },
         }
     }
@@ -889,8 +892,10 @@ impl Command {
                 TicketCommand::List(_)
                 | TicketCommand::Show { .. }
                 | TicketCommand::Accept { .. }
-                | TicketCommand::Wontdo { .. } => true,
-                TicketCommand::New(_) => false,
+                | TicketCommand::Wontdo { .. }
+                | TicketCommand::Recommend { .. }
+                | TicketCommand::Duplicate { .. } => true,
+                TicketCommand::New(_) | TicketCommand::Refuse { .. } => false,
             },
         }
     }
@@ -1219,6 +1224,49 @@ pub enum TicketCommand {
         id: String,
         #[arg(value_name = "REASON", allow_hyphen_values = true)]
         reason: String,
+    },
+    /// Set a ticket in triage or in the backlog to won't do as a duplicate of another ticket
+    /// of the same type. The same gate as `wontdo`.
+    Duplicate {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "TICKET")]
+        of: String,
+    },
+    /// Refuse the triage agent's recommendation, as the human: it is cleared and not made
+    /// again.
+    Refuse {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Write the triage agent's advice on a ticket in triage; it moves nothing. The gate
+    /// `gate.triage-ticket` decides when the advice passes (DEC-0114).
+    Recommend {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[command(subcommand)]
+        advice: RecommendAdvice,
+    },
+}
+
+/// What `ticket recommend` advises.
+#[derive(Debug, Subcommand)]
+pub enum RecommendAdvice {
+    /// Move the ticket to the backlog with this priority.
+    Accept {
+        /// Urgent, high, medium or low.
+        #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+        priority: String,
+    },
+    /// Set the ticket aside, with the reason.
+    Wontdo {
+        #[arg(long, value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
+    },
+    /// Set the ticket aside as a duplicate of another ticket of the same type.
+    Duplicate {
+        #[arg(value_name = "TICKET")]
+        of: String,
     },
 }
 

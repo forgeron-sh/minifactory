@@ -394,6 +394,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             TicketCommand::New(args) => note::write(&args.note()),
             TicketCommand::Accept { id } => ticket::accept(&id),
             TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+            TicketCommand::Duplicate { id, of } => ticket::duplicate(&id, &of),
+            TicketCommand::Refuse { id } => ticket::refuse(&id),
+            TicketCommand::Recommend { id, advice } => ticket::recommend(&id, &advice),
         },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),

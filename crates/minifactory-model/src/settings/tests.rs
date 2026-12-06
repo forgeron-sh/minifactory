@@ -209,3 +209,17 @@ fn an_agent_does_not_change_a_research_period() {
         assert_eq!(refused, Err(SettingsRefusal::NotHuman { by: role }));
     }
 }
+
+#[test]
+fn the_pool_margin_is_in_seconds_defaults_to_ten_minutes_and_is_the_humans_to_set() {
+    let settings = Settings::default();
+    assert_eq!(settings.flow.pool_margin_seconds, 600);
+    let set = settings
+        .apply(&change(human(), Setting::PoolMargin(60)))
+        .unwrap();
+    assert_eq!(set.flow.pool_margin_seconds, 60);
+    assert!(matches!(
+        settings.apply(&change(Role::Coder, Setting::PoolMargin(60))),
+        Err(SettingsRefusal::NotHuman { .. })
+    ));
+}
