@@ -561,3 +561,19 @@ async fn the_server_keeps_enough_versions_to_find_a_common_ancestor_and_no_more(
     .unwrap();
     assert!(matches!(old.results[0].result, FileResult::Conflict { .. }));
 }
+
+#[tokio::test]
+async fn a_batch_id_used_by_another_session_is_refused_and_leaks_nothing() {
+    let opened = with_drive().await;
+    let project = &opened.project;
+    send(
+        project,
+        batch("b1", 1, None, vec![text("a.md", None, "secret\n")]),
+    )
+    .await
+    .unwrap();
+    let refused = send(project, batch("b1", 2, None, vec![]))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("used already"), "{refused}");
+}

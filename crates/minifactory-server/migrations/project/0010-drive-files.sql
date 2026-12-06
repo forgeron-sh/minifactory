@@ -33,5 +33,7 @@ CREATE INDEX drive_conflicts_by_drive ON drive_conflicts (drive, sync_id);
 -- nothing and gets the first answer.
 CREATE TABLE drive_batches (
     batch TEXT PRIMARY KEY,
+    drive TEXT NOT NULL,
+    session TEXT NOT NULL,
     answer TEXT NOT NULL
 );

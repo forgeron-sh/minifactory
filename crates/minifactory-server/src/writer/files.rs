@@ -39,16 +39,25 @@ struct Row {
 impl State<'_> {
     pub(super) fn files(&self, batch: &FilesBatch) -> Result<Done, Refusal> {
         gate(self.caller, batch.actor)?;
-        let recorded: Option<String> = self
+        let recorded: Option<(String, String, String)> = self
             .tx
-            .prepare_cached("SELECT answer FROM drive_batches WHERE batch = ?1")
+            .prepare_cached("SELECT drive, session, answer FROM drive_batches WHERE batch = ?1")
             .and_then(|mut statement| {
                 statement
-                    .query_row([&batch.batch], |row| row.get(0))
+                    .query_row([&batch.batch], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })
                     .optional()
             })
             .map_err(sql)?;
-        if let Some(text) = recorded {
+        if let Some((drive, session, text)) = recorded {
+            // An answer holds file contents: only the batch's own sender gets it again.
+            if drive != batch.drive.to_string() || session != batch.session.to_string() {
+                return Err(Refusal::bad_request(format!(
+                    "batch {} was used already by another drive or session",
+                    batch.batch
+                )));
+            }
             let answer = serde_json::from_str(&text)
                 .map_err(|err| Refusal::internal(format!("batch {}: {err}", batch.batch)))?;
             return Ok(Done::Files(FilesDone {
@@ -65,7 +74,13 @@ impl State<'_> {
                 "{id} is cleaned: nothing is saved to it"
             )));
         }
-        if !drive.may_save(batch.actor) {
+        // A session that only reads a drive holds it with a batch of no change.
+        let allowed = if batch.changes.is_empty() {
+            drive.may_restore(batch.actor)
+        } else {
+            drive.may_save(batch.actor)
+        };
+        if !allowed {
             return Err(Refusal::forbidden(format!(
                 "{} may not write to {id}: only its writers and the human do",
                 batch.actor
@@ -87,7 +102,16 @@ impl State<'_> {
         };
         let mut results = Vec::with_capacity(batch.changes.len());
         for change in &batch.changes {
-            let result = applying.change(change)?;
+            let result = match applying.change(change) {
+                Ok(result) => result,
+                Err(refusal) => {
+                    // The transaction is dropped: the content written so far goes with it.
+                    for (drive, version, path) in self.written_files.take() {
+                        self.blobs.remove_file(drive, version, &path).ok();
+                    }
+                    return Err(refusal);
+                }
+            };
             results.push(FileOutcome {
                 path: change.path.clone(),
                 result,
@@ -112,8 +136,13 @@ impl State<'_> {
         };
         self.tx
             .execute(
-                "INSERT INTO drive_batches (batch, answer) VALUES (?1, ?2)",
-                params![batch.batch, json(&answer)?],
+                "INSERT INTO drive_batches (batch, drive, session, answer) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    batch.batch,
+                    batch.drive.to_string(),
+                    batch.session.to_string(),
+                    json(&answer)?
+                ],
             )
             .map_err(sql)?;
         Ok(Done::Files(FilesDone {

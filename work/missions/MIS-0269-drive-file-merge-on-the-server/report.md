@@ -30,6 +30,10 @@ A drive on the server now holds files with versions, beside the saves of DEC-000
 
 None.
 
+## Review round
+
+One pass, three fixes: a batch with no change needs only the right to read the drive, not to write it; an answer replayed by batch id goes only to the same drive and session (test `a_batch_id_used_by_another_session_is_refused_and_leaks_nothing`); content written by a batch that fails midway is removed.
+
 ## Limits and follow-ups
 
 - A first batch with no `since` answers with every live file of the drive, whole. The socket's message cap is 1 MiB, so a drive that large cannot be loaded this way; `start` (DEC-0115) should load a drive by another route, or the watcher should ask by path. A single file above about 750 KB cannot cross the socket either, since the cap applies to the base64 text.
