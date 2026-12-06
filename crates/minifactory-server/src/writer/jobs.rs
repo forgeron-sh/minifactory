@@ -725,8 +725,13 @@ impl State<'_> {
             Work::Command(command) | Work::Mutate { command, .. } => {
                 self.command_in_scope(command, scope)
             }
-            Work::Save { drive, .. } => self.entity_in_scope(EntityId::Drive(*drive), scope),
+            Work::Save { drive, .. } | Work::SaveFiles { drive, .. } => {
+                self.entity_in_scope(EntityId::Drive(*drive), scope)
+            }
             Work::Files(batch) => self.entity_in_scope(EntityId::Drive(batch.drive), scope),
+            Work::RestoreFiles(restore) => {
+                self.entity_in_scope(EntityId::Drive(restore.drive), scope)
+            }
             Work::Log { session, .. } => self.entity_in_scope(EntityId::Session(*session), scope),
             Work::EndSession { command, .. } => {
                 self.entity_in_scope(EntityId::Session(command.id), scope)

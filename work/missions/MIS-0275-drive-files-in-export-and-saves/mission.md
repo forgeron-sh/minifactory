@@ -1,7 +1,7 @@
 +++
 id = "MIS-0275"
 title = "Drives: the files of a drive are in the project export and import, and `drive save` and `restore` work on them"
-status = "draft"
+status = "ready"
 difficulty = "medium"
 model = "sonnet"
 decided = [
@@ -22,6 +22,8 @@ touches = [
   "crates/minifactory-cli/src/drive.rs",
   "crates/minifactory-cli/src/drive/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-cli/src/project/transfer.rs",
 ]
 drives = []
 +++

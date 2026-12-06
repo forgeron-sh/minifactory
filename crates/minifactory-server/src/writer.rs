@@ -18,9 +18,9 @@ use minifactory_model::{
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
     Create, CreateWithDrive, Definition, Delta, EndSession, Entity, Event, ExportManifest,
-    ExportedEvent, ExportedSave, ExportedSetting, FilesBatch, FilesDelta, Finish, GroupWrite, Job,
-    JobScope, Kind, Lease, Numbering, Recorded, Refusal, Release, Released, SaveInfo, Saved,
-    TokenKind, Usage, Versioned, Written,
+    ExportedEvent, ExportedFile, ExportedSave, ExportedSetting, FilesBatch, FilesDelta,
+    FilesRestore, Finish, GroupWrite, Job, JobScope, Kind, Lease, Numbering, Recorded, Refusal,
+    Release, Released, SaveInfo, Saved, TokenKind, Usage, Versioned, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -93,6 +93,14 @@ pub enum Work {
     },
     /// File-level changes to a drive, each judged and merged on its own (DEC-0117).
     Files(FilesBatch),
+    /// A save of the files the drive holds now, as a named snapshot (DEC-0117).
+    SaveFiles {
+        drive: DriveId,
+        actor: Role,
+        message: String,
+    },
+    /// A drive brought back to one of its saves, as ordinary file changes.
+    RestoreFiles(FilesRestore),
     /// The end of a session and its log, kept together (DEC-0044). An empty log is none.
     EndSession {
         command: EndSession,
@@ -145,6 +153,13 @@ pub enum Import {
     Settings(Vec<ExportedSetting>),
     /// One save of a drive, with its files.
     Save { meta: ExportedSave, bundle: Bundle },
+    /// The live files of one drive, each at the version it had, with their content under
+    /// their paths.
+    Files {
+        drive: DriveId,
+        files: Vec<ExportedFile>,
+        bundle: Bundle,
+    },
     /// A session's whole log.
     Log { session: SessionId, bytes: Vec<u8> },
     /// The final check: every snapshot the export holds against the one the events made.
@@ -338,7 +353,9 @@ impl WriterHandle {
                     let mutation = match &job.work {
                         Work::Mutate { mutation, .. } => Some(mutation.clone()),
                         Work::Files(batch) => Some(batch.batch.clone()),
+                        Work::RestoreFiles(restore) => Some(restore.batch.clone()),
                         Work::Command(_)
+                        | Work::SaveFiles { .. }
                         | Work::Save { .. }
                         | Work::Log { .. }
                         | Work::EndSession { .. }
@@ -543,6 +560,12 @@ impl Writer {
                 bytes,
             } => (written.log(session, actor, &bytes)?, None),
             Work::Files(batch) => (written.files(&batch)?, None),
+            Work::SaveFiles {
+                drive,
+                actor,
+                message,
+            } => written.save_files(drive, actor, &message)?,
+            Work::RestoreFiles(restore) => (written.restore_files(&restore)?, None),
         };
         // An import writes the records it was given, and the follows are among them.
         let done = if imports {
@@ -1896,6 +1919,14 @@ impl State<'_> {
                 let saved = self.import_save(&manifest, &meta, &bundle)?;
                 Ok((saved, Some((meta.drive, meta.save))))
             }
+            (
+                Import::Files {
+                    drive,
+                    files,
+                    bundle,
+                },
+                Some(manifest),
+            ) => Ok((self.import_files(&manifest, drive, &files, &bundle)?, None)),
             (Import::Log { session, bytes }, Some(_)) => {
                 let id = EntityId::Session(session);
                 if self.load(id)?.is_none() {
@@ -1922,6 +1953,7 @@ impl State<'_> {
                 Import::Events(_)
                 | Import::Settings(_)
                 | Import::Save { .. }
+                | Import::Files { .. }
                 | Import::Log { .. }
                 | Import::Finish(_),
                 None,
@@ -2167,6 +2199,13 @@ impl State<'_> {
             return Err(Refusal::model(format!(
                 "the import holds {saves} saves, the export {}",
                 manifest.saves
+            )));
+        }
+        let drive_files = self.count("drive_file_versions")?;
+        if drive_files != manifest.drive_files {
+            return Err(Refusal::model(format!(
+                "the import holds {drive_files} drive files, the export {}",
+                manifest.drive_files
             )));
         }
         let settings = self.count("settings_events")?;
