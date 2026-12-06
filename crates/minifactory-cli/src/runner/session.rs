@@ -361,10 +361,20 @@ fn held_to_finish(
     let role = job.needs.role;
     let session = match own.read::<Session>(job.session) {
         Ok(Some(entry)) => entry.snapshot,
-        Ok(None) => return ended,
+        // Without the session the rules cannot be read, and a job is not done on a guess.
+        Ok(None) => {
+            say(&format!(
+                "cannot finish {}: the session does not exist",
+                job.session
+            ));
+            return (Ending::Failed, Outcome::Failed);
+        }
         Err(err) => {
-            say(&format!("cannot read {}: {err}", job.session));
-            return ended;
+            say(&format!(
+                "cannot finish {}: cannot read it: {err}",
+                job.session
+            ));
+            return (Ending::Failed, Outcome::Failed);
         }
     };
     if session.end.is_some() {
