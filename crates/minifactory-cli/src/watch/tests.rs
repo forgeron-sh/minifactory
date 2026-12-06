@@ -537,3 +537,72 @@ fn a_batch_the_server_refuses_whole_is_listed_and_does_not_hold_back_the_drive()
     assert!(fixture.server().files.contains_key("b.md"));
     assert!(!fixture.server().files.contains_key("a.md"));
 }
+
+impl Fixture {
+    fn at(&self, seconds: u64) -> Instant {
+        self.start + Duration::from_secs(seconds)
+    }
+}
+
+#[test]
+fn a_changed_file_is_unsynced_until_it_has_gone_and_a_refused_one_stays() {
+    let mut server = Server::default();
+    server.refuse.push(".env".to_owned());
+    let mut fixture = Fixture::new(server);
+    fixture.step(0);
+    assert!(fixture.watcher.unsynced(fixture.at(0)).is_empty());
+    fixture.write("a.md", "one");
+    fixture.write(".env", "TOKEN=1");
+    assert_eq!(
+        fixture.watcher.unsynced(fixture.at(1)),
+        ["drives/mission-notes/.env", "drives/mission-notes/a.md"]
+    );
+    fixture.step(5);
+    assert_eq!(
+        fixture.watcher.unsynced(fixture.at(6)),
+        ["drives/mission-notes/.env"]
+    );
+}
+
+#[test]
+fn a_file_waiting_for_the_server_is_unsynced() {
+    let server = Server {
+        down: true,
+        ..Server::default()
+    };
+    let mut fixture = Fixture::new(server);
+    fixture.step(0);
+    fixture.write("a.md", "one");
+    fixture.step(5);
+    assert_eq!(
+        fixture.watcher.unsynced(fixture.at(6)),
+        ["drives/mission-notes/a.md"]
+    );
+}
+
+#[test]
+fn a_drive_the_role_cannot_write_holds_nothing_unsynced() {
+    let mut fixture = Fixture::with(Server::default(), false);
+    fixture.step(0);
+    fixture.write("a.md", "one");
+    assert!(fixture.watcher.unsynced(fixture.at(1)).is_empty());
+}
+
+#[test]
+fn a_conflict_copy_is_listed_until_it_is_removed_and_the_removal_is_synced() {
+    let mut server = Server::default();
+    server.put("plan.md", "v1");
+    server.conflict.push("plan.md".to_owned());
+    let mut fixture = Fixture::new(server);
+    fixture.step(0);
+    fixture.write("plan.md", "my plan");
+    fixture.step(1);
+    fixture.step(5);
+    let copy = "drives/mission-notes/plan.md.conflict-SES-0001";
+    assert_eq!(fixture.watcher.conflicts(fixture.at(6)), [copy]);
+    std::fs::remove_file(fixture.drive().join("plan.md.conflict-SES-0001")).unwrap();
+    assert!(fixture.watcher.conflicts(fixture.at(7)).is_empty());
+    fixture.step(8);
+    fixture.step(12);
+    assert!(fixture.watcher.unsynced(fixture.at(13)).is_empty());
+}
