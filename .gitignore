@@ -7,3 +7,16 @@
 
 # Each run of `minifactory checks` writes its logs here; checks.toml beside them is tracked.
 /.minifactory/checks/
+
+# >>> codebase:base
+.DS_Store
+.env
+.env.local
+.env.production
+.env.development
+.codebase/update/
+# <<< codebase:base
+
+# >>> codebase:rust
+target/
+# <<< codebase:rust

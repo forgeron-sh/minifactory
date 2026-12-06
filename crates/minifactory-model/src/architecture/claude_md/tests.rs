@@ -88,7 +88,8 @@ fn the_import_applies_as_a_delta() {
 
 #[test]
 fn every_code_rule_of_this_repository_is_imported() {
-    let text = include_str!("../../../../../CLAUDE.md");
+    // CLAUDE.md is the one line `@AGENTS.md` (Codebase's base layer): the rules are in AGENTS.md.
+    let text = include_str!("../../../../../AGENTS.md");
     let expected = text
         .split("## Code rules")
         .nth(1)
