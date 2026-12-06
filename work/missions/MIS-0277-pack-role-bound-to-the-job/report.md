@@ -4,9 +4,9 @@ The pack route now goes through `Project::workspace_for`, which binds the reques
 
 ## Checklist, line by line
 
-- Own role passes, another role is refused naming both: `cargo test -p minifactory-server --test server workspace`, test `a_job_reads_the_pack_of_its_own_role_and_not_of_another`.
+- A reviewer job token asking for the coder's pack is refused naming both roles, and its own passes: the end of `a_mission_runs_from_ready_to_merged_on_two_fake_runners` (dispatch.rs). A coder job asking for the reviewer's pack:  `cargo test -p minifactory-server --test server workspace`, test `a_job_reads_the_pack_of_its_own_role_and_not_of_another`.
 - A human token reads the pack of any role: `a_human_reads_the_pack_of_any_role` in the same run.
-- Result of the run: 4 passed. `cargo fmt` done, `cargo check -p minifactory-server` clean. Clippy is left to CI.
+- Result of `cargo test -p minifactory-server --test server -- workspace a_mission_runs_from_ready`: 5 passed. `cargo fmt` done, `cargo clippy -p minifactory-server --all-targets -- -D warnings` clean.
 
 ## Choices
 

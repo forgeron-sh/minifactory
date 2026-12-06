@@ -358,7 +358,7 @@ impl Project {
                 .ok_or_else(|| Refusal::forbidden("the job of this token does not exist"))?;
             if job.role != role.as_str() {
                 return Err(Refusal::forbidden(format!(
-                    "a {} job reads the workspace of a {}, not of a {role}",
+                    "a {} job reads the workspace of the {} only, not of the {role}",
                     job.role, job.role
                 )));
             }
