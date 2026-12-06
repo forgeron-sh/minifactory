@@ -453,12 +453,20 @@ fn refuse_is_the_humans_and_clears_the_recommendation_for_good() {
         &repo.path,
         Some("triage"),
         None,
-        &["ticket", "recommend", &id, "wontdo", "--reason", "out of scope"],
+        &[
+            "ticket",
+            "recommend",
+            &id,
+            "wontdo",
+            "--reason",
+            "out of scope",
+        ],
     );
     assert_eq!(other.code, 0, "{}{}", other.stdout, other.stderr);
     // Nothing to refuse where there is no recommendation.
     let bare = in_triage(&repo);
-    repo.run(&["ticket", "refuse", &bare]).assert_one_line_error();
+    repo.run(&["ticket", "refuse", &bare])
+        .assert_one_line_error();
 }
 
 #[test]
@@ -477,7 +485,9 @@ fn duplicate_is_the_humans_gate_and_links_the_other_ticket() {
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(status_of(&repo, &second), "won't do");
     assert_eq!(
-        snapshot_of(&repo, &second).duplicate_of.map(|id| id.to_string()),
+        snapshot_of(&repo, &second)
+            .duplicate_of
+            .map(|id| id.to_string()),
         Some(first)
     );
 }

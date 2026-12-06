@@ -64,6 +64,8 @@ mod product_tests;
 #[cfg(test)]
 pub(crate) mod project_tests;
 #[cfg(test)]
+mod recommend_tests;
+#[cfg(test)]
 mod saved_tests;
 #[cfg(test)]
 mod screen_tests;
@@ -87,8 +89,6 @@ mod ticket_draw_tests;
 mod ticket_facts_tests;
 #[cfg(test)]
 mod ticket_tests;
-#[cfg(test)]
-mod recommend_tests;
 #[cfg(test)]
 mod tickets_tests;
 #[cfg(test)]

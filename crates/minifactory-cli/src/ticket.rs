@@ -7,7 +7,10 @@
 
 use anyhow::Result;
 use minifactory_model::note::Priority;
-use minifactory_model::{Advice, EntityId, Role, Ticket, TicketEvent, TicketId};
+use minifactory_model::{
+    Advice, EntityId, Gate, Passage, Policy, Recommendation, Role, Ticket, TicketEvent, TicketId,
+    Timestamp, decide,
+};
 use minifactory_store::Record;
 
 use crate::actor::{Actor, require_human};
@@ -86,6 +89,94 @@ pub fn wontdo_in(store: &Store, actor: Actor, input: &str, reason: &str) -> Resu
         },
         by,
     )
+}
+
+/// What an advice says, in the words of the Inbox row and of the ticket page.
+pub fn advice_words(advice: &Advice) -> String {
+    match advice {
+        Advice::Accept { priority } => format!("accept ({priority})"),
+        Advice::WontDo { reason } => format!("won't do: {reason}"),
+        Advice::Duplicate { of } => format!("duplicate of {of}"),
+    }
+}
+
+/// The recommendation, who made it, and what the policy of `gate.triage-ticket` does with it
+/// at `now`: waits for the human, passes at once, or passes at the deadline of a `veto`.
+pub fn recommendation_line(
+    recommendation: &Recommendation,
+    policy: Policy,
+    now: Timestamp,
+) -> String {
+    let passage = match decide(Gate::TriageTicket, policy, recommendation.at, false, now) {
+        Passage::Waits => "waits for you".to_owned(),
+        Passage::Passes => "passes at once".to_owned(),
+        Passage::PassesAt(at) | Passage::Due(at) => {
+            format!("passes at {} unless you refuse", crate::time::utc(at))
+        }
+    };
+    format!(
+        "{} by {}, {passage}",
+        advice_words(&recommendation.advice),
+        recommendation.by.as_str()
+    )
+}
+
+/// `ticket refuse`: the human clears the recommendation, which is not made again.
+pub fn refuse(input: &str) -> Result<Output> {
+    let store = crate::init::open()?;
+    refuse_in(&store, Actor::from_env()?, input)
+}
+
+pub fn refuse_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    require_human(actor, "ticket refuse")?;
+    let by = role_of(actor);
+    moved(
+        store,
+        input,
+        "refuse",
+        &move |at| TicketEvent::Refused { by, at },
+        by,
+    )
+}
+
+/// `ticket duplicate`: a ticket set aside as a duplicate of another of the same type.
+pub fn duplicate(input: &str, of: &str) -> Result<Output> {
+    let store = crate::init::open()?;
+    duplicate_in(&store, Actor::from_env()?, input, of)
+}
+
+pub fn duplicate_in(store: &Store, actor: Actor, input: &str, of: &str) -> Result<Output> {
+    let by = passer(actor, "ticket duplicate")?;
+    let of = ticket_of(&format!("cannot duplicate {input}"), of)?;
+    moved(
+        store,
+        input,
+        "duplicate",
+        &move |at| TicketEvent::Duplicated { by, at, of },
+        by,
+    )
+}
+
+/// `y` on a recommended row: the advice that was shown, carried out through the human's own
+/// gate. A recommendation that changed since the row was drawn is refused, so `y` never
+/// confirms an advice the human did not see.
+pub fn confirm_in(store: &Store, actor: Actor, input: &str, shown: &Advice) -> Result<Output> {
+    let what = format!("cannot confirm the recommendation on {input}");
+    let id = ticket_of(&what, input)?;
+    let fix = format!("minifactory show {id}");
+    let Some(entry) = store.read::<Ticket>(id)? else {
+        return Err(shown::missing(&id, minifactory_model::EntityKind::Ticket).into());
+    };
+    let current = entry.snapshot.recommendation.as_ref().map(|r| &r.advice);
+    if current != Some(shown) {
+        let now = current.map_or_else(|| "none".to_owned(), advice_words);
+        return Err(Failure::new(&what, format!("it is now: {now}"), Some(fix)).into());
+    }
+    match shown {
+        Advice::Accept { .. } => accept_in(store, actor, input),
+        Advice::WontDo { reason } => wontdo_in(store, actor, input, reason),
+        Advice::Duplicate { of } => duplicate_in(store, actor, input, &of.to_string()),
+    }
 }
 
 /// `ticket recommend`: the triage agent's advice, written on the ticket. The model refuses any

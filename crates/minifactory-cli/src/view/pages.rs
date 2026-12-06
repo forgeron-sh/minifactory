@@ -512,7 +512,23 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
                 .find(|note| note.id == item.row.id)
                 .and_then(|note| note.level)
                 .map_or_else(|| state.to_owned(), |level| format!("{state} {level}")),
-            _ => state.to_owned(),
+            // A ticket the triage agent recommended on says what and by whom.
+            _ => snapshot
+                .ledger
+                .tickets
+                .iter()
+                .find(|ticket| ticket.id.to_string() == item.row.id)
+                .and_then(|ticket| ticket.recommendation.as_ref())
+                .map_or_else(
+                    || state.to_owned(),
+                    |recommendation| {
+                        format!(
+                            "recommended {} by {}",
+                            crate::ticket::advice_words(&recommendation.advice),
+                            recommendation.by.as_str()
+                        )
+                    },
+                ),
         };
         InboxRow {
             id: item.row.id.clone(),
