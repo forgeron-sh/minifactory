@@ -174,6 +174,29 @@ fn agent(probe: &dyn Probe, pool: &PoolFact) -> Line {
     }
 }
 
+/// What a machine whose pools run none of the agent `claude` is told: the jobs ask for it
+/// by that name (`DEFAULT_AGENT_TOOL`), so nothing would be claimed, and nothing says why.
+pub(crate) fn agent_asked_for<'a>(agents: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let asked = minifactory_model::schedule::DEFAULT_AGENT_TOOL;
+    if agents.into_iter().any(|agent| agent == asked) {
+        return None;
+    }
+    Some(format!(
+        "no pool runs the agent `{asked}`, which every job asks for: nothing will be claimed"
+    ))
+}
+
+fn agent_name(pools: &[PoolFact]) -> Line {
+    match agent_asked_for(pools.iter().map(|pool| pool.agent.as_str())) {
+        None => Line::ok("agent", "a pool runs the agent the jobs ask for"),
+        Some(why) => Line::fail(
+            "agent",
+            why,
+            "name the agent of a pool `claude` in machine.toml and agent.toml",
+        ),
+    }
+}
+
 fn runner(probe: &dyn Probe, declared: &[PoolFact]) -> Line {
     if probe.project().is_none() {
         return Line::warn("runner", "skipped: no project is added", ADD_FIX);
@@ -213,6 +236,9 @@ pub fn checks(probe: &dyn Probe) -> Vec<Line> {
     let (line, pools) = machine(probe);
     lines.push(line);
     lines.extend(pools.iter().map(|pool| agent(probe, pool)));
+    if !pools.is_empty() {
+        lines.push(agent_name(&pools));
+    }
     lines.push(runner(probe, &pools));
     lines
 }

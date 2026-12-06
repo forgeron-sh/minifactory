@@ -619,7 +619,11 @@ fn drive(id: u32, scope: minifactory_model::drive::Scope) -> Drive {
 #[test]
 fn a_job_holds_only_the_drives_of_its_mission() {
     use minifactory_model::drive::Scope;
-    let drives = vec![drive(1, Scope::Project), drive(2, Scope::Mission), drive(3, Scope::Mission)];
+    let drives = vec![
+        drive(1, Scope::Project),
+        drive(2, Scope::Mission),
+        drive(3, Scope::Mission),
+    ];
     let mut mission = minifactory_model::Mission::new(minifactory_model::MissionId::new(7), "m");
     mission.drive = Some(DriveId::new(2));
     let kept: Vec<DriveId> = within(drives.clone(), Some(&mission))

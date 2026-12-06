@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use minifactory_model::{Drive, DriveId, Role, SessionId};
+use minifactory_model::{Drive, DriveId, Mission, MissionSnapshot, Role, Session, SessionId};
 use minifactory_protocol::{
     FileChange, FileConflict, FileResult, FilesAnswer, FilesBatch, FilesDelta, PAGE_BYTES, Refusal,
 };
@@ -1063,6 +1063,22 @@ pub fn open(
         .into_iter()
         .map(|entry| entry.snapshot)
         .collect();
+    // A job's token writes the drives of its own mission only: the others would be
+    // refused on every pass, and a human at a terminal holds them all.
+    let mission = if role.is_human() {
+        None
+    } else {
+        match client.read::<Session>(session)? {
+            Some(entry) => match entry.snapshot.mission {
+                Some(id) => client
+                    .read::<MissionSnapshot>(id)?
+                    .map(|read| read.snapshot.mission),
+                None => None,
+            },
+            None => None,
+        }
+    };
+    let drives = within(drives, mission.as_ref());
     Watcher::new(
         client.files_link(),
         root,
@@ -1071,6 +1087,17 @@ pub fn open(
         held_by(&drives, role),
         quiet,
     )
+}
+
+/// The drives `mission` holds; all of them when there is no mission to hold them for.
+pub fn within(drives: Vec<Drive>, mission: Option<&Mission>) -> Vec<Drive> {
+    let Some(mission) = mission else {
+        return drives;
+    };
+    drives
+        .into_iter()
+        .filter(|drive| mission.drive == Some(drive.id) || mission.drives.contains(&drive.id))
+        .collect()
 }
 
 /// What `start` does for the drives: puts each readable one under `drives/`, leaving

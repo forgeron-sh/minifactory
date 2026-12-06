@@ -155,7 +155,7 @@ rules written .minifactory/rules.toml
 note rules are read from .minifactory/rules.toml in each worktree, which this exclusion hides: to share them, git add -f .minifactory/rules.toml
 ```
 
-`origin` must have a `HEAD`: a bare repository made with `git init --bare` on a machine whose default branch is not the one you pushed answers `git ls-remote origin HEAD` with nothing, and `doctor` then fails its `git` line. Create it with `git init --bare -b main`.
+`origin` may be a bare repository nobody pushed to: `doctor` only asks that it answers. Push the branch before the first mission, since the runner clones from it.
 
 ### 6.3 The agent of this machine
 
@@ -214,10 +214,11 @@ ok   git: the remote answers with these credentials
 ok   duckdb: the server answers a warehouse query
 ok   machine: 1 pool(s) declared
 ok   pool local: claude found for agent claude
+ok   agent: a pool runs the agent the jobs ask for
 fail runner: no runner is registered with the project (fix: minifactory runner start)
 ```
 
-The last line is expected until the runner has started once; after it, `ok   runner: registered: local`. A `duckdb` failure is the server's: it needs the `duckdb` command line on its `PATH` (section 1).
+(The `agent` line is added by MIS-0287 and was not in the run.) The last line is expected until the runner has started once; after it, `ok   runner: registered: local`. A `duckdb` failure is the server's: it needs the `duckdb` command line on its `PATH` (section 1).
 
 ### 6.5 A first mission
 
@@ -278,9 +279,8 @@ Stop the runner with Ctrl-C once: it claims nothing more and lets the sessions e
 
 ### 6.7 When a step stops
 
-- **Nothing is claimed and the runner is silent.** The job asks for something no pool of this machine offers: the agent name (`claude`), the `model` of the mission, a `tag`, `builds`. Compare `minifactory show MIS-0001` with `minifactory machine show`, and `minifactory settings show` for `model.*`, `tags.*` and `isolation.*`.
-- **A job comes back every five seconds.** The agent exits at once, so the session ends `exited_1` and the job is queued again, with no pause and no limit. Read the log (`minifactory logs SES-0001`): in the run above it said `Authentication error · Claude Code isn't signed in`. Stop the runner, fix the cause, and start it again. `minifactory mission hold MIS-0001 "<why>" --next "<command>"` stops the loop without stopping the runner.
-- **`drive sync: the server is not reached, changes wait: DRV-0001 is outside the mission and session this job token is scoped to`.** A warning on every round of the runner: the project drive created by `init` is outside the scope of a job token. It does not stop the session.
+- **Nothing is claimed.** `runner start` says at once when no pool runs the agent `claude`, and `doctor` fails its `agent` line. For a job no pool can take (the `model` of the mission, a `tag`, `builds`) the runner repeats what the server's inbox says, once, as `Job 4 (coder) cannot run on any pool a runner has offered: ...`. Compare `minifactory show MIS-0001` with `minifactory machine show`, and `minifactory settings show` for `model.*`, `tags.*` and `isolation.*`.
+- **A job fails again and again.** The agent exits at once, so the session ends `exited_1`. The pool then waits 5 seconds, then 10, doubling up to 5 minutes, until a session ends well. After the third failed job in a row the server holds the mission, with `the coder job failed 3 times in a row` as the reason. Read the log (`minifactory logs SES-0001`): in the run above it said `Authentication error · Claude Code isn't signed in`. Fix the cause, then `minifactory mission release MIS-0001`.
 - **A held mission** is yours: `minifactory show MIS-0001` says why, and `minifactory mission release MIS-0001` goes on.
 - **A refused `finish`** lists what is left; do what each line says and run it again. A drive file in conflict leaves a conflict copy beside it: keep one, delete the other, and sync.
 - **A red check** sends the mission to the fixer. After three rounds still not valid, it goes to `problem`: `minifactory mission resolve MIS-0001 done|abandoned`.
@@ -299,7 +299,4 @@ The server is stopped with `systemctl stop minifactory-server`; its data directo
 
 - The agent session was not run to its end here: `claude` was not signed in on the machine of the run, so nothing past the first claim was seen. No mission reached `merged`, and neither the coder's work, `finish`, the checks, the review nor the merge was exercised. Steps 6.6 and after, from the agent's first command, are written from the commands' help and the decisions, not from a run.
 - The merge goes through a GitHub App (`[github]` in `server.toml`, and `project create --repository`); the project of the run had no repository, so the merge was not tried.
-- `Costed` (the cost of a session) is missing when the agent ends its own session with `finish`: that session reports no cost.
 - The pool kind `cloud` does not exist yet (MIS-0248): only `kind = "local"` is accepted.
-- A runner whose agent fails at once retries the same job every five seconds, forever (see 6.7).
-- `doctor` checks `origin` with `git ls-remote origin HEAD`, so a bare repository without a `HEAD` fails it although pushes work.

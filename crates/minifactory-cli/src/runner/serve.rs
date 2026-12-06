@@ -4,6 +4,7 @@
 //! A first request to stop ends claiming and lets the sessions end; a second ends them
 //! now and gives their leases back. Nothing outlives the runner (DEC-0097).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use minifactory_model::schedule::{self, HEARTBEAT_SECONDS, Offer};
 use minifactory_model::usage::Billing as MachineBilling;
 use minifactory_protocol::{Claim, Outcome};
 
+use super::inbox::unmeetable;
 use super::order::{Rotation, projects_of};
 use super::pause::Pauses;
 use super::session::{self, Context};
@@ -159,6 +161,13 @@ impl Serve<'_> {
     pub fn run(&self, stop: &Stop) {
         let slots = Slots::from_machine(self.machine);
         let pauses = Pauses::new(self.tuning.poll);
+        if let Some(why) = crate::doctor::agent_asked_for(
+            self.machine.pools.iter().map(|pool| pool.agent.as_str()),
+        ) {
+            warn_now(&why);
+        }
+        let mut told = BTreeMap::new();
+        let mut looked = None::<Instant>;
         let mut rotations: Vec<(Vec<usize>, Rotation)> = self
             .machine
             .pools
@@ -250,10 +259,30 @@ impl Serve<'_> {
                     });
                 }
                 if !started {
+                    // Nothing claimed: the server may know why, and it is said once.
+                    let now = Instant::now();
+                    if looked.is_none_or(|at| now.duration_since(at) >= self.tuning.heartbeat) {
+                        looked = Some(now);
+                        self.say_unmeetable(&mut told);
+                    }
                     nap(stop, self.tuning.poll);
                 }
             }
         });
+    }
+
+    /// Says what each project's inbox holds about a job no pool can take, once. A server
+    /// that cannot be asked is not a reason to say anything more than the claims do.
+    fn say_unmeetable(&self, told: &mut BTreeMap<String, BTreeSet<String>>) {
+        for target in &self.targets {
+            let Ok(entries) = target.client.inbox() else {
+                continue;
+            };
+            let seen = told.entry(target.url.clone()).or_default();
+            for text in unmeetable(&entries, seen) {
+                warn_now(&format!("{}: {text}", target.url));
+            }
+        }
     }
 
     /// One claim for `pool`, asking the projects in the order of the rotation until one

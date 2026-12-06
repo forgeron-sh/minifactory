@@ -10,6 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::machine::Machine;
 
+mod inbox;
 mod launch;
 pub mod order;
 mod pause;

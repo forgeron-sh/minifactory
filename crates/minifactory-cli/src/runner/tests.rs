@@ -129,7 +129,10 @@ fn an_unmeetable_job_is_told_once_and_other_entries_never() {
         created: 0,
     };
     let entries = vec![
-        entry("unmeetable:4", "Job 4 (coder) cannot run on any pool: no pool offers model x."),
+        entry(
+            "unmeetable:4",
+            "Job 4 (coder) cannot run on any pool: no pool offers model x.",
+        ),
         entry("budget:2026-12", "The budget is spent."),
     ];
     let mut told = std::collections::BTreeSet::new();
