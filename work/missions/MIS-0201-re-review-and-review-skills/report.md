@@ -19,6 +19,12 @@ Milestone 1 is a commit of tests, then the code, skills and the version bump. Th
 
 Ely authorized widening the touches (message of 2026-12-05 21:43 UTC). Used for `instructions/VERSION` and `instructions/CHANGELOG.md` at the repository root, which the mission's touches only listed under `crates/minifactory-cli/instructions/**`, and for the work files of this mission.
 
+`crates/minifactory-model/src/change/runs.rs` (one test initializer, `route: None`) was also touched: main no longer compiled its tests after a `route` field was added to `MissionEvent::ChecksPassed`.
+
+## Review round
+
+One fix round after the one-pass review: the `_`-like catch-all arm in `rereview_outcome` now lists every `Outcome`.
+
 ## Not done, on purpose
 
 - No session runs a finder or verifier: there is no runner yet (MIS-0167, MIS-0169), so the functions above are what the runner will call. Reading the proof test results from the checks, and the fix diff from git, is the runner's side.
