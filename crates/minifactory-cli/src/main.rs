@@ -40,10 +40,12 @@ mod research;
 mod review;
 mod rules;
 mod run;
+mod runner;
 mod search;
 mod session;
 mod settings;
 mod shown;
+mod start;
 mod status;
 mod ticket;
 mod time;
@@ -176,6 +178,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             model,
         } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
+        Command::Start { id, refresh, role } => start::run(&id, refresh, role),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),

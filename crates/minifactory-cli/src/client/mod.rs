@@ -310,6 +310,15 @@ impl Client {
         ))
     }
 
+    /// The pack of files a session of `role` reads for `mission` (DEC-0115).
+    pub fn workspace(
+        &self,
+        mission: MissionId,
+        role: Role,
+    ) -> Result<minifactory_protocol::Workspace, ClientError> {
+        self.get(&format!("workspace/{mission}/{role}"))
+    }
+
     /// The workflow file of a run, as it was at the run's head.
     pub fn run_workflow(
         &self,

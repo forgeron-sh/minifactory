@@ -95,6 +95,10 @@ const READ: Circle = Circle {
 const AGENT: Circle = Circle {
     heading: "Agent",
     commands: &[
+        (
+            "start",
+            "Write the workspace of a mission under .minifactory/",
+        ),
         ("instructions", "Print the method of an agent role"),
         ("milestone", "The coder's steps on a milestone"),
         ("review", "The reviewer's verdict on a mission"),
