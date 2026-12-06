@@ -299,7 +299,7 @@ pub struct Bench {
     pub id: BenchId,
     pub title: String,
     pub kind: BenchKind,
-    /// The human, the product role or the steward.
+    /// The human, the product role or the triage agent.
     pub asked_by: Role,
     /// What it is for: a pitch, a mission, a feature.
     #[serde(default, skip_serializing_if = "Option::is_none")]

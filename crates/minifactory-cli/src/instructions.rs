@@ -26,7 +26,7 @@ pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
-pub const STEWARD: &str = include_str!("../instructions/steward.md");
+pub const TRIAGE: &str = include_str!("../instructions/triage.md");
 
 /// Prints the text of an agent role. It reads nothing and needs no repository.
 pub fn run(role: Role) -> Result<Output> {
@@ -35,12 +35,12 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Coder => CODER,
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
-        Role::Steward => STEWARD,
+        Role::Triage => TRIAGE,
         Role::Human(_) | Role::Policy => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),
-                Some("give one of author, coder, reviewer, fixer, steward".to_owned()),
+                Some("give one of author, coder, reviewer, fixer, triage".to_owned()),
             )
             .into());
         }
@@ -152,7 +152,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
         }
@@ -222,25 +222,18 @@ mod tests {
         "Notebook",
     ];
 
-    /// What the steward's text names: the commands it reads with, and its two writes.
-    const STEWARD_REQUIRED: [&str; 11] = [
+    /// What the triage agent's text names: the commands it reads with, and its one write.
+    const TRIAGE_REQUIRED: [&str; 4] = [
         "minifactory notes",
-        "minifactory list deliveries",
-        "minifactory show <DLV-ID>",
-        "minifactory delivery new",
-        "minifactory list decisions",
-        "minifactory show <DEC-ID>",
-        "AGENTS.md",
+        "minifactory show <ID>",
         "minifactory question ask",
         "--scope project --blocking false",
-        "minifactory mission ready",
-        "minifactory run",
     ];
 
     fn required(role: &str) -> Vec<&'static str> {
-        // The steward is no mission's role: it has no options, answers or notes to write.
-        if role == "steward" {
-            return STEWARD_REQUIRED.to_vec();
+        // The triage agent is no mission's role: it has no options, answers or notes to write.
+        if role == "triage" {
+            return TRIAGE_REQUIRED.to_vec();
         }
         let own: &[&str] = match role {
             "coder" => &[
@@ -310,7 +303,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
@@ -325,7 +318,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
-            ("steward", STEWARD),
+            ("triage", TRIAGE),
         ] {
             for banned in FORBIDDEN {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
@@ -508,13 +501,13 @@ mod tests {
         assert!(AUTHOR.contains("minifactory notes"));
     }
 
-    /// The steward's two writes, and no other command of the writing kind in its
+    /// The triage agent's two writes, and no other command of the writing kind in its
     /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
-    fn the_steward_asks_a_non_blocking_project_question_only() {
-        let question = line_with(STEWARD, "--scope project --blocking false");
+    fn the_triage_asks_a_non_blocking_project_question_only() {
+        let question = line_with(TRIAGE, "--scope project --blocking false");
         assert!(question.contains("minifactory question ask"), "{question}");
-        let procedure = STEWARD
+        let procedure = TRIAGE
             .split_once("## Procedure")
             .map(|(_, procedure)| procedure)
             .expect("a procedure");
@@ -525,14 +518,14 @@ mod tests {
             "minifactory note obsolete",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");
-            assert!(STEWARD.contains(never), "the rules lack {never:?}");
+            assert!(TRIAGE.contains(never), "the rules lack {never:?}");
         }
         for word in [
             "never move a status of any entity",
             "Every other command is refused to you",
             "End the session",
         ] {
-            assert!(STEWARD.contains(word), "the steward lacks {word:?}");
+            assert!(TRIAGE.contains(word), "the triage agent lacks {word:?}");
         }
     }
 }

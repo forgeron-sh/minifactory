@@ -14,7 +14,7 @@ use crate::failure::Failure;
 use crate::output::Output;
 
 const KEYS: &str = "model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow, \
-                    pull-request-label, sessions-at-once, steward-every, inspection-every, \
+                    pull-request-label, sessions-at-once, inspection-every, \
                     monthly-budget, budget-warning, transcript-days or gate.<gate>";
 
 const EFFORTS: [(&str, Effort); 4] = [
@@ -69,7 +69,6 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
             "sessions-at-once".to_owned(),
             flow.sessions_at_once.to_string(),
         ),
-        ("steward-every".to_owned(), flow.steward_every.to_string()),
         (
             "inspection-every".to_owned(),
             flow.inspection_every.to_string(),
@@ -201,7 +200,6 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
         "gating-workflow" => Ok(Setting::GatingWorkflow(optional(value))),
         "pull-request-label" => Ok(Setting::PullRequestLabel(value.to_owned())),
         "sessions-at-once" => Ok(Setting::SessionsAtOnce(number(key, value)?)),
-        "steward-every" => Ok(Setting::StewardEvery(number(key, value)?)),
         "inspection-every" => Ok(Setting::InspectionEvery(number(key, value)?)),
         "monthly-budget" => Ok(Setting::MonthlyBudget(
             optional(value).map(|_| number(key, value)).transpose()?,

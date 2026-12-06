@@ -16,7 +16,7 @@ fn asked() -> Bench {
         ben(),
         "Pick a queue",
         BenchKind::Tech,
-        Role::Steward,
+        Role::Triage,
         None,
         "Which queue carries the jobs?",
         at(0),

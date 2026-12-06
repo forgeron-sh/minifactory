@@ -77,7 +77,7 @@ async fn no_agent_role_changes_a_setting_and_nothing_is_written() {
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
-        Role::Steward,
+        Role::Triage,
     ];
     for role in agents {
         let setting = Setting::Model(AgentRole::Coder, "opus".parse().unwrap());

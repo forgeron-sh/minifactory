@@ -348,12 +348,12 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
-/// The seeded store with a steward session running: three rows of "Running now", the
-/// steward's after the two sessions of the missions.
-fn with_a_steward() -> (Fixture, App) {
+/// The seeded store with a triage session running: three rows of "Running now", the
+/// triage's after the two sessions of the missions.
+fn with_a_triage() -> (Fixture, App) {
     let f = seeded();
     let now = f.now.as_unix_seconds();
-    f.steward_session(now - 90, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
+    f.triage_session(now - 90, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
     let app = App::new(read(&f.store, f.now).expect("reads")).with_look(look(false, false));
     (f, app)
 }
@@ -392,7 +392,7 @@ fn border_of(app: &App, title: &str) -> ratatui::style::Color {
 
 #[test]
 fn down_from_the_last_needs_you_row_selects_the_first_running_now_row_and_up_goes_back() {
-    let (_f, mut app) = with_a_steward();
+    let (_f, mut app) = with_a_triage();
     let (needs, live) = rows_of(&app);
     assert!(!needs.is_empty(), "the fixture has rows that wait");
     assert_eq!(live.len(), 3, "{live:?}");
@@ -412,7 +412,7 @@ fn down_from_the_last_needs_you_row_selects_the_first_running_now_row_and_up_goe
 
 #[test]
 fn the_card_that_holds_the_selection_has_the_accent_border() {
-    let (_f, mut app) = with_a_steward();
+    let (_f, mut app) = with_a_triage();
     let (needs, _) = rows_of(&app);
     let (on_needs, off_running) = (border_of(&app, "Needs you"), border_of(&app, "Running now"));
     assert_ne!(on_needs, off_running, "the two borders differ");
@@ -467,11 +467,11 @@ fn with_no_needs_you_row_the_first_running_now_row_is_selected_first_and_enter_o
 }
 
 #[test]
-fn enter_on_a_running_now_row_opens_the_ticket_of_its_session_the_steward_s_included() {
-    let (_f, app) = with_a_steward();
+fn enter_on_a_running_now_row_opens_the_ticket_of_its_session_the_triage_s_included() {
+    let (_f, app) = with_a_triage();
     let (needs, live) = rows_of(&app);
     for (at, id) in live.iter().enumerate() {
-        let mut app = with_a_steward().1;
+        let mut app = with_a_triage().1;
         for _ in 0..needs.len() + at {
             down(&mut app);
         }
@@ -483,17 +483,17 @@ fn enter_on_a_running_now_row_opens_the_ticket_of_its_session_the_steward_s_incl
         assert!(app.tickets.is_empty());
         assert_eq!(app.selected().as_ref(), Some(id));
     }
-    // The last row is the steward's: a session with no mission.
+    // The last row is the triage agent's: a session with no mission.
     assert!(live.last().is_some_and(|id| id.starts_with("SES-")));
 }
 
 #[test]
 fn no_act_key_is_bound_on_a_running_now_row_and_the_store_stays_as_it_was() {
-    let (f, app) = with_a_steward();
+    let (f, app) = with_a_triage();
     let (needs, live) = rows_of(&app);
     let before = refs(&f);
     for (at, id) in live.iter().enumerate() {
-        let mut app = with_a_steward().1;
+        let mut app = with_a_triage().1;
         for _ in 0..needs.len() + at {
             down(&mut app);
         }
@@ -514,15 +514,15 @@ fn no_act_key_is_bound_on_a_running_now_row_and_the_store_stays_as_it_was() {
 
 #[test]
 fn after_a_reread_with_fewer_rows_the_selection_is_on_a_row_that_exists() {
-    let (f, mut app) = with_a_steward();
+    let (f, mut app) = with_a_triage();
     let (needs, live) = rows_of(&app);
     for _ in 0..needs.len() + live.len() {
         down(&mut app);
     }
     assert_eq!(app.selected().as_ref(), live.last());
-    // The steward's session ends: its row goes.
-    let steward = live.last().expect("the steward's").clone();
-    let id: minifactory_model::SessionId = steward.parse().expect("an id");
+    // The triage agent's session ends: its row goes.
+    let triage = live.last().expect("the triage agent's").clone();
+    let id: minifactory_model::SessionId = triage.parse().expect("an id");
     let human = crate::drive::role_of(crate::actor::Actor::Human);
     let entry = f
         .store
@@ -546,7 +546,7 @@ fn after_a_reread_with_fewer_rows_the_selection_is_on_a_row_that_exists() {
     assert_eq!(app.selected().as_ref(), now_live.last());
     // A row of "Needs you" goes while the selection is on the last row of "Running now":
     // the question is answered, so its row goes.
-    let (f, mut app) = with_a_steward();
+    let (f, mut app) = with_a_triage();
     let (needs, live) = rows_of(&app);
     for _ in 0..needs.len() + live.len() {
         down(&mut app);

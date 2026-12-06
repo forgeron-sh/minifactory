@@ -455,7 +455,7 @@ impl Snapshot for Ticket {
         let mut next = self.clone();
         match event {
             TicketEvent::Accepted { by, .. } => {
-                // The steward may also, once the project's gate policy says so (DEC-0074).
+                // The triage agent may also, once the project's gate policy says so (DEC-0074).
                 if !by.is_human() {
                     return Err(Refusal::NoteRole {
                         note,

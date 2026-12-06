@@ -150,24 +150,24 @@ pub enum Command {
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
-        /// author, coder, reviewer, fixer or steward.
+        /// author, coder, reviewer, fixer or triage.
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Ask the server to run missions, or one steward session, on a runner. Nothing runs on
+    /// Ask the server to run missions, or one triage session, on a runner. Nothing runs on
     /// this machine: the server queues the request for the next runner that is ready. A
     /// human gate.
     Run {
         #[arg(
             value_name = "MIS-ID",
-            required_unless_present = "steward",
+            required_unless_present = "triage",
             num_args = 1..
         )]
         ids: Vec<String>,
-        /// Ask for one steward session, bound to the project and not to a mission
-        /// (DEC-0051).
+        /// Ask for one triage session, bound to the project and not to a mission
+        /// (DEC-0114).
         #[arg(long, conflicts_with = "ids")]
-        steward: bool,
+        triage: bool,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -246,7 +246,7 @@ pub enum DeliveryCommand {
         #[arg(value_name = "DLV-ID")]
         id: String,
     },
-    /// Create a draft delivery. A steward's is marked as its proposal.
+    /// Create a draft delivery. A triage's is marked as its proposal.
     New {
         #[arg(long, allow_hyphen_values = true)]
         title: String,
@@ -390,7 +390,7 @@ pub enum SettingsCommand {
     /// of range. A human gate.
     Set {
         /// model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow,
-        /// pull-request-label, sessions-at-once, steward-every, inspection-every,
+        /// pull-request-label, sessions-at-once, inspection-every,
         /// monthly-budget, budget-warning, transcript-days or gate.<gate>.
         #[arg(value_name = "KEY")]
         key: String,
@@ -598,11 +598,11 @@ impl Command {
 }
 
 impl Command {
-    /// Whether the steward may run this command (DEC-0051): every command that does not
+    /// Whether the triage agent may run this command (DEC-0114): every command that does not
     /// write, `delivery new` and `question ask`. One exhaustive match beside
-    /// [`Command::writes`]: a new writing command is refused to the steward until it is
+    /// [`Command::writes`]: a new writing command is refused to the triage agent until it is
     /// classed here.
-    pub fn steward_may(&self) -> bool {
+    pub fn triage_may(&self) -> bool {
         match self {
             Command::Init
             | Command::Project { .. }
@@ -661,7 +661,7 @@ impl Command {
                 | DriveCommand::Caps { .. } => false,
                 DriveCommand::Status { .. } => true,
             },
-            // The steward asks benches (DEC-0075) and reads them; dropping one is the asker's.
+            // The triage agent asks benches (DEC-0075) and reads them; dropping one is the asker's.
             Command::Bench(command) => match command {
                 BenchCommand::New { .. }
                 | BenchCommand::List { .. }
@@ -684,7 +684,7 @@ impl Command {
                 SettingsCommand::Show => true,
                 SettingsCommand::Set { .. } => false,
             },
-            // The steward writes a draft delivery (DEC-0063) and proposes no plan. Every move
+            // The triage agent writes a draft delivery (DEC-0063) and proposes no plan. Every move
             // and every initiative write it may attempt is the server's to refuse, whose
             // failure says why.
             Command::Delivery(command) => match command {
@@ -709,7 +709,7 @@ impl Command {
                 | InitiativeCommand::Retarget { .. } => true,
                 InitiativeCommand::Plan { .. } => false,
             },
-            // Friction is the steward's to report too.
+            // Friction is the triage agent's to report too.
             Command::Report(_) => true,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => true,
@@ -894,7 +894,7 @@ impl BenchKindArg {
 #[derive(Debug, Subcommand)]
 pub enum BenchCommand {
     /// Ask a bench: a problem for the `bench` agent to take through research, tries and a
-    /// workshop. The human, the product role or the steward asks.
+    /// workshop. The human, the product role or the triage agent asks.
     New {
         /// One line.
         #[arg(value_name = "TITLE", allow_hyphen_values = true)]

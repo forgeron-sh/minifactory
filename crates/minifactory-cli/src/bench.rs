@@ -40,7 +40,7 @@ fn written(bench: &Bench) -> Output {
     )
 }
 
-/// `bench new`: the human, the product role or the steward asks. A bench waits for the
+/// `bench new`: the human, the product role or the triage agent asks. A bench waits for the
 /// `bench` agent to frame it.
 pub fn new(title: &str, kind: BenchKind, problem: &str, serves: Option<&str>) -> Result<Output> {
     let what = "cannot ask a bench";

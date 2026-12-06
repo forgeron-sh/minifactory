@@ -173,8 +173,10 @@ pub enum QuestionError {
         "only an agent's question at its own mission can block: a human, the project scope or an delivery has no role to stop"
     )]
     CannotBlock,
-    #[error("the steward asks only at the project scope, not blocking, not at {scope} (DEC-0051)")]
-    StewardScope { scope: String },
+    #[error(
+        "the triage agent asks only at the project scope, not blocking, not at {scope} (DEC-0114)"
+    )]
+    TriageScope { scope: String },
     #[error("a question holds both {mission} and {delivery}: it has one scope")]
     TwoScopes {
         mission: MissionId,
@@ -380,18 +382,18 @@ impl Question {
         let text = text.into();
         Self::check_content(&text, &options)?;
         author.check()?;
-        // The steward has no session mission to match, so the scope rule would name the
+        // The triage agent has no session mission to match, so the scope rule would name the
         // wrong cause: the question's own rule says where it may ask.
-        if author.role == Role::Steward {
+        if author.role == Role::Triage {
             match scope {
                 NoteScope::Project => {}
                 NoteScope::Mission(mission) => {
-                    return Err(QuestionError::StewardScope {
+                    return Err(QuestionError::TriageScope {
                         scope: mission.to_string(),
                     });
                 }
                 NoteScope::Delivery(delivery) => {
-                    return Err(QuestionError::StewardScope {
+                    return Err(QuestionError::TriageScope {
                         scope: delivery.to_string(),
                     });
                 }

@@ -101,7 +101,6 @@ pub fn rows(settings: &Settings) -> Vec<Row> {
         shown("gating workflow", or_none(flow.gating_workflow.clone())),
         shown("pull request label", flow.pull_request_label.clone()),
         shown("sessions at once", flow.sessions_at_once.to_string()),
-        shown("steward every", format!("{} missions", flow.steward_every)),
         shown(
             "inspection every",
             format!("{} missions", flow.inspection_every),
@@ -149,7 +148,6 @@ pub fn said(setting: &Setting) -> String {
         | Setting::GatingWorkflow(_)
         | Setting::PullRequestLabel(_)
         | Setting::SessionsAtOnce(_)
-        | Setting::StewardEvery(_)
         | Setting::InspectionEvery(_)
         | Setting::MonthlyBudget(_)
         | Setting::BudgetWarning(_)

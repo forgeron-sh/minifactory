@@ -883,7 +883,7 @@ impl Store {
         let drive = self.drive(id)?;
         let bound = self.bound_of(&drive)?;
         // A session drive is cleaned only while its session exists; the model cannot tell
-        // a steward's drive from one whose session is gone, so the store says so.
+        // a triage's drive from one whose session is gone, so the store says so.
         if drive.scope == Scope::Session {
             let exists = match drive.session {
                 Some(session) => self.read::<Session>(session)?.is_some(),
@@ -914,7 +914,7 @@ impl Store {
                 let Some(entry) = self.read::<Session>(session)? else {
                     return Ok(BoundState::None);
                 };
-                // The steward's session is bound to the project, not to a mission: its
+                // The triage agent's session is bound to the project, not to a mission: its
                 // drive reads as bound to nothing, and the clean of it is the human's
                 // (DEC-0052).
                 let Some(mission) = entry.snapshot.mission else {
