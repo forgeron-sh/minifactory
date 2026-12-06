@@ -338,14 +338,14 @@ fn the_command_line_of_each_act() {
                 id: id("QST-0001"),
                 text: id("yes"),
             },
-            "minifactory answer QST-0001 \"yes\"",
+            "minifactory answer QST-0001 \"yes\" --to local",
         ),
         (
             Act::Answer {
                 id: id("QST-0001"),
                 text: id("say \"hi\" $HOME `x` \\"),
             },
-            "minifactory answer QST-0001 \"say \\\"hi\\\" \\$HOME \\`x\\` \\\\\"",
+            "minifactory answer QST-0001 \"say \\\"hi\\\" \\$HOME \\`x\\` \\\\\" --to local",
         ),
         (
             Act::Ready { id: id("MIS-0005") },

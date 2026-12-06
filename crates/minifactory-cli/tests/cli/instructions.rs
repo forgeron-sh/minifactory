@@ -162,3 +162,23 @@ fn the_coder_ends_with_the_push_of_its_last_done_and_merges_nothing() {
     assert!(CODER.contains("no local merge"), "no merge");
     assert!(!CODER.contains("You never push"), "old rule");
 }
+
+#[test]
+fn the_author_is_told_to_answer_a_routed_question_from_the_record_or_say_why_not() {
+    for needle in [
+        "minifactory question answer",
+        "--from-record",
+        "--to",
+        "minifactory question decline",
+    ] {
+        assert!(AUTHOR.contains(needle), "the author's instructions lack {needle}");
+    }
+    for (role, text) in ROLES {
+        if role != "author" {
+            assert!(
+                !text.contains("minifactory question decline"),
+                "{role} is not routed questions"
+            );
+        }
+    }
+}

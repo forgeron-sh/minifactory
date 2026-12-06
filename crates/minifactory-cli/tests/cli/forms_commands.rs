@@ -487,13 +487,13 @@ fn a_question_is_asked_and_answered_in_each_form() {
         human,
         format!("✓ QST-0002 asked  on MIS-0001 by {coder}\n  Why?\n")
     );
-    let plain = run_form(&repo.path, "plain", &["answer", "QST-0001", "Yes"]);
+    let plain = run_form(&repo.path, "plain", &["answer", "QST-0001", "Yes", "--to", "local"]);
     assert!(
         plain.stdout.starts_with("question QST-0001 answered "),
         "{}",
         plain.stdout
     );
-    let shown = run_form(&repo.path, "human", &["answer", "QST-0002", "No"]);
+    let shown = run_form(&repo.path, "human", &["answer", "QST-0002", "No", "--to", "local"]);
     assert!(
         shown.stdout.starts_with("✓ QST-0002 answered  "),
         "{}",

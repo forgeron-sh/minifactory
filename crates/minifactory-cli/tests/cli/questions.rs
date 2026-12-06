@@ -313,7 +313,7 @@ fn answer_records_the_answer() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?", "--option", "yes"]);
     let before = now();
-    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes", "--to", "local"]);
     assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
     assert!(run.stdout.contains("answered"), "{}", run.stdout);
     let question = read(&repo, "QST-0001");
@@ -324,7 +324,7 @@ fn answer_records_the_answer() {
     assert!(at >= before && at <= now(), "{at}");
 
     ask(&repo.path, "coder", coder, &["Another?"]);
-    let run = step(&repo.path, &["answer", "QST-0002", "no\nnot now", "--json"]);
+    let run = step(&repo.path, &["answer", "QST-0002", "no\nnot now", "--to", "local", "--json"]);
     let value = run.json();
     assert_eq!(value["id"], "QST-0002");
     assert_eq!(value["state"], "answered");
@@ -352,7 +352,7 @@ fn answer_refuses_each_agent_role() {
 fn answer_refuses_an_answered_question_naming_when() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
-    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes", "--to", "local"]);
     let when = run
         .stdout
         .split_whitespace()
@@ -360,7 +360,7 @@ fn answer_refuses_an_answered_question_naming_when() {
         .unwrap_or_else(|| panic!("no time in {}", run.stdout))
         .to_owned();
     for again in ["no", "yes"] {
-        let line = refused(&repo.path, None, None, &["answer", "QST-0001", again]);
+        let line = refused(&repo.path, None, None, &["answer", "QST-0001", again, "--to", "local"]);
         assert!(line.contains("already answered"), "{line}");
         assert!(line.contains(&when), "{line} lacks {when}");
     }
@@ -371,13 +371,13 @@ fn answer_refuses_an_answered_question_naming_when() {
 fn answer_refuses_an_unknown_question_and_a_blank_answer() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
-    let line = refused(&repo.path, None, None, &["answer", "QST-0009", "yes"]);
+    let line = refused(&repo.path, None, None, &["answer", "QST-0009", "yes", "--to", "local"]);
     assert!(line.contains("QST-0009"), "{line}");
     assert!(line.contains("does not exist"), "{line}");
-    let line = malformed(&repo.path, &["answer", "QST-1", "yes"]);
+    let line = malformed(&repo.path, &["answer", "QST-1", "yes", "--to", "local"]);
     assert!(line.contains("QST-1"), "{line}");
     for blank in ["", "  ", "\n"] {
-        let line = refused(&repo.path, None, None, &["answer", "QST-0001", blank]);
+        let line = refused(&repo.path, None, None, &["answer", "QST-0001", blank, "--to", "local"]);
         assert!(line.contains("blank"), "{blank:?}: {line}");
     }
     assert_eq!(read(&repo, "QST-0001").answer, None);
@@ -414,7 +414,7 @@ fn asked_and_answered() -> (Repo, String) {
     );
     ask(&repo.path, "reviewer", reviewer, &["Other mission?"]);
     ask(&repo.path, "coder", coder, &["Still open?"]);
-    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes", "--to", "local"]);
     let when = run
         .stdout
         .split_whitespace()
@@ -1134,7 +1134,7 @@ fn answer_closes_a_non_blocking_question_and_refuses_each_agent() {
         assert!(line.contains("human gate"), "{line}");
     }
     for qst in ["QST-0001", "QST-0002"] {
-        let run = step(&repo.path, &["answer", qst, "yes"]);
+        let run = step(&repo.path, &["answer", qst, "yes", "--to", "local"]);
         assert!(run.stdout.contains("answered"), "{}", run.stdout);
         assert_eq!(read(&repo, qst).state(), QuestionState::Answered);
     }
@@ -1399,7 +1399,7 @@ fn the_human_and_each_agent_of_its_missions_delivery_ask_there_without_blocking(
         assert!(!question.blocking);
     }
     // The human answers it, and it is answered.
-    let run = human(&repo.path, &["answer", "QST-0001", "Go"]);
+    let run = human(&repo.path, &["answer", "QST-0001", "Go", "--to", "local"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(read(&repo, "QST-0001").state(), QuestionState::Answered);
     assert_eq!(read(&repo, "QST-0001").delivery, Some(ini));

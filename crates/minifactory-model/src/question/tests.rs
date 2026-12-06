@@ -50,6 +50,7 @@ fn answered(seconds: u64, text: &str) -> QuestionEvent {
     QuestionEvent::Answered {
         at: at(seconds),
         text: text.to_owned(),
+        destination: Destination::Local,
     }
 }
 
@@ -1035,6 +1036,7 @@ fn from_record(seconds: u64) -> QuestionEvent {
         at: at(seconds),
         text: "keep it".to_owned(),
         reference: "DEC-0017".to_owned(),
+        destination: Destination::Local,
     }
 }
 
@@ -1110,6 +1112,7 @@ fn an_answer_from_the_record_needs_a_route_a_reference_and_a_text() {
         at: at(ASKED + 1),
         text: "keep it".to_owned(),
         reference: " ".to_owned(),
+        destination: Destination::Local,
     };
     assert_eq!(
         open().apply(&blank_reference),
@@ -1119,6 +1122,7 @@ fn an_answer_from_the_record_needs_a_route_a_reference_and_a_text() {
         at: at(ASKED + 1),
         text: String::new(),
         reference: "DEC-0017".to_owned(),
+        destination: Destination::Local,
     };
     assert_eq!(
         open().apply(&blank_text),
@@ -1379,4 +1383,56 @@ fn a_superseded_answer_only_stands_under_the_humans_contradiction() {
     assert_eq!(still.validate(), issue);
     contradicted.superseded.as_mut().unwrap().by = Answerer::Human;
     assert_eq!(contradicted.validate(), issue);
+}
+
+// MIS-0193 milestone 1: closing says where the answer goes.
+
+#[test]
+fn closing_a_question_records_the_destination_the_human_named() {
+    let destinations = [
+        Destination::Local,
+        Destination::Decision {
+            decision: DecisionId::new(7),
+        },
+        Destination::Ticket {
+            ticket: TicketId::new(3),
+        },
+    ];
+    for destination in destinations {
+        let closed = open()
+            .apply(&QuestionEvent::Answered {
+                at: at(ASKED + 1),
+                text: "yes".to_owned(),
+                destination,
+            })
+            .unwrap();
+        assert_eq!(closed.destination, Some(destination));
+        assert_eq!(closed.answer.unwrap().by, Answerer::Human);
+    }
+}
+
+#[test]
+fn the_authors_answer_from_the_record_records_its_destination_too() {
+    let destination = Destination::Decision {
+        decision: DecisionId::new(2),
+    };
+    let closed = open()
+        .apply(&QuestionEvent::AnsweredFromRecord {
+            at: at(ASKED + 1),
+            text: "keep it".to_owned(),
+            reference: "DEC-0017".to_owned(),
+            destination,
+        })
+        .unwrap();
+    assert_eq!(closed.destination, Some(destination));
+    assert_eq!(closed.answer.unwrap().by, Answerer::Agent);
+}
+
+#[test]
+fn an_open_question_has_no_destination_and_an_assumed_one_is_local() {
+    assert_eq!(open().destination, None);
+    let assumed = assuming()
+        .apply(&QuestionEvent::Assumed { at: at(ASKED + 1) })
+        .unwrap();
+    assert_eq!(assumed.destination, Some(Destination::Local));
 }
