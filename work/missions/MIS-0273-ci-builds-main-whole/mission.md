@@ -11,7 +11,6 @@ context = [
   "work/decisions/DEC-0099-ci-is-one-job-on-github-hosted-runners-scoped-and-cached.md",
   ".github/workflows/ci.yml",
   "work/FLOW.md",
-  "crates/minifactory-server/tests/server/ticket_follow.rs",
 ]
 touches = [
   ".github/workflows/ci.yml",
