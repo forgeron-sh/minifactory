@@ -2,7 +2,7 @@
 //! `mission new --closes` writes a mission that closes one: the ticket follows the mission
 //! from planned to done, never by hand.
 
-use minifactory_model::{EntityId, MissionId, Role, Ticket};
+use minifactory_model::{Advice, EntityId, MissionId, Priority, Role, Ticket};
 
 use crate::common::*;
 use crate::questions::{session, with};
@@ -303,4 +303,86 @@ fn a_ticket_a_mission_plans_cannot_be_dismissed_by_hand() {
     step(&repo.path, &["mission", "ready", "MIS-0001"]);
     let run = repo.run(&["ticket", "wontdo", "DEF-0001", "later"]);
     run.assert_one_line_error();
+}
+
+#[test]
+fn recommend_is_the_triage_agents_alone_and_writes_the_advice_on_the_ticket() {
+    let repo = with_a_mission();
+    let id = in_triage(&repo);
+    let ticket = |repo: &Repo| {
+        let EntityId::Ticket(tid) = id.parse::<EntityId>().unwrap() else {
+            panic!("no ticket");
+        };
+        repo.store().read::<Ticket>(tid).unwrap().unwrap().snapshot
+    };
+    for role in ["coder", "author", "reviewer", "fixer"] {
+        let run = with(
+            &repo.path,
+            Some(role),
+            None,
+            &["ticket", "recommend", &id, "accept", "--priority", "high"],
+        );
+        run.assert_one_line_refusal();
+        assert!(ticket(&repo).recommendation.is_none(), "{role}");
+    }
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &id, "accept", "--priority", "high"],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains(&id), "{}", run.stdout);
+    let recommendation = ticket(&repo).recommendation.expect("a recommendation");
+    assert_eq!(recommendation.by, Role::Triage);
+    assert_eq!(
+        recommendation.advice,
+        Advice::Accept {
+            priority: Priority::High
+        }
+    );
+    // It moves nothing: the gate does, once the policy lets it.
+    assert_eq!(status_of(&repo, &id), "triage");
+
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &id, "wontdo", "--reason", "settled by DEC-0065"],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(
+        ticket(&repo).recommendation.unwrap().advice,
+        Advice::WontDo {
+            reason: "settled by DEC-0065".to_owned()
+        }
+    );
+}
+
+#[test]
+fn recommend_duplicate_names_another_ticket_and_refuses_the_ticket_itself() {
+    let repo = with_a_mission();
+    let first = in_triage(&repo);
+    let second = in_triage(&repo);
+    let own = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &first, "duplicate", &first],
+    );
+    own.assert_one_line_error();
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &second, "duplicate", &first],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let bad = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &second, "accept", "--priority", "soon"],
+    );
+    bad.assert_one_line_error();
 }

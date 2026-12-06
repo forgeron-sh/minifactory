@@ -185,3 +185,18 @@ fn the_author_is_told_to_answer_a_routed_question_from_the_record_or_say_why_not
         }
     }
 }
+
+#[test]
+fn the_triage_recommends_with_a_command_and_asks_no_question_for_it() {
+    assert!(TRIAGE.contains("minifactory ticket recommend"), "no command");
+    for old in ["Recommend accept for", "Recommend won't do for"] {
+        assert!(!TRIAGE.contains(old), "the text still asks: {old}");
+    }
+    // Five ways to write now: the three of a ticket and the two that stay.
+    for way in ["accept", "wontdo", "duplicate"] {
+        assert!(
+            TRIAGE.contains(&format!("minifactory ticket recommend <ID> {way}")),
+            "{way}"
+        );
+    }
+}
