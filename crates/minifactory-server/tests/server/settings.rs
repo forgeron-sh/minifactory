@@ -28,7 +28,12 @@ async fn a_project_with_no_record_has_the_defaults_and_every_gate_human() {
     assert_eq!(read.sequence, 0);
     assert_eq!(read.settings, Settings::default());
     for gate in Gate::ALL {
-        assert_eq!(read.settings.policy(gate), Policy::Human, "{gate}");
+        let expected = if gate == Gate::MergeOnValidReview {
+            Policy::Auto
+        } else {
+            Policy::Human
+        };
+        assert_eq!(read.settings.policy(gate), expected, "{gate}");
     }
 }
 

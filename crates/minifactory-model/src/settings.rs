@@ -247,7 +247,10 @@ impl Settings {
         if gate.is_fixed() {
             return Policy::Human;
         }
-        self.gates.get(&gate).copied().unwrap_or(Policy::Human)
+        self.gates
+            .get(&gate)
+            .copied()
+            .unwrap_or_else(|| gate.default_policy())
     }
 
     pub fn agent(&self, role: AgentRole) -> AgentSetting {

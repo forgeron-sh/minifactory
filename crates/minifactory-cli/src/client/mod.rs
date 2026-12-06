@@ -293,6 +293,43 @@ impl Client {
         self.get("settings")
     }
 
+    /// A window of the log of a job of a run of `mission`'s change, from line `start`, or
+    /// its end without one.
+    pub fn run_log(
+        &self,
+        mission: MissionId,
+        run: u64,
+        job: &str,
+        start: Option<usize>,
+        limit: usize,
+    ) -> Result<minifactory_model::LogWindow, ClientError> {
+        let from = start.map_or_else(String::new, |start| format!("&start={start}"));
+        self.get(&format!(
+            "runs/{mission}/{run}/log?job={}&limit={limit}{from}",
+            http::encode(job)
+        ))
+    }
+
+    /// The workflow file of a run, as it was at the run's head.
+    pub fn run_workflow(
+        &self,
+        mission: MissionId,
+        run: u64,
+    ) -> Result<minifactory_protocol::RunWorkflow, ClientError> {
+        self.get(&format!("runs/{mission}/{run}/workflow"))
+    }
+
+    /// Asks the host, through the server, to run the failed jobs of a run again.
+    pub fn rerun(&self, actor: Role, mission: MissionId, run: u64) -> Result<(), ClientError> {
+        let body = serde_json::to_vec(&minifactory_protocol::Rerun {
+            actor,
+            mission,
+            run,
+        })
+        .map_err(|err| ClientError::bad(err.to_string()))?;
+        self.http.bytes(&self.path("rerun"), Some(body)).map(|_| ())
+    }
+
     /// The identifiers of `I`'s kind, in order.
     pub fn list<I: NumberedId>(&self) -> Result<Vec<I>, ClientError> {
         let kind = tag(kind_of::<I>())?;

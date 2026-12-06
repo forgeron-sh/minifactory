@@ -45,6 +45,7 @@ mod session;
 mod settings;
 mod shown;
 mod status;
+mod ticket;
 mod time;
 mod ui;
 mod view;
@@ -69,7 +70,7 @@ use crate::actor::Actor;
 use crate::cli::{
     BenchCommand, CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand,
     FixCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ResearchCommand,
-    ReviewCommand, RulesCommand,
+    ReviewCommand, RulesCommand, TicketCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -205,7 +206,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             ResearchCommand::List { stale } => research::list(stale),
         },
         Command::Mission(command) => match command {
-            MissionCommand::New { from } => mission::new(&from),
+            MissionCommand::New { from, closes } => mission::new(&from, &closes),
             MissionCommand::Ready { id } => mission::ready(&id),
             MissionCommand::Resolve { id, resolution } => {
                 mission::resolve(&id, resolution.resolution())
@@ -264,6 +265,15 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             BenchCommand::List { state } => bench::list(state.as_deref(), json),
             BenchCommand::Show { id } => bench::show(&id),
             BenchCommand::Drop { id, reason } => bench::drop(&id, &reason),
+            BenchCommand::Feedback { id, text, changed } => {
+                bench::feedback(&id, &text, changed.as_deref())
+            }
+            BenchCommand::Workshop { id, said, changed } => {
+                bench::workshop(&id, said.as_deref(), changed.as_deref())
+            }
+            BenchCommand::Choose { id, option, delta } => {
+                bench::choose(&id, option.as_deref(), &delta)
+            }
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask {
@@ -333,6 +343,13 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::InitiativeCommand::Retarget { id, target } => initiative::retarget(&id, target),
         },
         Command::Report(args) => report::run(&args),
+        Command::Ticket(command) => match command {
+            TicketCommand::List(args) => notes::tickets(&args.notes(), json),
+            TicketCommand::Show { id } => ticket::show(&id),
+            TicketCommand::New(args) => note::write(&args.note()),
+            TicketCommand::Accept { id } => ticket::accept(&id),
+            TicketCommand::Wontdo { id, reason } => ticket::wontdo(&id, &reason),
+        },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),
             NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),

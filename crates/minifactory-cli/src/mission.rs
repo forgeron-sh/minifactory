@@ -6,8 +6,8 @@ use crate::state::{BoardRead, Store, Writer};
 use anyhow::Result;
 use minifactory_model::{
     BoardError, Decision, Declaration, Delivery, DeliveryId, DeliveryStatus, Drive, DriveId,
-    EntityKind, Group, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, MissionState,
-    Resolution, SessionState, Unsettled,
+    EntityId, EntityKind, Group, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
+    MissionState, Resolution, SessionState, Ticket, TicketId, TicketStatus, Unsettled,
 };
 use minifactory_store::{Record, StoreError};
 use serde_json::json;
@@ -177,12 +177,66 @@ fn joined(ids: &[MilestoneId]) -> String {
         .join(", ")
 }
 
-pub fn new(path: &Path) -> Result<Output> {
+/// The tickets a mission may close: each must exist, and none may be closed already by a
+/// mission that is done or be set aside; the server judges the status, this says it first.
+fn check_closes(store: &Store, what: &str, closes: &[TicketId]) -> Result<(), Failure> {
+    for id in closes {
+        let Some(entry) = store
+            .read::<Ticket>(*id)
+            .map_err(|err| shown::unreadable(id, &err))?
+        else {
+            return Err(Failure::new(
+                what,
+                format!("it closes {id}, which does not exist"),
+                Some("minifactory ticket list".to_owned()),
+            ));
+        };
+        match entry.snapshot.status {
+            TicketStatus::Done | TicketStatus::WontDo => {
+                return Err(Failure::new(
+                    what,
+                    format!(
+                        "it closes {id}, which is {}",
+                        entry.snapshot.status.as_str().replace('_', " ")
+                    ),
+                    Some("minifactory ticket list".to_owned()),
+                ));
+            }
+            TicketStatus::Triage
+            | TicketStatus::Backlog
+            | TicketStatus::Shaping
+            | TicketStatus::Planned
+            | TicketStatus::InProgress => {}
+        }
+    }
+    Ok(())
+}
+
+pub fn new(path: &Path, closes: &[String]) -> Result<Output> {
     // Open to every role (DEC-0010): the agent's role under a marker, the human without.
     let actor = role_of(Actor::from_env()?);
-    let plan = plan::read(path)?;
+    let mut plan = plan::read(path)?;
     let store = crate::init::open()?;
     let what = format!("cannot create a mission from {}", path.display());
+    for input in closes {
+        let id = match shown::parse_any(input) {
+            Ok(EntityId::Ticket(id)) => id,
+            Ok(other) => {
+                return Err(Failure::new(
+                    &what,
+                    format!("it closes {other}, which is not a ticket"),
+                    Some("minifactory ticket list".to_owned()),
+                )
+                .usage_error()
+                .into());
+            }
+            Err(failure) => return Err(failure.into()),
+        };
+        if !plan.closes.contains(&id) {
+            plan.closes.push(id);
+        }
+    }
+    check_closes(&store, &what, &plan.closes)?;
     for id in &plan.decided {
         if store
             .head(*id)
@@ -225,6 +279,7 @@ pub fn new(path: &Path) -> Result<Output> {
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
             "delivery": mission.delivery.map(|delivery| delivery.to_string()),
+            "closes": mission.closes.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     );
     output.warn_text(reused);

@@ -92,10 +92,6 @@ pub(super) fn solid(
 /// One frame around content that reads as a file: what it is in the top border, its length
 /// or when it was saved in the bottom border, and a divider at column `divider` that joins
 /// the frame at both ends. Returns the inside of the frame.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a run's logs and a drive draw with it")
-)]
 pub(super) fn framed(
     frame: &mut Frame<'_>,
     rect: Rect,

@@ -1,14 +1,14 @@
 //! The bench of DEC-0075: a problem goes in, research, options and tries come out, a workshop
 //! loops with the human, and it ends in a recommendation. This file holds the entity, its
-//! stages and its states; the proposed decision a choice writes belongs to the workshop and
-//! decision slice, so `decided` is a state no event here reaches.
+//! stages and its states. The human's choice is the `Chose` event: it names the proposed
+//! decision the CLI wrote, and only the human can record it.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{BenchId, EntityId, ResearchId};
+use crate::id::{BenchId, DecisionId, EntityId, ResearchId};
 use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -261,6 +261,14 @@ pub struct Recommendation {
     pub at: Timestamp,
 }
 
+/// What the human chose, and the proposed decision that records it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chosen {
+    pub option: String,
+    pub decision: DecisionId,
+    pub at: Timestamp,
+}
+
 /// Why a bench, or a part of one, is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum BenchError {
@@ -289,6 +297,8 @@ pub enum BenchError {
     Untried { name: String },
     #[error("a try records at least one measure")]
     NoMeasure,
+    #[error("only the human speaks in the workshop and chooses, and this was {by}")]
+    NotHuman { by: Role },
     #[error("a bench goes back to try after a round of the workshop, and none was recorded")]
     NoRound,
 }
@@ -330,6 +340,8 @@ pub struct Bench {
     /// Boxed: the recommendation is rare and the bench travels inside the protocol's
     /// creation record, whose size every other kind pays.
     pub recommendation: Option<Box<Recommendation>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Chosen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<String>,
 }
@@ -434,6 +446,7 @@ impl Bench {
             rounds: Vec::new(),
             presented_rounds: 0,
             recommendation: None,
+            chosen: None,
             dropped: None,
         })
     }
@@ -521,6 +534,14 @@ pub enum BenchEvent {
         evidence: String,
         at: Timestamp,
     },
+    /// The human chose: the proposed decision is written, the bench is decided.
+    Chose {
+        bench: BenchId,
+        option: String,
+        decision: DecisionId,
+        by: Role,
+        at: Timestamp,
+    },
     /// The bench is given up, with a reason.
     Dropped {
         bench: BenchId,
@@ -539,6 +560,7 @@ impl BenchEvent {
             | BenchEvent::Feedback { bench, .. }
             | BenchEvent::Retried { bench, .. }
             | BenchEvent::Recommended { bench, .. }
+            | BenchEvent::Chose { bench, .. }
             | BenchEvent::Dropped { bench, .. } => *bench,
         }
     }
@@ -552,6 +574,7 @@ impl BenchEvent {
             BenchEvent::Feedback { .. } => "feedback",
             BenchEvent::Retried { .. } => "retried",
             BenchEvent::Recommended { .. } => "recommended",
+            BenchEvent::Chose { .. } => "chose",
             BenchEvent::Dropped { .. } => "dropped",
         }
     }
@@ -672,6 +695,9 @@ impl Snapshot for Bench {
             }
             BenchEvent::Feedback { round, .. } => {
                 self.expect(&[BenchState::Workshop], name)?;
+                if !round.by.is_human() {
+                    return Err(self.refuse(BenchError::NotHuman { by: round.by }));
+                }
                 note::check_body(&round.said).map_err(|error| self.refuse(error.into()))?;
                 if round.said.trim().is_empty() {
                     return Err(self.refuse(NoteError::BlankLine { field: "said" }.into()));
@@ -711,6 +737,26 @@ impl Snapshot for Bench {
                 }));
                 next.state = BenchState::Recommended;
             }
+            BenchEvent::Chose {
+                option,
+                decision,
+                by,
+                at,
+                ..
+            } => {
+                self.expect(&[BenchState::Recommended], name)?;
+                if !by.is_human() {
+                    return Err(self.refuse(BenchError::NotHuman { by: *by }));
+                }
+                self.survivor_index(option)
+                    .map_err(|error| self.refuse(error))?;
+                next.chosen = Some(Chosen {
+                    option: option.clone(),
+                    decision: *decision,
+                    at: *at,
+                });
+                next.state = BenchState::Decided;
+            }
             BenchEvent::Dropped { reason, .. } => {
                 if self.state.is_over() {
                     return Err(self.refuse(BenchError::OutOfOrder {
@@ -742,6 +788,12 @@ impl Snapshot for Bench {
             return Err(issue(BenchError::OutOfOrder {
                 state: self.state,
                 got: "no recommendation",
+            }));
+        }
+        if self.state == BenchState::Decided && self.chosen.is_none() {
+            return Err(issue(BenchError::OutOfOrder {
+                state: self.state,
+                got: "no choice",
             }));
         }
         if self.state == BenchState::Dropped && self.dropped.is_none() {

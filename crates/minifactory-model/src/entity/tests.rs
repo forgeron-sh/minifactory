@@ -985,3 +985,25 @@ fn a_returned_decision_is_rewritten_or_rejected_never_accepted() {
             .is_ok()
     );
 }
+
+/// MIS-0184: the tickets a mission closes are written once with it, and a mission stored
+/// before them reads back with none and does not write the field.
+#[test]
+fn a_mission_keeps_the_tickets_it_closes_and_an_older_one_has_none() {
+    use crate::id::TicketId;
+    use crate::ticket::TicketType;
+    let mut mission = Mission::new(MissionId::new(1), "Fix it");
+    assert!(mission.closes.is_empty());
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(!text.contains("closes"), "{text}");
+    mission.closes = vec![
+        TicketId::new(TicketType::Bug, 3),
+        TicketId::new(TicketType::Debt, 1),
+    ];
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(
+        text.contains("DEF-0003") && text.contains("DBT-0001"),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+}

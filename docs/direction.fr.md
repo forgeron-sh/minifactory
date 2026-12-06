@@ -125,6 +125,8 @@ Un drive est un vrai dossier dans l'espace de travail, sauvegardé dans une ref 
 | `session` | une session d'agent | nettoyé avec sa mission |
 | `sketch` | un sketch | jusqu'à son archivage |
 
+Depuis DEC-0115 à DEC-0117, une session démarre avec `minifactory start` : `.minifactory/` contient en fichiers en lecture seule tout ce que son rôle doit lire (mission, jalons, décisions liées, contexte, tickets, drives), jamais commité, et le CLI sert à écrire et à aller chercher plus. Les instructions de rôle sont de vrais skills chargés dans le worktree pour la session (DEC-0116). Les drives se chargent par défaut, un watcher les garde à jour comme un dossier OneDrive, le serveur fusionne au mieux et garde les deux versions quand il ne peut pas, et `minifactory finish` refuse de terminer tant qu'un fichier de drive n'est pas synchronisé ou est en conflit (DEC-0117).
+
 Chaque drive est créé avec ce qu'il sert (DEC-0052), a un plafond de taille (DEC-0018), peut contenir des images, jamais de secrets. Un drive contient du matériel de travail, pas du savoir que l'usine garde vrai : celui-là va dans le Product, l'Architecture ou la Research.
 
 ## Contenu dans l'arbre ou dans le store

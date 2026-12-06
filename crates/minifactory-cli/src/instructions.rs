@@ -395,7 +395,13 @@ mod tests {
         ] {
             let section = note_section(text);
             for (kind, values) in TYPE_OPTIONS {
-                let line = line_with(section, &format!("minifactory note write {kind} "));
+                // The tickets are written with `ticket new`, under the name of their type.
+                let command = match kind {
+                    "defect" => "minifactory ticket new bug ".to_owned(),
+                    "debt" | "risk" => format!("minifactory ticket new {kind} "),
+                    _ => format!("minifactory note write {kind} "),
+                };
+                let line = line_with(section, &command);
                 let mut expected = vec!["--title", "--body", "--scope"];
                 for value in values {
                     assert!(line.contains(value), "{role} {kind} lacks {value:?}");

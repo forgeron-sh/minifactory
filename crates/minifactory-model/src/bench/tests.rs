@@ -330,3 +330,109 @@ fn a_blank_problem_is_refused() {
         .is_err()
     );
 }
+
+fn chose(by: Role, option: &str) -> BenchEvent {
+    BenchEvent::Chose {
+        bench: ben(),
+        option: option.to_owned(),
+        decision: crate::DecisionId::new(7),
+        by,
+        at: at(9),
+    }
+}
+
+fn recommended_bench() -> Vec<BenchEvent> {
+    vec![
+        framed_event(),
+        candidates(Some("breaks the licence rule")),
+        tried("alpha"),
+        presented(),
+        feedback(),
+        recommended("alpha"),
+    ]
+}
+
+#[test]
+fn the_human_chooses_a_recommended_bench_and_it_is_decided() {
+    let mut events = recommended_bench();
+    events.push(chose(Role::Human(crate::HumanForm::Terminal), "alpha"));
+    let bench = fold(&events).unwrap();
+    assert_eq!(bench.state, BenchState::Decided);
+    assert!(bench.validate().is_ok());
+    let chosen = bench.chosen.unwrap();
+    assert_eq!(chosen.option, "alpha");
+    assert_eq!(chosen.decision, crate::DecisionId::new(7));
+}
+
+#[test]
+fn an_agent_cannot_choose_or_answer_the_workshop() {
+    let mut events = recommended_bench();
+    events.push(chose(Role::Triage, "alpha"));
+    assert_eq!(
+        error(fold(&events)),
+        BenchError::NotHuman { by: Role::Triage }
+    );
+    let BenchEvent::Feedback { bench, mut round } = feedback() else {
+        panic!("not feedback");
+    };
+    round.by = Role::Coder;
+    let answered = BenchEvent::Feedback { bench, round };
+    let refused = fold(&[
+        framed_event(),
+        candidates(None),
+        tried("alpha"),
+        tried("beta"),
+        presented(),
+        answered,
+    ]);
+    assert_eq!(error(refused), BenchError::NotHuman { by: Role::Coder });
+}
+
+#[test]
+fn a_choice_needs_a_recommendation_and_a_surviving_option() {
+    let human = Role::Human(crate::HumanForm::Terminal);
+    let early = fold(&[framed_event(), candidates(None), chose(human, "alpha")]);
+    assert!(matches!(
+        error(early),
+        BenchError::OutOfOrder {
+            state: BenchState::Researching,
+            ..
+        }
+    ));
+    let mut dropped = recommended_bench();
+    dropped.push(chose(human, "beta"));
+    assert_eq!(
+        error(fold(&dropped)),
+        BenchError::DroppedOption {
+            name: "beta".to_owned()
+        }
+    );
+    let mut twice = recommended_bench();
+    twice.push(chose(human, "alpha"));
+    twice.push(chose(human, "alpha"));
+    assert!(matches!(
+        error(fold(&twice)),
+        BenchError::OutOfOrder {
+            state: BenchState::Decided,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_decided_bench_cannot_be_dropped() {
+    let mut events = recommended_bench();
+    events.push(chose(Role::Human(crate::HumanForm::Terminal), "alpha"));
+    events.push(BenchEvent::Dropped {
+        bench: ben(),
+        reason: "late".to_owned(),
+        at: at(10),
+    });
+    assert!(matches!(
+        error(fold(&events)),
+        BenchError::OutOfOrder {
+            state: BenchState::Decided,
+            ..
+        }
+    ));
+}

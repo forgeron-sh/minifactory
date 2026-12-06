@@ -52,13 +52,14 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
         "Product",
         "Build",
         "Missions",
+        "Checks",
         "Factory",
         "Sessions",
         "Drives",
         "Settings",
         "Preferences",
     ];
-    let screen = screen_of(&render(&app, 120, 40, false));
+    let screen = screen_of(&render(&app, 120, 44, false));
     let rows = side_rows(&screen, 22);
     let at: Vec<usize> = order.iter().map(|name| row_of(&rows, name)).collect();
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{screen}");
@@ -66,14 +67,14 @@ fn the_sidebar_lists_home_inbox_a_blank_row_the_built_pages_by_section_and_prefe
     let blank = |row: usize| rows[row].trim().is_empty();
     assert_eq!(at[2], at[1] + 2, "{screen}");
     assert!(blank(at[1] + 1), "{screen}");
-    for title in [4, 6, 8, 12] {
+    for title in [4, 6, 9, 13] {
         assert!(blank(at[title] - 1), "{}:\n{screen}", order[title]);
     }
     // Preferences is the last page, above the counts.
     assert!(at[12] < row_of(&rows, "running"), "{screen}");
 
-    // At the smallest height the blank rows go first, and every page stays.
-    let short = screen_of(&render(&app, 120, 20, false));
+    // Short of room the blank rows go first, and every page stays.
+    let short = screen_of(&render(&app, 120, 21, false));
     let rows = side_rows(&short, 22);
     let at: Vec<usize> = order.iter().map(|name| row_of(&rows, name)).collect();
     assert!(at.windows(2).all(|pair| pair[1] == pair[0] + 1), "{short}");
