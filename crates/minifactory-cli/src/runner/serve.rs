@@ -29,6 +29,13 @@ pub struct Stop {
 }
 
 impl Stop {
+    #[cfg_attr(
+        not(any(unix, test)),
+        expect(
+            dead_code,
+            reason = "only unix catches the signals that request a stop"
+        )
+    )]
     pub fn request(&self) {
         self.requests.fetch_add(1, Ordering::SeqCst);
     }
