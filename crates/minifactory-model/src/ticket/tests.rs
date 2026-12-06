@@ -492,7 +492,10 @@ fn the_triage_recommends_on_a_ticket_in_triage_and_the_latest_one_stands() {
         let held = again.recommendation.as_ref().unwrap();
         assert_eq!(held.by, Role::Triage);
         assert_eq!(held.at, at(1_500));
-        assert!(matches!(held.advice, Advice::WontDo { .. }), "{ticket_type}");
+        assert!(
+            matches!(held.advice, Advice::WontDo { .. }),
+            "{ticket_type}"
+        );
         // Recommending changes nothing else.
         assert_eq!(again.status, TicketStatus::Triage);
         assert_eq!(again.priority, ticket.priority);
@@ -502,14 +505,28 @@ fn the_triage_recommends_on_a_ticket_in_triage_and_the_latest_one_stands() {
 #[test]
 fn only_the_triage_recommends_and_only_from_triage() {
     let ticket = in_triage(TicketType::Bug);
-    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer, Role::Policy, HUMAN] {
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Policy,
+        HUMAN,
+    ] {
         let refused = ticket.apply(&recommend(role, accept_as(Priority::Low)));
         assert!(matches!(refused, Err(Refusal::NoteRole { .. })), "{role}");
     }
-    for status in [TicketStatus::Backlog, TicketStatus::WontDo, TicketStatus::Done] {
+    for status in [
+        TicketStatus::Backlog,
+        TicketStatus::WontDo,
+        TicketStatus::Done,
+    ] {
         let refused = with_status(TicketType::Bug, status)
             .apply(&recommend(Role::Triage, accept_as(Priority::Low)));
-        assert!(matches!(refused, Err(Refusal::NoteNotIn { .. })), "{status}");
+        assert!(
+            matches!(refused, Err(Refusal::NoteNotIn { .. })),
+            "{status}"
+        );
     }
 }
 
@@ -539,7 +556,6 @@ fn a_recommendation_is_well_formed() {
     ));
     assert!(matches!(other_type, Err(Refusal::TicketAdvice { .. })));
 }
-
 
 #[test]
 fn passing_an_accept_recommendation_sets_its_priority_and_clears_it() {
@@ -609,7 +625,10 @@ fn the_stored_rules_refuse_the_new_events_to_the_wrong_roles() {
     let recommend_record = Record::Event(recommend(Role::Triage, advice));
     assert!(Ticket::refused_for(&recommend_record, Role::Triage).is_none());
     for role in [Role::Coder, Role::Policy, HUMAN] {
-        assert!(Ticket::refused_for(&recommend_record, role).is_some(), "{role}");
+        assert!(
+            Ticket::refused_for(&recommend_record, role).is_some(),
+            "{role}"
+        );
     }
     let duplicate = Record::Event(TicketEvent::Duplicated {
         by: Role::Policy,

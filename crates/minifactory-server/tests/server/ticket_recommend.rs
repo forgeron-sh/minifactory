@@ -4,8 +4,8 @@
 
 use minifactory_model::note::{Actor, Effort, Evidence, NoteAuthor, NoteScope, Priority, Severity};
 use minifactory_model::{
-    Advice, EntityId, Gate, HumanForm, Policy, Properties, Role, SessionId,
-    Setting, Source, Ticket, TicketEvent, TicketId, TicketStatus, TicketType, Timestamp,
+    Advice, EntityId, Gate, HumanForm, Policy, Properties, Role, SessionId, Setting, Source,
+    Ticket, TicketEvent, TicketId, TicketStatus, TicketType, Timestamp,
 };
 use minifactory_protocol::{
     Append, ChangeSettings, Command, Definition, Entity, Event, Refusal, TokenKind,
@@ -13,7 +13,6 @@ use minifactory_protocol::{
 use minifactory_server::sweep::sweep;
 use minifactory_server::{Caller, Project, Work};
 
-use crate::common::*;
 use crate::writer::{create, human, opened};
 
 const HUMAN: Role = Role::Human(HumanForm::Terminal);
@@ -127,21 +126,34 @@ fn low() -> Advice {
 #[tokio::test]
 async fn under_auto_the_tick_accepts_a_recommended_ticket_with_its_priority() {
     let opened = opened();
-    create(&opened.project, written(TicketType::Bug, 1)).await.unwrap();
+    create(&opened.project, written(TicketType::Bug, 1))
+        .await
+        .unwrap();
     recommend(&opened.project, bug(1), low()).await.unwrap();
     // Recommended, not accepted: the policy is `human`.
-    assert_eq!(sweep(&opened.project, at(RECOMMENDED + 5)).await.unwrap(), 0);
-    assert_eq!(ticket(&opened.project, bug(1)).await.status, TicketStatus::Triage);
+    assert_eq!(
+        sweep(&opened.project, at(RECOMMENDED + 5)).await.unwrap(),
+        0
+    );
+    assert_eq!(
+        ticket(&opened.project, bug(1)).await.status,
+        TicketStatus::Triage
+    );
 
     set_policy(&opened.project, Policy::Auto).await;
-    assert_eq!(sweep(&opened.project, at(RECOMMENDED + 5)).await.unwrap(), 1);
+    assert_eq!(
+        sweep(&opened.project, at(RECOMMENDED + 5)).await.unwrap(),
+        1
+    );
     let accepted = ticket(&opened.project, bug(1)).await;
     assert_eq!(accepted.status, TicketStatus::Backlog);
     assert_eq!(accepted.priority, Priority::Low);
     // Once, however often the tick runs.
-    assert_eq!(sweep(&opened.project, at(RECOMMENDED + 6)).await.unwrap(), 0);
+    assert_eq!(
+        sweep(&opened.project, at(RECOMMENDED + 6)).await.unwrap(),
+        0
+    );
 }
-
 
 #[tokio::test]
 async fn a_passed_duplicate_is_wont_do_linked_to_the_other_ticket() {

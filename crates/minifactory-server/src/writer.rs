@@ -882,7 +882,20 @@ impl State<'_> {
             return Ok(());
         };
         let by = match event {
-            TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
+            TicketEvent::Accepted { by, .. }
+            | TicketEvent::WontDo { by, .. }
+            | TicketEvent::Duplicated { by, .. } => *by,
+            // Advice moves nothing: the gate passes it later, or the human does.
+            TicketEvent::Recommended { by, .. } => {
+                return if *by == append.actor {
+                    Ok(())
+                } else {
+                    Err(Refusal::forbidden(format!(
+                        "the event names {by} but {} writes it",
+                        append.actor
+                    )))
+                };
+            }
             TicketEvent::Followed { .. } => return Ok(()),
         };
         let same = by == append.actor || (by.is_human() && append.actor.is_human());

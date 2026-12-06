@@ -1,8 +1,8 @@
 //! MIS-0251 milestone 1: what is due, and nothing twice.
 
 use super::*;
-use crate::progress::Snapshot;
 use crate::note::{NoteAuthor, NoteLink, NoteScope, Priority};
+use crate::progress::Snapshot;
 use crate::{
     Advice, MissionId, Policy, Properties, SessionId, Source, Ticket, TicketEvent, TicketId,
     TicketType,
@@ -186,7 +186,13 @@ fn ticket_of(ticket_type: TicketType, number: u32) -> Ticket {
             severity: crate::note::Severity::Low,
             actor: crate::note::Actor::Crafted,
         },
-        _ => Properties::Request,
+        TicketType::Task => Properties::Task {
+            effort: crate::note::Effort::S,
+        },
+        TicketType::Request => Properties::Request,
+        TicketType::Bug | TicketType::Incident | TicketType::Debt => {
+            unreachable!("the tests use risk, task and request")
+        }
     };
     Ticket::write(
         TicketId::new(ticket_type, number),
@@ -242,7 +248,11 @@ fn accepted(due: &[Due]) -> Vec<(TicketId, Timestamp)> {
 #[test]
 fn under_auto_a_recommended_ticket_is_due_at_once() {
     let ticket = recommended(TicketType::Task, 1, accept_low());
-    let due = tickets_due(&[ticket.clone()], &triage_policy(Policy::Auto), at(RECOMMENDED + 1));
+    let due = tickets_due(
+        &[ticket.clone()],
+        &triage_policy(Policy::Auto),
+        at(RECOMMENDED + 1),
+    );
     assert_eq!(accepted(&due), [(ticket.id, at(RECOMMENDED + 1))]);
     assert_eq!(due[0].actor(), Role::Policy);
 }
@@ -256,13 +266,24 @@ fn under_veto_a_recommended_ticket_is_due_at_its_deadline_and_not_before() {
     assert_eq!(accepted(&due), [(ticket.id, at(RECOMMENDED + 3_600))]);
 }
 
-
 #[test]
 fn under_human_the_sweep_never_accepts() {
     let ticket = recommended(TicketType::Task, 1, accept_low());
-    assert!(tickets_due(&[ticket.clone()], &Settings::default(), at(RECOMMENDED + 90 * DAY)).is_empty());
     assert!(
-        tickets_due(&[ticket], &triage_policy(Policy::Human), at(RECOMMENDED + 90 * DAY)).is_empty()
+        tickets_due(
+            &[ticket.clone()],
+            &Settings::default(),
+            at(RECOMMENDED + 90 * DAY)
+        )
+        .is_empty()
+    );
+    assert!(
+        tickets_due(
+            &[ticket],
+            &triage_policy(Policy::Human),
+            at(RECOMMENDED + 90 * DAY)
+        )
+        .is_empty()
     );
 }
 
@@ -270,7 +291,11 @@ fn under_human_the_sweep_never_accepts() {
 fn a_risk_is_never_due_whatever_the_policy() {
     let risk = recommended(TicketType::Risk, 1, accept_low());
     for policy in [Policy::Human, Policy::Auto, Policy::Veto { delay: 0 }] {
-        let due = tickets_due(&[risk.clone()], &triage_policy(policy), at(RECOMMENDED + 90 * DAY));
+        let due = tickets_due(
+            &[risk.clone()],
+            &triage_policy(policy),
+            at(RECOMMENDED + 90 * DAY),
+        );
         assert!(due.is_empty(), "{policy}");
     }
 }
@@ -284,7 +309,11 @@ fn a_ticket_with_no_recommendation_or_out_of_triage_is_not_due() {
             at: at(RECOMMENDED + 1),
         })
         .unwrap();
-    let due = tickets_due(&[plain, accepted_already], &triage_policy(Policy::Auto), at(RECOMMENDED + 9));
+    let due = tickets_due(
+        &[plain, accepted_already],
+        &triage_policy(Policy::Auto),
+        at(RECOMMENDED + 9),
+    );
     assert!(due.is_empty());
 }
 
@@ -319,7 +348,11 @@ fn each_advice_becomes_the_event_that_passes_it_as_the_policy() {
         ),
     ] {
         let ticket = recommended(TicketType::Request, 1, advice);
-        let due = tickets_due(&[ticket.clone()], &triage_policy(Policy::Auto), at(RECOMMENDED + 1));
+        let due = tickets_due(
+            &[ticket.clone()],
+            &triage_policy(Policy::Auto),
+            at(RECOMMENDED + 1),
+        );
         let event = due[0].ticket_event().unwrap();
         assert_eq!(event, expected);
         // Applied, the ticket is no longer due: a sweep that runs twice writes it once.
