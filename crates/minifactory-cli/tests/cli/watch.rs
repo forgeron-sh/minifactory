@@ -16,7 +16,8 @@ use minifactory_protocol::{FileChange, FilesAnswer, FilesBatch};
 use crate::common::*;
 
 const DRIVE: DriveId = DriveId::new(1);
-const LONG: Duration = Duration::from_secs(20);
+// Long: a loaded CI machine runs the server, the watcher and the test on few cores.
+const LONG: Duration = Duration::from_secs(60);
 
 /// A project with one free drive that the coder writes and everyone reads.
 fn repo() -> Repo {
@@ -115,12 +116,17 @@ impl Drop for Watch {
 }
 
 fn watch(dir: &Path, token: &str) -> Watch {
+    watch_after(dir, token, 300)
+}
+
+/// A watcher that sends a changed file after `quiet_ms` without a change.
+fn watch_after(dir: &Path, token: &str, quiet_ms: u32) -> Watch {
     let child = Process::new(assert_cmd::cargo::cargo_bin("minifactory"))
         .current_dir(dir)
         .env("MINIFACTORY_TOKEN", token)
         .env("MINIFACTORY_SESSION", "SES-0001")
         .env_remove("MINIFACTORY_ROLE")
-        .args(["drive", "watch", "--quiet-ms", "300"])
+        .args(["drive", "watch", "--quiet-ms", &quiet_ms.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -203,7 +209,9 @@ fn a_conflict_is_told_to_the_agent_in_conflicts_md() {
     let version = seeded.delta.files[0].version;
     start(&repo);
     let folder = drive_folder(&repo.path);
-    let _watch = watch(&repo.path, &repo.token);
+    // The server's change must land inside the quiet time of the local one, or the order
+    // of the two sides, and with it which text the server keeps, depends on the load.
+    let _watch = watch_after(&repo.path, &repo.token, 5000);
     std::fs::write(folder.join("plan.md"), "one\nmine\nthree\n").unwrap();
     server_writes(
         &client,
