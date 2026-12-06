@@ -4,7 +4,7 @@
 
 The checks run in this order: the repository is a project, the server answers `/health` and `sync_id` with the token, `git ls-remote origin` works with no prompt, the server answers a warehouse query (which fails when `duckdb` is not on the server's `PATH`), `machine.toml` parses against `agent.toml`, one line per pool (the agent's program is found on `PATH`), and a runner has registered the pools. Every check observes a fact: a request answered, a command run, a file found on `PATH`.
 
-Limits worth knowing. Only the `local` pool kind exists since DEC-0113 refused `cloud`, so there is no sign-in check yet. The code backend's credentials are checked as git sees them on this machine, not the `[github]` table of the server. A declared pool missing from the server's registered pools is a warn, no registered pool at all is a fail.
+Limits worth knowing. Only the `local` pool kind exists since DEC-0113 refused `cloud`, so there is no pool kind that needs a sign-in and no sign-in check yet; add one with the `cloud` kind (MIS-0248). The code backend's credentials are checked as git sees them on this machine, not the `[github]` table of the server. A registered pool proves a runner offered it, not that the runner is alive now; the server's lease expiry is not read. A declared pool missing from the server's registered pools is a warn, no registered pool at all is a fail.
 
 ## Checklist
 

@@ -169,7 +169,7 @@ fn agent(probe: &dyn Probe, pool: &PoolFact) -> Line {
         Ok(program) => Line::fail(
             &name,
             format!("{program} is not on PATH (agent {})", pool.agent),
-            format!("install {program}, and sign in to it"),
+            format!("install {program} so that it is on PATH"),
         ),
     }
 }
