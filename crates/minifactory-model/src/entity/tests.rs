@@ -1033,7 +1033,7 @@ fn a_context_path_outside_the_repository_is_a_plan_issue() {
     let milestone = Milestone::new(MilestoneId::new(1), id, NonZeroU32::MIN, "one");
     mission.milestones = vec![milestone.id];
     mission.context = vec!["docs/ok.md".to_owned(), "a/b/c.rs".to_owned()];
-    assert_eq!(mission.plan_issues(&[milestone.clone()]), []);
+    assert_eq!(mission.plan_issues(std::slice::from_ref(&milestone)), []);
     for bad in [
         "../secret",
         "docs/../../secret",
@@ -1047,7 +1047,7 @@ fn a_context_path_outside_the_repository_is_a_plan_issue() {
     ] {
         mission.context = vec!["docs/ok.md".to_owned(), bad.to_owned()];
         assert_eq!(
-            mission.plan_issues(&[milestone.clone()]),
+            mission.plan_issues(std::slice::from_ref(&milestone)),
             [PlanIssue::ContextPath {
                 path: bad.to_owned()
             }],
