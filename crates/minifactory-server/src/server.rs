@@ -21,6 +21,7 @@ use crate::checks_flow::{self, ChecksSettings};
 use crate::code::CodeBackend;
 use crate::db;
 use crate::error::ServerError;
+use crate::issues_flow;
 use crate::merge_flow;
 use crate::project::Project;
 use crate::sync::SyncLimits;
@@ -563,7 +564,12 @@ impl Server {
                 repository.clone(),
                 self.checks.poll,
             );
-            change_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
+            change_flow::watch(
+                Arc::clone(&project),
+                Arc::clone(backend),
+                repository.clone(),
+            );
+            issues_flow::watch(Arc::clone(&project), Arc::clone(backend), repository);
         }
         projects.insert(slug.to_owned(), Arc::clone(&project));
         Ok(project)

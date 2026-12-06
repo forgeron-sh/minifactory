@@ -50,22 +50,24 @@ A step that needs a file outside an item's scope, a command refused to you, or a
 
 A note is a typed entry of the project's store, written with `minifactory note write`. It always names its scope, and a title is one line of at most 120 characters. Choose the type by what you noticed, then fill the line and replace each `<...>`.
 
+A defect, a debt and a risk are tickets, work to do, written with `minifactory ticket new`. A ticket you write waits in triage until the human accepts it. You never set a ticket's status: the mission that closes it moves it.
+
 A defect is a latent bug.
 
 ```
-minifactory note write defect --scope <MIS-ID> --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
+minifactory ticket new bug --scope <MIS-ID> --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
 ```
 
 A debt is design, refactoring, naming or a missing test.
 
 ```
-minifactory note write debt --scope <MIS-ID> --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
+minifactory ticket new debt --scope <MIS-ID> --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
 ```
 
 A risk is what could go wrong, not yet seen.
 
 ```
-minifactory note write risk --scope <MIS-ID> --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
+minifactory ticket new risk --scope <MIS-ID> --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
 ```
 
 A trap is a lesson the next agent must know.

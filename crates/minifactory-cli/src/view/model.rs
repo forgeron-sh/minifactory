@@ -81,6 +81,8 @@ pub struct Snapshot {
     pub done_total: usize,
     /// How many of them are `abandoned`: `done_total` less these are the `done` ones.
     pub abandoned_total: usize,
+    /// The runs of the changes of the missions, newest first, as the server recorded them.
+    pub runs: Vec<minifactory_model::RunRecord>,
     /// The records the ledger pages list.
     pub ledger: super::ledger::Ledger,
     /// How the project is set up, for the Project page and the warning line. Read apart
@@ -217,6 +219,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .filter(|finished| finished.snapshot.state == MissionState::Abandoned)
         .count();
     done.truncate(DONE_SHOWN);
+    let runs = super::checks::read(store, &missions);
     Ok(Snapshot {
         repository: store
             .workdir()
@@ -239,6 +242,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         places,
         done_total,
         abandoned_total,
+        runs,
         ledger: super::ledger::read(store)?,
         project: None,
         settings: store

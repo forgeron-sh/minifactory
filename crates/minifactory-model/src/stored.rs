@@ -6,6 +6,7 @@ use crate::architecture::Architecture;
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
 use crate::research::Research;
+use crate::ticket::may_pass_triage;
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, Initiative,
@@ -644,9 +645,13 @@ impl Stored for Ticket {
             Record::Event(TicketEvent::Followed { .. }) => Some(
                 "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
             ),
-            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => (!actor
-                .is_human())
-            .then_some("a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)"),
+            // The steward and the policy pass it only when the gate's policy says so, which
+            // the server reads before it writes (DEC-0074).
+            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => {
+                (!may_pass_triage(actor)).then_some(
+                    "a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)",
+                )
+            }
         }
     }
 }
