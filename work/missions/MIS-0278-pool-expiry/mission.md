@@ -19,6 +19,10 @@ touches = [
   "crates/minifactory-model/src/sweep.rs",
   "crates/minifactory-model/src/sweep/**",
   "crates/minifactory-cli/tests/**",
+  "crates/minifactory-model/src/settings.rs",
+  "crates/minifactory-model/src/settings/**",
+  "crates/minifactory-cli/src/settings.rs",
+  "crates/minifactory-cli/src/view/factory.rs",
 ]
 drives = []
 +++

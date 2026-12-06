@@ -131,8 +131,10 @@ fn question_waits(question: &Question) -> Option<&'static str> {
 
 /// A ticket in triage waits for the human's gate (DEC-0065, DEC-0083); once it left
 /// triage it waits on the missions that close it, not on the human.
-const fn ticket_waits(status: TicketStatus) -> Option<&'static str> {
-    match status {
+/// A recommended ticket waits for the human to confirm or refuse the advice.
+fn ticket_waits(ticket: &Ticket) -> Option<&'static str> {
+    match ticket.status {
+        TicketStatus::Triage if ticket.recommendation.is_some() => Some("confirm or refuse"),
         TicketStatus::Triage => Some("triage"),
         TicketStatus::Backlog
         | TicketStatus::Shaping
@@ -241,7 +243,7 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     // mission of its scope when it has one.
     waiting::<Ticket>(
         store,
-        |ticket| ticket_waits(ticket.status),
+        ticket_waits,
         |ticket| Own {
             since: Some(ticket.base.written_at),
             mission: match ticket.base.scope {

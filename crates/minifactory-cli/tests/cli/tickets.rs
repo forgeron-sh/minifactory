@@ -2,7 +2,8 @@
 //! `mission new --closes` writes a mission that closes one: the ticket follows the mission
 //! from planned to done, never by hand.
 
-use minifactory_model::{EntityId, MissionId, Role, Ticket};
+use minifactory_model::note::Priority;
+use minifactory_model::{Advice, EntityId, MissionId, Role, Ticket};
 
 use crate::common::*;
 use crate::questions::{session, with};
@@ -303,4 +304,190 @@ fn a_ticket_a_mission_plans_cannot_be_dismissed_by_hand() {
     step(&repo.path, &["mission", "ready", "MIS-0001"]);
     let run = repo.run(&["ticket", "wontdo", "DEF-0001", "later"]);
     run.assert_one_line_error();
+}
+
+#[test]
+fn recommend_is_the_triage_agents_alone_and_writes_the_advice_on_the_ticket() {
+    let repo = with_a_mission();
+    let id = in_triage(&repo);
+    let ticket = |repo: &Repo| {
+        let EntityId::Ticket(tid) = id.parse::<EntityId>().unwrap() else {
+            panic!("no ticket");
+        };
+        repo.store().read::<Ticket>(tid).unwrap().unwrap().snapshot
+    };
+    for role in ["coder", "author", "reviewer", "fixer"] {
+        let run = with(
+            &repo.path,
+            Some(role),
+            None,
+            &["ticket", "recommend", &id, "accept", "--priority", "high"],
+        );
+        run.assert_one_line_refusal();
+        assert!(ticket(&repo).recommendation.is_none(), "{role}");
+    }
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &id, "accept", "--priority", "high"],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains(&id), "{}", run.stdout);
+    let recommendation = ticket(&repo).recommendation.expect("a recommendation");
+    assert_eq!(recommendation.by, Role::Triage);
+    assert_eq!(
+        recommendation.advice,
+        Advice::Accept {
+            priority: Priority::High
+        }
+    );
+    // It moves nothing: the gate does, once the policy lets it.
+    assert_eq!(status_of(&repo, &id), "triage");
+
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &[
+            "ticket",
+            "recommend",
+            &id,
+            "wontdo",
+            "--reason",
+            "settled by DEC-0065",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(
+        ticket(&repo).recommendation.unwrap().advice,
+        Advice::WontDo {
+            reason: "settled by DEC-0065".to_owned()
+        }
+    );
+}
+
+#[test]
+fn recommend_duplicate_names_another_ticket_and_refuses_the_ticket_itself() {
+    let repo = with_a_mission();
+    let first = in_triage(&repo);
+    let second = in_triage(&repo);
+    let own = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &first, "duplicate", &first],
+    );
+    own.assert_one_line_error();
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &second, "duplicate", &first],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let bad = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &[
+            "ticket",
+            "recommend",
+            &second,
+            "accept",
+            "--priority",
+            "soon",
+        ],
+    );
+    bad.assert_one_line_error();
+}
+
+/// A ticket in triage the triage agent recommended `accept --priority high` on.
+fn recommended(repo: &Repo) -> String {
+    let id = in_triage(repo);
+    let run = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &id, "accept", "--priority", "high"],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    id
+}
+
+fn snapshot_of(repo: &Repo, id: &str) -> minifactory_model::Ticket {
+    let EntityId::Ticket(tid) = id.parse::<EntityId>().unwrap() else {
+        panic!("{id} is no ticket");
+    };
+    repo.store().read::<Ticket>(tid).unwrap().unwrap().snapshot
+}
+
+#[test]
+fn refuse_is_the_humans_and_clears_the_recommendation_for_good() {
+    let repo = with_a_mission();
+    let id = recommended(&repo);
+    for role in ["triage", "coder", "author"] {
+        with(&repo.path, Some(role), None, &["ticket", "refuse", &id]).assert_one_line_refusal();
+        assert!(snapshot_of(&repo, &id).recommendation.is_some(), "{role}");
+    }
+    let run = repo.run(&["ticket", "refuse", &id]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let ticket = snapshot_of(&repo, &id);
+    assert!(ticket.recommendation.is_none());
+    assert_eq!(status_of(&repo, &id), "triage");
+    assert_eq!(
+        ticket.refused,
+        [Advice::Accept {
+            priority: Priority::High
+        }]
+    );
+    // The same advice is not made again; another is.
+    let again = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &["ticket", "recommend", &id, "accept", "--priority", "high"],
+    );
+    again.assert_one_line_error();
+    let other = with(
+        &repo.path,
+        Some("triage"),
+        None,
+        &[
+            "ticket",
+            "recommend",
+            &id,
+            "wontdo",
+            "--reason",
+            "out of scope",
+        ],
+    );
+    assert_eq!(other.code, 0, "{}{}", other.stdout, other.stderr);
+    // Nothing to refuse where there is no recommendation.
+    let bare = in_triage(&repo);
+    repo.run(&["ticket", "refuse", &bare])
+        .assert_one_line_error();
+}
+
+#[test]
+fn duplicate_is_the_humans_gate_and_links_the_other_ticket() {
+    let repo = with_a_mission();
+    let first = in_triage(&repo);
+    let second = in_triage(&repo);
+    with(
+        &repo.path,
+        Some("coder"),
+        None,
+        &["ticket", "duplicate", &second, &first],
+    )
+    .assert_one_line_refusal();
+    let run = repo.run(&["ticket", "duplicate", &second, &first]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(status_of(&repo, &second), "wont_do");
+    assert_eq!(
+        snapshot_of(&repo, &second)
+            .duplicate_of
+            .map(|id| id.to_string()),
+        Some(first)
+    );
 }

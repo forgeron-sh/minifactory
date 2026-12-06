@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.7.0 (2026-12-06)
+
+The `triage` agent writes its recommendation with `ticket recommend` (DEC-0114, MIS-0286) in place of a project question that begins "Recommend".
+
+Changed:
+- `triage`: where the gate refuses a move, the agent runs `minifactory ticket recommend <ID> accept --priority P`, `wontdo --reason R` or `duplicate <OTHER-ID>`. Five ways to write instead of four.
+
+Expected effect: a recommendation is one row of the Inbox with the action and its author, and the sweep of `veto` or `auto` can pass it, which a question never allowed.
+
+Measure: recommendations written, and how many the human refuses.
+
 ## 4.6.0 (2026-12-06)
 
 The `triage` agent gets its procedure (DEC-0114, MIS-0265), replacing the placeholder.

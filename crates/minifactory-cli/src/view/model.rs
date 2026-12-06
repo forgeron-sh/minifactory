@@ -761,10 +761,37 @@ pub fn detail(snapshot: &Snapshot, id: &str) -> String {
             let block = Store::discover(&snapshot.repository)
                 .map(|store| log_block(snapshot, &store, id))
                 .unwrap_or_default();
-            format!("{}{block}", output.text())
+            format!(
+                "{}{}{block}",
+                output.text(),
+                recommendation_line(snapshot, id)
+            )
         }
         Err(err) => format!("{}\n", Failure::from_error(&err)),
     }
+}
+
+/// The line a ticket's page adds when the triage agent recommended on it: what, by whom,
+/// and what the policy of the gate does with it. Empty for any other record.
+fn recommendation_line(snapshot: &Snapshot, id: &str) -> String {
+    let Some(recommendation) = snapshot
+        .ledger
+        .tickets
+        .iter()
+        .find(|ticket| ticket.id.to_string() == id)
+        .and_then(|ticket| ticket.recommendation.as_ref())
+    else {
+        return String::new();
+    };
+    let gate = minifactory_model::Gate::TriageTicket;
+    let policy = snapshot
+        .settings
+        .as_ref()
+        .map_or_else(|| gate.default_policy(), |settings| settings.policy(gate));
+    format!(
+        "recommended {}\n",
+        crate::ticket::recommendation_line(recommendation, policy, snapshot.read_at)
+    )
 }
 
 /// How a session ended, in a few words.

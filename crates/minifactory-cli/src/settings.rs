@@ -16,7 +16,7 @@ use crate::output::Output;
 
 const KEYS: &str = "model.<role>, effort.<role>, billing.<role>, isolation.<role>, fallback.<role>, tags.<role>, fix-rounds, merge-method, gating-workflow, \
                     pull-request-label, sessions-at-once, dispatch, inspection-every, \
-                    monthly-budget, budget-warning, transcript-days or gate.<gate>";
+                    monthly-budget, budget-warning, transcript-days, pool-margin or gate.<gate>";
 
 const EFFORTS: [(&str, Effort); 4] = [
     ("low", Effort::Low),
@@ -110,6 +110,10 @@ fn rows(settings: &Settings) -> Vec<(String, String)> {
         (
             "transcript-days".to_owned(),
             flow.transcript_days.to_string(),
+        ),
+        (
+            "pool-margin".to_owned(),
+            flow.pool_margin_seconds.to_string(),
         ),
     ]);
     for gate in Gate::ALL {
@@ -280,6 +284,7 @@ fn parse(key: &str, value: &str) -> Result<Setting, Failure> {
         )),
         "budget-warning" => Ok(Setting::BudgetWarning(number(key, value)?)),
         "transcript-days" => Ok(Setting::TranscriptDays(number(key, value)?)),
+        "pool-margin" => Ok(Setting::PoolMargin(number(key, value)?)),
         _ => Err(bad(key, value, &format!("a key: {KEYS}"))),
     }
 }
