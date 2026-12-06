@@ -575,6 +575,7 @@ impl Command {
                 | DriveCommand::Save { .. }
                 | DriveCommand::Restore { .. }
                 | DriveCommand::Clean { .. }
+                | DriveCommand::Watch { .. }
                 | DriveCommand::Caps { .. } => true,
                 DriveCommand::Status { .. } => false,
             },
@@ -705,6 +706,7 @@ impl Command {
                 | DriveCommand::Save { .. }
                 | DriveCommand::Restore { .. }
                 | DriveCommand::Clean { .. }
+                | DriveCommand::Watch { .. }
                 | DriveCommand::Caps { .. } => false,
                 DriveCommand::Status { .. } => true,
             },
@@ -1290,6 +1292,18 @@ pub enum DriveCommand {
     Restore {
         #[arg(value_name = "DRV-ID")]
         id: String,
+    },
+    /// Keep the drives under .minifactory/drives/ in step with the server until stopped:
+    /// a file goes after a few quiet seconds, what others changed arrives, and what the
+    /// server could not merge is written to .minifactory/conflicts.md (DEC-0117).
+    Watch {
+        /// The session the changes are made for; the runner's MINIFACTORY_SESSION by default.
+        #[arg(long, value_name = "SES-ID")]
+        session: Option<String>,
+        /// The quiet time before a changed file is sent, in milliseconds. Three seconds
+        /// by default.
+        #[arg(long, hide = true, value_name = "MS")]
+        quiet_ms: Option<u64>,
     },
     /// What changed in the folder since it was restored, and whether the ref moved.
     Status {

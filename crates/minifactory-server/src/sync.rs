@@ -20,6 +20,9 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 use crate::project::Project;
 use crate::writer::{Announced, Caller, Done, Work};
 
+mod staged;
+use staged::Staging;
+
 /// The close code of a client that fell behind: "try again later".
 const TRY_AGAIN: u16 = 1013;
 
@@ -60,6 +63,8 @@ struct Client {
     /// Batches of file changes sent and not yet answered: their announcement is not sent
     /// back to this connection, whose answer holds it.
     files_pending: HashSet<String>,
+    /// The chunks of large files sent ahead of the batch that names them.
+    staging: Staging,
 }
 
 impl Client {
@@ -260,9 +265,22 @@ async fn handle(
             };
             send(socket, limits, &answer).await
         }
-        ClientMessage::Files(batch) => {
+        ClientMessage::FileUpload(chunk) => {
+            let id = chunk.batch.clone();
+            match client.staging.add(chunk) {
+                Ok(()) => true,
+                Err(refusal) => send(socket, limits, &refused(Some(id), refusal)).await,
+            }
+        }
+        ClientMessage::Files(mut batch) => {
             let id = batch.batch.clone();
             let drive = batch.drive;
+            match client.staging.take(&id) {
+                Ok(staged) => batch.changes.extend(staged),
+                Err(refusal) => {
+                    return send(socket, limits, &refused(Some(id), refusal)).await;
+                }
+            }
             client.files_pending.insert(id.clone());
             match project.write(caller.clone(), Work::Files(batch)).await {
                 Ok(Done::Files(done)) => {

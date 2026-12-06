@@ -51,6 +51,7 @@ mod ticket;
 mod time;
 mod ui;
 mod view;
+mod watch;
 mod worktree;
 mod write;
 
@@ -260,6 +261,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
+            DriveCommand::Watch { session, quiet_ms } => watch::run(session.as_deref(), quiet_ms),
         },
         Command::Bench(command) => match command {
             BenchCommand::New {

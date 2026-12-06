@@ -109,9 +109,13 @@ pub struct FileOutcome {
 pub struct FileState {
     pub path: String,
     pub version: u64,
-    /// None when this version is a deletion.
+    /// None when this version is a deletion, or when `large`.
     #[serde(default, with = "content")]
     pub content: Option<Vec<u8>>,
+    /// The content is over a page and is not in the message: it is read in chunks, as a
+    /// load reads a large file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub large: bool,
 }
 
 /// A conflict the server kept both sides of.

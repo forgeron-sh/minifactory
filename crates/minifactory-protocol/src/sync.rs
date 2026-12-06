@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::files::{FilesAnswer, FilesBatch, FilesDelta};
 use crate::kinds::Entity;
 use crate::message::{Command, Versioned};
-use crate::pages::{ChunkRequest, FileChunk, FilesPage, FilesRequest};
+use crate::pages::{ChunkRequest, FileChunk, FilesPage, FilesRequest, UploadChunk};
 use crate::refusal::Refusal;
 
 /// A set of entities a client keeps in step with the server: the project's own, and the
@@ -79,6 +79,10 @@ pub enum ClientMessage {
     FilesPage(FilesRequest),
     /// One chunk of a file a page named as too large for it.
     FileChunk(ChunkRequest),
+    /// One chunk of a file too large for a batch's message. Not answered: the batch that
+    /// names it carries the answer, and a chunk the server cannot take is refused under
+    /// the batch's name.
+    FileUpload(UploadChunk),
 }
 
 /// What one accepted write changed, under its `syncId`. `entities` holds the ones in the

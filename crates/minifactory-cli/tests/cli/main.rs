@@ -101,4 +101,6 @@ mod tickets;
 #[cfg(test)]
 mod view;
 #[cfg(test)]
+mod watch;
+#[cfg(test)]
 mod worktree;

@@ -39,7 +39,7 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
     let changes = write(&folder, &pack, refresh)
         .map_err(|why| Failure::new(&what, format!("{}: {why}", folder.display()), None))?;
     let readme = folder.join("README.md");
-    Ok(Output::new(
+    let mut output = Output::new(
         vec![readme.display().to_string()],
         json!({
             "readme": readme.display().to_string(),
@@ -48,7 +48,21 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
             "removed": changes.removed,
             "skill": skill,
         }),
-    ))
+    );
+    // The drives load for a session; a mission started by hand has none to hold them for.
+    let named = id.starts_with("SES-").then_some(id);
+    if let Some(session) = crate::watch::session_of(named)? {
+        let drives = crate::watch::load(&store, &folder, session, role)
+            .map_err(|err| Failure::new(&what, format!("the drives: {err}"), None))?;
+        output.insert("drives", json!(drives));
+    }
+    Ok(output)
+}
+
+/// What the watcher owns inside the folder: the pack never writes it, and a start never
+/// removes it, so a change the agent has not sent survives a second start.
+fn kept(path: &str) -> bool {
+    path.starts_with("drives/") || path.starts_with("sync/") || path == "conflicts.md"
 }
 
 /// The mission and the role: a session gives both, a mission takes the role asked for,
@@ -185,7 +199,7 @@ fn git(dir: &Path, args: &[&str], what: &str) -> Result<String, Failure> {
     }
 }
 
-fn worktree_root(what: &str) -> Result<PathBuf, Failure> {
+pub(crate) fn worktree_root(what: &str) -> Result<PathBuf, Failure> {
     let here = std::env::current_dir().map_err(|err| {
         Failure::new(
             what,
@@ -258,7 +272,7 @@ fn write(folder: &Path, pack: &Workspace, refresh: bool) -> Result<Changes, Stri
     }
     if refresh {
         for held in held_files(folder, folder)? {
-            if !wanted.contains(&held) {
+            if !wanted.contains(&held) && !kept(&held) {
                 remove_file(&folder.join(&held))?;
                 changes.removed.push(held);
             }
@@ -334,11 +348,29 @@ fn remove_file(path: &Path) -> Result<(), String> {
 
 fn remove_tree(folder: &Path) -> Result<(), String> {
     for held in held_files(folder, folder)? {
-        remove_file(&folder.join(held))?;
+        if !kept(&held) {
+            remove_file(&folder.join(held))?;
+        }
     }
-    if folder.exists() {
-        std::fs::remove_dir_all(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
+    remove_empty(folder)
+}
+
+/// Removes the folders under `at` that hold nothing, and `at` itself when nothing of the
+/// watcher's is in it.
+fn remove_empty(at: &Path) -> Result<(), String> {
+    let Ok(entries) = std::fs::read_dir(at) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let path = entry
+            .map_err(|err| format!("{}: {err}", at.display()))?
+            .path();
+        if path.is_dir() {
+            remove_empty(&path)?;
+        }
     }
+    // Fails while something is left, which is what is wanted.
+    std::fs::remove_dir(at).ok();
     Ok(())
 }
 

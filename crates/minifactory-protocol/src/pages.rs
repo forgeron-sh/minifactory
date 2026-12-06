@@ -97,6 +97,25 @@ pub struct FileChunk {
     pub content: Vec<u8>,
 }
 
+/// One numbered chunk of a file a session sends, too large for the batch's message. The
+/// chunks are staged on the connection and the file joins the batch with the same `batch`
+/// as one more change, with the `base` named here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadChunk {
+    pub batch: String,
+    pub path: String,
+    /// The version the sender started from, as in a [`crate::FileChange`].
+    #[serde(default)]
+    pub base: Option<u64>,
+    pub index: u32,
+    pub chunks: u32,
+    /// The size and SHA-256 (lowercase hex) of the whole content.
+    pub size: u64,
+    pub hash: String,
+    #[serde(with = "bytes")]
+    pub content: Vec<u8>,
+}
+
 /// How many chunks a file of `size` bytes crosses in.
 pub fn chunks_of(size: u64) -> u32 {
     let page = u64::try_from(PAGE_BYTES).unwrap_or(u64::MAX);
