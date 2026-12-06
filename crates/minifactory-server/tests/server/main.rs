@@ -17,6 +17,8 @@ mod deliveries;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod drive_export;
+#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod github;
