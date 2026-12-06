@@ -23,6 +23,8 @@ touches = [
   "crates/minifactory-model/src/sweep.rs",
   "crates/minifactory-model/src/sweep/**",
   "crates/minifactory-model/src/stored.rs",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-model/src/progress.rs",
   "crates/minifactory-protocol/**",
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/**/*tests*",

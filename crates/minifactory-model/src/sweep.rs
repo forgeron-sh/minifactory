@@ -4,11 +4,12 @@
 
 use crate::schedule::LEASE_SECONDS;
 use crate::{
-    EntityId, Gate, Passage, Question, QuestionEvent, QuestionId, Role, Settings, Timestamp, decide,
+    Advice, EntityId, Gate, Passage, Question, QuestionEvent, QuestionId, Role, Settings, Ticket,
+    TicketEvent, TicketId, TicketStatus, TicketType, Timestamp, decide,
 };
 
 /// A write that has come due.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Due {
     /// The delay of a question that does not block has passed (DEC-0066).
     AssumeQuestion { question: QuestionId, at: Timestamp },
@@ -19,14 +20,44 @@ pub enum Due {
         target: EntityId,
         at: Timestamp,
     },
+    /// The policy of the triage gate lets a ticket's recommendation through: `at` is `now`
+    /// for `auto` and the deadline, counted from the recommendation, for `veto`.
+    AcceptTicket {
+        ticket: TicketId,
+        advice: Advice,
+        at: Timestamp,
+    },
 }
 
 impl Due {
     /// Who the write is attributed to: the policy, which no gate counts as the human.
     pub const fn actor(&self) -> Role {
         match self {
-            Due::AssumeQuestion { .. } | Due::PassGate { .. } => Role::Policy,
+            Due::AssumeQuestion { .. } | Due::PassGate { .. } | Due::AcceptTicket { .. } => {
+                Role::Policy
+            }
         }
+    }
+
+    /// The event that passes a recommended ticket, as the policy.
+    pub fn ticket_event(&self) -> Option<TicketEvent> {
+        let Due::AcceptTicket { advice, at, .. } = self else {
+            return None;
+        };
+        let by = self.actor();
+        Some(match advice {
+            Advice::Accept { .. } => TicketEvent::Accepted { by, at: *at },
+            Advice::WontDo { reason } => TicketEvent::WontDo {
+                by,
+                at: *at,
+                reason: reason.clone(),
+            },
+            Advice::Duplicate { of } => TicketEvent::Duplicated {
+                by,
+                at: *at,
+                of: *of,
+            },
+        })
     }
 }
 
@@ -94,6 +125,32 @@ pub fn lapsed_pools(pools: &[PoolSeen], now: Timestamp, margin_seconds: u64) -> 
                     >= keep
         })
         .map(|pool| pool.key.clone())
+        .collect()
+}
+
+/// The recommended tickets the triage gate lets through at `now`. A risk is accepted by the
+/// human alone whatever the policy (DEC-0074, DEC-0114), so it is never listed. A refused
+/// recommendation is cleared from the ticket, so it is no longer waiting.
+pub fn tickets_due(tickets: &[Ticket], settings: &Settings, now: Timestamp) -> Vec<Due> {
+    let policy = settings.policy(Gate::TriageTicket);
+    tickets
+        .iter()
+        .filter(|ticket| {
+            ticket.status == TicketStatus::Triage && ticket.ticket_type() != TicketType::Risk
+        })
+        .filter_map(|ticket| {
+            let recommendation = ticket.recommendation.as_ref()?;
+            let at = match decide(Gate::TriageTicket, policy, recommendation.at, false, now) {
+                Passage::Passes => now,
+                Passage::Due(due) => due,
+                Passage::Waits | Passage::PassesAt(_) => return None,
+            };
+            Some(Due::AcceptTicket {
+                ticket: ticket.id,
+                advice: recommendation.advice.clone(),
+                at,
+            })
+        })
         .collect()
 }
 
