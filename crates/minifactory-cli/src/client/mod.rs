@@ -330,6 +330,11 @@ impl Client {
         self.get(&format!("workspace/{mission}/{role}"))
     }
 
+    /// The pack of the triage agent's session, bound to the project (DEC-0114).
+    pub fn triage_workspace(&self) -> Result<minifactory_protocol::Workspace, ClientError> {
+        self.get("workspace/triage")
+    }
+
     /// The workflow file of a run, as it was at the run's head.
     pub fn run_workflow(
         &self,

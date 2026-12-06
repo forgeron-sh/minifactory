@@ -23,6 +23,7 @@ pub(crate) const PROJECT: &[&str] = &[
     include_str!("../migrations/project/0010-released-jobs.sql"),
     include_str!("../migrations/project/0011-drive-files.sql"),
     include_str!("../migrations/project/0012-job-pool.sql"),
+    include_str!("../migrations/project/0013-triage-jobs.sql"),
 ];
 
 /// The server's own migrations.

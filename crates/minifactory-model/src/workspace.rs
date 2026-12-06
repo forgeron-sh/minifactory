@@ -5,8 +5,8 @@
 //! calls it, so every file of a pack comes from one `syncId`.
 
 use crate::{
-    Decision, Drive, FixSnapshot, MilestoneSnapshot, MilestoneState, MissionSnapshot, Question,
-    Readers, Role, Ticket,
+    Decision, DecisionStatus, Delivery, DeliveryStatus, Drive, FixSnapshot, MilestoneSnapshot,
+    MilestoneState, MissionSnapshot, MissionState, Question, Readers, Role, Ticket, TicketId,
 };
 
 /// One file of the pack.
@@ -252,6 +252,122 @@ fn readme(files: &[PackFile]) -> String {
          `minifactory question` asks one, `minifactory report` writes your report and \
          `minifactory finish` ends the session. `minifactory show <ID>` reads what this folder \
          does not hold.\n",
+    );
+    text
+}
+
+/// What the triage agent's pack reads: the project, not one mission (DEC-0114).
+#[derive(Debug, Clone, Copy)]
+pub struct TriageFacts<'a> {
+    /// The tickets the job treats, as its batch names them.
+    pub batch: &'a [TicketId],
+    pub tickets: &'a [Ticket],
+    pub missions: &'a [MissionSnapshot],
+    pub deliveries: &'a [Delivery],
+    pub decisions: &'a [Decision],
+}
+
+/// The files `.minifactory/` holds for a triage session: a file for each ticket of its
+/// batch with what it needs to judge it, and a list of the open missions, of the open
+/// deliveries and of the accepted decisions' titles. A list with nothing in it is not
+/// written, and the README says so.
+pub fn triage_pack(facts: &TriageFacts<'_>) -> Vec<PackFile> {
+    let mut files = Vec::new();
+    for id in facts.batch {
+        let content = match facts.tickets.iter().find(|ticket| ticket.id == *id) {
+            Some(ticket) => triage_ticket_text(ticket),
+            None => format!(
+                "# {id}\n\nThe job names {id} in its batch, but the project holds no such ticket.\n"
+            ),
+        };
+        files.push(file(format!("tickets/{id}.md"), content));
+    }
+    let missions: Vec<String> = facts
+        .missions
+        .iter()
+        .filter(|snapshot| !matches!(snapshot.state, MissionState::Done | MissionState::Abandoned))
+        .map(|snapshot| {
+            format!(
+                "- {} ({}): {}\n",
+                snapshot.mission.id, snapshot.state, snapshot.mission.title
+            )
+        })
+        .collect();
+    let deliveries: Vec<String> = facts
+        .deliveries
+        .iter()
+        .filter(|delivery| {
+            !matches!(
+                delivery.status,
+                DeliveryStatus::Done | DeliveryStatus::Abandoned
+            )
+        })
+        .map(|delivery| {
+            format!(
+                "- {} ({}): {}\n",
+                delivery.id, delivery.status, delivery.title
+            )
+        })
+        .collect();
+    let decisions: Vec<String> = facts
+        .decisions
+        .iter()
+        .filter(|decision| decision.status == DecisionStatus::Accepted)
+        .map(|decision| format!("- {}: {}\n", decision.id, decision.title))
+        .collect();
+    for (path, heading, rows) in [
+        ("missions.md", "Open missions", missions),
+        ("deliveries.md", "Open deliveries", deliveries),
+        ("decisions.md", "Accepted decisions", decisions),
+    ] {
+        if !rows.is_empty() {
+            files.push(file(path, format!("# {heading}\n\n{}", rows.concat())));
+        }
+    }
+    let readme = triage_readme(&files);
+    files.push(file("README.md", readme));
+    files
+}
+
+fn triage_ticket_text(ticket: &Ticket) -> String {
+    format!(
+        "# {}: {}\n\nType: {}\nStatus: {}\nPriority: {}\nWritten by: {}\n\n{}\n",
+        ticket.id,
+        ticket.base.title,
+        ticket.ticket_type(),
+        ticket.status,
+        ticket.priority,
+        ticket.base.author.role,
+        ticket.base.body
+    )
+}
+
+fn triage_readme(files: &[PackFile]) -> String {
+    let mut text = String::from(
+        "# .minifactory/\n\nThis folder is the brief of your session as the triage agent. It is \
+         read-only and never committed. You work for the project, on no mission and in no \
+         worktree.\n\n",
+    );
+    let folders = [
+        (
+            "tickets/",
+            "one file per ticket you treat, with what you need to judge it",
+        ),
+        ("missions.md", "the open missions"),
+        ("deliveries.md", "the open deliveries"),
+        ("decisions.md", "the titles of the accepted decisions"),
+    ];
+    for (path, holds) in folders {
+        if files.iter().any(|file| file.path.starts_with(path)) {
+            text.push_str(&format!("- `{path}` {holds}\n"));
+        }
+    }
+    text.push_str(
+        "\nA list that is not here has nothing in it. Reading is files, writing is the CLI: \
+         `minifactory ticket` records your recommendation on a ticket, `minifactory question` \
+         asks a question at the project scope, `minifactory delivery` writes a draft delivery \
+         and `minifactory finish` ends the session. `minifactory show <ID>` reads what this \
+         folder does not hold.\n",
     );
     text
 }

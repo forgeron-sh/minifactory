@@ -133,7 +133,7 @@ async fn a_release_says_where_each_job_waits_and_leaves_the_others_held() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(first.mission, mis(2));
+    assert_eq!(first.mission, Some(mis(2)));
 }
 
 #[tokio::test]

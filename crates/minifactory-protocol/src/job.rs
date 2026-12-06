@@ -2,8 +2,8 @@
 //! to end it, and what the server answers. The decision of which job a claim gets is the
 //! server's, from the model's rules.
 
-use minifactory_model::schedule::{Needs, Offer};
-use minifactory_model::{MissionId, SessionId};
+use minifactory_model::schedule::{JobKind, Needs, Offer};
+use minifactory_model::{MissionId, SessionId, TicketId};
 use serde::{Deserialize, Serialize};
 
 use crate::message::EndSession;
@@ -20,7 +20,14 @@ pub struct Claim {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
     pub id: u64,
-    pub mission: MissionId,
+    #[serde(default)]
+    pub kind: JobKind,
+    /// Present exactly when the kind is `flow`: a triage job belongs to the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<MissionId>,
+    /// The tickets a triage job treats, oldest first; none for a flow job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub batch: Vec<TicketId>,
     /// The session the claim started, which the job's token is scoped to.
     pub session: SessionId,
     pub needs: Needs,
@@ -89,11 +96,13 @@ pub struct Finish {
     pub end: EndSession,
 }
 
-/// What a job token is scoped to: its job, the mission and the session of its claim.
+/// What a job token is scoped to: its job, the mission and the session of its claim. A
+/// token with no mission is the triage job's: it is scoped to the project and the role
+/// `triage`, and the tickets of its job's batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobScope {
     pub job: u64,
-    pub mission: MissionId,
+    pub mission: Option<MissionId>,
     pub session: SessionId,
 }
 

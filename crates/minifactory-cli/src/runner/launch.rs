@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use minifactory_model::settings::Effort;
-use minifactory_model::{MissionId, Role, SessionId};
+use minifactory_model::{Role, SessionId};
 
 use crate::actor::ROLE_VAR;
 use crate::run::{AgentConfig, SESSION_VAR};
@@ -18,7 +18,8 @@ pub const PROMPT: &str = "Read .minifactory/README.md and follow it.";
 
 /// What the template of an agent may name.
 pub struct Fill<'a> {
-    pub mission: MissionId,
+    /// A mission's identifier, or `project` for the triage session.
+    pub mission: &'a str,
     pub role: Role,
     pub difficulty: &'a str,
     pub model: &'a str,
@@ -38,7 +39,7 @@ pub const fn effort_word(effort: Effort) -> &'static str {
 
 fn expand(template: &str, fill: &Fill<'_>) -> String {
     template
-        .replace("{mission}", &fill.mission.to_string())
+        .replace("{mission}", fill.mission)
         .replace("{role}", &fill.role.to_string())
         .replace("{difficulty}", fill.difficulty)
         .replace("{model}", fill.model)

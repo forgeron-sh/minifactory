@@ -4,14 +4,16 @@
 //! else; the checks of that scope run before any write is judged.
 
 use minifactory_model::catalog::Catalog;
+use std::collections::BTreeSet;
+
 use minifactory_model::schedule::{
-    HEARTBEAT_SECONDS, LEASE_SECONDS, MAX_JOB_FAILURES, Needs, Pick, Pool, budget_micros, job_for,
-    missing, month_start,
+    HEARTBEAT_SECONDS, JobKind, LEASE_SECONDS, MAX_JOB_FAILURES, Needs, Pick, Pool, budget_micros,
+    job_for, missing, month_start, triage_batch, triage_due, triage_job,
 };
 use minifactory_model::sweep::{PoolSeen, lapsed_pools};
 use minifactory_model::{
-    Change, Dispatch, EntityId, Group, Mission, MissionEvent, MissionId, Role, Session,
-    SessionEvent, SessionId, Settings, Timestamp,
+    Change, Dispatch, EntityId, Group, Mission, MissionEvent, MissionId, Origin, Role, Session,
+    SessionEvent, SessionId, Settings, Ticket, TicketId, Timestamp,
 };
 use minifactory_protocol::{
     Claim, Command, Definition, Entity, Event, Finish, Job, JobScope, Lease, Numbering, Recorded,
@@ -54,6 +56,39 @@ fn timestamp(at: u64) -> Timestamp {
 
 /// The role of the project-bound session that treats the tickets in triage (DEC-0114).
 const TRIAGE_ROLE: &str = "triage";
+
+/// How a job's mission is kept in its row: the triage job has none, and an empty text.
+fn mission_key(mission: Option<MissionId>) -> String {
+    mission
+        .map(|mission| mission.to_string())
+        .unwrap_or_default()
+}
+
+fn mission_of_key(key: &str) -> Result<Option<MissionId>, Refusal> {
+    if key.is_empty() {
+        return Ok(None);
+    }
+    key.parse()
+        .map(Some)
+        .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))
+}
+
+/// Whether each kind of job goes to a runner as it is made, from Settings.
+#[derive(Clone, Copy)]
+struct Auto {
+    flow: bool,
+    triage: bool,
+}
+
+impl Auto {
+    fn of(self, kind: &str) -> bool {
+        if kind == JobKind::Triage.as_str() {
+            self.triage
+        } else {
+            self.flow
+        }
+    }
+}
 
 /// A job as the table holds it, as far as a check reads it.
 struct Row {
@@ -153,6 +188,126 @@ impl State<'_> {
         Ok(())
     }
 
+    /// The tickets of a triage job's batch.
+    fn job_batch(&self, job: u64) -> Result<Vec<TicketId>, Refusal> {
+        let text: String = self
+            .tx
+            .query_row("SELECT batch FROM jobs WHERE id = ?1", [job], |row| {
+                row.get(0)
+            })
+            .map_err(sql)?;
+        parse("a job's batch", &text)
+    }
+
+    /// Every ticket the project holds.
+    fn tickets_now(&self) -> Result<Vec<Ticket>, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached(
+                "SELECT snapshot FROM entities WHERE kind = 'TKT'
+                 ORDER BY number",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        let mut tickets = Vec::new();
+        for row in rows {
+            if let Entity::Ticket(ticket) = parse::<Entity>("a ticket", &row)? {
+                tickets.push(ticket);
+            }
+        }
+        Ok(tickets)
+    }
+
+    /// The tickets already offered to a triage job.
+    fn offered(&self) -> Result<BTreeSet<TicketId>, Refusal> {
+        let rows: Vec<String> = self
+            .tx
+            .prepare_cached("SELECT ticket FROM triage_seen")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(sql)?;
+        rows.iter()
+            .map(|row| {
+                row.parse()
+                    .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))
+            })
+            .collect()
+    }
+
+    /// The project's triage job, made if none is open and a ticket waits for it. On a tick
+    /// (`at` is the clock) the oldest waiting ticket must have waited the settle time and
+    /// tickets already offered are left out; the human's `run --triage` (no clock) asks for
+    /// every ticket that waits, now. Returns whether a job was made.
+    fn queue_triage(&self, at: Option<u64>) -> Result<bool, Refusal> {
+        let open: u64 = self
+            .tx
+            .query_row(
+                "SELECT COUNT(*) FROM jobs WHERE kind = 'triage' AND state IN ('queued', 'leased')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if open > 0 {
+            return Ok(false);
+        }
+        let settings = self.settings_now()?;
+        let tickets = self.tickets_now()?;
+        let offered = if at.is_some() {
+            self.offered()?
+        } else {
+            BTreeSet::new()
+        };
+        if let Some(at) = at
+            && !triage_due(
+                &tickets,
+                &offered,
+                u64::from(settings.flow.triage_settle),
+                at,
+            )
+        {
+            return Ok(false);
+        }
+        let size = usize::try_from(settings.flow.triage_batch).unwrap_or(usize::MAX);
+        let batch = triage_batch(&tickets, &offered, size);
+        if batch.is_empty() {
+            return Ok(false);
+        }
+        let needs = triage_job(&settings);
+        JobKind::Triage
+            .check(None)
+            .map_err(|err| Refusal::internal(err.to_string()))?;
+        self.tx
+            .execute(
+                "INSERT INTO jobs (mission, role, needs, priority, state, created, kind, batch)
+                 VALUES ('', ?1, ?2, ?3, 'queued', ?4, 'triage', ?5)",
+                params![
+                    TRIAGE_ROLE,
+                    json(&needs)?,
+                    needs.priority,
+                    super::now(),
+                    json(&batch)?
+                ],
+            )
+            .map_err(sql)?;
+        let job = self.tx.last_insert_rowid();
+        for ticket in &batch {
+            self.tx
+                .execute(
+                    "INSERT OR REPLACE INTO triage_seen (ticket, job) VALUES (?1, ?2)",
+                    params![ticket.to_string(), job],
+                )
+                .map_err(sql)?;
+        }
+        Ok(true)
+    }
+
     /// A job's end, whichever way the runner wrote it: the job is closed, and the flow is
     /// asked again about its mission, since the job that just ended may have blocked the
     /// next one of the same role.
@@ -171,12 +326,21 @@ impl State<'_> {
                 params![scope.job, outcome],
             )
             .map_err(sql)?;
-        let Some((_, Entity::Mission(snapshot))) = self.load(EntityId::Mission(scope.mission))?
-        else {
+        if outcome != "done" {
+            // A job that failed treated nothing for sure: its tickets wait for the next.
+            self.tx
+                .execute("DELETE FROM triage_seen WHERE job = ?1", [scope.job])
+                .map_err(sql)?;
+        }
+        // The triage job has no mission to ask the flow about.
+        let Some(mission) = scope.mission else {
+            return Ok(());
+        };
+        let Some((_, Entity::Mission(snapshot))) = self.load(EntityId::Mission(mission))? else {
             return Ok(());
         };
         if outcome == "failed"
-            && let Some(held) = self.hold_after_failures(scope, done)?
+            && let Some(held) = self.hold_after_failures(scope, mission, done)?
         {
             return self.queue(&held);
         }
@@ -189,12 +353,13 @@ impl State<'_> {
     fn hold_after_failures(
         &self,
         scope: JobScope,
+        mission_id: MissionId,
         done: &mut Done,
     ) -> Result<Option<minifactory_model::MissionSnapshot>, Refusal> {
         let Done::Written(written) = done else {
             return Ok(None);
         };
-        let mission = scope.mission.to_string();
+        let mission = mission_id.to_string();
         let role: String = self
             .tx
             .query_row("SELECT role FROM jobs WHERE id = ?1", [scope.job], |row| {
@@ -214,9 +379,9 @@ impl State<'_> {
         if failed == 0 || !failed.is_multiple_of(MAX_JOB_FAILURES) {
             return Ok(None);
         }
-        let board = self.board(scope.mission)?;
+        let board = self.board(mission_id)?;
         let changes = Group::new(vec![Change::Mission(MissionEvent::Held {
-            mission: scope.mission,
+            mission: mission_id,
             reason: format!("the {role} job failed {failed} times in a row"),
             next: format!("minifactory logs {mission}, then minifactory mission release {mission}"),
         })]);
@@ -300,6 +465,7 @@ impl State<'_> {
     pub(super) fn expire_leases(&self, at: u64) -> Result<Done, Refusal> {
         let mut batch = Batch::new();
         self.expire(at, &mut batch)?;
+        self.queue_triage(Some(at))?;
         self.drop_lapsed_pools(at)?;
         Ok(Done::Expired(batch.written()))
     }
@@ -353,7 +519,11 @@ impl State<'_> {
                 self.caller.kind.as_str()
             )));
         }
-        let auto = self.settings_now()?.flow.dispatch == Dispatch::Auto;
+        let settings = self.settings_now()?;
+        let auto = Auto {
+            flow: settings.flow.dispatch == Dispatch::Auto,
+            triage: settings.flow.triage == Dispatch::Auto,
+        };
         let mut released = Released::default();
         // A mission with nothing to run refuses the whole request, so that an error never
         // follows a release that was already made.
@@ -383,6 +553,7 @@ impl State<'_> {
                 .map_err(sql)?;
         }
         if release.triage {
+            self.queue_triage(None)?;
             self.tx
                 .execute(
                     "UPDATE jobs SET released = 1 WHERE role = ?1 AND state = 'queued'",
@@ -404,13 +575,13 @@ impl State<'_> {
         &self,
         filter: &str,
         value: &str,
-        auto: bool,
+        auto: Auto,
         released: &mut Released,
     ) -> Result<(), Refusal> {
-        let rows: Vec<(u64, String, String, String, i64, bool)> = self
+        let rows: Vec<(u64, String, String, String, i64, bool, String)> = self
             .tx
             .prepare_cached(&format!(
-                "SELECT id, mission, role, state, priority, released FROM jobs
+                "SELECT id, mission, role, state, priority, released, kind FROM jobs
                  WHERE {filter} AND state IN ('queued', 'leased') ORDER BY id"
             ))
             .and_then(|mut statement| {
@@ -423,26 +594,28 @@ impl State<'_> {
                             row.get(3)?,
                             row.get(4)?,
                             row.get(5)?,
+                            row.get(6)?,
                         ))
                     })?
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
-        for (job, mission, role, state, priority, was_released) in rows {
+        for (job, mission, role, state, priority, was_released, kind) in rows {
             let queued = state == "queued";
             let ahead: u64 = if queued {
                 self.tx
                     .query_row(
-                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued' AND (released = 1 OR ?3)
+                        "SELECT COUNT(*) FROM jobs WHERE state = 'queued'
+                         AND (released = 1 OR (kind = 'flow' AND ?3) OR (kind = 'triage' AND ?4))
                          AND (priority > ?1 OR (priority = ?1 AND id < ?2))",
-                        params![priority, job, auto],
+                        params![priority, job, auto.flow, auto.triage],
                         |row| row.get(0),
                     )
                     .map_err(sql)?
             } else {
                 0
             };
-            let state = if queued && !was_released && !auto {
+            let state = if queued && !was_released && !auto.of(&kind) {
                 "held".to_owned()
             } else {
                 state
@@ -593,7 +766,8 @@ impl State<'_> {
             });
         }
         // Under `manual` a runner takes only the jobs released by `run`.
-        let auto = settings.flow.dispatch == Dispatch::Auto;
+        let auto_flow = settings.flow.dispatch == Dispatch::Auto;
+        let auto_triage = settings.flow.triage == Dispatch::Auto;
         let catalog = Catalog::bundled().map_err(|err| Refusal::internal(err.to_string()))?;
         self.register_pools(&claim, &catalog, at)?;
         let mut used = std::collections::BTreeMap::new();
@@ -601,20 +775,28 @@ impl State<'_> {
             let count = self.account_used(&pool.account.name)?;
             used.insert(pool.account.name.clone(), count);
         }
-        let queued: Vec<(u64, String, String)> = self
+        let queued: Vec<(u64, String, String, String, String)> = self
             .tx
             .prepare_cached(
-                "SELECT id, mission, needs FROM jobs WHERE state = 'queued'
-                   AND (released = 1 OR ?1)
+                "SELECT id, mission, needs, kind, batch FROM jobs WHERE state = 'queued'
+                   AND (released = 1 OR (kind = 'flow' AND ?1) OR (kind = 'triage' AND ?2))
                  ORDER BY priority DESC, id ASC",
             )
             .and_then(|mut statement| {
                 statement
-                    .query_map([auto], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .query_map(params![auto_flow, auto_triage], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    })?
                     .collect::<Result<_, _>>()
             })
             .map_err(sql)?;
-        for (id, mission, needs) in queued {
+        for (id, mission, needs, kind, listed) in queued {
             let needs: Needs = parse("a job's needs", &needs)?;
             let used_by = |account: &str| used.get(account).copied().unwrap_or(0);
             let Some(pick) = claim.offer.pick(&needs, &catalog, used_by) else {
@@ -624,17 +806,28 @@ impl State<'_> {
                 Pick::Legacy => (None, None),
                 Pick::Pool(pool) => (Some(pool.account.name.clone()), Some(pool.name.clone())),
             };
-            let mission: MissionId = mission
-                .parse()
-                .map_err(|err: minifactory_model::IdError| Refusal::internal(err.to_string()))?;
-            let session = Session::start(
-                SessionId::new(1),
-                mission,
-                needs.role,
-                claim.host.clone(),
-                timestamp(at),
-                HEARTBEAT_SECONDS,
-            )
+            let mission = mission_of_key(&mission)?;
+            let kind = JobKind::parse(&kind)
+                .ok_or_else(|| Refusal::internal(format!("job {id}: kind {kind}")))?;
+            kind.check(mission)
+                .map_err(|err| Refusal::internal(format!("job {id}: {err}")))?;
+            let treats: Vec<TicketId> = parse("a job's batch", &listed)?;
+            let session = match mission {
+                Some(mission) => Session::start(
+                    SessionId::new(1),
+                    mission,
+                    needs.role,
+                    claim.host.clone(),
+                    timestamp(at),
+                    HEARTBEAT_SECONDS,
+                ),
+                None => Session::for_triage(
+                    SessionId::new(1),
+                    claim.host.clone(),
+                    timestamp(at),
+                    HEARTBEAT_SECONDS,
+                ),
+            }
             .map_err(|err| Refusal::model(err.to_string()))?;
             let (definition, entity) =
                 self.made(Definition::Session(session), Numbering::Next, needs.role)?;
@@ -676,7 +869,9 @@ impl State<'_> {
                 taken: Some(Taken {
                     job: Job {
                         id,
+                        kind,
                         mission,
+                        batch: treats,
                         session: session_id,
                         needs,
                         lease_expires,
@@ -697,7 +892,7 @@ impl State<'_> {
             .job_row(scope.job)?
             .ok_or_else(|| Refusal::not_found(format!("job {} does not exist", scope.job)))?;
         let same = row.session.as_deref() == Some(scope.session.to_string().as_str())
-            && row.mission == scope.mission.to_string();
+            && row.mission == mission_key(scope.mission);
         if row.state != "leased" || !same {
             return Err(Refusal::forbidden(format!(
                 "job {} is not leased to this token: its lease ended or the job did",
@@ -859,6 +1054,14 @@ impl State<'_> {
         };
         self.leased(scope, None)?;
         match work {
+            Work::Heartbeat { .. } | Work::Finish { .. } | Work::GiveBack { .. } => Ok(()),
+            Work::Claim { .. } | Work::Expire { .. } | Work::Release(_) | Work::Import(_) => {
+                Err(Refusal::forbidden("a job token cannot do that"))
+            }
+            Work::Log { session, .. } => self.entity_in_scope(EntityId::Session(*session), scope),
+            Work::EndSession { command, .. } => {
+                self.entity_in_scope(EntityId::Session(command.id), scope)
+            }
             Work::Command(command) | Work::Mutate { command, .. } => {
                 self.command_in_scope(command, scope)
             }
@@ -872,38 +1075,30 @@ impl State<'_> {
             Work::RestoreFiles(restore) => {
                 self.entity_in_scope(EntityId::Drive(restore.drive), scope)
             }
-            Work::Log { session, .. } => self.entity_in_scope(EntityId::Session(*session), scope),
-            Work::EndSession { command, .. } => {
-                self.entity_in_scope(EntityId::Session(command.id), scope)
-            }
-            Work::Heartbeat { .. } | Work::Finish { .. } | Work::GiveBack { .. } => Ok(()),
-            Work::Claim { .. } | Work::Expire { .. } | Work::Release(_) | Work::Import(_) => {
-                Err(Refusal::forbidden("a job token cannot do that"))
-            }
         }
     }
 
-    fn mission_of(&self, scope: JobScope) -> Result<Mission, Refusal> {
-        match self.load(EntityId::Mission(scope.mission))? {
+    fn mission_of(&self, mission: MissionId) -> Result<Mission, Refusal> {
+        match self.load(EntityId::Mission(mission))? {
             Some((_, Entity::Mission(snapshot))) => Ok(snapshot.mission),
-            Some(_) | None => Err(Refusal::internal(format!(
-                "{} cannot be read",
-                scope.mission
-            ))),
+            Some(_) | None => Err(Refusal::internal(format!("{mission} cannot be read"))),
         }
     }
 
     fn command_in_scope(&self, command: &Command, scope: JobScope) -> Result<(), Refusal> {
+        let Some(mission) = scope.mission else {
+            return self.triage_command(command, scope);
+        };
         match command {
             Command::Create(create) => self.definition_in_scope(&create.definition, scope),
             Command::Append(append) => self.entity_in_scope(append.id, scope),
             Command::Group(group) => {
-                if group.mission != scope.mission {
+                if group.mission != mission {
                     return Err(outside(EntityId::Mission(group.mission)));
                 }
                 for change in group.changes.changes() {
                     match change {
-                        Change::NewFix(item) if item.mission == scope.mission => {}
+                        Change::NewFix(item) if item.mission == mission => {}
                         Change::NewFix(item) => return Err(outside(EntityId::Fix(item.id))),
                         Change::Mission(_) | Change::Milestone(_) | Change::Fix(_) => {
                             self.entity_in_scope(change.entity(), scope)?;
@@ -924,9 +1119,12 @@ impl State<'_> {
 
     /// Whether a new entity belongs to the job's mission or session.
     fn definition_in_scope(&self, definition: &Definition, scope: JobScope) -> Result<(), Refusal> {
+        let Some(mission) = scope.mission else {
+            return Self::triage_definition(definition, scope);
+        };
         let belongs = match definition {
-            Definition::Fix(item) => item.mission == scope.mission,
-            Definition::Milestone(milestone) => milestone.mission == scope.mission,
+            Definition::Fix(item) => item.mission == mission,
+            Definition::Milestone(milestone) => milestone.mission == mission,
             Definition::Question(question) => question.session == Some(scope.session),
             Definition::Session(session) => session.id == scope.session,
             Definition::Mission(_)
@@ -951,19 +1149,22 @@ impl State<'_> {
 
     /// Whether an existing entity belongs to the job's mission or session.
     fn entity_in_scope(&self, id: EntityId, scope: JobScope) -> Result<(), Refusal> {
+        let Some(mission) = scope.mission else {
+            return self.triage_entity(id, scope);
+        };
         let belongs = match id {
-            EntityId::Mission(mission) => mission == scope.mission,
+            EntityId::Mission(found) => found == mission,
             EntityId::Session(session) => session == scope.session,
             EntityId::Milestone(milestone) => {
-                self.mission_of(scope)?.milestones.contains(&milestone)
+                self.mission_of(mission)?.milestones.contains(&milestone)
             }
             EntityId::Drive(drive) => {
-                let mission = self.mission_of(scope)?;
+                let mission = self.mission_of(mission)?;
                 mission.drive == Some(drive) || mission.drives.contains(&drive)
             }
             EntityId::Fix(_) => matches!(
                 self.load(id)?,
-                Some((_, Entity::Fix(fix))) if fix.item.mission == scope.mission
+                Some((_, Entity::Fix(fix))) if fix.item.mission == mission
             ),
             EntityId::Question(_) => matches!(
                 self.load(id)?,
@@ -974,6 +1175,103 @@ impl State<'_> {
             | EntityId::Delivery(_)
             | EntityId::Initiative(_)
             | EntityId::Ticket(_)
+            | EntityId::Product(_)
+            | EntityId::Research(_)
+            | EntityId::Bench(_)
+            | EntityId::Architecture(_)
+            | EntityId::Pitch(_) => false,
+        };
+        if belongs { Ok(()) } else { Err(outside(id)) }
+    }
+
+    /// What the triage job's token may write: events on the tickets of its batch and on its
+    /// own session and questions, new questions and draft deliveries of its own, as the
+    /// role `triage` and as nothing else.
+    fn triage_command(&self, command: &Command, scope: JobScope) -> Result<(), Refusal> {
+        let (actor, written) = match command {
+            Command::Create(create) => (create.actor, Some(&create.definition)),
+            Command::Append(append) => (append.actor, None),
+            Command::Group(_)
+            | Command::Allocate(_)
+            | Command::CreateWithDrive(_)
+            | Command::Activate(_)
+            | Command::ChangeSettings(_)
+            | Command::CleanDrive(_) => {
+                return Err(Refusal::forbidden(
+                    "a triage job token writes tickets, questions and draft deliveries, not this",
+                ));
+            }
+        };
+        if actor != Role::Triage {
+            return Err(Refusal::forbidden(format!(
+                "a triage job token acts as the triage agent, not as {actor}"
+            )));
+        }
+        match (command, written) {
+            (_, Some(definition)) => Self::triage_definition(definition, scope),
+            (Command::Append(append), None) => self.triage_entity(append.id, scope),
+            (Command::Create(_) | Command::Group(_) | Command::Allocate(_), None)
+            | (Command::CreateWithDrive(_) | Command::Activate(_), None)
+            | (Command::ChangeSettings(_) | Command::CleanDrive(_), None) => {
+                Err(Refusal::internal("a triage command was not read"))
+            }
+        }
+    }
+
+    fn triage_definition(definition: &Definition, scope: JobScope) -> Result<(), Refusal> {
+        let belongs = match definition {
+            Definition::Question(question) => question.session == Some(scope.session),
+            Definition::Delivery(delivery) => delivery.origin == Origin::Triage,
+            Definition::Session(session) => session.id == scope.session,
+            Definition::Mission(_)
+            | Definition::Milestone(_)
+            | Definition::Fix(_)
+            | Definition::Decision(_)
+            | Definition::Drive(_)
+            | Definition::Trap(_)
+            | Definition::Initiative(_)
+            | Definition::Ticket(_)
+            | Definition::Product(_)
+            | Definition::Research(_)
+            | Definition::Bench(_)
+            | Definition::Architecture(_)
+            | Definition::Pitch(_) => false,
+        };
+        if belongs {
+            Ok(())
+        } else {
+            Err(outside(definition.id()))
+        }
+    }
+
+    /// Whether an existing entity is one the triage job may write: a ticket of its batch,
+    /// its own session and questions, and the project's drives.
+    fn triage_entity(&self, id: EntityId, scope: JobScope) -> Result<(), Refusal> {
+        let belongs = match id {
+            EntityId::Session(session) => session == scope.session,
+            // A ticket the human moved while the job waited is no longer the job's to treat.
+            EntityId::Ticket(ticket) => {
+                self.job_batch(scope.job)?.contains(&ticket)
+                    && matches!(
+                        self.load(id)?,
+                        Some((_, Entity::Ticket(found))) if found.status == minifactory_model::TicketStatus::Triage
+                    )
+            }
+            EntityId::Question(_) => matches!(
+                self.load(id)?,
+                Some((_, Entity::Question(question))) if question.session == Some(scope.session)
+            ),
+            EntityId::Drive(_) => matches!(
+                self.load(id)?,
+                Some((_, Entity::Drive(drive))) if drive.scope == minifactory_model::Scope::Project
+            ),
+            EntityId::Mission(_)
+            | EntityId::Milestone(_)
+            | EntityId::Fix(_)
+            | EntityId::Decision(_)
+            | EntityId::Trap(_)
+            | EntityId::Delivery(_)
+            | EntityId::Initiative(_)
             | EntityId::Product(_)
             | EntityId::Research(_)
             | EntityId::Bench(_)

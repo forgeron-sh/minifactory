@@ -268,3 +268,114 @@ fn the_readme_names_each_folder_of_the_pack_and_only_those() {
         }
     }
 }
+
+fn triage_ticket(number: u32, title: &str) -> Ticket {
+    Ticket::write(
+        TicketId::new(TicketType::Debt, number),
+        title,
+        "The body of the ticket.",
+        NoteScope::Project,
+        NoteAuthor {
+            role: Role::Reviewer,
+            session: Some(SessionId::new(1)),
+        },
+        None,
+        Vec::new(),
+        Priority::Medium,
+        Source::Agent {
+            role: Role::Reviewer,
+            session: SessionId::new(1),
+        },
+        Properties::Debt { effort: Effort::S },
+        Timestamp::from_unix_seconds(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_triage_pack_holds_a_file_per_ticket_of_the_batch_and_none_outside_it() {
+    let tickets = vec![triage_ticket(1, "First"), triage_ticket(2, "Second")];
+    let batch = [TicketId::new(TicketType::Debt, 1)];
+    let files = triage_pack(&TriageFacts {
+        batch: &batch,
+        tickets: &tickets,
+        missions: &[],
+        deliveries: &[],
+        decisions: &[],
+    });
+    assert!(file(&files, "tickets/DBT-0001.md").contains("The body of the ticket."));
+    assert!(file(&files, "tickets/DBT-0001.md").contains("First"));
+    assert!(
+        !paths(&files).contains(&"tickets/DBT-0002.md"),
+        "{:?}",
+        paths(&files)
+    );
+    assert!(files.iter().all(|file| file.read_only));
+}
+
+#[test]
+fn a_triage_pack_lists_the_open_missions_and_deliveries_and_the_titles_of_accepted_decisions() {
+    let open = MissionSnapshot::new(Mission::new(MissionId::new(1), "Still open"));
+    let mut closed = MissionSnapshot::new(Mission::new(MissionId::new(2), "Long done"));
+    closed.state = crate::MissionState::Done;
+    let draft = crate::Delivery::new(
+        crate::DeliveryId::new(1),
+        "A draft delivery",
+        "Goal",
+        crate::Origin::Triage,
+        None,
+    )
+    .unwrap();
+    let mut finished = crate::Delivery::new(
+        crate::DeliveryId::new(2),
+        "A finished delivery",
+        "Goal",
+        crate::Origin::Human,
+        None,
+    )
+    .unwrap();
+    finished.status = crate::DeliveryStatus::Done;
+    let mut accepted = Decision::new(DecisionId::new(7), "Accepted title");
+    accepted.status = crate::DecisionStatus::Accepted;
+    accepted.body = "A long reasoning that stays out.".to_owned();
+    let proposed = Decision::new(DecisionId::new(8), "Proposed title");
+    let files = triage_pack(&TriageFacts {
+        batch: &[],
+        tickets: &[],
+        missions: &[open, closed],
+        deliveries: &[draft, finished],
+        decisions: &[accepted, proposed],
+    });
+    let missions = file(&files, "missions.md");
+    assert!(
+        missions.contains("MIS-0001") && missions.contains("Still open"),
+        "{missions}"
+    );
+    assert!(!missions.contains("Long done"), "{missions}");
+    let deliveries = file(&files, "deliveries.md");
+    assert!(deliveries.contains("A draft delivery"), "{deliveries}");
+    assert!(!deliveries.contains("A finished delivery"), "{deliveries}");
+    let decisions = file(&files, "decisions.md");
+    assert!(
+        decisions.contains("DEC-0007") && decisions.contains("Accepted title"),
+        "{decisions}"
+    );
+    assert!(!decisions.contains("Proposed title"), "{decisions}");
+    assert!(!decisions.contains("long reasoning"), "{decisions}");
+}
+
+#[test]
+fn a_triage_pack_names_a_batch_ticket_it_lacks_and_its_readme_names_what_it_holds() {
+    let batch = [TicketId::new(TicketType::Debt, 9)];
+    let files = triage_pack(&TriageFacts {
+        batch: &batch,
+        tickets: &[],
+        missions: &[],
+        deliveries: &[],
+        decisions: &[],
+    });
+    assert!(file(&files, "tickets/DBT-0009.md").contains("DBT-0009"));
+    let readme = file(&files, "README.md");
+    assert!(readme.contains("`tickets/`"), "{readme}");
+    assert!(!readme.contains("`missions.md`"), "{readme}");
+}

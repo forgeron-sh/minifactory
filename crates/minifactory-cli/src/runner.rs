@@ -14,6 +14,7 @@ mod inbox;
 mod launch;
 pub mod order;
 mod pause;
+mod project;
 mod serve;
 mod session;
 pub mod start;

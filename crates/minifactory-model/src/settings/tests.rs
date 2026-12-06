@@ -211,6 +211,68 @@ fn an_agent_does_not_change_a_research_period() {
 }
 
 #[test]
+fn the_triage_keys_default_to_auto_a_minute_and_five_tickets_and_are_the_humans_to_set() {
+    let settings = Settings::default();
+    assert_eq!(settings.flow.triage, Dispatch::Auto);
+    assert_eq!(settings.flow.triage_settle, 60);
+    assert_eq!(settings.flow.triage_batch, 5);
+    let set = settings
+        .apply(&change(human(), Setting::Triage(Dispatch::Manual)))
+        .unwrap()
+        .apply(&change(human(), Setting::TriageSettle(5)))
+        .unwrap()
+        .apply(&change(human(), Setting::TriageBatch(2)))
+        .unwrap();
+    assert_eq!(set.flow.triage, Dispatch::Manual);
+    assert_eq!(set.flow.triage_settle, 5);
+    assert_eq!(set.flow.triage_batch, 2);
+    // The tickets' dispatch is not the flow's.
+    assert_eq!(set.flow.dispatch, Dispatch::Auto);
+    for setting in [
+        Setting::Triage(Dispatch::Manual),
+        Setting::TriageSettle(5),
+        Setting::TriageBatch(2),
+    ] {
+        for by in [Role::Triage, Role::Coder, Role::Policy] {
+            assert!(
+                matches!(
+                    settings.apply(&change(by, setting.clone())),
+                    Err(SettingsRefusal::NotHuman { .. })
+                ),
+                "{by} set {setting:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_batch_of_no_ticket_or_a_settle_beyond_a_day_is_out_of_range() {
+    let settings = Settings::default();
+    assert!(matches!(
+        settings.apply(&change(human(), Setting::TriageBatch(0))),
+        Err(SettingsRefusal::OutOfRange { .. })
+    ));
+    assert!(matches!(
+        settings.apply(&change(human(), Setting::TriageSettle(86_401))),
+        Err(SettingsRefusal::OutOfRange { .. })
+    ));
+    // No wait at all is allowed: the job is made on the next tick.
+    assert!(
+        settings
+            .apply(&change(human(), Setting::TriageSettle(0)))
+            .is_ok()
+    );
+}
+
+#[test]
+fn settings_stored_before_the_triage_keys_read_with_their_defaults() {
+    let old = r#"{"flow":{"fix_rounds":2,"merge_method":"merge","gating_workflow":null,"pull_request_label":"minifactory","sessions_at_once":1,"inspection_every":50,"monthly_budget":null,"budget_warning":80,"transcript_days":90,"question_delay_days":2,"pool_margin_seconds":600}}"#;
+    let settings: Settings = serde_json::from_str(old).unwrap();
+    assert_eq!(settings.flow.triage, Dispatch::Auto);
+    assert_eq!(settings.flow.triage_batch, 5);
+}
+
+#[test]
 fn the_pool_margin_is_in_seconds_defaults_to_ten_minutes_and_is_the_humans_to_set() {
     let settings = Settings::default();
     assert_eq!(settings.flow.pool_margin_seconds, 600);

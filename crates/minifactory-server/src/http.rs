@@ -94,6 +94,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/runs/{mission}/{run}/log", get(run_log))
         .route("/p/{slug}/runs/{mission}/{run}/workflow", get(run_workflow))
         .route("/p/{slug}/rerun", post(rerun))
+        .route("/p/{slug}/workspace/triage", get(triage_workspace))
         .route("/p/{slug}/workspace/{mission}/{role}", get(workspace))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
@@ -780,6 +781,16 @@ async fn rerun(
         .await
         .map_err(flow_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The pack of the triage agent's session, which belongs to the project (DEC-0114).
+async fn triage_workspace(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (project, caller) = reach(&server, &headers, slug).await?;
+    Ok(Json(project.triage_workspace_for(&caller).await?).into_response())
 }
 
 /// The pack of files a session of a role reads for a mission (DEC-0115).

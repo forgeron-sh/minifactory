@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use minifactory_model::workspace::{self, Facts};
+use minifactory_model::workspace::{self, Facts, TriageFacts};
 use minifactory_model::{DriveId, EntityId, MissionId, Role, SessionId};
 use minifactory_protocol::{
     Bundle, BundleFile, Entity, ExportManifest, ExportPage, ExportState, ExportedEvent,
@@ -85,14 +85,25 @@ pub struct Bootstrapped {
 }
 
 /// The columns of a job read for `jobs`: `id`, `mission`, `role`, `state`, `needs`,
-/// `session`, spent.
-type JobRow = (u64, String, String, String, String, Option<String>, u64);
+/// `session`, spent, `kind`.
+type JobRow = (
+    u64,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    u64,
+    String,
+);
 
 /// One job of the queue, as a reader sees it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct JobInfo {
     pub id: u64,
-    pub mission: minifactory_model::MissionId,
+    pub kind: minifactory_model::schedule::JobKind,
+    /// None for the triage job, which belongs to the project.
+    pub mission: Option<minifactory_model::MissionId>,
     pub role: String,
     /// `queued`, `held`, `leased`, `done`, `failed` or `cancelled`.
     pub state: String,
@@ -345,7 +356,7 @@ impl Project {
         role: Role,
     ) -> Result<Workspace, Refusal> {
         if let Some(scope) = caller.scope {
-            if scope.mission != mission {
+            if scope.mission != Some(mission) {
                 return Err(Refusal::forbidden(
                     "a job reads the workspace of its own mission only",
                 ));
@@ -369,6 +380,111 @@ impl Project {
             ));
         }
         self.workspace(mission, role).await
+    }
+
+    /// The pack of the triage job's session (DEC-0114): the tickets of its batch and the
+    /// project's lists. The token of a triage job reads its own job's; the human's tokens
+    /// read the one of the open triage job, to look at it; no other token reads it.
+    pub async fn triage_workspace_for(&self, caller: &Caller) -> Result<Workspace, Refusal> {
+        let job = match caller.scope {
+            Some(scope) if scope.mission.is_none() => Some(scope.job),
+            Some(_) => {
+                return Err(Refusal::forbidden(
+                    "only a triage job reads the project's workspace",
+                ));
+            }
+            None if caller.kind.may_act_as_human() => None,
+            None => {
+                return Err(Refusal::forbidden(format!(
+                    "a {} token cannot read the project's workspace: only a triage job's or the human's",
+                    caller.kind.as_str()
+                )));
+            }
+        };
+        self.read(move |connection| {
+            let tx = connection.unchecked_transaction().map_err(sql)?;
+            let sync_id: u64 = tx
+                .query_row("SELECT last FROM sync WHERE one = 1", [], |row| row.get(0))
+                .map_err(sql)?;
+            let listed: Option<String> = match job {
+                Some(job) => tx
+                    .query_row(
+                        "SELECT batch FROM jobs WHERE id = ?1 AND kind = 'triage'",
+                        [job],
+                        |row| row.get(0),
+                    )
+                    .optional(),
+                None => tx
+                    .query_row(
+                        "SELECT batch FROM jobs WHERE kind = 'triage' AND state IN ('queued', 'leased')
+                         ORDER BY id DESC LIMIT 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional(),
+            }
+            .map_err(sql)?;
+            let batch: Vec<minifactory_model::TicketId> = parse(
+                "a job's batch",
+                &listed.ok_or_else(|| Refusal::not_found("no triage job is open"))?,
+            )?;
+            let rows: Vec<String> = tx
+                .prepare_cached("SELECT snapshot FROM entities ORDER BY kind, number")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let (mut tickets, mut missions, mut deliveries, mut decisions) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            for row in rows {
+                match parse::<Entity>("an entity", &row)? {
+                    Entity::Ticket(found) => tickets.push(found),
+                    Entity::Mission(found) => missions.push(found),
+                    Entity::Delivery(found) => deliveries.push(found),
+                    Entity::Decision(found) => decisions.push(found),
+                    Entity::Milestone(_)
+                    | Entity::Fix(_)
+                    | Entity::Session(_)
+                    | Entity::Question(_)
+                    | Entity::Drive(_)
+                    | Entity::Trap(_)
+                    | Entity::Initiative(_)
+                    | Entity::Product(_)
+                    | Entity::Research(_)
+                    | Entity::Bench(_)
+                    | Entity::Architecture(_)
+                    | Entity::Pitch(_) => {}
+                }
+            }
+            // Tickets moved or decided since the job was made are no longer its to treat.
+            let batch: Vec<minifactory_model::TicketId> = batch
+                .into_iter()
+                .filter(|id| {
+                    tickets.iter().any(|ticket| {
+                        ticket.id == *id
+                            && ticket.status == minifactory_model::TicketStatus::Triage
+                    })
+                })
+                .collect();
+            let files = workspace::triage_pack(&TriageFacts {
+                batch: &batch,
+                tickets: &tickets,
+                missions: &missions,
+                deliveries: &deliveries,
+                decisions: &decisions,
+            })
+            .into_iter()
+            .map(|file| WorkspaceFile {
+                path: file.path,
+                content: file.content,
+                read_only: file.read_only,
+            })
+            .collect();
+            Ok(Workspace { sync_id, files })
+        })
+        .await
     }
 
     /// `workspace`, running `between` after the `syncId` is read and before the entities
@@ -548,7 +664,7 @@ impl Project {
                 .prepare_cached(
                     "SELECT id, mission, role,
                             CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
-                            needs, session, cost_before + cost_micros
+                            needs, session, cost_before + cost_micros, kind
                      FROM jobs ORDER BY id",
                 )
                 .and_then(|mut statement| {
@@ -562,6 +678,7 @@ impl Project {
                                 row.get(4)?,
                                 row.get(5)?,
                                 row.get(6)?,
+                                row.get(7)?,
                             ))
                         })?
                         .collect::<Result<_, _>>()
@@ -576,19 +693,28 @@ impl Project {
                         .collect::<Result<_, _>>()
                 })
                 .map_err(sql)?;
-            let auto = crate::judge::fold_settings(&settings_rows)?.flow.dispatch
-                == minifactory_model::Dispatch::Auto;
+            let settings = crate::judge::fold_settings(&settings_rows)?;
+            let auto = settings.flow.dispatch == minifactory_model::Dispatch::Auto;
+            let auto_triage = settings.flow.triage == minifactory_model::Dispatch::Auto;
             rows.into_iter()
                 .map(
-                    |(id, mission, role, state, needs, session, cost_micros_usd)| {
-                        let state = if auto && state == "held" {
+                    |(id, mission, role, state, needs, session, cost_micros_usd, kind)| {
+                        let automatic = if kind == "triage" { auto_triage } else { auto };
+                        let state = if automatic && state == "held" {
                             "queued".to_owned()
                         } else {
                             state
                         };
                         Ok(JobInfo {
                             id,
-                            mission: parse("a job's mission", &format!("{mission:?}"))?,
+                            kind: minifactory_model::schedule::JobKind::parse(&kind).ok_or_else(
+                                || Refusal::internal(format!("job {id}: kind {kind}")),
+                            )?,
+                            mission: if mission.is_empty() {
+                                None
+                            } else {
+                                Some(parse("a job's mission", &format!("{mission:?}"))?)
+                            },
                             role,
                             state,
                             needs: parse("a job's needs", &needs)?,
