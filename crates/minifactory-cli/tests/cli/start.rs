@@ -4,7 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use minifactory_model::Declaration;
+use minifactory_model::{
+    Declaration, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot,
+};
+use minifactory_store::Record;
 
 use crate::common::*;
 
@@ -303,5 +306,89 @@ fn a_claude_command_without_a_skills_key_uses_the_claude_folder() {
         repo.path
             .join(".claude/skills/minifactory-implement-mission/SKILL.md")
             .is_file()
+    );
+}
+
+/// A mission whose `mission.md` lists `context`, in a repository that holds `files`
+/// committed on its base.
+fn with_context(files: &[(&str, &[u8])], context: &[&str]) -> Repo {
+    let repo = Repo::new();
+    for (path, bytes) in files {
+        let target = repo.path.join(path);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(target, bytes).unwrap();
+    }
+    repo.git(&["add", "-A"]);
+    repo.git(&["commit", "-q", "-m", "base"]);
+    let store = repo.store();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let milestone = store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
+    let mut definition = Mission::new(id, "Context");
+    definition.context = context.iter().map(|path| (*path).to_owned()).collect();
+    definition.milestones = vec![milestone];
+    store
+        .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
+        .unwrap();
+    store
+        .append::<MilestoneSnapshot>(
+            milestone,
+            None,
+            &Record::Created(Milestone::new(
+                milestone,
+                id,
+                std::num::NonZeroU32::MIN,
+                "one",
+            )),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    repo
+}
+
+/// MIS-0276 milestone 2: each listed file is written from the base, read-only, with its
+/// path preserved; a file the base lacks is a placeholder naming it.
+#[test]
+fn start_writes_the_context_files_from_the_base_and_a_placeholder_for_a_missing_one() {
+    let repo = with_context(
+        &[("CLAUDE.md", b"rules\n"), ("docs/a/b.md", b"deep\n")],
+        &["CLAUDE.md", "docs/a/b.md", "docs/gone.md"],
+    );
+    // The working tree moves after the base: the pack holds the base's file.
+    std::fs::write(repo.path.join("CLAUDE.md"), "edited\n").unwrap();
+    let run = repo.run(&["start", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let files = workspace(&repo);
+    assert_eq!(files["context/CLAUDE.md"], "rules\n");
+    assert_eq!(files["context/docs/a/b.md"], "deep\n");
+    assert!(files["context/docs/gone.md"].contains("docs/gone.md"));
+    assert!(files["README.md"].contains("`context/`"));
+    for name in ["context/CLAUDE.md", "context/docs/a/b.md"] {
+        let meta = std::fs::metadata(repo.path.join(".minifactory").join(name)).unwrap();
+        assert!(meta.permissions().readonly(), "{name} is writable");
+    }
+}
+
+/// MIS-0276 milestone 2: a file over the cap, or one that is not text, is replaced by a
+/// note naming the path and why.
+#[test]
+fn a_context_file_over_the_cap_or_not_text_is_replaced_by_a_note() {
+    let big = vec![b'x'; 262_145];
+    let repo = with_context(
+        &[("big.txt", &big), ("logo.png", &[0x89, 0x50, 0xff, 0xfe])],
+        &["big.txt", "logo.png"],
+    );
+    let run = repo.run(&["start", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let files = workspace(&repo);
+    let note = &files["context/big.txt"];
+    assert!(
+        note.contains("big.txt") && note.contains("262144"),
+        "{note}"
+    );
+    assert!(note.len() < 1000, "the note holds no part of the file");
+    let binary = &files["context/logo.png"];
+    assert!(
+        binary.contains("logo.png") && binary.contains("not text"),
+        "{binary}"
     );
 }

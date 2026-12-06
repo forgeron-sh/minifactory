@@ -174,6 +174,15 @@ pub enum Command {
         #[arg(long, value_name = "ROLE")]
         role: Option<Role>,
     },
+    /// End the session: send what the drives still hold, then refuse, one reason a line,
+    /// while a drive file is unsynced or in conflict, a milestone is left open, the
+    /// branch is not pushed or the report is missing (DEC-0117). With nothing left it
+    /// removes the loaded skill and ends the session.
+    Finish {
+        /// The session to end; the runner's `MINIFACTORY_SESSION` when not given.
+        #[arg(long, value_name = "SES-ID")]
+        session: Option<String>,
+    },
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
@@ -530,6 +539,7 @@ impl Command {
             | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Runner { .. }
+            | Command::Finish { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
@@ -674,6 +684,7 @@ impl Command {
             | Command::Log { .. }
             | Command::Logs { .. }
             | Command::Start { .. }
+            | Command::Finish { .. }
             | Command::Instructions { .. } => true,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }

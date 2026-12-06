@@ -34,6 +34,7 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
     if let Method::File(text) = &method {
         point_to_file(&mut pack, text);
     }
+    fill_context(&root, &mut pack);
     exclude(&root, &format!("/{FOLDER}/"), &what)?;
     let skill = load_method(&root, role, &method, &what)?;
     let changes = write(&folder, &pack, refresh)
@@ -57,6 +58,73 @@ pub fn run(id: &str, refresh: bool, role: Option<Role>) -> Result<Output> {
         output.insert("drives", json!(drives));
     }
     Ok(output)
+}
+
+/// The largest context file copied whole. A bigger one is named, not copied, so a mission
+/// that lists a data file does not fill the workspace.
+const CONTEXT_CAP: u64 = 256 * 1024;
+
+const CONTEXT_FOLDER: &str = "context/";
+
+/// Replaces the placeholders the server wrote under `context/` with the files as they are
+/// on the base of the worktree: where its branch left the default branch, else its head.
+/// A path the base lacks keeps the placeholder, which names it.
+fn fill_context(root: &Path, pack: &mut Workspace) {
+    let Some(base) = base_commit(root) else {
+        return;
+    };
+    for file in &mut pack.files {
+        let Some(path) = file.path.strip_prefix(CONTEXT_FOLDER) else {
+            continue;
+        };
+        // The model refuses such a path at planning; a pack from elsewhere is not trusted.
+        if safe(path).is_err() {
+            continue;
+        }
+        let object = format!("{base}:{path}");
+        let Some(size) = git_bytes(root, &["cat-file", "-s", &object])
+            .and_then(|bytes| String::from_utf8(bytes).ok()?.trim().parse::<u64>().ok())
+        else {
+            continue;
+        };
+        if size > CONTEXT_CAP {
+            file.content = format!(
+                "`{path}` is {size} bytes, over the cap of {CONTEXT_CAP} bytes, so it is not copied. Read it with git on the base.\n"
+            );
+            continue;
+        }
+        let Some(bytes) = git_bytes(root, &["cat-file", "blob", &object]) else {
+            continue;
+        };
+        file.content = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => format!("`{path}` is not text, so it is not copied.\n"),
+        };
+    }
+}
+
+/// Where the branch of the worktree left the default branch, else the head; none in a
+/// repository with no commit.
+fn base_commit(root: &Path) -> Option<String> {
+    ["merge-base origin/main HEAD", "rev-parse --verify HEAD"]
+        .iter()
+        .find_map(|command| {
+            let args: Vec<&str> = command.split(' ').collect();
+            let bytes = git_bytes(root, &args)?;
+            let commit = String::from_utf8(bytes).ok()?.trim().to_owned();
+            (!commit.is_empty()).then_some(commit)
+        })
+}
+
+/// The output of git when it succeeds, none otherwise.
+fn git_bytes(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    output.status.success().then_some(output.stdout)
 }
 
 /// What the watcher owns inside the folder: the pack never writes it, and a start never
@@ -172,6 +240,24 @@ fn load_method(
     std::fs::write(&file, skill.file()).map_err(|err| failed(&file, err))?;
     exclude(root, &format!("/{folder}/{}/", skill.name), what)?;
     Ok(Some(file.display().to_string()))
+}
+
+/// Removes the skill `load_method` wrote for `role`, so the next session in this worktree
+/// starts with only what its own `start` loads. A tool that reads a file is left alone:
+/// the file is part of the workspace the pack owns.
+pub(crate) fn unload_method(root: &Path, role: Role, what: &str) -> Result<(), Failure> {
+    let Method::Skill(folder) = method_of(role, what)? else {
+        return Ok(());
+    };
+    let Some(skill) = instructions::skill_of(role) else {
+        return Ok(());
+    };
+    let own = root.join(folder).join(skill.name);
+    if own.exists() {
+        std::fs::remove_dir_all(&own)
+            .map_err(|err| Failure::new(what, format!("{}: {err}", own.display()), None))?;
+    }
+    Ok(())
 }
 
 fn git(dir: &Path, args: &[&str], what: &str) -> Result<String, Failure> {

@@ -15,6 +15,7 @@ mod doctor;
 mod drive;
 mod events;
 mod failure;
+mod finish;
 mod fix;
 mod form;
 mod help;
@@ -185,6 +186,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
         Command::Start { id, refresh, role } => start::run(&id, refresh, role),
+        Command::Finish { session } => finish::run(session.as_deref()),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),

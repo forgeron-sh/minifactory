@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"], delivery = \"DLV-…\" and closes = [\"<ticket ID>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"], context = [\"<repository path>\"], delivery = \"DLV-…\" and closes = [\"<ticket ID>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,8 @@ struct PlanFile {
     decided: Vec<DecisionId>,
     #[serde(default)]
     touches: Vec<String>,
+    #[serde(default)]
+    context: Vec<String>,
     #[serde(default)]
     delivery: Option<DeliveryId>,
     #[serde(default)]
@@ -76,6 +78,8 @@ pub struct Plan {
     pub decided: Vec<DecisionId>,
     /// The path globs the mission may change (DEC-0015).
     pub touches: Vec<String>,
+    /// The repository paths the mission lists under context (DEC-0115).
+    pub context: Vec<String>,
     /// The delivery the mission belongs to (DEC-0048), if it names one.
     pub delivery: Option<DeliveryId>,
     /// The tickets the mission closes (DEC-0065): each follows the mission.
@@ -120,6 +124,7 @@ impl Plan {
             body: mission.body,
             decided: mission.decided,
             touches: mission.touches,
+            context: mission.context,
             delivery: mission.delivery,
             closes: mission.closes,
             human_gate: mission.human_gate,
@@ -140,6 +145,7 @@ impl Plan {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
+        mission.context.clone_from(&self.context);
         mission.delivery = self.delivery;
         mission.closes.clone_from(&self.closes);
         mission.human_gate = self.human_gate;
@@ -188,7 +194,8 @@ fn told(issue: &PlanIssue) -> String {
         | PlanIssue::DuplicateMilestone { .. }
         | PlanIssue::ListedTwice { .. }
         | PlanIssue::Missing { .. }
-        | PlanIssue::NotListed { .. } => issue.to_string(),
+        | PlanIssue::NotListed { .. }
+        | PlanIssue::ContextPath { .. } => issue.to_string(),
     }
 }
 
@@ -247,6 +254,7 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         body: file.body,
         decided: file.decided,
         touches: file.touches,
+        context: file.context,
         delivery: file.delivery,
         closes: file.closes,
         human_gate: file.human_gate,
