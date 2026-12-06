@@ -757,7 +757,7 @@ async fn jobs_needing_a_model_a_billing_and_a_tag_go_to_the_runner_that_offers_e
     let missions: Vec<_> = got.iter().flatten().map(|job| job.mission).collect();
     assert_eq!(missions, vec![mis(1), mis(2)], "the gpu job went to nobody");
     // A metered pool takes the first job but never the one that needs a subscription.
-    let other = opened();
+    let other = crate::writer::opened();
     let project = &other.project;
     setting(project, Setting::Model(AgentRole::Coder, model("large"))).await;
     setting(
