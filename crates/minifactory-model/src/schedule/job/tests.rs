@@ -1,3 +1,4 @@
+use crate::catalog::Catalog;
 use crate::settings::{AgentRole, Effort, Setting, SettingsEvent};
 use crate::{
     Difficulty, HumanForm, Mission, MissionId, MissionSnapshot, MissionState, Role, Settings,
@@ -102,6 +103,7 @@ fn an_offer_meets_the_tool_the_model_and_the_build_need() {
         agent_tool: "claude".to_owned(),
         builds: true,
         priority: 2,
+        ..plain()
     };
     let offer = Offer {
         agent_tools: vec!["claude".to_owned()],
@@ -153,4 +155,189 @@ fn the_budget_period_is_the_utc_month() {
     assert_eq!(month_start(december + 4 * 86_400 + 43_200), december);
     assert_eq!(month_start(december), december);
     assert_eq!(budget_micros(250), 2_500_000);
+}
+
+fn plain() -> Needs {
+    Needs {
+        role: Role::Coder,
+        model: None,
+        effort: None,
+        agent_tool: "claude".to_owned(),
+        builds: false,
+        priority: 2,
+        fallback: Vec::new(),
+        isolation: None,
+        billing: None,
+        tags: Vec::new(),
+    }
+}
+
+fn pool(name: &str, account: &str, billing: Billing, slots: Option<u32>) -> Pool {
+    Pool {
+        name: name.to_owned(),
+        agent: "claude".to_owned(),
+        account: Account {
+            name: account.to_owned(),
+            billing,
+            slots,
+        },
+        models: vec![model("opus"), model("sonnet")],
+        isolation: Isolation::Worktree,
+        tags: Vec::new(),
+        builds: true,
+    }
+}
+
+fn offering(pools: Vec<Pool>) -> Offer {
+    Offer {
+        pools,
+        ..Offer::default()
+    }
+}
+
+fn catalog() -> Catalog {
+    Catalog::bundled().unwrap()
+}
+
+fn nothing_used(_: &str) -> u32 {
+    0
+}
+
+#[test]
+fn a_pool_meets_a_model_by_id_alias_or_class_and_each_other_need() {
+    let catalog = catalog();
+    let mut gpu = pool("p", "max", Billing::Subscription, None);
+    gpu.tags = vec!["gpu".to_owned()];
+    let wants = |change: fn(&mut Needs)| {
+        let mut needs = plain();
+        change(&mut needs);
+        gpu.meets(&needs, &catalog)
+    };
+    assert_eq!(wants(|_| {}), Some(0));
+    assert_eq!(wants(|n| n.model = Some(model("large"))), Some(0));
+    assert_eq!(wants(|n| n.model = Some(model("claude-sonnet-5-5"))), Some(0));
+    assert_eq!(wants(|n| n.model = Some(model("small"))), None);
+    assert_eq!(wants(|n| n.billing = Some(Billing::Subscription)), Some(0));
+    assert_eq!(wants(|n| n.billing = Some(Billing::Metered)), None);
+    assert_eq!(wants(|n| n.isolation = Some(Isolation::Container)), None);
+    assert_eq!(wants(|n| n.tags = vec!["gpu".to_owned()]), Some(0));
+    assert_eq!(wants(|n| n.tags = vec!["gpu".to_owned(), "arm64".to_owned()]), None);
+    assert_eq!(wants(|n| n.agent_tool = "codex".to_owned()), None);
+}
+
+#[test]
+fn a_model_the_catalog_does_not_know_is_met_by_its_exact_name_only() {
+    let catalog = catalog();
+    let mut offered = pool("p", "max", Billing::Subscription, None);
+    offered.models = vec![model("brand-new")];
+    let mut needs = plain();
+    needs.model = Some(model("brand-new"));
+    assert_eq!(offered.meets(&needs, &catalog), Some(0));
+    needs.model = Some(model("opus"));
+    assert_eq!(offered.meets(&needs, &catalog), None);
+}
+
+#[test]
+fn the_fallback_is_tried_in_order_and_the_first_model_ranks_first() {
+    let catalog = catalog();
+    let mut needs = plain();
+    needs.model = Some(model("haiku"));
+    needs.fallback = vec![model("fable"), model("sonnet")];
+    let offered = pool("p", "max", Billing::Subscription, None);
+    assert_eq!(offered.meets(&needs, &catalog), Some(2));
+    needs.model = Some(model("opus"));
+    assert_eq!(offered.meets(&needs, &catalog), Some(0));
+}
+
+#[test]
+fn the_pool_whose_account_has_the_most_free_slots_is_chosen() {
+    let catalog = catalog();
+    let offer = offering(vec![
+        pool("a", "small", Billing::Subscription, Some(2)),
+        pool("b", "big", Billing::Subscription, Some(4)),
+    ]);
+    let used = |account: &str| u32::from(account == "big");
+    let Some(Pick::Pool(chosen)) = offer.pick(&plain(), &catalog, used) else {
+        panic!("a pool should be chosen");
+    };
+    assert_eq!(chosen.name, "b");
+    // An account with no free slot is never chosen, and none without a limit is full.
+    let full = |account: &str| if account == "big" { 4 } else { 0 };
+    let Some(Pick::Pool(chosen)) = offer.pick(&plain(), &catalog, full) else {
+        panic!("a pool should be chosen");
+    };
+    assert_eq!(chosen.name, "a");
+    let busy = |_: &str| 9;
+    assert!(offer.pick(&plain(), &catalog, busy).is_none());
+    let unlimited = offering(vec![pool("c", "api", Billing::Metered, None)]);
+    assert!(unlimited.pick(&plain(), &catalog, busy).is_some());
+}
+
+#[test]
+fn an_offer_without_pools_meets_only_a_job_with_no_new_need() {
+    let catalog = catalog();
+    let offer = Offer {
+        agent_tools: vec!["claude".to_owned()],
+        ..Offer::default()
+    };
+    assert!(matches!(
+        offer.pick(&plain(), &catalog, nothing_used),
+        Some(Pick::Legacy)
+    ));
+    let mut tagged = plain();
+    tagged.tags = vec!["gpu".to_owned()];
+    assert!(offer.pick(&tagged, &catalog, nothing_used).is_none());
+}
+
+#[test]
+fn what_no_pool_could_meet_is_named_once_and_nothing_is_missing_when_one_could() {
+    let catalog = catalog();
+    let pools = vec![pool("p", "max", Billing::Subscription, Some(1))];
+    assert_eq!(missing(&plain(), &pools, &catalog), None);
+    let mut needs = plain();
+    needs.model = Some(model("haiku"));
+    assert_eq!(
+        missing(&needs, &pools, &catalog).as_deref(),
+        Some("no pool offers the model haiku")
+    );
+    needs.fallback = vec![model("sonnet")];
+    assert_eq!(missing(&needs, &pools, &catalog), None);
+    let mut tagged = plain();
+    tagged.tags = vec!["gpu".to_owned()];
+    assert_eq!(
+        missing(&tagged, &pools, &catalog).as_deref(),
+        Some("no pool offers the tag gpu")
+    );
+    // Each need is met by some pool, but not by one pool.
+    let mut metered = pool("q", "api", Billing::Metered, None);
+    metered.tags = vec!["gpu".to_owned()];
+    let mixed = vec![pools[0].clone(), metered];
+    let mut both = plain();
+    both.billing = Some(Billing::Subscription);
+    both.tags = vec!["gpu".to_owned()];
+    assert_eq!(
+        missing(&both, &mixed, &catalog).as_deref(),
+        Some("no single pool meets the needs together")
+    );
+    // No pool registered yet: nothing is known to be missing.
+    assert_eq!(missing(&tagged, &[], &catalog), None);
+}
+
+#[test]
+fn a_job_takes_the_billing_settings_pins_to_its_role_and_old_needs_still_parse() {
+    let pinned = settings(vec![Setting::Billing(
+        AgentRole::Reviewer,
+        Some(Billing::Subscription),
+    )]);
+    let reviewer = job_for(&snapshot(MissionState::Review, 0), &pinned).unwrap();
+    assert_eq!(reviewer.billing, Some(Billing::Subscription));
+    let coder = job_for(&snapshot(MissionState::Ready, 0), &pinned).unwrap();
+    assert_eq!(coder.billing, None);
+    let unpinned = settings(vec![Setting::Billing(AgentRole::Reviewer, None)]);
+    let free = job_for(&snapshot(MissionState::Review, 0), &unpinned).unwrap();
+    assert_eq!(free.billing, None);
+    // A job stored by MIS-0166 has none of the new fields.
+    let old = r#"{"role":"coder","agent_tool":"claude","builds":true,"priority":2}"#;
+    let parsed: Needs = serde_json::from_str(old).unwrap();
+    assert!(parsed.tags.is_empty() && parsed.billing.is_none() && parsed.isolation.is_none());
 }
