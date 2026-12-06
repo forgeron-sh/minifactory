@@ -661,6 +661,13 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         Page::Checks => super::checks_draw::draw_checks(frame, win, app, pal),
         Page::Settings => super::factory_draw::draw_settings(frame, win, app, pal),
         Page::Preferences => super::preferences_draw::draw_preferences(frame, win, app, pal),
+        Page::Tickets
+        | Page::Bugs
+        | Page::Incidents
+        | Page::Risks
+        | Page::Debt
+        | Page::Tasks
+        | Page::Requests => super::tickets_draw::draw_tickets(frame, win, app, pal),
         Page::Sessions => {
             let layout = app.sessions_layout;
             topbar(frame, win, "Sessions", Some(layout), pal);
@@ -1139,22 +1146,22 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
 }
 
 /// A card of a board, as text and tones.
-struct CardView {
-    id: String,
-    corner: String,
-    corner_tone: Tone,
-    glyph: Mark,
-    glyph_tone: Tone,
-    title: String,
-    line: String,
-    line_tone: Tone,
-    foot: String,
+pub(super) struct CardView {
+    pub(super) id: String,
+    pub(super) corner: String,
+    pub(super) corner_tone: Tone,
+    pub(super) glyph: Mark,
+    pub(super) glyph_tone: Tone,
+    pub(super) title: String,
+    pub(super) line: String,
+    pub(super) line_tone: Tone,
+    pub(super) foot: String,
 }
 
-struct BoardColumn {
-    glyph: Mark,
-    title: &'static str,
-    cards: Vec<CardView>,
+pub(super) struct BoardColumn {
+    pub(super) glyph: Mark,
+    pub(super) title: &'static str,
+    pub(super) cards: Vec<CardView>,
 }
 
 /// `▮▮▯` for a difficulty.
@@ -1233,7 +1240,13 @@ fn session_view(card: &SessionCard) -> CardView {
 /// The height of a card: its frame and four rows.
 const CARD_H: u16 = 6;
 
-fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColumn], pal: Pal) {
+pub(super) fn draw_board(
+    frame: &mut Frame<'_>,
+    win: Rect,
+    app: &App,
+    columns: &[BoardColumn],
+    pal: Pal,
+) {
     let top = rows_top(app);
     let n = u16::try_from(columns.len()).unwrap_or(1).max(1);
     let cw = win.width.saturating_sub(2) / n;
@@ -1720,6 +1733,7 @@ fn typing_text(typing: &Typing) -> String {
     let (verb, proposed) = match typing.ask {
         Ask::Answer => ("answer", &typing.proposed[..]),
         Ask::Hold => ("hold, reason", &[][..]),
+        Ask::WontDo => ("won't do, reason", &[][..]),
     };
     let options = if proposed.is_empty() {
         String::new()

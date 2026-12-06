@@ -20,6 +20,8 @@ pub struct Ledger {
     pub deliveries: Vec<Delivery>,
     pub drives: Vec<DriveInfo>,
     pub notes: Vec<NoteInfo>,
+    /// The tickets of the six types, in identifier order, for the Tickets pages.
+    pub tickets: Vec<minifactory_model::Ticket>,
     pub decisions: Vec<Decision>,
     pub questions: Vec<Question>,
     /// The Product of the project, none until a decision with a delta is accepted.
@@ -127,6 +129,9 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         })
         .collect();
     let Listed {
+        snapshots: tickets, ..
+    } = listed::<minifactory_model::Ticket>(store)?;
+    let Listed {
         snapshots: decisions,
         ..
     } = listed::<Decision>(store)?;
@@ -142,6 +147,7 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         deliveries,
         drives,
         notes,
+        tickets,
         decisions,
         questions,
         // One Product per project.

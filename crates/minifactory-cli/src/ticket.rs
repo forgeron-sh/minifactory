@@ -14,6 +14,7 @@ use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::shown;
+use crate::state::Store;
 use crate::write::{now, retried, writer};
 
 const FIX: &str = "minifactory ticket --help";
@@ -47,9 +48,15 @@ pub fn show(input: &str) -> Result<Output> {
 }
 
 pub fn accept(input: &str) -> Result<Output> {
-    let actor = Actor::from_env()?;
+    let store = crate::init::open()?;
+    accept_in(&store, Actor::from_env()?, input)
+}
+
+/// `ticket accept` on `store`, as the view's `v` carries it out.
+pub fn accept_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
     let by = passer(actor, "ticket accept")?;
     moved(
+        store,
         input,
         "accept",
         &move |at| TicketEvent::Accepted { by, at },
@@ -58,10 +65,16 @@ pub fn accept(input: &str) -> Result<Output> {
 }
 
 pub fn wontdo(input: &str, reason: &str) -> Result<Output> {
-    let actor = Actor::from_env()?;
+    let store = crate::init::open()?;
+    wontdo_in(&store, Actor::from_env()?, input, reason)
+}
+
+/// `ticket wontdo` on `store`, as the view's `x` carries it out.
+pub fn wontdo_in(store: &Store, actor: Actor, input: &str, reason: &str) -> Result<Output> {
     let by = passer(actor, "ticket wontdo")?;
     let reason = reason.to_owned();
     moved(
+        store,
         input,
         "wontdo",
         &move |at| TicketEvent::WontDo {
@@ -74,6 +87,7 @@ pub fn wontdo(input: &str, reason: &str) -> Result<Output> {
 }
 
 fn moved(
+    store: &Store,
     input: &str,
     name: &str,
     event: &dyn Fn(minifactory_model::Timestamp) -> TicketEvent,
@@ -81,8 +95,7 @@ fn moved(
 ) -> Result<Output> {
     let what = format!("cannot {name} {input}");
     let id = ticket_of(&what, input)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let writer = writer(store)?;
     let fix = format!("minifactory show {id}");
     let after = retried(&what, &fix, || {
         let Some(entry) = writer.store().read::<Ticket>(id)? else {
