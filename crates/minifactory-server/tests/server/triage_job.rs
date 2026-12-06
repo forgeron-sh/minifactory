@@ -71,7 +71,7 @@ async fn release_triage(project: &Project) {
 }
 
 /// The triage job of a project with `tickets` tickets in triage, claimed by a runner.
-async fn claimed(project: &Project, tickets: u32) -> Job {
+pub(crate) async fn claimed(project: &Project, tickets: u32) -> Job {
     for number in 1..=tickets {
         create(project, written(number)).await.unwrap();
     }

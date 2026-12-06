@@ -918,3 +918,87 @@ fn the_port_of_a_receiver_refuses_connections_once_its_session_ended() {
         "{address} still listens"
     );
 }
+
+impl World {
+    /// A bug the reviewer's session wrote, waiting in triage.
+    fn bug_in_triage(&self, title: &str) -> minifactory_model::TicketId {
+        use minifactory_model::note::{Actor, Effort as Size, Evidence, NoteAuthor, NoteScope};
+        use minifactory_model::{Properties, Source, Ticket, TicketType};
+        let id = self
+            .human
+            .allocate_ticket(TicketType::Bug)
+            .expect("a ticket id");
+        let ticket = Ticket::write(
+            id,
+            title,
+            "It breaks.",
+            NoteScope::Project,
+            NoteAuthor {
+                role: Role::Reviewer,
+                session: Some(SessionId::new(3)),
+            },
+            None,
+            Vec::new(),
+            minifactory_model::note::Priority::High,
+            Source::Agent {
+                role: Role::Reviewer,
+                session: SessionId::new(3),
+            },
+            Properties::Bug {
+                severity: minifactory_model::note::Severity::High,
+                effort: Size::S,
+                evidence: Evidence::Reproduced,
+                actor: Actor::NormalUse,
+            },
+            minifactory_model::Timestamp::from_unix_seconds(10),
+        )
+        .expect("a ticket");
+        self.human
+            .append::<Ticket>(id, None, &Record::Created(ticket), Role::Reviewer)
+            .expect("written");
+        id
+    }
+}
+
+#[test]
+fn a_triage_job_runs_in_a_scratch_folder_with_the_project_pack_and_ends() {
+    let world = World::new();
+    let ticket = world.bug_in_triage("A defect");
+    world
+        .human
+        .release(&minifactory_protocol::Release {
+            missions: Vec::new(),
+            triage: true,
+        })
+        .expect("released");
+    let records = world.records();
+    let script = format!(
+        "pwd > {r}/cwd; echo \"$MINIFACTORY_ROLE\" > {r}/role; ls .minifactory/tickets > {r}/tickets; test -f .minifactory/README.md && echo yes > {r}/readme; git rev-parse --show-toplevel > {r}/toplevel 2>/dev/null; true",
+        r = records.display()
+    );
+    run_one(&world, &agents_raw(&script));
+    assert_eq!(waited(&records.join("role")).as_deref(), Some("triage\n"));
+    assert_eq!(waited(&records.join("readme")).as_deref(), Some("yes\n"));
+    let listed = waited(&records.join("tickets")).expect("the tickets folder");
+    assert!(listed.contains(&format!("{ticket}.md")), "{listed}");
+    // A scratch folder: no worktree of a mission, no repository at all.
+    let cwd = waited(&records.join("cwd")).expect("a directory");
+    assert!(!cwd.contains("MIS-"), "{cwd}");
+    assert!(
+        waited(&records.join("toplevel")).is_none_or(|top| top.trim().is_empty()),
+        "the scratch folder is inside a repository"
+    );
+    // The job ended with its session, which belongs to the project.
+    let sessions = world.human.read_all::<Session>().expect("sessions");
+    let session = sessions
+        .iter()
+        .find(|entry| entry.snapshot.role == Role::Triage)
+        .expect("the triage session");
+    assert_eq!(session.snapshot.mission, None);
+    assert!(matches!(
+        session.snapshot.end.as_ref().map(|end| end.how),
+        Some(Ending::Exited { code: 0 })
+    ));
+    // The scratch folder is gone with the session.
+    assert!(!std::path::Path::new(cwd.trim()).exists(), "{cwd}");
+}
