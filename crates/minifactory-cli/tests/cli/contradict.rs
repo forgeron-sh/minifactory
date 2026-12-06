@@ -141,7 +141,7 @@ fn contradicting_an_answered_or_an_open_question_is_refused_and_writes_nothing()
     assert_eq!(state_of(&repo.path), before);
     assert_eq!(state(&store, asker), (MissionState::Review, 0));
 
-    let answered = repo.run(&["answer", &open.to_string(), "yes"]);
+    let answered = repo.run(&["answer", &open.to_string(), "yes", "--to", "local"]);
     assert_eq!(answered.code, 0, "{}", answered.stderr);
     let before = state_of(&repo.path);
     let run = repo.run(&["question", "contradict", &open.to_string(), "no"]);

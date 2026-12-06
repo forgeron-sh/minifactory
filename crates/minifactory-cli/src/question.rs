@@ -5,9 +5,9 @@ use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    Declaration, EntityKind, FixId, MissionId, MissionSnapshot, MissionState, Question,
-    QuestionError, QuestionEvent, QuestionId, Role, Route, Session, SessionEnd, SessionId,
-    Snapshot, Timestamp,
+    Decision, DecisionId, Declaration, Destination, EntityKind, FixId, MissionId, MissionSnapshot,
+    MissionState, Question, QuestionError, QuestionEvent, QuestionId, Role, Route, Session,
+    SessionEnd, SessionId, Snapshot, Ticket, TicketId, Timestamp,
 };
 use minifactory_store::Record;
 use serde_json::json;
@@ -338,20 +338,96 @@ fn answerable(actor: Actor, input: &str, text: &str) -> Result<QuestionId, Failu
     Ok(id)
 }
 
-pub fn answer(input: &str, text: &str) -> Result<Output> {
+/// Where a closing says the answer goes, as the human typed it (DEC-0066).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Close {
+    /// True for this mission only.
+    Local,
+    /// A decision proposed with the answer, written by the closing.
+    Decision,
+    /// The answer is work to do, in a ticket that exists.
+    Ticket(TicketId),
+}
+
+const TO_FIX: &str = "add --to local, --to decision or --to <ticket id such as TSK-0001>";
+
+impl Close {
+    /// The destination of `--to`: refused when it is missing, so no answer is written
+    /// without saying where it goes.
+    pub fn parse(to: Option<&str>) -> Result<Self, Failure> {
+        let what = "cannot close a question";
+        let Some(to) = to else {
+            return Err(Failure::new(
+                what,
+                "an answer says where it goes: it is local to the mission, a proposed decision or a ticket",
+                Some(TO_FIX.to_owned()),
+            ));
+        };
+        match to {
+            "local" => Ok(Self::Local),
+            "decision" => Ok(Self::Decision),
+            ticket => ticket.parse::<TicketId>().map(Self::Ticket).map_err(|err| {
+                Failure::new(
+                    what,
+                    format!("{to:?} is not a destination ({err})"),
+                    Some(TO_FIX.to_owned()),
+                )
+                .usage_error()
+            }),
+        }
+    }
+
+    /// The destination as the model keeps it: a decision is written first, here, with the
+    /// answer, and a ticket must exist.
+    fn resolve(
+        self,
+        writer: &crate::state::Writer<'_>,
+        question: &Question,
+        answer: &str,
+        reference: Option<&str>,
+        by: Role,
+    ) -> Result<Destination, Fault> {
+        match self {
+            Self::Local => Ok(Destination::Local),
+            Self::Ticket(ticket) => match writer.store().read::<Ticket>(ticket)? {
+                Some(_) => Ok(Destination::Ticket { ticket }),
+                None => Err(shown::missing(&ticket, EntityKind::Ticket).into()),
+            },
+            Self::Decision => {
+                let id = writer.allocate::<DecisionId>(by)?;
+                let mut body = format!(
+                    "Proposed from {}.\n\n**Question.** {}\n\n**Answer.** {answer}\n",
+                    question.id,
+                    question.text.trim()
+                );
+                if let Some(reference) = reference {
+                    body.push_str(&format!("\n**Read.** {reference}\n"));
+                }
+                let decision = Decision::new(id, question.first_line()).with_body(body);
+                writer.append::<Decision>(id, None, &Record::Created(decision), by)?;
+                Ok(Destination::Decision { decision: id })
+            }
+        }
+    }
+}
+
+/// `minifactory answer <ID> <TEXT> --to <DESTINATION>`.
+pub fn answer_to(input: &str, text: &str, to: Option<&str>) -> Result<Output> {
     let id = answerable(Actor::from_env()?, input, text)?;
-    answered(&crate::init::open()?, id, text)
+    answered(&crate::init::open()?, id, text, Close::parse(to)?)
 }
 
-/// [`answer`] on an opened store, for `actor`: what `minifactory view` calls.
+/// [`answer`] on an opened store, for `actor`: what `minifactory view` calls. The view
+/// closes locally; a destination is `minifactory answer --to`.
 pub fn answer_in(store: &Store, actor: Actor, input: &str, text: &str) -> Result<Output> {
-    answered(store, answerable(actor, input, text)?, text)
+    answered(store, answerable(actor, input, text)?, text, Close::Local)
 }
 
-fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
+fn answered(store: &Store, id: QuestionId, text: &str, close: Close) -> Result<Output> {
     let what = format!("cannot answer {id}");
     let writer = writer(store)?;
     let fix = format!("minifactory show {id}");
+    let resolved = std::cell::Cell::new(None);
     let question = retried(&what, &fix, || {
         let Some(entry) = writer.store().read::<Question>(id)? else {
             return Err(shown::missing(&id, EntityKind::Question).into());
@@ -367,9 +443,27 @@ fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
             )
             .into());
         }
-        let event = QuestionEvent::Answered {
-            at: now(),
+        let at = now();
+        // The model judges the answer before a decision is written for it, and a retry
+        // reuses the decision, so a refusal or a conflict leaves none behind.
+        entry.snapshot.apply(&QuestionEvent::Answered {
+            at,
             text: text.to_owned(),
+            destination: Destination::Local,
+        })?;
+        let destination = match resolved.get() {
+            Some(destination) => destination,
+            None => {
+                let destination =
+                    close.resolve(&writer, &entry.snapshot, text, None, role_of(Actor::Human))?;
+                resolved.set(Some(destination));
+                destination
+            }
+        };
+        let event = QuestionEvent::Answered {
+            at,
+            text: text.to_owned(),
+            destination,
         };
         let after = entry.snapshot.apply(&event)?;
         writer.append::<Question>(
@@ -381,27 +475,42 @@ fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
         Ok(after)
     })?;
     let at = question.answer.as_ref().map(|answer| answer.at);
+    let mut text = format!(
+        "question {id} {} {}",
+        question.state(),
+        at.map_or_else(String::new, utc)
+    )
+    .trim_end()
+    .to_owned();
+    let mut human = format!(
+        "{id} {}  {}",
+        question.state(),
+        at.map_or_else(String::new, utc)
+    );
+    if let Some(destination) = question.destination {
+        let said = destination_text(destination);
+        text.push_str(&format!(" to {said}"));
+        human.push_str(&format!("  to {said}"));
+    }
     Ok(Output::new(
-        vec![
-            format!(
-                "question {id} {} {}",
-                question.state(),
-                at.map_or_else(String::new, utc)
-            )
-            .trim_end()
-            .to_owned(),
-        ],
+        vec![text],
         json!({
             "id": id.to_string(),
             "state": question.state().as_str(),
             "answered_at": at.map(|at| at.as_unix_seconds()),
+            "destination": question.destination,
         }),
     )
-    .with_human(vec![crate::ui::ok(&format!(
-        "{id} {}  {}",
-        question.state(),
-        at.map_or_else(String::new, utc)
-    ))]))
+    .with_human(vec![crate::ui::ok(&human)]))
+}
+
+/// Where an answer went, as a line says it.
+fn destination_text(destination: Destination) -> String {
+    match destination {
+        Destination::Local => "local".to_owned(),
+        Destination::Decision { decision } => format!("{decision}, proposed"),
+        Destination::Ticket { ticket } => ticket.to_string(),
+    }
 }
 
 /// The routed agent's two steps, `answer --from-record` and `decline`: the author's, and
@@ -419,7 +528,11 @@ fn routed(what: &str, input: &str, command: &str) -> Result<QuestionId, Failure>
     shown::parse(input, EntityKind::Question)
 }
 
-fn routed_write(id: QuestionId, what: &str, event: impl Fn() -> QuestionEvent) -> Result<Question> {
+fn routed_write(
+    id: QuestionId,
+    what: &str,
+    event: impl Fn(&crate::state::Writer<'_>, &Question) -> Result<QuestionEvent, Fault>,
+) -> Result<Question> {
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let fix = format!("minifactory show {id}");
@@ -427,7 +540,7 @@ fn routed_write(id: QuestionId, what: &str, event: impl Fn() -> QuestionEvent) -
         let Some(entry) = writer.store().read::<Question>(id)? else {
             return Err(shown::missing(&id, EntityKind::Question).into());
         };
-        let event = event();
+        let event = event(&writer, &entry.snapshot)?;
         let after = entry.snapshot.apply(&event)?;
         writer.append::<Question>(id, Some(entry.head), &Record::Event(event), Role::Author)?;
         Ok(after)
@@ -450,13 +563,35 @@ fn routed_output(question: &Question, what: &str) -> Output {
     )
 }
 
-pub fn answer_from_record(input: &str, text: &str, reference: &str) -> Result<Output> {
+pub fn answer_from_record(
+    input: &str,
+    text: &str,
+    reference: &str,
+    to: Option<&str>,
+) -> Result<Output> {
     let what = "cannot answer a question from the record";
     let id = routed(what, input, "question answer")?;
-    let question = routed_write(id, what, || QuestionEvent::AnsweredFromRecord {
-        at: now(),
-        text: text.to_owned(),
-        reference: reference.to_owned(),
+    let close = Close::parse(to)?;
+    let resolved = std::cell::Cell::new(None);
+    let question = routed_write(id, what, |writer, question| {
+        let at = now();
+        let event = |destination| QuestionEvent::AnsweredFromRecord {
+            at,
+            text: text.to_owned(),
+            reference: reference.to_owned(),
+            destination,
+        };
+        question.apply(&event(Destination::Local))?;
+        let destination = match resolved.get() {
+            Some(destination) => destination,
+            None => {
+                let destination =
+                    close.resolve(writer, question, text, Some(reference), Role::Author)?;
+                resolved.set(Some(destination));
+                destination
+            }
+        };
+        Ok(event(destination))
     })?;
     Ok(routed_output(&question, "answered from the record"))
 }
@@ -464,9 +599,11 @@ pub fn answer_from_record(input: &str, text: &str, reference: &str) -> Result<Ou
 pub fn decline(input: &str, reason: &str) -> Result<Output> {
     let what = "cannot decline a question";
     let id = routed(what, input, "question decline")?;
-    let question = routed_write(id, what, || QuestionEvent::Declined {
-        at: now(),
-        reason: reason.to_owned(),
+    let question = routed_write(id, what, |_, _| {
+        Ok(QuestionEvent::Declined {
+            at: now(),
+            reason: reason.to_owned(),
+        })
     })?;
     Ok(routed_output(&question, "passed to the human"))
 }

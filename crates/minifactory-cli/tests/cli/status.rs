@@ -197,7 +197,7 @@ fn an_open_question_waits_before_older_items() {
 #[test]
 fn an_answered_question_leaves_the_inbox() {
     let (repo, _) = with_a_question();
-    step(&repo.path, &["answer", "QST-0001", "yes"]);
+    step(&repo.path, &["answer", "QST-0001", "yes", "--to", "local"]);
     assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
     let run = repo.run(&[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -587,7 +587,7 @@ fn a_non_blocking_question_waits_after_the_blocking_ones_oldest_first() {
 #[test]
 fn an_answered_non_blocking_question_is_not_listed() {
     let repo = with_non_blocking_questions();
-    step(&repo.path, &["answer", "QST-0001", "yes"]);
+    step(&repo.path, &["answer", "QST-0001", "yes", "--to", "local"]);
     assert_eq!(
         item_ids(&items(&repo)),
         ["QST-0003", "QST-0002", "DEC-0001", "MIS-0002"]
