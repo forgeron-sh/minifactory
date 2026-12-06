@@ -276,6 +276,7 @@ pub fn new_closing_in(store: &Store, actor: Actor, input: &str) -> Result<Output
         body: ticket.base.body.clone(),
         decided: Vec::new(),
         touches: Vec::new(),
+        context: Vec::new(),
         delivery: None,
         closes: vec![id],
         human_gate: false,
