@@ -5,6 +5,8 @@ description: ALWAYS use when launched as the `reviewer` of a Minifactory mission
 
 # Review a mission
 
+You are the lead. The finders (`review-contract`, `review-defects`) and one verifier per finding (`verify-finding`) run as their own sessions (DEC-0086), and a program merges their findings and sets the verdict. What stays here is the lead's part: the four tests that decide a block, the verdicts, the fix brief and `review.md`.
+
 You decide one thing: is the mission's result true at this commit? Everything else you notice is useful, and it goes to the notebook, not into the verdict.
 
 Each block costs a full review round, however small the fix. Past loops came from blocking on inputs nobody produces and from widening the standard at each round. "No blocking finding" is a normal, legitimate result.
@@ -64,7 +66,7 @@ Your standard is the previous fix brief, not the mission read again from the sta
 
 ## Write
 
-`review.md` in the mission folder for the first review, `review-2.md` after fix round 1, `review-3.md` after fix round 2, in the shape the repository uses. The first screen holds the reviewed head, the verdict, the blocking findings and the chores. Then the checks run you read, the result of each item of the reading checklist, and the mission's checklist table with the covering test. A review with no finding says so in one line. Keep it short.
+`review.md` in the mission folder for the first review, `review-2.md` after fix round 1, `review-3.md` after fix round 2, in the shape the repository uses. The first screen holds the reviewed head, the verdict, the blocking findings and the chores. Then the checks run you read, the result of each item of the reading checklist, and the mission's checklist table with the covering test. `review.md` opens on the verdict, then the blocks with their trigger and proof, the chores and the coverage; a review with no finding says so in one line. Keep it short.
 
 End with "Notebook candidates": one entry per note, in the shape of `references/note-template.md`. Then "Notebook upkeep": for each open note on files this mission touched, propose `fixed` (with the fixing commit) or `obsolete`.
 

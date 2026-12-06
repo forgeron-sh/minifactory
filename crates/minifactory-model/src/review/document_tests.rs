@@ -80,7 +80,11 @@ fn a_review_opens_on_the_verdict_then_blocks_with_trigger_and_proof_chores_and_c
         ),
         verified(
             2,
-            raw(Category::MissingArtefact, "report.md", "No Tests removed section"),
+            raw(
+                Category::MissingArtefact,
+                "report.md",
+                "No Tests removed section",
+            ),
             check(Answer::Confirmed, false),
         ),
         verified(
@@ -89,7 +93,13 @@ fn a_review_opens_on_the_verdict_then_blocks_with_trigger_and_proof_chores_and_c
             check(Answer::Unsure, false),
         ),
     ];
-    let document = ReviewDocument::new(MissionId::new(201), "abc123", &findings, coverage(5, 0, 1), None);
+    let document = ReviewDocument::new(
+        MissionId::new(201),
+        "abc123",
+        &findings,
+        coverage(5, 0, 1),
+        None,
+    );
     assert_eq!(
         document.render(),
         "# Review of MIS-0201 at abc123\n\
@@ -123,8 +133,18 @@ fn a_block_without_a_failing_test_says_it_was_read_only() {
         raw(Category::Defect, "src/a.rs", "Index out of range"),
         check(Answer::Confirmed, false),
     )];
-    let text = ReviewDocument::new(MissionId::new(201), "abc123", &findings, coverage(2, 0, 0), None).render();
-    assert!(text.contains("Proof: read only. Verifier: read the caller"), "{text}");
+    let text = ReviewDocument::new(
+        MissionId::new(201),
+        "abc123",
+        &findings,
+        coverage(2, 0, 0),
+        None,
+    )
+    .render();
+    assert!(
+        text.contains("Proof: read only. Verifier: read the caller"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -139,7 +159,16 @@ fn a_re_review_shows_whether_each_earlier_block_is_fixed() {
         (FindingNumber(1), BlockStatus::Fixed),
         (FindingNumber(2), BlockStatus::NotFixed),
     ];
-    let document = ReviewDocument::new(MissionId::new(201), "def456", &[], coverage(3, 0, 0), Some(&statuses));
+    let document = ReviewDocument::new(
+        MissionId::new(201),
+        "def456",
+        &[],
+        coverage(3, 0, 0),
+        Some(&statuses),
+    );
     let text = document.render();
-    assert!(text.contains("## Earlier blocks\n\n- F-1 fixed\n- F-2 not fixed\n"), "{text}");
+    assert!(
+        text.contains("## Earlier blocks\n\n- F-1 fixed\n- F-2 not fixed\n"),
+        "{text}"
+    );
 }

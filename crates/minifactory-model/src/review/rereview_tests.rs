@@ -67,7 +67,13 @@ fn run(test: &str, passed: bool) -> ProofRun {
 
 #[test]
 fn a_new_confirmed_finding_inside_the_fix_diff_still_blocks() {
-    let outcome = rereview_outcome(mis(), &raw("src/a.rs", 12, 14), &confirmed(), &diff(), fresh());
+    let outcome = rereview_outcome(
+        mis(),
+        &raw("src/a.rs", 12, 14),
+        &confirmed(),
+        &diff(),
+        fresh(),
+    );
     assert_eq!(outcome, Outcome::Block);
 }
 

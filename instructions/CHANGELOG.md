@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.2.0 (2026-12-06)
+
+The review gains its finder and verifier skills and the rules of a re-review (DEC-0086).
+
+Added:
+- `review-contract`, `review-defects` and `verify-finding`: the contract finder, the defect finder and the verifier of one finding, each with the do-not-flag list.
+- `review-mission`: the lead's part, and the shape of `review.md` (verdict, blocks with trigger and proof, chores, coverage).
+- Re-review rules in the model: a new finding outside the fix diff is a ticket, and a finding asking to undo an earlier round is dropped unless marked security.
+
+Expected effect: fewer blocks that did not deserve a round.
+
+Measure: blocks overturned by a human, and tickets from reviews that were declined.
+
 ## 4.1.0 (2026-12-05)
 
 A removed test is accepted by `minifactory check mission` when the report lists it under "Tests removed" with a reason, and the report format names that section.
