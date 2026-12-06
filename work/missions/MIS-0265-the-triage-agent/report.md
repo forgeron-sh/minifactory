@@ -14,6 +14,7 @@ This mission is only partly done. One commit writes the procedure of the `triage
 - **No recommendation field on the ticket.** `TicketEvent` has `Accepted`, `WontDo` and `Followed` only. The gate sweep (`Due::PassGate`) therefore has nothing to read for a ticket in `triage`, and `passage` in `crates/minifactory-server/src/sweep.rs` returns `None` for `Gate::TriageTicket`. The `Due::AcceptTicket` item of MIS-0184 is still open.
 - **The Settings keys `triage` and `triage_batch` do not exist yet.**
 - **No `link`, `shape` or `ticket recommend` command.** The procedure uses a question for each.
+- **`ticket accept` sets no priority or type**, and no server rule refuses a risk: the text makes both the agent's own rule. The server refuses the agent under `veto` until the deadline, and nothing passes the ticket at the deadline yet. `triage_may` still lets the agent attempt delivery moves and initiative writes; only the server refuses them. The session has no `triage_batch` cap.
 - **The Inbox row with confirm and override keys is not built.**
 
 ## Suggested cut
@@ -24,5 +25,5 @@ This mission is only partly done. One commit writes the procedure of the `triage
 
 ## Checklist
 
-- The procedure text and its guard: `cargo test -p minifactory-cli` (instructions tests, version test).
+- The procedure text and its guard: `cargo test -p minifactory-cli`: 734 bin tests passed and 1 failed (`events::tests::every_builtin_view_answers_on_an_empty_warehouse`, no `duckdb` binary, as on main); the instructions tests and `instructions_version` pass.
 - Every other checklist line of the mission is not done.
