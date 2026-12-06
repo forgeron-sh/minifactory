@@ -17,12 +17,12 @@ priority = 10
 [[pool]]
 name = "main"
 kind = "local"
-agent = "default"
+agent = "claude"
 models = ["opus"]
 slots = 1
 "#;
 
-const AGENT: &str = "command = [\"sh\"]\nprompt = \"{prompt}\"\n";
+const AGENT: &str = "[agents.claude]\ncommand = [\"sh\"]\nprompt = \"{prompt}\"\n";
 
 fn tree(dir: &Path, into: &mut Vec<(PathBuf, Vec<u8>)>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -137,12 +137,12 @@ fn a_machine_that_can_run_the_factory_exits_0() {
     let claimed = runner
         .claim(&Claim {
             offer: Offer {
-                agent_tools: vec!["default".to_owned()],
+                agent_tools: vec!["claude".to_owned()],
                 models: Vec::new(),
                 builds: true,
                 pools: vec![Pool {
                     name: "main".to_owned(),
-                    agent: "default".to_owned(),
+                    agent: "claude".to_owned(),
                     account: Account {
                         name: "max".to_owned(),
                         billing: Billing::Subscription,

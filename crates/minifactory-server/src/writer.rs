@@ -528,11 +528,11 @@ impl Writer {
                     } => "done",
                     _ => "failed",
                 };
-                let done = written.end_session(command, &log)?;
+                let mut done = written.end_session(command, &log)?;
                 // A job token that ends its session ends its job too; a runner that
                 // never calls `finish` must not see the work handed out again.
                 if let Some(scope) = caller.scope {
-                    written.close_job(scope, outcome)?;
+                    written.close_job(scope, outcome, &mut done)?;
                 }
                 (done, None)
             }

@@ -23,9 +23,9 @@ impl Fake {
             git: Ok(()),
             machine: Ok(vec![PoolFact {
                 name: "local".to_owned(),
-                agent: "default".to_owned(),
+                agent: "claude".to_owned(),
             }]),
-            programs: BTreeMap::from([("default".to_owned(), Ok("claude".to_owned()))]),
+            programs: BTreeMap::from([("claude".to_owned(), Ok("claude".to_owned()))]),
             found: vec!["claude".to_owned()],
             registered: Ok(vec!["local".to_owned()]),
         }
@@ -173,4 +173,57 @@ fn a_failed_check_makes_the_report_fail() {
         ..Fake::working()
     };
     assert!(report(&checks(&fake)).failure().is_some());
+}
+
+#[test]
+fn no_pool_running_the_agent_the_jobs_ask_for_fails_naming_it() {
+    let fake = Fake {
+        machine: Ok(vec![PoolFact {
+            name: "local".to_owned(),
+            agent: "default".to_owned(),
+        }]),
+        programs: BTreeMap::from([("default".to_owned(), Ok("claude".to_owned()))]),
+        ..Fake::working()
+    };
+    let lines = checks(&fake);
+    let found = line(&lines, "agent");
+    assert_eq!(found.status, Status::Fail);
+    assert!(found.detail.contains("claude"), "{}", found.detail);
+    assert!(found.fix.is_some());
+}
+
+#[test]
+fn a_pool_of_the_agent_the_jobs_ask_for_makes_that_line_ok() {
+    assert_eq!(line(&checks(&Fake::working()), "agent").status, Status::Ok);
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .expect("git runs")
+        .success()
+}
+
+#[test]
+fn a_bare_origin_with_no_head_is_reachable() {
+    let origin = tempfile::tempdir().expect("tempdir");
+    assert!(git(origin.path(), &["init", "-q", "--bare"]));
+    let clone = tempfile::tempdir().expect("tempdir");
+    assert!(git(clone.path(), &["init", "-q"]));
+    let url = origin.path().display().to_string();
+    assert!(git(clone.path(), &["remote", "add", "origin", &url]));
+    assert_eq!(world::ls_remote(clone.path()), Ok(()));
+}
+
+#[test]
+fn an_origin_that_does_not_exist_is_not_reachable() {
+    let clone = tempfile::tempdir().expect("tempdir");
+    assert!(git(clone.path(), &["init", "-q"]));
+    assert!(git(
+        clone.path(),
+        &["remote", "add", "origin", "/no/such/repository"]
+    ));
+    assert!(world::ls_remote(clone.path()).is_err());
 }

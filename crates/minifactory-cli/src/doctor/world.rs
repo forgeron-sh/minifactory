@@ -28,6 +28,31 @@ fn first_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether `origin` of the repository at `dir` answers, with these credentials and no
+/// prompt. No ref is asked for: a bare repository nobody pushed to has no `HEAD`, and is
+/// reachable all the same.
+pub(super) fn ls_remote(dir: &Path) -> Result<(), String> {
+    let output = Command::new("git")
+        .args(["ls-remote", "origin"])
+        .current_dir(dir)
+        // A credential prompt would hang the report.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|err| format!("cannot run git: {err}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&output.stderr);
+    let why = first_line(&why);
+    Err(if why.is_empty() {
+        "git ls-remote origin failed".to_owned()
+    } else {
+        why
+    })
+}
+
 fn runnable(path: &Path) -> bool {
     let Ok(meta) = path.metadata() else {
         return false;
@@ -64,25 +89,7 @@ impl Probe for World {
     }
 
     fn git_remote(&self) -> Result<(), String> {
-        let output = Command::new("git")
-            .args(["ls-remote", "--exit-code", "origin", "HEAD"])
-            // A credential prompt would hang the report.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", "true")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| format!("cannot run git: {err}"))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            let why = String::from_utf8_lossy(&output.stderr);
-            let why = first_line(&why);
-            Err(if why.is_empty() {
-                "git ls-remote origin failed".to_owned()
-            } else {
-                why
-            })
-        }
+        ls_remote(Path::new("."))
     }
 
     fn machine(&self) -> Result<Vec<PoolFact>, String> {
