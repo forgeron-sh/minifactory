@@ -1,6 +1,7 @@
 //! Milestone 1 of MIS-0162: the sync WebSocket, driven by a blocking client as the CLI
 //! will be, against a server started in the test process.
 
+use std::collections::VecDeque;
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,7 +67,10 @@ impl Running {
             format!("Bearer {}", self.token).parse().unwrap(),
         );
         let (socket, _) = tungstenite::connect(request).unwrap();
-        let mut client = Client { socket };
+        let mut client = Client {
+            socket,
+            held: VecDeque::new(),
+        };
         client.timeout(Duration::from_secs(10));
         client
     }
@@ -78,6 +82,9 @@ impl Running {
 
 struct Client {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
+    /// Files deltas that arrived before the answer a test waited for: the server announces a
+    /// change to the other connections while it answers the sender, so the order is not fixed.
+    held: VecDeque<FilesDelta>,
 }
 
 impl Client {
@@ -538,6 +545,7 @@ impl Client {
         loop {
             match self.next() {
                 ServerMessage::Files(answer) => return answer,
+                ServerMessage::FilesDelta(delta) => self.held.push_back(delta),
                 ServerMessage::Delta(_) => {}
                 other => panic!("expected the answer to a batch, got {other:?}"),
             }
@@ -546,6 +554,9 @@ impl Client {
 
     /// The next `files_delta`, with the entity deltas that come beside it passed over.
     fn files_delta(&mut self) -> FilesDelta {
+        if let Some(delta) = self.held.pop_front() {
+            return delta;
+        }
         loop {
             match self.next() {
                 ServerMessage::FilesDelta(delta) => return delta,
