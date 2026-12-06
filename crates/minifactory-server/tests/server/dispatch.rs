@@ -255,7 +255,7 @@ async fn a_mission_runs_from_ready_to_merged_on_two_fake_runners() {
             .await
             .unwrap()
     );
-    let seen = checks_flow::refresh(project, &backend, "acme/app", &[], mis(1), None)
+    let seen = checks_flow::refresh(project, &backend, "acme/app", mis(1), None)
         .await
         .unwrap();
     assert_eq!(seen, Seen::Passed);
@@ -275,7 +275,7 @@ async fn a_mission_runs_from_ready_to_merged_on_two_fake_runners() {
     .await;
     finish(project, &reviewer, Role::Reviewer, T + 180).await;
 
-    let merging = merge_flow::merge_for(project, &backend, "acme/app", &[], mis(1))
+    let merging = merge_flow::merge_for(project, &backend, "acme/app", mis(1))
         .await
         .unwrap();
     assert_eq!(merging, Merging::Merged);
