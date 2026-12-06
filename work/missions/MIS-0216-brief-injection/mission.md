@@ -42,7 +42,7 @@ drives = []
 
 ## Objective
 
-This mission delivers injection. It is one slice of the feature below, first written as one mission, MIS-0140, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0215 merged first.
+This mission delivers injection. It is one slice of the feature below, first written as one mission, MIS-0140, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0215 and MIS-0267 merged first. The folders `.minifactory/product/` and `.minifactory/architecture/` are written through the workspace pack of MIS-0266 and the `start` of MIS-0267 (DEC-0115), and the brief reaches the session as files there, not in its prompt.
 
 The feature as a whole, of which this slice does only its own milestones:
 
