@@ -25,9 +25,10 @@ Minifactory is a development method for software built by agents: a CLI, a model
 
 - `work/decisions/` the decisions. The `status` in a decision's front matter is the authority: `proposed`, `accepted`, `rejected` or `superseded`. Only a human changes it. Do not build on a `proposed` decision as if it were settled.
 - `work/missions/` the missions to carry out. One folder per mission, with a `mission.md`.
-- `work/plan.md` the one ordered sequence of waves for the missions still to run.
+- `work/plan.md` the active delivery and what comes next; `work/deliveries/` its missions' delivery; `work/tickets/` the work to do, one file per ticket.
 - `docs/direction.fr.md` the direction the decisions come from. French, the one exception to the English rule. When it disagrees with an accepted decision, the decision wins.
-- `.claude/skills/` the method of each role (DEC-0011), versioned as one set in `instructions/`. `work/FLOW.md` says how a mission is run here and which role uses which skill.
+- `.nanofactory/` the work method (Nanofactory 0.3.0, DEC-0119): `METHOD.md`, the checklist, the review, the templates and `check.py`. Managed outside this repository: do not edit it here. `work/README.md` says how this repository applies it; the former flow is in `work/archive/`.
+- `.claude/skills/` the `nf-*` skills of the method, which this repository is worked with, and the skills of the instructions set (DEC-0011), versioned as one set in `instructions/` and kept as the source of the product's instruction texts.
 - `docs/research/` the research behind the instructions set, dated 2026-11-24.
 - `docs/legacy.md` what to look at, and what not to copy, in `forgeron-sh/minifactory-legacy`.
 - `crates/` the CLI: `minifactory-model` (model and rules, no I/O), `minifactory-store` (the model kept in git refs, one ref per entity) and `minifactory-cli` (the binary).
@@ -36,11 +37,11 @@ This repository does not run on Minifactory (DEC-0001): decisions and missions a
 
 ## Working on a mission
 
-1. Read the mission's `mission.md`, then every document it lists under context. Nothing else is required reading.
-2. A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report.
-3. Stay inside the mission's touches. Needing a file outside them is a reason to stop.
-4. Never edit a decision during a mission.
-5. End with a `report.md` in the mission's folder, in prose.
+Missions follow the Nanofactory method (the region at the end of this file): read `.nanofactory/METHOD.md`, then the mission's `mission.md` and the documents it lists under context. `work/README.md` gives the local conventions: the branch `claude/mis-NNNN-<slug>`, `touches` and milestones as CI's `check mission` reads them.
+
+1. A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report.
+2. Never edit a decision during a mission.
+3. End with a `report.md` in the mission's folder, with the front matter of `.nanofactory/templates/report.md`.
 
 ## Code rules
 
@@ -59,3 +60,21 @@ This repository does not run on Minifactory (DEC-0001): decisions and missions a
 - Comments say why, never what. No session history in documentation.
 - Smallest change. Do not reformat what you did not touch.
 - Command output stays short: details in a file, the error and its cause on one line.
+
+<!-- codebase:begin agents/nanofactory -->
+
+## Work method: Nanofactory
+
+Work is planned and recorded in `work/` with the Nanofactory method: read `.nanofactory/METHOD.md` before a mission.
+
+- Decisions in `work/decisions/` are the authority when `accepted`. Do not build on a `proposed` one. Only a human changes a decision's status.
+- The next mission belongs to the `active` delivery of `work/plan.md`: the first `ready` one whose `depends_on` are all `done`.
+- One agent runs a mission end to end (skill `nf-run`). It claims the mission by pushing its branch first; a branch that exists means the mission is taken. Past its `budget`, it stops with `problem`.
+- A mission writes only its folder, the code, and the tickets it creates or closes. A finding becomes a ticket without a number in `work/tickets/triage/`; numbers are given when tickets are sorted (`nf-plan`).
+- A second, fresh agent reviews only when the mission's `review` field names a trigger (`.nanofactory/review.md`).
+- A choice between real options is a decision (`nf-decide`); if it needs measuring, a bench first (`nf-bench`).
+- Stop and ask only in the cases of `.nanofactory/METHOD.md` section 6.
+- Several missions at once: skill `nf-orchestrate`. An orchestrator merges alone only `afk` missions without review and with green CI; the owner merges the rest.
+- Run `python3 .nanofactory/check.py` before pushing.
+
+<!-- codebase:end -->

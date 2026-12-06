@@ -1,7 +1,7 @@
 +++
 id = "MIS-0279"
 title = "Tests: `ask_refuses_a_session_that_is_not_live_or_not_its_role` no longer depends on the wall-clock second"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = [

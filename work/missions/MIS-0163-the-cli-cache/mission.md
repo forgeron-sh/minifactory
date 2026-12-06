@@ -1,7 +1,7 @@
 +++
 id = "MIS-0163"
 title = "Sync: the CLI's SQLite cache per project, deltas applied in order, a gap triggering a bootstrap, pending mutations replayed"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0104", "DEC-0108"]

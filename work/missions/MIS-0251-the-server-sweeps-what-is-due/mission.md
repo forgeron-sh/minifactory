@@ -1,7 +1,7 @@
 +++
 id = "MIS-0251"
 title = "Server tick: each project's server runs a periodic sweep that does what has come due, starting with assuming the questions whose delay has passed, as the policy and not as a person"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0074", "DEC-0104", "DEC-0110", "DEC-0010"]

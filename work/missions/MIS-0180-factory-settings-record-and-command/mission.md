@@ -1,7 +1,7 @@
 +++
 id = "MIS-0180"
 title = "Settings: one factory Settings record (models, effort, the flow's numbers, gate policies, budget) and `minifactory settings`"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]

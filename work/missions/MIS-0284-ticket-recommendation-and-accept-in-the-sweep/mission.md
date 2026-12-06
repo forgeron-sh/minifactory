@@ -1,7 +1,7 @@
 +++
 id = "MIS-0284"
 title = "Triage: a ticket carries a recommendation, the sweep accepts a recommended ticket when its gate allows, and the server refuses a risk to an agent"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0188"
 title = "Agents: every agent declared once with kind, trigger and model from Settings, and `agents list`"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0092", "DEC-0091", "DEC-0051", "DEC-0010", "DEC-0011"]

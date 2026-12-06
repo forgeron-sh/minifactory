@@ -1,7 +1,7 @@
 +++
 id = "MIS-0203"
 title = "Events: the `transcript` and `git` sources"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0090", "DEC-0087", "DEC-0073", "DEC-0013"]

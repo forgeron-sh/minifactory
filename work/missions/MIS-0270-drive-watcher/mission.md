@@ -1,7 +1,7 @@
 +++
 id = "MIS-0270"
 title = "Drives: every readable drive is loaded by `start` and a watcher keeps its files in sync, telling the agent of conflicts"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = [

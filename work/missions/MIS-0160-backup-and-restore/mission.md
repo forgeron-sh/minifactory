@@ -1,7 +1,7 @@
 +++
 id = "MIS-0160"
 title = "Self-hosting: `minifactory-server backup` of a running server, restored by copying the directory back"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]

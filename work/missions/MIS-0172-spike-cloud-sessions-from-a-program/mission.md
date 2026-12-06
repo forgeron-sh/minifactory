@@ -1,7 +1,7 @@
 +++
 id = "MIS-0172"
 title = "Spike: can a program start a Claude Code cloud session the project may rely on, with go or no-go"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0103", "DEC-0104", "DEC-0010", "DEC-0092"]

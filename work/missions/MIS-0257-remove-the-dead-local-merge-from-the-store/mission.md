@@ -1,7 +1,7 @@
 +++
 id = "MIS-0257"
 title = "Store: remove the dead local merge (`prepare_merge`, `move_base`, `remove_merge_worktree`) and its tests, listed under \"Tests removed\""
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0109", "DEC-0110"]

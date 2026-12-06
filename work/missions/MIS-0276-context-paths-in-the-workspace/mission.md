@@ -1,7 +1,7 @@
 +++
 id = "MIS-0276"
 title = "Workspace: a mission lists its context paths in the model, the pack names them and `start` writes them from the base of the mission"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

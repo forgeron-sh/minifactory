@@ -1,7 +1,7 @@
 +++
 id = "MIS-0204"
 title = "Architecture: the six entry kinds as cited current state, in deltas, and `CLAUDE.md` rules read into conventions"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0070", "DEC-0067", "DEC-0068", "DEC-0089", "DEC-0066", "DEC-0065", "DEC-0076", "DEC-0084"]

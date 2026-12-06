@@ -1,7 +1,7 @@
 +++
 id = "MIS-0244"
 title = "Queue: a job states its model, isolation, billing and tags, and a claim is matched on the runner's accounts and pools, with account slots counted by the server"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0111", "DEC-0102", "DEC-0110", "DEC-0074"]

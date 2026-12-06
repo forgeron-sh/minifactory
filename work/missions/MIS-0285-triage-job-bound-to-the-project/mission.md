@@ -1,7 +1,7 @@
 +++
 id = "MIS-0285"
 title = "Triage: the server queues one `triage` job for the project when tickets wait in triage, and a runner claims it with a project token"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = [

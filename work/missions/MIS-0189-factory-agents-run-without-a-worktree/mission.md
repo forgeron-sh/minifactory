@@ -1,7 +1,7 @@
 +++
 id = "MIS-0189"
 title = "Agents: `agents <name> run` for factory agents on the project root, with no worktree or branch"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0092", "DEC-0091", "DEC-0051", "DEC-0010", "DEC-0011"]

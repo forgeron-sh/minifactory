@@ -1,7 +1,7 @@
 +++
 id = "MIS-0186"
 title = "Checks: a workflow file laid out as stages from `needs`, with matrix and `if`, as a pure function"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0078", "DEC-0064", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084", "DEC-0106", "DEC-0107", "DEC-0109"]

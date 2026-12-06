@@ -1,7 +1,7 @@
 +++
 id = "MIS-0283"
 title = "Docs: `docs/self-hosting.md` walks a person from an empty machine to a first mission merged by the factory, command by command"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

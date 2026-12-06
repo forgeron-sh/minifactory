@@ -1,7 +1,7 @@
 +++
 id = "MIS-0167"
 title = "Queue: the server starts each job by itself when a runner is free, the `dispatch` setting, and `run` as a request to the server"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0110", "DEC-0102", "DEC-0104", "DEC-0109", "DEC-0021", "DEC-0064", "DEC-0074", "DEC-0080"]

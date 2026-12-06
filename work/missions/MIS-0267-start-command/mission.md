@@ -1,7 +1,7 @@
 +++
 id = "MIS-0267"
 title = "Workspace: `minifactory start` writes `.minifactory/` read-only in the worktree, excluded from commits, and refreshes it"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

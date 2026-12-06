@@ -1,7 +1,7 @@
 +++
 id = "MIS-0266"
 title = "Workspace: the pack of files a session reads, composed by the server for a mission and a role"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0241"
 title = "Flow: when the coder finishes, its session pushes the mission branch and writes the step, and the server opens the change"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0107", "DEC-0110", "DEC-0109"]

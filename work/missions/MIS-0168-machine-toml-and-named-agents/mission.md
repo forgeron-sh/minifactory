@@ -1,7 +1,7 @@
 +++
 id = "MIS-0168"
 title = "Runners: `machine.toml`, its validation, named agents, `machine setup` and `machine show` without the server"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0103", "DEC-0102", "DEC-0104", "DEC-0013", "DEC-0097", "DEC-0045"]

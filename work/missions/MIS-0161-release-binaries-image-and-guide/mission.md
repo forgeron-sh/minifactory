@@ -1,7 +1,7 @@
 +++
 id = "MIS-0161"
 title = "Self-hosting: static binaries, a container image, a systemd unit and `docs/self-hosting.md`"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0108"]

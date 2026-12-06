@@ -1,7 +1,7 @@
 +++
 id = "MIS-0193"
 title = "Questions: closed with where the answer goes, the instructions, and the Inbox order"
-status = "draft"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0066", "DEC-0065", "DEC-0017", "DEC-0049", "DEC-0053", "DEC-0010", "DEC-0083"]

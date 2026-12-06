@@ -2,6 +2,7 @@
 id = "DEC-0001"
 title = "This repository does not run on Minifactory: decisions and missions are plain files in work/"
 status = "accepted"
+amended_by = ["DEC-0119"]
 kind = "process"
 +++
 

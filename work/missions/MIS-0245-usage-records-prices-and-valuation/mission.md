@@ -1,7 +1,7 @@
 +++
 id = "MIS-0245"
 title = "Usage: the usage record with its billing, the price table, and valuation as a pure function"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0112", "DEC-0087", "DEC-0090", "DEC-0109"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0269"
 title = "Drives: the server holds file versions and merges concurrent changes, keeping both when it cannot"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = [

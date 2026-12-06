@@ -1,7 +1,7 @@
 +++
 id = "MIS-0286"
 title = "Triage: `ticket recommend`, the Inbox row with its confirm and override keys, and the procedure moved from questions to recommendations"
-status = "draft"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = [

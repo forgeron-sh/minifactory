@@ -1,7 +1,7 @@
 +++
 id = "MIS-0171"
 title = "MCP: the server's endpoint at `/mcp`, one tool per protocol query and command, judged with the caller's token"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0105", "DEC-0103", "DEC-0104", "DEC-0010", "DEC-0092"]

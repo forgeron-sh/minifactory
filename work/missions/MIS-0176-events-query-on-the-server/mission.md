@@ -1,7 +1,7 @@
 +++
 id = "MIS-0176"
 title = "Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the local engine goes"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0106", "DEC-0090", "DEC-0104", "DEC-0105", "DEC-0109"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0278"
 title = "Runners: the pools of a runner that has gone expire, and the Inbox entry they held back is released"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = [

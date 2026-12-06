@@ -1,7 +1,7 @@
 +++
 id = "MIS-0194"
 title = "Decisions: the template (gain, risk, size, review_if, from) and a delta applied in the acceptance's transaction"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0068", "DEC-0069", "DEC-0089", "DEC-0066", "DEC-0010", "DEC-0076", "DEC-0082", "DEC-0083", "DEC-0084"]

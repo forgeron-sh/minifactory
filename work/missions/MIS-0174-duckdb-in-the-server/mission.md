@@ -1,7 +1,7 @@
 +++
 id = "MIS-0174"
 title = "Warehouse: DuckDB linked into the server, one warehouse per project, build time measured"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0106", "DEC-0090", "DEC-0104", "DEC-0105", "DEC-0109"]

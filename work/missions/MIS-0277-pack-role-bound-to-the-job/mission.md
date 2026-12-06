@@ -1,7 +1,7 @@
 +++
 id = "MIS-0277"
 title = "Workspace: the server refuses a pack for a role other than the one of the requesting job"
-status = "draft"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = [

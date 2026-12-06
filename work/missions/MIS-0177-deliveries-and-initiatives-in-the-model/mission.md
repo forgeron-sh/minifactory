@@ -1,7 +1,7 @@
 +++
 id = "MIS-0177"
 title = "Deliveries: `DLV` and the strategic `INI` with measure and target in the model and on the server, with their moves and gates"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0063", "DEC-0068", "DEC-0048", "DEC-0051", "DEC-0046", "DEC-0047", "DEC-0010", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]

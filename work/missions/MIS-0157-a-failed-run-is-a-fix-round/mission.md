@@ -1,7 +1,7 @@
 +++
 id = "MIS-0157"
 title = "Flow: a failed run is a fix round with the failing jobs and the end of their logs, under DEC-0021's rounds"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0064", "DEC-0085", "DEC-0107", "DEC-0109", "DEC-0104", "DEC-0102", "DEC-0021", "DEC-0022", "DEC-0024", "DEC-0042", "DEC-0010"]

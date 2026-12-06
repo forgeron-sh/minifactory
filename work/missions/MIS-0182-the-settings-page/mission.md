@@ -1,7 +1,7 @@
 +++
 id = "MIS-0182"
 title = "View: the Settings page cycling gate policies and models"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0074", "DEC-0010", "DEC-0013", "DEC-0029", "DEC-0064", "DEC-0082", "DEC-0083"]

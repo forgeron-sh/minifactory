@@ -1,7 +1,7 @@
 +++
 id = "MIS-0249"
 title = "Self-hosting: the factory's Settings events travel in the export manifest and are checked by the import's final comparison"
-status = "ready"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0104", "DEC-0109", "DEC-0074"]

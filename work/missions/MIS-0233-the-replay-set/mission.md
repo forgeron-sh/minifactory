@@ -39,6 +39,12 @@ touches = [
   ".minifactory/checks.toml",
 ]
 drives = []
+# Nanofactory 0.3.0 (migration of 2026-12-06):
+delivery = "DLV-0001"
+mode = "afk"
+review = ["contract", "data"]
+depends_on = ["MIS-0232", "MIS-0227", "MIS-0230"]
+budget = 240
 +++
 
 ## Objective

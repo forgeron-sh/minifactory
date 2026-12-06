@@ -1,7 +1,7 @@
 +++
 id = "MIS-0190"
 title = "Agents: `status`, `history`, `instructions` and `agents file`, the old commands moved"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0092", "DEC-0091", "DEC-0051", "DEC-0010", "DEC-0011"]

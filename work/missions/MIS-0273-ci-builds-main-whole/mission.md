@@ -1,7 +1,7 @@
 +++
 id = "MIS-0273"
 title = "CI: a push to `main` runs the whole suite and is never cancelled, and the merge rule in FLOW.md says to update the branch first"
-status = "ready"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0118", "DEC-0099"]
