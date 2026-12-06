@@ -28,4 +28,6 @@ Renamed, not lost: its last assertion, that a cost after the end is refused, is 
 
 ## Notes
 
+The mission says the late cost comes from the session's own job token; it comes from the runner's own token, since the job's token is spent once the job is closed.
+
 The runner's inbox read has no test against a real server, only the filter is tested. Not run end to end: a runner that hits the hold on a real agent. The touches were widened by me in `mission.md` before the work (the stored rules of the model were not listed: `crates/minifactory-model/src/stored.rs` and `crates/minifactory-cli/src/client/mod.rs`, added below).
