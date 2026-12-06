@@ -240,3 +240,18 @@ async fn only_what_changed_after_since_is_paged_and_a_non_reader_is_refused() {
     stranger.actor = Role::Policy;
     assert!(opened.project.files_page(&human(), stranger).await.is_err());
 }
+
+#[tokio::test]
+async fn a_page_of_files_with_long_paths_stays_under_the_message_cap() {
+    let files: Vec<(String, Vec<u8>)> = (0..400)
+        .map(|n| (format!("{}/f{n:04}.md", "d".repeat(180)), b"x\n".to_vec()))
+        .collect();
+    let opened = drive_with(files).await;
+    let found = pages(&opened.project).await;
+    assert!(found.len() > 1);
+    for page in found {
+        let wire =
+            serde_json::to_vec(&minifactory_protocol::ServerMessage::FilesPage(page)).unwrap();
+        assert!(wire.len() < 700 * 1024, "a page of {} bytes", wire.len());
+    }
+}

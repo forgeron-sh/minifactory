@@ -117,7 +117,10 @@ impl Project {
                 }
                 let size = usize::try_from(row.size).unwrap_or(usize::MAX);
                 let large = size > PAGE_BYTES;
-                let cost = ENTRY_COST.saturating_add(if large { 0 } else { size });
+                // A path is JSON-escaped, up to six bytes a byte, and nothing bounds its length.
+                let cost = ENTRY_COST
+                    .saturating_add(row.path.len().saturating_mul(6))
+                    .saturating_add(if large { 0 } else { size });
                 // A page always holds one entry, so a drive makes progress.
                 if spent > 0 && spent.saturating_add(cost) > PAGE_BYTES {
                     page.next = last;
