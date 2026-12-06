@@ -80,6 +80,7 @@ pub fn start() -> Result<Output> {
     let what = "cannot start the runner";
     let machine = machine::load(what)?;
     let agents = crate::run::agent_file(what)?;
+    let places = crate::events::Places::from_env()?;
     let targets = targets_of(&machine, what)?;
     let stop = std::sync::Arc::new(Stop::default());
     watch_signals(std::sync::Arc::clone(&stop))?;
@@ -88,6 +89,7 @@ pub fn start() -> Result<Output> {
         agents: &agents,
         targets,
         tuning: Tuning::default(),
+        spool: places.data().join("spool"),
     };
     serve.run(&stop);
     Ok(Output::new(
