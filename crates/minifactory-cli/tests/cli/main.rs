@@ -87,6 +87,8 @@ mod roles;
 #[cfg(test)]
 mod rules;
 #[cfg(test)]
+mod run_request;
+#[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;

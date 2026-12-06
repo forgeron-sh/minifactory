@@ -96,7 +96,7 @@ pub use session::{
     Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,
 };
 pub use settings::{
-    AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
+    AgentRole, AgentSetting, Dispatch, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,
 };
 pub use ticket::{

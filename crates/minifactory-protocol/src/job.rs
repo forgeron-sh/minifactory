@@ -96,3 +96,33 @@ pub struct InboxEntry {
     pub text: String,
     pub created: u64,
 }
+
+/// `minifactory run`: the human asks the server to release the jobs it holds, for these
+/// missions or for the project-bound triage session. Nothing is started by the request:
+/// a runner takes the job when it is free.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    pub missions: Vec<MissionId>,
+    pub triage: bool,
+}
+
+/// Where one open job waits after a release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub job: u64,
+    /// `None` for a job bound to the project.
+    pub mission: Option<MissionId>,
+    pub role: String,
+    /// `queued`, `held` or `leased`.
+    pub state: String,
+    /// How many queued jobs a runner takes before this one; none for a job already leased.
+    pub ahead: u64,
+}
+
+/// What a release answers: each job the request named, where it waits, and the missions
+/// the flow calls for no session on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Released {
+    pub waiting: Vec<Waiting>,
+    pub none: Vec<MissionId>,
+}

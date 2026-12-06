@@ -92,7 +92,7 @@ pub struct JobInfo {
     pub id: u64,
     pub mission: minifactory_model::MissionId,
     pub role: String,
-    /// `queued`, `leased`, `done`, `failed` or `cancelled`.
+    /// `queued`, `held`, `leased`, `done`, `failed` or `cancelled`.
     pub state: String,
     pub needs: minifactory_model::schedule::Needs,
     pub session: Option<SessionId>,
@@ -507,7 +507,9 @@ impl Project {
         self.read(|connection| {
             let rows: Vec<JobRow> = connection
                 .prepare_cached(
-                    "SELECT id, mission, role, state, needs, session, cost_before + cost_micros
+                    "SELECT id, mission, role,
+                            CASE WHEN state = 'queued' AND released = 0 THEN 'held' ELSE state END,
+                            needs, session, cost_before + cost_micros
                      FROM jobs ORDER BY id",
                 )
                 .and_then(|mut statement| {
@@ -526,9 +528,25 @@ impl Project {
                         .collect::<Result<_, _>>()
                 })
                 .map_err(sql)?;
+            // A job made under `manual` is held only while the setting is still `manual`.
+            let settings_rows: Vec<String> = connection
+                .prepare_cached("SELECT event FROM settings_events ORDER BY sequence")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(sql)?;
+            let auto = crate::judge::fold_settings(&settings_rows)?.flow.dispatch
+                == minifactory_model::Dispatch::Auto;
             rows.into_iter()
                 .map(
                     |(id, mission, role, state, needs, session, cost_micros_usd)| {
+                        let state = if auto && state == "held" {
+                            "queued".to_owned()
+                        } else {
+                            state
+                        };
                         Ok(JobInfo {
                             id,
                             mission: parse("a job's mission", &format!("{mission:?}"))?,
