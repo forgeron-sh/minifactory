@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use minifactory_model::schedule::{LEASE_SECONDS, Offer};
+use minifactory_model::schedule::{Account, Billing, Isolation, LEASE_SECONDS, Offer, Pool};
 use minifactory_model::{AgentRole, Effort};
 use minifactory_model::{
     Change, Difficulty, Ending, EntityId, Group, MilestoneEvent, MissionEvent, ModelName, Role,
@@ -699,4 +699,189 @@ async fn a_runner_that_ends_its_session_without_finish_does_not_see_its_job_agai
         .unwrap()
         .unwrap();
     assert_ne!(next.id, job.id);
+}
+
+fn pool(name: &str, account: &str, slots: Option<u32>, billing: Billing, tags: &[&str]) -> Pool {
+    Pool {
+        name: name.to_owned(),
+        agent: "claude".to_owned(),
+        account: Account {
+            name: account.to_owned(),
+            billing,
+            slots,
+        },
+        models: vec![model("opus")],
+        isolation: Isolation::Worktree,
+        tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        builds: true,
+    }
+}
+
+fn with_pools(pools: Vec<Pool>) -> Offer {
+    Offer {
+        pools,
+        ..Offer::default()
+    }
+}
+
+#[tokio::test]
+async fn jobs_needing_a_model_a_billing_and_a_tag_go_to_the_runner_that_offers_each() {
+    let opened = opened();
+    let project = &opened.project;
+    setting(project, Setting::Model(AgentRole::Coder, model("large"))).await;
+    ready(project, 1, |_| {}).await;
+    setting(
+        project,
+        Setting::Billing(AgentRole::Coder, Some(Billing::Subscription)),
+    )
+    .await;
+    ready(project, 2, |_| {}).await;
+    setting(project, Setting::Billing(AgentRole::Coder, None)).await;
+    setting(
+        project,
+        Setting::Tags(AgentRole::Coder, vec!["gpu".to_owned()]),
+    )
+    .await;
+    ready(project, 3, |_| {}).await;
+    let offer = with_pools(vec![pool(
+        "local",
+        "max",
+        Some(4),
+        Billing::Subscription,
+        &[],
+    )]);
+    let mut got = Vec::new();
+    for n in 1..=3 {
+        got.push(claim(project, &runner(n), offer.clone(), T).await.unwrap());
+    }
+    let missions: Vec<_> = got.iter().flatten().map(|job| job.mission).collect();
+    assert_eq!(missions, vec![mis(1), mis(2)], "the gpu job went to nobody");
+    // A metered pool takes the first job but never the one that needs a subscription.
+    let other = opened();
+    let project = &other.project;
+    setting(project, Setting::Model(AgentRole::Coder, model("large"))).await;
+    setting(
+        project,
+        Setting::Billing(AgentRole::Coder, Some(Billing::Subscription)),
+    )
+    .await;
+    ready(project, 1, |_| {}).await;
+    let metered = with_pools(vec![pool("api", "api", None, Billing::Metered, &[])]);
+    assert!(
+        claim(project, &runner(1), metered, T)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_job_whose_first_model_nobody_offers_goes_to_a_pool_offering_its_fallback() {
+    let opened = opened();
+    let project = &opened.project;
+    setting(project, Setting::Model(AgentRole::Coder, model("haiku"))).await;
+    ready(project, 1, |_| {}).await;
+    setting(
+        project,
+        Setting::Fallback(AgentRole::Coder, vec![model("opus")]),
+    )
+    .await;
+    ready(project, 2, |_| {}).await;
+    let offer = with_pools(vec![pool("local", "max", None, Billing::Subscription, &[])]);
+    let job = claim(project, &runner(1), offer.clone(), T)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(job.mission, mis(2));
+    assert!(
+        claim(project, &runner(2), offer, T)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn two_runners_on_one_account_hold_no_more_leases_than_its_slots() {
+    let opened = opened();
+    let project = &opened.project;
+    for number in 1..=5 {
+        ready(project, number, |_| {}).await;
+    }
+    let offer = with_pools(vec![pool(
+        "local",
+        "max",
+        Some(2),
+        Billing::Subscription,
+        &[],
+    )]);
+    let mut taken = Vec::new();
+    for n in 1..=5 {
+        let got = claim(project, &runner(n % 2), offer.clone(), T)
+            .await
+            .unwrap();
+        taken.push(got);
+    }
+    assert_eq!(taken.iter().flatten().count(), 2, "{taken:?}");
+    // Another account is not held back by it.
+    let api = with_pools(vec![pool("api", "api", None, Billing::Metered, &[])]);
+    assert!(claim(project, &runner(9), api, T).await.unwrap().is_some());
+    // A lease that lapses gives its slot back.
+    assert!(
+        claim(project, &runner(1), offer, T + LEASE_SECONDS + 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn a_job_no_registered_pool_could_meet_makes_one_inbox_entry_naming_what_is_missing() {
+    let opened = opened();
+    let project = &opened.project;
+    setting(
+        project,
+        Setting::Tags(AgentRole::Coder, vec!["gpu".to_owned()]),
+    )
+    .await;
+    ready(project, 1, |_| {}).await;
+    // Nothing is said while no pool is registered.
+    assert!(
+        claim(project, &runner(1), anything(), T)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(project.inbox().await.unwrap().is_empty());
+    let offer = with_pools(vec![pool("local", "max", None, Billing::Subscription, &[])]);
+    assert!(
+        claim(project, &runner(1), offer.clone(), T)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        claim(project, &runner(2), offer, T + 1)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let inbox = project.inbox().await.unwrap();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert!(inbox[0].text.contains("gpu"), "{inbox:?}");
+    // A pool that offers the tag is given the job, and the entry stays as it was.
+    let gpu = with_pools(vec![pool(
+        "rig",
+        "max",
+        None,
+        Billing::Subscription,
+        &["gpu"],
+    )]);
+    assert!(
+        claim(project, &runner(3), gpu, T + 2)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(project.inbox().await.unwrap().len(), 1);
 }

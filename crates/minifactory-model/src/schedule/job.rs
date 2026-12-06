@@ -119,10 +119,12 @@ pub fn job_for(snapshot: &MissionSnapshot, settings: &Settings) -> Option<Needs>
         agent_tool: DEFAULT_AGENT_TOOL.to_owned(),
         builds: matches!(role, Role::Coder | Role::Fixer),
         priority: priority(role),
-        fallback: Vec::new(),
-        isolation: None,
-        billing: named.and_then(|setting| setting.billing),
-        tags: Vec::new(),
+        fallback: named
+            .as_ref()
+            .map_or_else(Vec::new, |setting| setting.fallback.clone()),
+        isolation: named.as_ref().and_then(|setting| setting.isolation),
+        billing: named.as_ref().and_then(|setting| setting.billing),
+        tags: named.map_or_else(Vec::new, |setting| setting.tags),
     })
 }
 
