@@ -588,6 +588,11 @@ impl Client {
         self.post("claim", claim)
     }
 
+    /// What the server tells the human of this project, such as a job no pool can take.
+    pub fn inbox(&self) -> Result<Vec<minifactory_protocol::InboxEntry>, ClientError> {
+        self.get("inbox")
+    }
+
     /// Renews the lease of `job` and reports what its session used so far. Only the job's
     /// own token does.
     pub fn heartbeat(&self, job: u64, usage: &Usage) -> Result<Lease, ClientError> {

@@ -23,6 +23,10 @@ pub const LEASE_SECONDS: u64 = 300;
 /// How often a runner renews its lease (DEC-0102).
 pub const HEARTBEAT_SECONDS: u64 = 60;
 
+/// How many jobs of one mission and role may fail in a row before the mission is held: a
+/// session that fails at once would otherwise be queued again for ever.
+pub const MAX_JOB_FAILURES: u64 = 3;
+
 /// The agent tool every job asks for until Settings names one per role (MIS-0244).
 pub const DEFAULT_AGENT_TOOL: &str = "claude";
 

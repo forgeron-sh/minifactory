@@ -7,13 +7,13 @@ use minifactory_model::catalog::Catalog;
 use std::collections::BTreeSet;
 
 use minifactory_model::schedule::{
-    HEARTBEAT_SECONDS, JobKind, LEASE_SECONDS, Needs, Pick, Pool, budget_micros, job_for, missing,
-    month_start, triage_batch, triage_due, triage_job,
+    HEARTBEAT_SECONDS, JobKind, LEASE_SECONDS, MAX_JOB_FAILURES, Needs, Pick, Pool, budget_micros,
+    job_for, missing, month_start, triage_batch, triage_due, triage_job,
 };
 use minifactory_model::sweep::{PoolSeen, lapsed_pools};
 use minifactory_model::{
-    Change, Dispatch, EntityId, Mission, MissionId, Origin, Role, Session, SessionEvent, SessionId,
-    Settings, Ticket, TicketId, Timestamp,
+    Change, Dispatch, EntityId, Group, Mission, MissionEvent, MissionId, Origin, Role, Session,
+    SessionEvent, SessionId, Settings, Ticket, TicketId, Timestamp,
 };
 use minifactory_protocol::{
     Claim, Command, Definition, Entity, Event, Finish, Job, JobScope, Lease, Numbering, Recorded,
@@ -311,7 +311,15 @@ impl State<'_> {
     /// A job's end, whichever way the runner wrote it: the job is closed, and the flow is
     /// asked again about its mission, since the job that just ended may have blocked the
     /// next one of the same role.
-    pub(super) fn close_job(&self, scope: JobScope, outcome: &str) -> Result<(), Refusal> {
+    ///
+    /// A job that fails for the last of `MAX_JOB_FAILURES` times in a row holds its mission
+    /// instead, and `done` then carries the held mission with the end of the session.
+    pub(super) fn close_job(
+        &self,
+        scope: JobScope,
+        outcome: &str,
+        done: &mut Done,
+    ) -> Result<(), Refusal> {
         self.tx
             .execute(
                 "UPDATE jobs SET state = ?2, lease_expires = NULL WHERE id = ?1",
@@ -328,10 +336,80 @@ impl State<'_> {
         let Some(mission) = scope.mission else {
             return Ok(());
         };
-        if let Some((_, Entity::Mission(snapshot))) = self.load(EntityId::Mission(mission))? {
-            self.queue(&snapshot)?;
+        let Some((_, Entity::Mission(snapshot))) = self.load(EntityId::Mission(mission))? else {
+            return Ok(());
+        };
+        if outcome == "failed"
+            && let Some(held) = self.hold_after_failures(scope, mission, done)?
+        {
+            return self.queue(&held);
         }
-        Ok(())
+        self.queue(&snapshot)
+    }
+
+    /// Holds the mission when the job that just failed is the `MAX_JOB_FAILURES`th in a
+    /// row, or a multiple of it, so that a mission released after a hold gets as many tries
+    /// again. A mission in a state that cannot be held is left to the queue.
+    fn hold_after_failures(
+        &self,
+        scope: JobScope,
+        mission_id: MissionId,
+        done: &mut Done,
+    ) -> Result<Option<minifactory_model::MissionSnapshot>, Refusal> {
+        let Done::Written(written) = done else {
+            return Ok(None);
+        };
+        let mission = mission_id.to_string();
+        let role: String = self
+            .tx
+            .query_row("SELECT role FROM jobs WHERE id = ?1", [scope.job], |row| {
+                row.get(0)
+            })
+            .map_err(sql)?;
+        let failed: u64 = self
+            .tx
+            .query_row(
+                "SELECT COUNT(*) FROM jobs WHERE mission = ?1 AND role = ?2 AND state = 'failed'
+                   AND id > COALESCE((SELECT MAX(id) FROM jobs
+                                      WHERE mission = ?1 AND role = ?2 AND state = 'done'), 0)",
+                params![mission, role],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if failed == 0 || !failed.is_multiple_of(MAX_JOB_FAILURES) {
+            return Ok(None);
+        }
+        let board = self.board(mission_id)?;
+        let changes = Group::new(vec![Change::Mission(MissionEvent::Held {
+            mission: mission_id,
+            reason: format!("the {role} job failed {failed} times in a row"),
+            next: format!("minifactory logs {mission}, then minifactory mission release {mission}"),
+        })]);
+        // Judged as the policy, which may hold a mission: no token writes it.
+        let Ok(records) = judge::group(&board, &changes, Role::Policy) else {
+            return Ok(None);
+        };
+        let at = super::now();
+        let mut held = None;
+        for record in records {
+            let sequence = self.sequence(record.id)?.saturating_add(1);
+            self.put(
+                written.sync_id,
+                sequence,
+                &record.entity,
+                &record.record,
+                Role::Policy,
+                at,
+            )?;
+            if let Entity::Mission(snapshot) = &record.entity {
+                held = Some(snapshot.clone());
+            }
+            written.entities.push(Versioned {
+                sequence,
+                entity: record.entity,
+            });
+        }
+        Ok(held)
     }
 
     /// Puts back every job whose lease ended by `at`, and marks its session lost. A
@@ -907,8 +985,8 @@ impl State<'_> {
                 scope.session
             )));
         }
-        let done = self.end_session(finish.end, log)?;
-        self.close_job(scope, finish.outcome.as_str())?;
+        let mut done = self.end_session(finish.end, log)?;
+        self.close_job(scope, finish.outcome.as_str(), &mut done)?;
         Ok(done)
     }
 
@@ -990,6 +1068,9 @@ impl State<'_> {
             Work::Save { drive, .. } | Work::SaveFiles { drive, .. } => {
                 self.entity_in_scope(EntityId::Drive(*drive), scope)
             }
+            // A batch that changes nothing only pulls: the drives of the project are read by
+            // the job's role as they are by its other calls, so the watcher may ask for them.
+            Work::Files(batch) if batch.changes.is_empty() => Ok(()),
             Work::Files(batch) => self.entity_in_scope(EntityId::Drive(batch.drive), scope),
             Work::RestoreFiles(restore) => {
                 self.entity_in_scope(EntityId::Drive(restore.drive), scope)

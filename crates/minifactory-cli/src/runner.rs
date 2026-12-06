@@ -10,8 +10,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::machine::Machine;
 
+mod inbox;
 mod launch;
 pub mod order;
+mod pause;
 mod project;
 mod serve;
 mod session;
@@ -20,6 +22,8 @@ mod telemetry;
 
 pub use serve::{Serve, Stop, Target, Tuning};
 
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]

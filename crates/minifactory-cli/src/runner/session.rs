@@ -69,7 +69,7 @@ pub(super) fn agent_session() -> String {
 }
 
 /// Runs the job `claimed`. Every way out ends the job or gives its lease back.
-pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
+pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<Outcome, Failure> {
     let Claimed { job, token } = claimed;
     let what = format!("cannot run job {} of {}", job.id, label(&job));
     let own = ctx
@@ -77,7 +77,7 @@ pub fn run(ctx: &Context<'_>, claimed: Claimed) -> Result<(), Failure> {
         .client_with(&token)
         .map_err(|err| Failure::new(&what, err, None))?;
     match run_with(ctx, &job, &own, &token) {
-        Ok(()) => Ok(()),
+        Ok(outcome) => Ok(outcome),
         Err(failure) => {
             // The lease is still held: another runner takes the job from the queue.
             if let Err(err) = own.give_back(job.id) {
@@ -97,7 +97,7 @@ pub(super) fn label(job: &Job) -> String {
         .map_or_else(|| "the project".to_owned(), |mission| mission.to_string())
 }
 
-fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(), Failure> {
+fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<Outcome, Failure> {
     let role = job.needs.role;
     let what = format!("cannot prepare {}", label(job));
     let Some(mission_id) = job.mission else {
@@ -191,7 +191,8 @@ fn run_with(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(
     for note in &notes {
         bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
     }
-    end(ctx, own, job, role, ending, outcome, &bytes)
+    end(ctx, own, job, role, ending, outcome, &bytes)?;
+    Ok(outcome)
 }
 
 /// Runs `command` as the job's agent: its output kept as the session's log, its telemetry
@@ -344,7 +345,15 @@ pub(super) fn settle(
                 at: Timestamp::from_unix_seconds(now()),
                 cost,
             };
-            own.append::<Session>(job.session, Some(entry.head), &Record::Event(event), role)
+            // The job's token is spent once the agent ended the session itself: the
+            // runner's own writes the cost then.
+            let writer = if entry.snapshot.end.is_some() {
+                &ctx.target.client
+            } else {
+                own
+            };
+            writer
+                .append::<Session>(job.session, Some(entry.head), &Record::Event(event), role)
                 .map(|_| ())
                 .map_err(|err| err.to_string())
         });

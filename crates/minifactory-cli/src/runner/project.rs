@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use minifactory_cli::client::Client;
 use minifactory_model::Role;
-use minifactory_protocol::Job;
+use minifactory_protocol::{Job, Outcome};
 
 use super::launch::{self, Fill};
 use super::session::{Context, agent_session, end, execute, label, settle};
@@ -46,7 +46,12 @@ impl Drop for Scratch {
 /// Runs the triage job `job`: its pack in a scratch folder, the agent launched there with
 /// the job's token, and the end written with its log. The session's end is the exit of the
 /// agent: no branch or drive is there to hold it to.
-pub(super) fn run(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Result<(), Failure> {
+pub(super) fn run(
+    ctx: &Context<'_>,
+    job: &Job,
+    own: &Client,
+    token: &str,
+) -> Result<Outcome, Failure> {
     let role = Role::Triage;
     let what = format!("cannot prepare {}", label(job));
     let scratch = Scratch::new(job.id, &what)?;
@@ -81,5 +86,6 @@ pub(super) fn run(ctx: &Context<'_>, job: &Job, own: &Client, token: &str) -> Re
     for note in &notes {
         bytes.extend_from_slice(format!("minifactory: {note}\n").as_bytes());
     }
-    end(ctx, own, job, role, ending, outcome, &bytes)
+    end(ctx, own, job, role, ending, outcome, &bytes)?;
+    Ok(outcome)
 }
