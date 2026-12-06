@@ -4,9 +4,10 @@
 
 use minifactory_model::note::{Actor, Effort, Evidence, NoteAuthor, NoteScope, Priority, Severity};
 use minifactory_model::{
-    Advice, Delivery, DeliveryId, EntityId, HumanForm, JobKind, Origin, Properties, Question,
+    Advice, Delivery, DeliveryId, EntityId, HumanForm, Origin, Properties, Question,
     QuestionId, Role, SessionId, Source, Ticket, TicketEvent, TicketId, TicketType, Timestamp,
 };
+use minifactory_model::schedule::JobKind;
 use minifactory_protocol::{
     Append, ChangeSettings, Command, Create, Definition, Event, Job, JobScope, Numbering, Refusal,
     Release,
