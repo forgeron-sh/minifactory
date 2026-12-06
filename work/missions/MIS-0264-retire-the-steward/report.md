@@ -64,6 +64,9 @@ Renamed, same assertions, because the role is `triage` (listed because `check mi
 - `the_steward_run_waits_for_the_queue` is `the_triage_run_waits_for_the_queue`.
 - `the_steward_session_is_bound_to_the_project` is `the_triage_session_is_bound_to_the_project`.
 - `the_version_is_4_1_0_and_its_changelog_entry_stands_above_4_0_0` is `the_version_is_4_2_0_and_its_changelog_entry_stands_above_4_1_0`.
+- `the_steward_accepts_only_under_a_policy_that_lets_it` is `the_triage_accepts_only_under_a_policy_that_lets_it`.
+- `the_steward_and_the_policy_may_pass_the_gate_the_human_passes` is `the_triage_and_the_policy_may_pass_the_gate_the_human_passes`.
+- `the_steward_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto` is `the_triage_waits_for_a_veto_delay_and_a_coder_is_refused_under_auto`.
 
 Changed, not removed: `instructions::tests::the_triage_asks_a_non_blocking_project_question_only` and the required-commands list of the triage text now fit the placeholder (the delivery and decision commands left the list, since MIS-0265 writes the procedure); the Settings `show` test no longer expects `steward-every`.
 
