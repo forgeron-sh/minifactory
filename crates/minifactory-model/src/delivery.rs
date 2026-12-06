@@ -50,12 +50,12 @@ impl fmt::Display for DeliveryStatus {
     }
 }
 
-/// Who proposed the delivery. The steward proposes drafts and nothing else (DEC-0063).
+/// Who proposed the delivery. The triage agent proposes drafts and nothing else (DEC-0063).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     Human,
-    Steward,
+    Triage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -26,7 +26,7 @@ pub enum AgentRole {
     Fixer,
     Product,
     Bench,
-    Steward,
+    Triage,
     Inspection,
 }
 
@@ -38,7 +38,7 @@ impl AgentRole {
         AgentRole::Fixer,
         AgentRole::Product,
         AgentRole::Bench,
-        AgentRole::Steward,
+        AgentRole::Triage,
         AgentRole::Inspection,
     ];
 
@@ -50,7 +50,7 @@ impl AgentRole {
             AgentRole::Fixer => "fixer",
             AgentRole::Product => "product",
             AgentRole::Bench => "bench",
-            AgentRole::Steward => "steward",
+            AgentRole::Triage => "triage",
             AgentRole::Inspection => "inspection",
         }
     }
@@ -164,8 +164,6 @@ pub struct Flow {
     pub sessions_at_once: u16,
     #[serde(default)]
     pub dispatch: Dispatch,
-    /// The steward runs every this many missions.
-    pub steward_every: u32,
     /// The inspection runs every this many missions (DEC-0091).
     pub inspection_every: u32,
     /// The monthly budget in cents; none is unlimited.
@@ -187,7 +185,6 @@ impl Default for Flow {
             pull_request_label: "minifactory".to_owned(),
             sessions_at_once: 1,
             dispatch: Dispatch::default(),
-            steward_every: 10,
             inspection_every: 50,
             monthly_budget: None,
             budget_warning: 80,
@@ -229,7 +226,6 @@ pub enum Setting {
     PullRequestLabel(String),
     SessionsAtOnce(u16),
     Dispatch(Dispatch),
-    StewardEvery(u32),
     InspectionEvery(u32),
     MonthlyBudget(Option<u64>),
     BudgetWarning(u8),
@@ -363,10 +359,6 @@ impl Settings {
                 next.flow.sessions_at_once = *count;
             }
             Setting::Dispatch(dispatch) => next.flow.dispatch = *dispatch,
-            Setting::StewardEvery(missions) => {
-                positive("steward interval", u64::from(*missions))?;
-                next.flow.steward_every = *missions;
-            }
             Setting::InspectionEvery(missions) => {
                 positive("inspection interval", u64::from(*missions))?;
                 next.flow.inspection_every = *missions;

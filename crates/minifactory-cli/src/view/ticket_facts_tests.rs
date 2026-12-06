@@ -158,8 +158,8 @@ fn the_sentence_of_each_event_of_a_mission_log_is_the_one_of_the_table() {
                 reason: "reviewer stopped".to_owned(),
                 next: "minifactory show MIS-0001".to_owned(),
             }),
-            Some(Role::Steward),
-            "steward held it: reviewer stopped · next minifactory show MIS-0001",
+            Some(Role::Triage),
+            "triage held it: reviewer stopped · next minifactory show MIS-0001",
             Mood::Held,
         ),
         (
@@ -682,10 +682,10 @@ fn a_resume_of_an_agent_session_no_session_has_names_the_agent_id() {
 }
 
 #[test]
-fn the_steward_session_is_bound_to_the_project() {
+fn the_triage_session_is_bound_to_the_project() {
     let f = ledger();
-    let steward = f.steward_session(f.now.as_unix_seconds() - 100, &[]);
-    let mut app = opened(&f, '5', &steward.to_string());
+    let triage = f.triage_session(f.now.as_unix_seconds() - 100, &[]);
+    let mut app = opened(&f, '5', &triage.to_string());
     let rows = properties(&shown(&app, 200, 50));
     assert!(rows.iter().any(|row| row.ends_with("project")), "{rows:?}");
     // Enter opens nothing, and the key line offers nothing to open.

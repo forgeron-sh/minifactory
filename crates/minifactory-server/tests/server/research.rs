@@ -68,7 +68,7 @@ fn every_role_writes_and_rechecks_research() {
 fn a_recheck_by_a_fake_agent_keeps_the_old_finding_and_sets_it_current() {
     let entity = judge::create(&entry(Role::Author), Role::Author).unwrap();
     let Entity::Research(rechecked) =
-        judge::append(&entity, &recheck(Role::Steward), Role::Steward).unwrap()
+        judge::append(&entity, &recheck(Role::Triage), Role::Triage).unwrap()
     else {
         panic!("not research");
     };
@@ -88,7 +88,7 @@ async fn the_writer_numbers_research_and_stores_a_recheck() {
     let first = written.entities.first().unwrap();
     assert_eq!(first.entity.id().to_string(), "RES-0001");
     let id = EntityId::Research(res());
-    append(&opened.project, id, first.sequence, recheck(Role::Steward))
+    append(&opened.project, id, first.sequence, recheck(Role::Triage))
         .await
         .unwrap();
     let listed = opened.project.entities(Kind::Research).await.unwrap();
@@ -127,7 +127,7 @@ async fn a_research_period_in_settings_decides_staleness_on_the_next_read() {
 async fn an_agent_cannot_set_a_research_period() {
     let opened = opened();
     let change = Work::Command(Command::ChangeSettings(ChangeSettings {
-        actor: Role::Steward,
+        actor: Role::Triage,
         setting: Setting::ResearchPeriod(ResearchKind::Watch, 7),
     }));
     let refusal = opened.project.write(human(), change).await.unwrap_err();

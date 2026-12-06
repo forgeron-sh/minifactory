@@ -7,9 +7,7 @@ use std::path::Path;
 use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::note::NoteAuthor;
-use minifactory_model::rule::{
-    self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
-};
+use minifactory_model::rule::{self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId, Snapshot,
@@ -170,13 +168,11 @@ fn would(action: &Action, ids: &[String]) -> String {
     format!("would {what} from {}", ids.join(" "))
 }
 
-/// What the rules of `set` would do now and where the steward's schedule stands, for the
-/// view's Project page: the same facts, the same evaluation and the same due count as
-/// `rules check`.
+/// What the rules of `set` would do now, for the view's Project page: the same facts and the
+/// same evaluation as `rules check`.
 pub(crate) struct Judged {
     /// For each rule, its name and a sentence for each proposal, none when it has no say.
     pub rules: Vec<(String, Vec<String>)>,
-    pub steward: Option<(Steward, StewardDue)>,
 }
 
 pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
@@ -195,11 +191,7 @@ pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
             (outcome.rule.name().to_string(), says)
         })
         .collect();
-    let steward = match set.steward() {
-        Some(steward) => Some((steward, steward_due_now(store, steward)?)),
-        None => None,
-    };
-    Ok(Judged { rules, steward })
+    Ok(Judged { rules })
 }
 
 /// `minifactory rules check`: what each rule would do, one line for each proposal.
@@ -264,46 +256,7 @@ fn check_rules(store: &Store, root: &Path) -> Result<Output> {
     if text.is_empty() {
         text.push("rules none".to_owned());
     }
-    let mut value = json!({ "rules": rules });
-    if let Some(steward) = set.steward() {
-        let due = steward_due_now(store, steward)?;
-        text.push(steward_line(steward, &due));
-        if let Value::Object(map) = &mut value {
-            map.insert(
-                "steward".to_owned(),
-                json!({
-                    "every": steward.every.get(),
-                    "done": due.done,
-                    "launch": due.launch,
-                    "running": due.running.map(|id| id.to_string()),
-                }),
-            );
-        }
-    }
-    Ok(Output::new(text, value))
-}
-
-/// Whether a steward is due now, over every mission and session of the store: the answer
-/// of `rules check` and of `orchestrate` between two missions.
-pub(crate) fn steward_due_now(store: &Store, steward: Steward) -> Result<StewardDue, Failure> {
-    let missions = facts(store)?.missions;
-    let sessions = crate::run::sessions(store)
-        .map_err(|err| Failure::store("cannot read the steward sessions", &err))?;
-    Ok(rule::steward_due(&steward, &missions, &sessions, now()))
-}
-
-/// The `steward` line of `rules check`.
-fn steward_line(steward: Steward, due: &StewardDue) -> String {
-    let mut line = format!(
-        "steward every {} done {} launch {}",
-        steward.every,
-        due.done,
-        if due.launch { "yes" } else { "no" }
-    );
-    if let Some(running) = due.running {
-        line.push_str(&format!(" running {running}"));
-    }
-    line
+    Ok(Output::new(text, json!({ "rules": rules })))
 }
 
 /// What one run of the rules wrote, or why it stopped.

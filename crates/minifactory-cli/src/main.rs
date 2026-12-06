@@ -11,6 +11,7 @@ mod cli;
 mod decision;
 mod delivery;
 mod diff;
+mod doctor;
 mod drive;
 mod events;
 mod failure;
@@ -134,10 +135,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     // DEC-0035: a malformed role marker is refused before any command that writes.
     if command.writes() {
         let actor = Actor::from_env()?;
-        // Before the store is opened: the closed list of what the steward writes is
-        // `Command::steward_may` (DEC-0051).
-        if actor == Actor::Agent(Role::Steward) && !command.steward_may() {
-            return Err(steward_refusal(&command_words()).into());
+        // Before the store is opened: the closed list of what the triage agent writes is
+        // `Command::triage_may` (DEC-0114).
+        if actor == Actor::Agent(Role::Triage) && !command.triage_may() {
+            return Err(triage_refusal(&command_words()).into());
         }
     }
     match command {
@@ -152,6 +153,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             cli::MachineCommand::Setup { force } => machine::setup(force),
             cli::MachineCommand::Show => machine::show(),
         },
+        Command::Doctor => doctor::run(),
         Command::Runner { command } => match command {
             cli::RunnerCommand::Start => runner::start::start(),
         },
@@ -386,11 +388,11 @@ fn command_words() -> String {
     words.join(" ")
 }
 
-/// The refusal of a command the steward may not run: the steward's writes are closed.
-fn steward_refusal(command: &str) -> Failure {
+/// The refusal of a command the triage agent may not run: the triage agent's writes are closed.
+fn triage_refusal(command: &str) -> Failure {
     Failure::new(
-        format!("cannot run minifactory {command} as agent:steward"),
-        "the steward writes only draft deliveries and non-blocking questions at the project (DEC-0051)",
+        format!("cannot run minifactory {command} as agent:triage"),
+        "the triage agent writes only draft deliveries and non-blocking questions at the project (DEC-0114)",
         Some(format!(
             "the human runs minifactory {command}, or the role that owns it does"
         )),

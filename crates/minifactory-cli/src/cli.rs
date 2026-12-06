@@ -44,6 +44,9 @@ pub enum Command {
         #[command(subcommand)]
         command: MachineCommand,
     },
+    /// Check that this machine can run the factory and say what is missing, with the fix.
+    /// Changes nothing; exits 1 when a check fails.
+    Doctor,
     /// The runner of this machine: it claims the jobs of its projects and runs them.
     Runner {
         #[command(subcommand)]
@@ -174,7 +177,7 @@ pub enum Command {
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
-        /// author, coder, reviewer, fixer or steward.
+        /// author, coder, reviewer, fixer or triage.
         #[arg(value_name = "ROLE")]
         role: Role,
     },
@@ -273,7 +276,7 @@ pub enum DeliveryCommand {
         #[arg(value_name = "DLV-ID")]
         id: String,
     },
-    /// Create a draft delivery. A steward's is marked as its proposal.
+    /// Create a draft delivery. A triage's is marked as its proposal.
     New {
         #[arg(long, allow_hyphen_values = true)]
         title: String,
@@ -417,7 +420,7 @@ pub enum SettingsCommand {
     /// of range. A human gate.
     Set {
         /// model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow,
-        /// pull-request-label, sessions-at-once, steward-every, inspection-every,
+        /// pull-request-label, sessions-at-once, inspection-every,
         /// monthly-budget, budget-warning, transcript-days or gate.<gate>.
         #[arg(value_name = "KEY")]
         key: String,
@@ -531,6 +534,7 @@ impl Command {
             Command::Agents { check, words } => writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Setup { .. }),
             Command::List { .. }
+            | Command::Doctor
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
@@ -644,11 +648,11 @@ impl Command {
 }
 
 impl Command {
-    /// Whether the steward may run this command (DEC-0051): every command that does not
+    /// Whether the triage agent may run this command (DEC-0114): every command that does not
     /// write, `delivery new` and `question ask`. One exhaustive match beside
-    /// [`Command::writes`]: a new writing command is refused to the steward until it is
+    /// [`Command::writes`]: a new writing command is refused to the triage agent until it is
     /// classed here.
-    pub fn steward_may(&self) -> bool {
+    pub fn triage_may(&self) -> bool {
         match self {
             Command::Init
             | Command::Project { .. }
@@ -662,6 +666,7 @@ impl Command {
             Command::Agents { check, words } => !writes_file(*check, words),
             Command::Machine { command } => matches!(command, MachineCommand::Show),
             Command::List { .. }
+            | Command::Doctor
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Diff { .. }
@@ -710,7 +715,7 @@ impl Command {
                 | DriveCommand::Caps { .. } => false,
                 DriveCommand::Status { .. } => true,
             },
-            // The steward asks benches (DEC-0075) and reads them; dropping one is the asker's.
+            // The triage agent asks benches (DEC-0075) and reads them; dropping one is the asker's.
             Command::Bench(command) => match command {
                 BenchCommand::New { .. }
                 | BenchCommand::List { .. }
@@ -736,7 +741,7 @@ impl Command {
                 SettingsCommand::Show => true,
                 SettingsCommand::Set { .. } => false,
             },
-            // The steward writes a draft delivery (DEC-0063) and proposes no plan. Every move
+            // The triage agent writes a draft delivery (DEC-0063) and proposes no plan. Every move
             // and every initiative write it may attempt is the server's to refuse, whose
             // failure says why.
             Command::Delivery(command) => match command {
@@ -761,7 +766,7 @@ impl Command {
                 | InitiativeCommand::Retarget { .. } => true,
                 InitiativeCommand::Plan { .. } => false,
             },
-            // Friction is the steward's to report too.
+            // Friction is the triage agent's to report too.
             Command::Report(_) => true,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => true,
@@ -771,7 +776,7 @@ impl Command {
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::MoveToProject { .. } => false,
             },
-            // The steward leaves triage only where the gate's policy lets it, which the
+            // The triage agent leaves triage only where the gate's policy lets it, which the
             // server reads (DEC-0074, DEC-0065); it writes no ticket.
             Command::Ticket(command) => match command {
                 TicketCommand::List(_)
@@ -1094,7 +1099,7 @@ pub enum TicketCommand {
     /// Write a ticket: in the backlog when the human writes it, in triage when an agent
     /// does.
     New(TicketNew),
-    /// Move a ticket out of triage into the backlog. The human's gate; the steward passes
+    /// Move a ticket out of triage into the backlog. The human's gate; the triage agent passes
     /// it where the policy of `gate.triage-ticket` lets it (DEC-0074).
     Accept {
         #[arg(value_name = "ID")]
@@ -1131,7 +1136,7 @@ impl BenchKindArg {
 #[derive(Debug, Subcommand)]
 pub enum BenchCommand {
     /// Ask a bench: a problem for the `bench` agent to take through research, tries and a
-    /// workshop. The human, the product role or the steward asks.
+    /// workshop. The human, the product role or the triage agent asks.
     New {
         /// One line.
         #[arg(value_name = "TITLE", allow_hyphen_values = true)]
