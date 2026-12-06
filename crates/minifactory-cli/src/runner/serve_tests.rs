@@ -475,7 +475,7 @@ fn an_agent_that_ends_with_a_drive_file_unsynced_leaves_the_job_failed_with_the_
     let world = World::new();
     let (mission, _, _) = world.ready();
     let script = "d=$(ls -d .minifactory/drives/*/ | head -1); echo TOKEN=1 > $d.env";
-    run_one_ending(&world, &agents(&script), "failed");
+    run_one_ending(&world, &agents(script), "failed");
     assert!(
         world.job_states().iter().all(|(_, state)| state != "done"),
         "{:?}",
