@@ -11,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use minifactory_model::architecture::{Architecture, ArchitectureDraft, ArchitectureEvent};
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
-    ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
-    EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId, Settings,
-    SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus, Timestamp,
+    ArchitectureId, Authorizes, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry,
+    DriveId, EntityId, Gate, MilestoneSnapshot, MissionEvent, Passage, ProductId, Role, SessionId,
+    Settings, SettingsEvent, SettingsRefusal, Snapshot, TicketEvent, TicketId, TicketStatus,
+    Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, Claim, CleanDrive, Command,
@@ -31,6 +32,7 @@ use crate::judge::{self, JudgeError};
 
 mod files;
 mod jobs;
+mod pitch;
 
 pub use files::FilesDone;
 
@@ -821,6 +823,7 @@ impl State<'_> {
         }
         let entity = judge::create(&definition, actor).map_err(refused)?;
         self.check_closes(&definition)?;
+        self.check_pitch_links(&definition)?;
         Ok((definition, entity))
     }
 
@@ -883,7 +886,9 @@ impl State<'_> {
         };
         let by = match event {
             TicketEvent::Accepted { by, .. } | TicketEvent::WontDo { by, .. } => *by,
-            TicketEvent::Followed { .. } => return Ok(()),
+            TicketEvent::Followed { .. }
+            | TicketEvent::Shaping { .. }
+            | TicketEvent::Bet { .. } => return Ok(()),
         };
         let same = by == append.actor || (by.is_human() && append.actor.is_human());
         if !same {
@@ -945,7 +950,8 @@ impl State<'_> {
                 | Entity::Product(_)
                 | Entity::Research(_)
                 | Entity::Bench(_)
-                | Entity::Architecture(_) => {}
+                | Entity::Architecture(_)
+                | Entity::Pitch(_) => {}
             }
         }
         tickets.sort();
@@ -1017,13 +1023,18 @@ impl State<'_> {
             create.actor,
             now(),
         )?;
-        Ok(Done::Written(Written {
-            sync_id,
-            entities: vec![Versioned {
-                sequence: 1,
-                entity,
-            }],
-        }))
+        let mut entities = vec![Versioned {
+            sequence: 1,
+            entity,
+        }];
+        if let Some(Versioned {
+            entity: Entity::Pitch(pitch),
+            ..
+        }) = entities.first().cloned()
+        {
+            self.shape_tickets(&pitch, sync_id, &mut entities)?;
+        }
+        Ok(Done::Written(Written { sync_id, entities }))
     }
 
     /// Writes the creations in `made`, in order, under one `syncId`.
@@ -1330,6 +1341,16 @@ impl State<'_> {
         } else {
             None
         };
+        // Accepting a bet decision makes the bet in the same write, judged first (DEC-0072).
+        let bet = if let Entity::Decision(decision) = &current
+            && !matches!(applied, Some(Acceptance::Stale { .. }))
+            && matches!(event, Event::Decision(DecisionEvent::Accepted { .. }))
+            && let Some(Authorizes::Bet { pitch, into }) = decision.authorizes
+        {
+            Some(self.bet_steps(decision.id, pitch, into, append.actor)?)
+        } else {
+            None
+        };
         let sync_id = self.next_sync_id()?;
         let sequence = sequence.saturating_add(1);
         let time = now();
@@ -1342,6 +1363,9 @@ impl State<'_> {
             time,
         )?;
         let mut entities = vec![Versioned { sequence, entity }];
+        if let Some(steps) = bet {
+            self.put_steps(sync_id, steps, &mut entities)?;
+        }
         if let Some(Acceptance::Applied {
             product,
             architecture,

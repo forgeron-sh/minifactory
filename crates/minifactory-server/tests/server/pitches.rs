@@ -63,7 +63,7 @@ fn request(human: bool) -> Definition {
             NoteScope::Project,
             NoteAuthor {
                 role,
-                session: None,
+                session: (!human).then(|| minifactory_model::SessionId::new(3)),
             },
             None,
             vec![NoteLink::Entity(EntityId::Mission(MissionId::new(9)))],
@@ -149,8 +149,6 @@ async fn active_delivery(project: &Project) {
     create(project, Definition::Delivery(delivery))
         .await
         .unwrap();
-    let plan = Definition::Decision(Decision::new(DecisionId::new(5), "Plan"));
-    create(project, plan).await.unwrap();
     let delivery = EntityId::Delivery(DeliveryId::new(1));
     append(
         project,

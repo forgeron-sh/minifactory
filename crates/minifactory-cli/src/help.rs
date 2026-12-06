@@ -55,6 +55,10 @@ const WORK: Circle = Circle {
             "Create a delivery, plan it, or start, review, finish or abandon it",
         ),
         (
+            "pitch",
+            "Write a pitch, explore and shape it, drop it, or propose the bet on it",
+        ),
+        (
             "initiative",
             "Create an initiative, plan it, move it, or record a reading of its measure",
         ),
