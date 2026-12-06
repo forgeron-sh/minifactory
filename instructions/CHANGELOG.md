@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.2.0 (2026-12-06)
+
+The steward is retired and the `triage` agent takes its place (DEC-0114). Its text is a short placeholder until MIS-0265 writes the procedure.
+
+Removed:
+- `steward`: the whole text, with its grouping of notes into draft deliveries and the interval that started it.
+
+Added:
+- `triage`: a placeholder text for the agent bound to the project that treats the tickets in `triage`. It reads, asks non-blocking questions at the project scope, and changes nothing.
+
+Expected effect: no session runs under the old name; the `triage` agent exists and waits for its procedure.
+
+Measure: sessions of the `triage` role started before MIS-0265 merges, expected none.
+
 ## 4.1.0 (2026-12-05)
 
 A removed test is accepted by `minifactory check mission` when the report lists it under "Tests removed" with a reason, and the report format names that section.
