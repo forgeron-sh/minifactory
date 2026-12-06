@@ -119,3 +119,29 @@ fn a_pool_that_does_not_exist_is_refused() {
         Full::Unknown("three".to_owned())
     );
 }
+
+#[test]
+fn an_unmeetable_job_is_told_once_and_other_entries_never() {
+    use minifactory_protocol::InboxEntry;
+    let entry = |key: &str, text: &str| InboxEntry {
+        key: key.to_owned(),
+        text: text.to_owned(),
+        created: 0,
+    };
+    let entries = vec![
+        entry("unmeetable:4", "Job 4 (coder) cannot run on any pool: no pool offers model x."),
+        entry("budget:2026-12", "The budget is spent."),
+    ];
+    let mut told = std::collections::BTreeSet::new();
+    let first = super::inbox::unmeetable(&entries, &mut told);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].contains("Job 4"), "{first:?}");
+    assert!(super::inbox::unmeetable(&entries, &mut told).is_empty());
+}
+
+#[test]
+fn a_machine_with_no_pool_of_the_agent_the_jobs_ask_for_is_told_so() {
+    let said = crate::doctor::agent_asked_for(["default"]);
+    assert!(said.is_some_and(|text| text.contains("claude")));
+    assert_eq!(crate::doctor::agent_asked_for(["default", "claude"]), None);
+}
