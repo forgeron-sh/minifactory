@@ -26,6 +26,10 @@
 - Version and changelog: `instructions_version::the_version_is_4_3_0_and_its_changelog_entry_stands_above_4_2_0`.
 - Gates: `cargo fmt`; `cargo clippy -p minifactory-cli --all-targets -- -D warnings` clean; `--test cli` 598 passed; `--test instructions_version` 2 passed; the binary's unit tests 721 passed with 3 failed before my fixes, of which 2 were texts I had changed (fixed, now 24 of 24 in `instructions::`) and 1 is `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, which needs the `duckdb` binary absent from this container (CI installs it).
 
+## Review round
+
+One pass found: a trailing slash in `skills` could break the exclusion line (fixed, the folder is rebuilt from its parts, with a test). Accepted and left: a skill written in an earlier skills folder stays if `agent.toml` changes the folder (MIS-0271 `finish` removes skills); `default_agent` falls back on the Claude folder when the default agent is absent; no test reads this repository's `.claude/skills/` for a name collision, the `minifactory-` prefix is the guard; `author.md` keeps `show <DEC-ID>` for decisions the draft does not list.
+
 ## Not done
 
 - Removal at the end of a session: MIS-0271.

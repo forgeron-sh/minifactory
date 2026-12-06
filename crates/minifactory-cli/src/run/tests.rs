@@ -914,3 +914,9 @@ fn a_skills_folder_that_leaves_the_worktree_or_is_not_a_string_is_named() {
         assert_eq!(found.key.as_deref(), Some("skills"), "{value}");
     }
 }
+
+#[test]
+fn a_skills_folder_is_kept_without_its_trailing_slash() {
+    let read = AgentConfig::parse(&with_heartbeat("skills = \".codex/skills/\"")).unwrap();
+    assert_eq!(read.skills.as_deref(), Some(".codex/skills"));
+}

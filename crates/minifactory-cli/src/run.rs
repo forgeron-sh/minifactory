@@ -443,7 +443,12 @@ fn skills_folder(folder: &str) -> Result<String, ConfigIssue> {
             format!("must be a folder inside the worktree, such as .claude/skills, not {folder:?}"),
         ));
     }
-    Ok(folder.to_owned())
+    // Rebuilt from its parts, so a trailing slash cannot reach an exclusion line.
+    let parts: Vec<_> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    Ok(parts.join("/"))
 }
 
 impl AgentConfig {
