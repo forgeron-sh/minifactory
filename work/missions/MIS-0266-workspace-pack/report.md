@@ -19,6 +19,9 @@ The server now answers `GET /p/{slug}/workspace/{mission}/{role}` with the pack 
 - Context entries are files of the mission's base, which the server does not hold, and the model's `Mission` has no list of context paths yet. `Facts.context` exists and is tested; the server passes none today, so a client that writes the pack (MIS-0267) adds them.
 - The `review/` folder holds the fix items of the open round (`round_fixes` and the merge item). A reviewer's pack holds them too, as the only reports the model keeps.
 
+- The route refuses a job token that asks for another mission's pack, and a token that may not act as the human asking as the human. The server does not yet bind the requested role to the job's own role: `start` (MIS-0267) is the caller, and a job token naming another agent role in its own mission is left to a later mission.
+- A milestone file holds its state and its body, which carries the objective and checklist; the model keeps no touches per milestone, so none is written.
+
 ## Touches
 
 Ely widened the mission's touches (message of 2026-12-05 21:43 UTC). Used beyond the listed ones: `crates/minifactory-server/tests/server/ticket_follow.rs`, `crates/minifactory-server/tests/server/main.rs` and `workspace.rs` there (all under `crates/minifactory-server/**`, listed). The first fixes a compile error already on main: `impl CodeBackend for Issues` defined `job_log`, `workflow` and `rerun_failed` twice, so the server test binary did not build.
